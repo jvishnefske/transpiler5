@@ -1857,3 +1857,14 @@ title = "GX build and test wiring: meson native rust executable(), lit feature +
 summary = "meson native rust (not cargo): both binaries land in build/tools/, zero deps, forbid(unsafe_code). Loud guard turns S1's silent have_rust=false degradation into rc=1 (verified by reproducing it). Skeleton refuses every input LOCATED with no output file. Defects found by running it: no CARGO_PKG_VERSION under meson; args_os not args. Expected TRACTOR +0."
 blocked_by = ["FR-264"]
 anchor = "FR-265 (opened 2026-11-27, child of FR-264): **GX BUILD AND TEST WIRING"
+
+[[items]]
+id = "FR-277"
+kind = "feature"
+status = "landed"
+rank = 60
+size = "M"
+title = "BX namespace constants: const T k = e; <=> const k: T = e;"
+summary = "Namespace-scope scalar constants (const/static const/constexpr) as Kernel ConstItem + ConstRef, header constants via R4 reachability, located refusals for arrays, non-constant initializers, shadowing and forward references. bx-frontier EMIT 32 -> 35 of 392. Expected TRACTOR +0."
+blocked_by = ["FR-254"]
+anchor = "FR-277 (opened 2026-11-03, from the FR-254 R4 frontier): **BX NAMESPACE CONSTANTS"
