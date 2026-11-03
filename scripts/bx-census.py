@@ -606,6 +606,18 @@ RULES = [
         "normalize: header-inline name collision",
         None,
     ),
+    # FR-277 header constants (same R4 path): the USE of a header constant whose
+    # definition has an error, and a header constant colliding with a main-file one
+    (
+        r"^use of a rejected header constant '(.*)'$",
+        "normalize: header constant rejected",
+        None,
+    ),
+    (
+        r"^normalize: header constant '.*' collides",
+        "normalize: header constant collision",
+        None,
+    ),
     # FR-263
     (
         r"^two calls that may print in one statement",
@@ -724,6 +736,36 @@ RULES = [
     (
         r"^variable '.*' has the name of a function$",
         "typing: variable named like a function",
+        None,
+    ),
+    # FR-277 namespace-scope constants ("global variable" stays the mutable /
+    # extern / volatile / thread_local tag; internal-constant visibility reuses
+    # the FR-260 "is internal to namespace" needle)
+    (
+        r"^variable '.*' has the name of a constant$",
+        "typing: variable named like a constant",
+        None,
+    ),
+    (r"^constant of non-kernel type '(.*)'$", "constant of non-kernel type", "type"),
+    (
+        r"^constant initializer is not a constant expression$",
+        "constant: non-constant initializer",
+        None,
+    ),
+    (
+        r"^constant '.*' used before its definition",
+        "constant: used before definition",
+        None,
+    ),
+    (
+        r"^constant '.*' (defined twice|has the name of a (function|namespace|struct))",
+        "constant: name collision",
+        None,
+    ),
+    (r"^internal constant at the root", "constant: internal at the root (N14)", None),
+    (
+        r"^use of undeclared constant",
+        "typing: use of undeclared constant (cascade)",
         None,
     ),
     (

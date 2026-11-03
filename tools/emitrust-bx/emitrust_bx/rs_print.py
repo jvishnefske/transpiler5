@@ -233,6 +233,7 @@ class _Printer:
                 K.IntLit,
                 K.FloatLit,
                 K.BoolLit,
+                K.ConstRef,
                 K.Call,
                 K.ClosureCall,
                 K.StrLit,
@@ -285,6 +286,10 @@ class _Printer:
             return '"' + fmt.rust_escape(e.value, False) + '"'
         if isinstance(e, K.Var):
             return "*" + e.name if self.is_ref(e, scope) else e.name
+        if isinstance(e, K.ConstRef):
+            return rs_path(
+                e.path, self.ns
+            )  # FR-277: bare in its module, else `crate::`
         if isinstance(e, K.ClosureCall):
             saved, self.in_cast = self.in_cast, 0
             try:
@@ -961,6 +966,17 @@ def rs_print(program):
         gap()
         if isinstance(f, K.StructDef):
             p.struct(f)
+        elif isinstance(f, K.ConstItem):
+            p.emit(
+                0,
+                "%sconst %s: %s = %s;"
+                % (
+                    "pub " if f.ns and not f.internal else "",
+                    f.name,
+                    f.ty.name,
+                    p.expr(f.value, TC.Scope()),
+                ),
+            )
         else:
             p.func(f)
     while open_ns:
@@ -968,6 +984,8 @@ def rs_print(program):
         p.base = len(open_ns)
         p.emit(0, "}")
     out = "\n".join(p.lines) + "\n"
+    if program.consts():
+        out = "#![allow(non_upper_case_globals)]\n\n" + out
     mod = fmt.bx_module(p.used)
     if mod:
         out += "\n" + mod
