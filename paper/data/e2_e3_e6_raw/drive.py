@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Measurement driver for EmitRust paper data (E2/E3/E6)."""
-import csv, json, os, re, shutil, subprocess, sys, time
+
+import csv
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -8,7 +15,9 @@ from runline import endtoend_projects
 
 ROOT = Path("/home/j/src/transpiler5/.claude/worktrees/agent-a4ffe4dae7c4ea8b1")
 CC = ROOT / "build/bin/emitrust-cc"
-SCRATCH = Path("/tmp/claude-1000/-home-j-src-transpiler5/d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad")
+SCRATCH = Path(
+    "/tmp/claude-1000/-home-j-src-transpiler5/d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
+)
 WORK = SCRATCH / "v3work"
 OUT = SCRATCH / "paper-data-v3"
 TIMEOUT = 300
@@ -25,18 +34,39 @@ def projects():
         if not d.is_dir():
             continue
         db = json.loads((d / "compile_commands.json").read_text())
-        ps.append(dict(corpus="cpp-realworld", name=d.name, cwd=str(d),
-                       inputs=["--compdb", "."], tus=len(db)))
+        ps.append(
+            dict(
+                corpus="cpp-realworld",
+                name=d.name,
+                cwd=str(d),
+                inputs=["--compdb", "."],
+                tus=len(db),
+            )
+        )
     # c real-world
     base = ROOT / "test/RealWorld/Inputs"
     for e in sorted(base.iterdir()):
         if e.is_dir():
             srcs = sorted(str(p) for p in e.glob("*.c"))
-            ps.append(dict(corpus="c-realworld", name=e.name, cwd=str(base),
-                           inputs=srcs, tus=len(srcs)))
+            ps.append(
+                dict(
+                    corpus="c-realworld",
+                    name=e.name,
+                    cwd=str(base),
+                    inputs=srcs,
+                    tus=len(srcs),
+                )
+            )
         elif e.suffix == ".c":
-            ps.append(dict(corpus="c-realworld", name=e.stem, cwd=str(base),
-                           inputs=[str(e)], tus=1))
+            ps.append(
+                dict(
+                    corpus="c-realworld",
+                    name=e.stem,
+                    cwd=str(base),
+                    inputs=[str(e)],
+                    tus=1,
+                )
+            )
     # EndToEnd: input set derived from each test's own lit RUN line, so the
     # deliberately multi-TU cases get both translation units (v2 fed them only
     # %s and so manufactured undefined symbols).  See ../runline.py.
@@ -47,25 +77,37 @@ def projects():
     # c-testsuite
     cts = ROOT / "third_party/c-testsuite/tests/single-exec"
     for p in sorted(cts.glob("*.c")):
-        ps.append(dict(corpus="c-testsuite", name=p.name, cwd=str(cts),
-                       inputs=[str(p)], tus=1))
+        ps.append(
+            dict(
+                corpus="c-testsuite", name=p.name, cwd=str(cts), inputs=[str(p)], tus=1
+            )
+        )
     # synthetic project tests (for E3 positive cases)
     proj = ROOT / "test/Project"
-    for n in ["search-backtrack.cpp", "search-false-red.cpp", "search-red.c",
-              "search-green.c", "search-false-green.c", "search-bound.c",
-              "search-determinism.c", "search-cli.c"]:
+    for n in [
+        "search-backtrack.cpp",
+        "search-false-red.cpp",
+        "search-red.c",
+        "search-green.c",
+        "search-false-green.c",
+        "search-bound.c",
+        "search-determinism.c",
+        "search-cli.c",
+    ]:
         p = proj / n
         if p.exists():
-            ps.append(dict(corpus="synthetic", name=n, cwd=str(proj),
-                           inputs=[str(p)], tus=1))
+            ps.append(
+                dict(corpus="synthetic", name=n, cwd=str(proj), inputs=[str(p)], tus=1)
+            )
     return ps
 
 
 def run(args, cwd, timeout=TIMEOUT):
     t0 = time.perf_counter()
     try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True,
-                           timeout=timeout)
+        r = subprocess.run(
+            args, cwd=cwd, capture_output=True, text=True, timeout=timeout
+        )
         ms = (time.perf_counter() - t0) * 1000.0
         return r.returncode, r.stdout, r.stderr, ms
     except subprocess.TimeoutExpired:
@@ -103,7 +145,8 @@ def measure(p, timed_reps=1):
         shutil.rmtree(wd)
     wd.mkdir(parents=True)
     res = dict(p)
-    res.pop("inputs"); res.pop("cwd")
+    res.pop("inputs")
+    res.pop("cwd")
 
     def cc(extra, outdir=None):
         a = [str(CC)] + extra + p["inputs"]
@@ -122,7 +165,9 @@ def measure(p, timed_reps=1):
         crc, _, cse, _ = cargo_build(sdir)
         res["strict_builds"] = int(crc == 0)
         if crc:
-            res["strict_build_err"] = cse.strip().splitlines()[-1][:200] if cse.strip() else ""
+            res["strict_build_err"] = (
+                cse.strip().splitlines()[-1][:200] if cse.strip() else ""
+            )
 
     # ---- E2/E6: incremental (timed) ----
     idir = wd / "incr"
@@ -136,15 +181,29 @@ def measure(p, timed_reps=1):
     res["incr_emitted"] = int(rc == 0 and crate_ok(idir))
     res["incr_kind"] = crate_kind(idir) if res["incr_emitted"] else ""
     res["incr_rc"] = rc
-    for k in ("graph_items", "ported", "stubbed", "dropped", "missing",
-              "declared", "ported_permille"):
+    for k in (
+        "graph_items",
+        "ported",
+        "stubbed",
+        "dropped",
+        "missing",
+        "declared",
+        "ported_permille",
+    ):
         res[k] = ""
     pj = idir / "emitrust-progress.json"
     if pj.exists():
         try:
             t = json.loads(pj.read_text())["totals"]
-            for k in ("graph_items", "ported", "stubbed", "dropped", "missing",
-                      "declared", "ported_permille"):
+            for k in (
+                "graph_items",
+                "ported",
+                "stubbed",
+                "dropped",
+                "missing",
+                "declared",
+                "ported_permille",
+            ):
                 res[k] = t.get(k, "")
         except Exception:
             pass
@@ -157,7 +216,8 @@ def measure(p, timed_reps=1):
         res["cargo_ms"] = round(cms, 1)
         if crc:
             res["incr_build_err"] = "\n".join(
-                l for l in cse.splitlines() if l.startswith("error"))[:400]
+                line for line in cse.splitlines() if line.startswith("error")
+            )[:400]
 
     # ---- E3: search on ----
     xdir = wd / "search"
@@ -165,14 +225,15 @@ def measure(p, timed_reps=1):
     for i in range(timed_reps):
         if xdir.exists():
             shutil.rmtree(xdir)
-        rc, so, se, ms = run(cc(["--emit=crate", "--incremental", "--search",
-                                 "--search-trace=-"], xdir), p["cwd"])
+        rc, so, se, ms = run(
+            cc(["--emit=crate", "--incremental", "--search", "--search-trace=-"], xdir),
+            p["cwd"],
+        )
         best = ms if best is None else min(best, ms)
     res["search_ms"] = round(best, 1)
     res["search_emitted"] = int(rc == 0 and crate_ok(xdir))
     res["search_kind"] = crate_kind(xdir) if res["search_emitted"] else ""
-    m = re.search(r"^summary probes=(\d+) generated=(\d+) pruned=(\d+)",
-                  se, re.M)
+    m = re.search(r"^summary probes=(\d+) generated=(\d+) pruned=(\d+)", se, re.M)
     res["probes"] = int(m.group(1)) if m else ""
     res["generated"] = int(m.group(2)) if m else ""
     m2 = re.search(r"^best \d+ ported=(\d+) stubbed=(\d+)", se, re.M)
@@ -200,8 +261,8 @@ def measure(p, timed_reps=1):
         best = ms if best is None else min(best, ms)
     res["graph_ms"] = round(best, 1)
     res["graph_rc"] = rc
-    res["nodes"] = sum(1 for l in so.splitlines() if l.startswith("node "))
-    res["edges"] = sum(1 for l in so.splitlines() if l.startswith("edge "))
+    res["nodes"] = sum(1 for line in so.splitlines() if line.startswith("node "))
+    res["edges"] = sum(1 for line in so.splitlines() if line.startswith("edge "))
     best = None
     for i in range(timed_reps):
         rc, so, se, ms = run(cc(["--emit=coloring", "-o", "-"]), p["cwd"])
@@ -225,8 +286,9 @@ def main():
         w.writerow(["project", "tus", "inputs"])
         for p in ps:
             if p["corpus"] == "endtoend":
-                w.writerow([p["name"], p["tus"],
-                            " ".join(Path(i).name for i in p["inputs"])])
+                w.writerow(
+                    [p["name"], p["tus"], " ".join(Path(i).name for i in p["inputs"])]
+                )
     with (OUT / "e2e_discovery_skipped.csv").open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["project", "reason"])
@@ -243,11 +305,14 @@ def main():
     for i, p in enumerate(ps):
         r = measure(p, timed_reps=reps)
         out.append(r)
-        print(f"[{i+1}/{len(ps)}] {p['corpus']}/{p['name']} "
-              f"strict={r['strict_ok']}/{r['strict_builds']} "
-              f"incr={r['incr_emitted']}/{r['incr_builds']} "
-              f"items={r['graph_items']} ported={r['ported']} "
-              f"probes={r['probes']}", flush=True)
+        print(
+            f"[{i + 1}/{len(ps)}] {p['corpus']}/{p['name']} "
+            f"strict={r['strict_ok']}/{r['strict_builds']} "
+            f"incr={r['incr_emitted']}/{r['incr_builds']} "
+            f"items={r['graph_items']} ported={r['ported']} "
+            f"probes={r['probes']}",
+            flush=True,
+        )
     dest = SCRATCH / f"v3_raw_{mode}_{only or 'all'}.json"
     dest.write_text(json.dumps(out, indent=1))
     print("wrote", dest)

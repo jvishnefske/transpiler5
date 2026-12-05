@@ -131,35 +131,59 @@ ITEMS_MANIFEST_NAME = "expected-items.txt"
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--emitrust-cc", required=True, dest="emitrust_cc",
-                        help="Path to (or bare name of) the emitrust-cc binary.")
-    parser.add_argument("--clang", default="clang",
-                        help="Native differential-oracle compiler. Defaults to"
-                             " 'clang'; pass 'clang++' with --corpus-kind cpp.")
-    parser.add_argument("--corpus-kind", choices=("c", "cpp"), default="c",
-                        dest="corpus_kind",
-                        help="Corpus layout and language: 'c' (top-level *.c"
-                             " plus multi-TU subdirs, clang -std=c11 oracle) or"
-                             " 'cpp' (compile_commands.json-described project"
-                             " subdirs, clang++ -std=c++17 oracle).")
-    parser.add_argument("--corpus", required=True,
-                        help="Directory of corpus programs.")
-    parser.add_argument("--manifest", required=True,
-                        help="Expectation manifest; see --manifest-format.")
-    parser.add_argument("--manifest-format", choices=("names", "outcomes"),
-                        default="names", dest="manifest_format",
-                        help="'names': a flat list of program names EXPECTED to"
-                             " transpile (the C corpus). 'outcomes': one"
-                             " '<name> <OUTCOME> [tag]' line per program (the"
-                             " C++ corpus, most of which is expected to"
-                             " reject).")
-    parser.add_argument("--workdir", required=True,
-                        help="Scratch directory for per-program crate output.")
-    parser.add_argument("--known-miscompiles", default=None,
-                        help="Optional quarantine list of known-miscompiling program names.")
-    parser.add_argument("--update", action="store_true",
-                        help="Rewrite the manifest with the current measured"
-                             " outcomes instead of failing on drift.")
+    parser.add_argument(
+        "--emitrust-cc",
+        required=True,
+        dest="emitrust_cc",
+        help="Path to (or bare name of) the emitrust-cc binary.",
+    )
+    parser.add_argument(
+        "--clang",
+        default="clang",
+        help="Native differential-oracle compiler. Defaults to"
+        " 'clang'; pass 'clang++' with --corpus-kind cpp.",
+    )
+    parser.add_argument(
+        "--corpus-kind",
+        choices=("c", "cpp"),
+        default="c",
+        dest="corpus_kind",
+        help="Corpus layout and language: 'c' (top-level *.c"
+        " plus multi-TU subdirs, clang -std=c11 oracle) or"
+        " 'cpp' (compile_commands.json-described project"
+        " subdirs, clang++ -std=c++17 oracle).",
+    )
+    parser.add_argument("--corpus", required=True, help="Directory of corpus programs.")
+    parser.add_argument(
+        "--manifest", required=True, help="Expectation manifest; see --manifest-format."
+    )
+    parser.add_argument(
+        "--manifest-format",
+        choices=("names", "outcomes"),
+        default="names",
+        dest="manifest_format",
+        help="'names': a flat list of program names EXPECTED to"
+        " transpile (the C corpus). 'outcomes': one"
+        " '<name> <OUTCOME> [tag]' line per program (the"
+        " C++ corpus, most of which is expected to"
+        " reject).",
+    )
+    parser.add_argument(
+        "--workdir",
+        required=True,
+        help="Scratch directory for per-program crate output.",
+    )
+    parser.add_argument(
+        "--known-miscompiles",
+        default=None,
+        help="Optional quarantine list of known-miscompiling program names.",
+    )
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        help="Rewrite the manifest with the current measured"
+        " outcomes instead of failing on drift.",
+    )
     return parser.parse_args(argv)
 
 
@@ -180,7 +204,9 @@ def sanitize_crate_binary_name(stem):
     """Mirror emitrust-cc's crate-name sanitization (CrateEmitter sanitizeCrateName)."""
     lowered = stem.lower()
     sanitized = "".join(
-        ch if (ch.isascii() and (ch.isdigit() or "a" <= ch <= "z" or ch == "_")) else "_"
+        ch
+        if (ch.isascii() and (ch.isdigit() or "a" <= ch <= "z" or ch == "_"))
+        else "_"
         for ch in lowered
     )
     if not sanitized:
@@ -221,15 +247,23 @@ def run_command(cmd, timeout, cwd=None, env=None, argv0=None):
         full_env.update(env)
     if argv0 is not None:
         proc = subprocess.Popen(
-            [argv0] + list(cmd[1:]), executable=cmd[0],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=cwd, env=full_env,
+            [argv0] + list(cmd[1:]),
+            executable=cmd[0],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            env=full_env,
             start_new_session=True,
         )
     else:
         proc = subprocess.Popen(
-            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=cwd, env=full_env,
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            env=full_env,
             start_new_session=True,
         )
     try:
@@ -267,9 +301,11 @@ def first_diagnostic_line(data):
     and no "error:" line) falls back to the first remaining line, which is
     what ``classify_blocker``'s crash heuristic reads.
     """
-    lines = [line.strip()
-             for line in data.decode("utf-8", errors="replace").splitlines()
-             if line.strip() and not _TOOL_PROGRESS_RE.match(line.strip())]
+    lines = [
+        line.strip()
+        for line in data.decode("utf-8", errors="replace").splitlines()
+        if line.strip() and not _TOOL_PROGRESS_RE.match(line.strip())
+    ]
     for line in lines:
         if "error:" in line:
             return line
@@ -280,7 +316,9 @@ def output_diff_snippet(expected, actual, limit=12):
     diff = difflib.unified_diff(
         expected.decode("utf-8", errors="replace").splitlines(),
         actual.decode("utf-8", errors="replace").splitlines(),
-        fromfile="native", tofile="crate", lineterm="",
+        fromfile="native",
+        tofile="crate",
+        lineterm="",
     )
     lines = list(diff)[:limit]
     if not lines:
@@ -468,15 +506,24 @@ _CXX_BLOCKER_SUBSTRINGS = [
     # pointers; a mutating method through a pointer to a GLOBAL object has
     # no writeback flush and keeps its own wording.
     # Mirrors lib/ImportC/RejectionLedger.cpp.
-    ("mutating method call through a pointer to a global object", "cxx-method-global-receiver"),
+    (
+        "mutating method call through a pointer to a global object",
+        "cxx-method-global-receiver",
+    ),
     ("inherited access through a non-struct place", "cxx-inheritance"),
     ("base constructor initializer", "cxx-inheritance"),
     # W2.17 admitted the non-virtual, same-TU-defined destructor; the generic
     # wording is retained for the residual (union) shape, and every measured
     # miscompile channel around the admitted subset gets its own tag.
     # Mirrors lib/ImportC/RejectionLedger.cpp.
-    ("destructor with no definition in this translation unit", "cxx-destructor-no-body"),
-    ("destructor collides with the member function 'dtor'", "cxx-destructor-name-clash"),
+    (
+        "destructor with no definition in this translation unit",
+        "cxx-destructor-no-body",
+    ),
+    (
+        "destructor collides with the member function 'dtor'",
+        "cxx-destructor-name-clash",
+    ),
     # FR-185: the constructor twin, live since the constructor's fixed base
     # name became `ctor` (a legal C++ member spelling; `new` was a keyword).
     ("constructor collides with the member function ", "cxx-constructor-name-clash"),
@@ -544,7 +591,10 @@ _CXX_BLOCKER_SUBSTRINGS = [
     # generic ("std::ostream << operand") row is LAST of the six so the
     # specific shapes above it win first-match.
     ("result of a std::ostream << chain must be unused", "cxx-ostream-value-use"),
-    ("pointer std::ostream << operand prints a nondeterministic address", "cxx-ostream-pointer-operand"),
+    (
+        "pointer std::ostream << operand prints a nondeterministic address",
+        "cxx-ostream-pointer-operand",
+    ),
     ("std::ostream << operand must be a string literal", "cxx-ostream-cstr-operand"),
     ("is not a recognized std::ostream manipulator", "cxx-ostream-manipulator"),
     ("std::ostream << string literal", "cxx-ostream-string-literal"),
@@ -581,19 +631,27 @@ _CXX_BLOCKER_SUBSTRINGS = [
     ("a Box<T> cannot be null", "stl-unique-ptr-nullable"),
     ("moved-from std::unique_ptr", "stl-unique-ptr-move"),
     ("hands out a raw pointer to the payload", "stl-unique-ptr-raw-pointer"),
-    ("std::make_unique is only recognized as the initializer", "stl-make-unique-position"),
+    (
+        "std::make_unique is only recognized as the initializer",
+        "stl-make-unique-position",
+    ),
     ("std::make_unique argument type does not match", "stl-make-unique-argument"),
     ("this std::unique_ptr initializer shape", "stl-unique-ptr-construct"),
     ("std::unique_ptr shape could not be determined", "stl-unique-ptr-construct"),
-    ("std::make_unique of a class with in-class member initializers", "stl-unique-ptr-construct"),
+    (
+        "std::make_unique of a class with in-class member initializers",
+        "stl-unique-ptr-construct",
+    ),
     ("std::make_unique constructor", "stl-unique-ptr-construct"),
     ("called through a std::unique_ptr", "stl-unique-ptr-ref-argument"),
     ("called through std::make_unique", "stl-unique-ptr-ref-argument"),
     # FR-188 shares the tag with the two rows above: all three name the same
     # future work (the payload borrow following the callee's parameter
     # mutability). Mirrors lib/ImportC/RejectionLedger.cpp.
-    ("mutable reference argument borrowed from a std::unique_ptr",
-     "stl-unique-ptr-ref-argument"),
+    (
+        "mutable reference argument borrowed from a std::unique_ptr",
+        "stl-unique-ptr-ref-argument",
+    ),
     # FR-241 defect 7: the receiver row used to sit LAST and was DEAD --
     # every wording it exists for ends "... receiver is not a recognized
     # STL type", so the generic type row matched first and
@@ -604,9 +662,15 @@ _CXX_BLOCKER_SUBSTRINGS = [
     ("is not a recognized STL method", "stl-unrecognized-method"),
     # W2.16 class-template frontier; mirrors lib/ImportC/RejectionLedger.cpp.
     ("partial class template specialization", "cxx-class-template-partial-spec"),
-    ("non-type template argument in class template instantiation", "cxx-class-template-nttp"),
+    (
+        "non-type template argument in class template instantiation",
+        "cxx-class-template-nttp",
+    ),
     ("variadic class template (template parameter pack)", "cxx-class-template-pack"),
-    ("class template instantiation collides with the existing struct", "cxx-class-template-name-clash"),
+    (
+        "class template instantiation collides with the existing struct",
+        "cxx-class-template-name-clash",
+    ),
     # FR-108 record-name clash (language-agnostic; mirrors
     # lib/ImportC/RejectionLedger.cpp).
     ("collides with the emitted name of a different struct", "record-name-clash"),
@@ -771,8 +835,7 @@ def read_compile_commands(project_dir):
             source = os.path.join(directory, source)
         source = os.path.normpath(source)
         if not os.path.isfile(source):
-            raise SystemExit("error: %s names a missing source: %s"
-                             % (db_path, source))
+            raise SystemExit("error: %s names a missing source: %s" % (db_path, source))
         if source not in sources:
             sources.append(source)
 
@@ -849,8 +912,16 @@ def collect_per_item_scores(tool, program, workdir, enabled):
     # is that a partially ported project still yields a COMPILING crate, so the
     # gate proves it on every corpus project on every run.
     rc, _, _, timed_out = run_command(
-        [tool, "--emit=crate", "--incremental", *sources, *include_flags,
-         "-o", crate_dir, "--build"],
+        [
+            tool,
+            "--emit=crate",
+            "--incremental",
+            *sources,
+            *include_flags,
+            "-o",
+            crate_dir,
+            "--build",
+        ],
         TRANSPILE_BUILD_TIMEOUT,
     )
     report_path = os.path.join(crate_dir, "emitrust-progress.json")
@@ -881,8 +952,7 @@ def format_ported_fraction(scores):
     return "%d/%d (%d.%d%%)" % (ported, portable, permille // 10, permille % 10)
 
 
-def run_single_program(tool, native_cc, native_std, program, workdir,
-                       score_items):
+def run_single_program(tool, native_cc, native_std, program, workdir, score_items):
     """Transpile+build, then differentially validate against a native build."""
     name, sources, include_dirs = program
     crate_dir = os.path.join(workdir, name)
@@ -891,18 +961,24 @@ def run_single_program(tool, native_cc, native_std, program, workdir,
     include_flags = ["-I" + d for d in include_dirs]
 
     def result(status, tag, detail):
-        return Result(name, status, tag, detail,
-                      collect_per_item_scores(tool, program, workdir,
-                                              score_items))
+        return Result(
+            name,
+            status,
+            tag,
+            detail,
+            collect_per_item_scores(tool, program, workdir, score_items),
+        )
 
     rc, _, stderr, timed_out = run_command(
-        [tool, "--emit=crate", *sources, *include_flags, "-o", crate_dir,
-         "--build"],
+        [tool, "--emit=crate", *sources, *include_flags, "-o", crate_dir, "--build"],
         TRANSPILE_BUILD_TIMEOUT,
     )
     if timed_out:
-        return result(REJECTED, "timeout",
-                      "transpile/build timed out after %ss" % TRANSPILE_BUILD_TIMEOUT)
+        return result(
+            REJECTED,
+            "timeout",
+            "transpile/build timed out after %ss" % TRANSPILE_BUILD_TIMEOUT,
+        )
     if rc != 0:
         detail = first_diagnostic_line(stderr)
         return result(REJECTED, classify_blocker(detail), detail)
@@ -917,33 +993,42 @@ def run_single_program(tool, native_cc, native_std, program, workdir,
     # library legitimately has no binary) and the native build (which would
     # fail to link and be misreported as a miscompile).
     if os.path.isfile(os.path.join(crate_dir, "src", "lib.rs")):
-        return result(LIB_BUILT, "",
-                      "library crate (no main); built but not run -- no"
-                      " executable oracle exists for it")
+        return result(
+            LIB_BUILT,
+            "",
+            "library crate (no main); built but not run -- no"
+            " executable oracle exists for it",
+        )
 
-    binary = os.path.join(crate_dir, "target", "release",
-                          sanitize_crate_binary_name(name))
+    binary = os.path.join(
+        crate_dir, "target", "release", sanitize_crate_binary_name(name)
+    )
     if not os.path.isfile(binary):
-        return result(MISCOMPILE, "",
-                      "build reported success but binary missing: %s" % binary)
+        return result(
+            MISCOMPILE, "", "build reported success but binary missing: %s" % binary
+        )
 
     # Native oracle: compile the same sources natively and diff stdout.
     native = os.path.join(crate_dir, "native_oracle")
     rc, _, nstderr, ntimed = run_command(
         [native_cc, native_std, "-w", *include_flags, *sources, "-o", native],
-        NATIVE_BUILD_TIMEOUT)
+        NATIVE_BUILD_TIMEOUT,
+    )
     if ntimed or rc != 0:
-        return result(MISCOMPILE, "",
-                      "native build failed: " + first_line(nstderr))
+        return result(MISCOMPILE, "", "native build failed: " + first_line(nstderr))
 
     # C99-43 C3: equalize argv[0] across the two runs (see run_command) so a
     # program echoing the program name diffs on content, not on its path.
     run_argv0 = "./" + name
-    n_rc, n_out, _, n_timed = run_command([os.path.abspath(native)], RUN_TIMEOUT, cwd=crate_dir, argv0=run_argv0)
+    n_rc, n_out, _, n_timed = run_command(
+        [os.path.abspath(native)], RUN_TIMEOUT, cwd=crate_dir, argv0=run_argv0
+    )
     if n_timed or n_rc != 0:
         return result(MISCOMPILE, "", "native oracle run failed (rc=%s)" % n_rc)
 
-    c_rc, c_out, c_err, c_timed = run_command([os.path.abspath(binary)], RUN_TIMEOUT, cwd=crate_dir, argv0=run_argv0)
+    c_rc, c_out, c_err, c_timed = run_command(
+        [os.path.abspath(binary)], RUN_TIMEOUT, cwd=crate_dir, argv0=run_argv0
+    )
     if c_timed:
         return result(MISCOMPILE, "", "crate binary timed out after %ss" % RUN_TIMEOUT)
     if c_rc != 0:
@@ -953,8 +1038,11 @@ def run_single_program(tool, native_cc, native_std, program, workdir,
             detail += "; stderr: " + line
         return result(MISCOMPILE, "", detail)
     if c_out != n_out:
-        return result(MISCOMPILE, "",
-                      "stdout mismatch vs native:\n" + output_diff_snippet(n_out, c_out))
+        return result(
+            MISCOMPILE,
+            "",
+            "stdout mismatch vs native:\n" + output_diff_snippet(n_out, c_out),
+        )
     return result(TRANSPILED, "", "")
 
 
@@ -1026,9 +1114,10 @@ def load_outcome_manifest(path):
                 continue
             fields = stripped.split()
             if len(fields) < 2 or fields[1] not in OUTCOMES:
-                raise SystemExit("error: %s:%d: expected '<name> <OUTCOME> [tag]'"
-                                 " with OUTCOME one of %s"
-                                 % (path, lineno, "/".join(OUTCOMES)))
+                raise SystemExit(
+                    "error: %s:%d: expected '<name> <OUTCOME> [tag]'"
+                    " with OUTCOME one of %s" % (path, lineno, "/".join(OUTCOMES))
+                )
             expected[fields[0]] = (fields[1], fields[2] if len(fields) > 2 else "")
     return expected
 
@@ -1047,15 +1136,19 @@ def ratchet_outcomes(manifest_path, results):
 
     missing = sorted(set(expected) - set(measured))
     if missing:
-        failures.append("%d manifest entr(ies) with no corpus project: %s."
-                        " Re-run with --update after removing a project."
-                        % (len(missing), ", ".join(missing)))
+        failures.append(
+            "%d manifest entr(ies) with no corpus project: %s."
+            " Re-run with --update after removing a project."
+            % (len(missing), ", ".join(missing))
+        )
 
     unlisted = sorted(set(measured) - set(expected))
     if unlisted:
-        failures.append("%d corpus project(s) missing from the manifest: %s."
-                        " Re-run with --update to record the baseline."
-                        % (len(unlisted), ", ".join(unlisted)))
+        failures.append(
+            "%d corpus project(s) missing from the manifest: %s."
+            " Re-run with --update to record the baseline."
+            % (len(unlisted), ", ".join(unlisted))
+        )
 
     regressions = []
     improvements = []
@@ -1064,9 +1157,10 @@ def ratchet_outcomes(manifest_path, results):
         got = measured[name]
         if got.status == want_status:
             if got.tag != want_tag:
-                notices.append("%s: blocker tag drifted %r -> %r (advisory;"
-                               " --update refreshes it)"
-                               % (name, want_tag or "-", got.tag or "-"))
+                notices.append(
+                    "%s: blocker tag drifted %r -> %r (advisory;"
+                    " --update refreshes it)" % (name, want_tag or "-", got.tag or "-")
+                )
             continue
         if want_status == TRANSPILED:
             regressions.append("%s: %s -> %s" % (name, want_status, got.status))
@@ -1085,13 +1179,17 @@ def ratchet_outcomes(manifest_path, results):
             improvements.append("%s: %s -> %s" % (name, want_status, got.status))
 
     if regressions:
-        failures.append("%d regression(s) -- a project that built no longer"
-                        " does, or a differentially validated one no longer"
-                        " is: %s" % (len(regressions), "; ".join(regressions)))
+        failures.append(
+            "%d regression(s) -- a project that built no longer"
+            " does, or a differentially validated one no longer"
+            " is: %s" % (len(regressions), "; ".join(regressions))
+        )
     if improvements:
-        failures.append("%d outcome change(s) not in the manifest: %s."
-                        " Re-run with --update to ratchet forward."
-                        % (len(improvements), "; ".join(improvements)))
+        failures.append(
+            "%d outcome change(s) not in the manifest: %s."
+            " Re-run with --update to ratchet forward."
+            % (len(improvements), "; ".join(improvements))
+        )
     return failures, notices
 
 
@@ -1114,8 +1212,7 @@ def write_items_manifest(path, name, scores):
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(
             "# EmitRust per-item porting ledger for RealWorld C++ project"
-            " '%s' (FR-44).\n" % name
-            + "#\n"
+            " '%s' (FR-44).\n" % name + "#\n"
             "# One line per item of the project's FR-40 item graph, as\n"
             "# '<symbol> <kind> <status>', sorted by symbol. Status is one of\n"
             "# ported / stubbed / dropped / missing / declared; see\n"
@@ -1135,9 +1232,9 @@ def write_items_manifest(path, name, scores):
             " --update\n"
         )
         for item in sorted(items, key=lambda entry: entry["symbol"]):
-            handle.write("%s %s %s\n"
-                         % (item["symbol"], item["kind"] or "-",
-                            item["status"]))
+            handle.write(
+                "%s %s %s\n" % (item["symbol"], item["kind"] or "-", item["status"])
+            )
 
 
 def load_items_manifest(path):
@@ -1150,8 +1247,9 @@ def load_items_manifest(path):
                 continue
             fields = stripped.split()
             if len(fields) != 3:
-                raise SystemExit("error: %s:%d: expected"
-                                 " '<symbol> <kind> <status>'" % (path, lineno))
+                raise SystemExit(
+                    "error: %s:%d: expected '<symbol> <kind> <status>'" % (path, lineno)
+                )
             expected[fields[0]] = (fields[1], fields[2])
     return expected
 
@@ -1167,41 +1265,52 @@ def ratchet_items(corpus_dir, results):
     for entry in sorted(results):
         scores = entry.items
         if scores is None:
-            failures.append("%s: no per-item score -- 'emitrust-cc"
-                            " --emit=crate --incremental' produced no readable"
-                            " emitrust-progress.json. Incremental mode is"
-                            " supposed to survive an unsupported project."
-                            % entry.name)
+            failures.append(
+                "%s: no per-item score -- 'emitrust-cc"
+                " --emit=crate --incremental' produced no readable"
+                " emitrust-progress.json. Incremental mode is"
+                " supposed to survive an unsupported project." % entry.name
+            )
             continue
         if not scores.built:
-            failures.append("%s: the --incremental crate does NOT build."
-                            " A partially ported project must still compile;"
-                            " that is the whole claim of FR-44." % entry.name)
+            failures.append(
+                "%s: the --incremental crate does NOT build."
+                " A partially ported project must still compile;"
+                " that is the whole claim of FR-44." % entry.name
+            )
         if scores.report.get("denominator_source") != "item-graph":
-            failures.append("%s: the project item graph could not be built, so"
-                            " the per-item score has no denominator." % entry.name)
+            failures.append(
+                "%s: the project item graph could not be built, so"
+                " the per-item score has no denominator." % entry.name
+            )
             continue
 
         path = items_manifest_path(corpus_dir, entry.name)
         if not os.path.isfile(path):
-            failures.append("%s: missing per-item ledger %s. Re-run with"
-                            " --update to record the baseline."
-                            % (entry.name, path))
+            failures.append(
+                "%s: missing per-item ledger %s. Re-run with"
+                " --update to record the baseline." % (entry.name, path)
+            )
             continue
         expected = load_items_manifest(path)
-        measured = {item["symbol"]: (item["kind"] or "-", item["status"])
-                    for item in scores.report.get("items", [])}
+        measured = {
+            item["symbol"]: (item["kind"] or "-", item["status"])
+            for item in scores.report.get("items", [])
+        }
 
         gone = sorted(set(expected) - set(measured))
         if gone:
-            failures.append("%s: %d ledger item(s) no longer in the project:"
-                            " %s. Re-run with --update."
-                            % (entry.name, len(gone), ", ".join(gone)))
+            failures.append(
+                "%s: %d ledger item(s) no longer in the project:"
+                " %s. Re-run with --update." % (entry.name, len(gone), ", ".join(gone))
+            )
         fresh = sorted(set(measured) - set(expected))
         if fresh:
-            failures.append("%s: %d project item(s) missing from the ledger:"
-                            " %s. Re-run with --update."
-                            % (entry.name, len(fresh), ", ".join(fresh)))
+            failures.append(
+                "%s: %d project item(s) missing from the ledger:"
+                " %s. Re-run with --update."
+                % (entry.name, len(fresh), ", ".join(fresh))
+            )
 
         regressions = []
         improvements = []
@@ -1209,31 +1318,34 @@ def ratchet_items(corpus_dir, results):
             want_kind, want_status = expected[symbol]
             got_kind, got_status = measured[symbol]
             if got_kind != want_kind:
-                notices.append("%s: %s kind drifted %r -> %r (advisory;"
-                               " --update refreshes it)"
-                               % (entry.name, symbol, want_kind, got_kind))
+                notices.append(
+                    "%s: %s kind drifted %r -> %r (advisory;"
+                    " --update refreshes it)"
+                    % (entry.name, symbol, want_kind, got_kind)
+                )
             if got_status == want_status:
                 continue
             if want_status == "ported":
-                regressions.append("%s: %s -> %s"
-                                   % (symbol, want_status, got_status))
+                regressions.append("%s: %s -> %s" % (symbol, want_status, got_status))
             elif got_status == "ported":
-                improvements.append("%s: %s -> %s"
-                                    % (symbol, want_status, got_status))
+                improvements.append("%s: %s -> %s" % (symbol, want_status, got_status))
             else:
-                notices.append("%s: %s status drifted %s -> %s (both unported;"
-                               " advisory, --update refreshes it)"
-                               % (entry.name, symbol, want_status, got_status))
+                notices.append(
+                    "%s: %s status drifted %s -> %s (both unported;"
+                    " advisory, --update refreshes it)"
+                    % (entry.name, symbol, want_status, got_status)
+                )
         if regressions:
-            failures.append("%s: %d item regression(s) -- expected ported, no"
-                            " longer: %s"
-                            % (entry.name, len(regressions),
-                               "; ".join(regressions)))
+            failures.append(
+                "%s: %d item regression(s) -- expected ported, no"
+                " longer: %s" % (entry.name, len(regressions), "; ".join(regressions))
+            )
         if improvements:
-            failures.append("%s: %d item(s) newly ported and not in the ledger:"
-                            " %s. Re-run with --update to ratchet forward."
-                            % (entry.name, len(improvements),
-                               "; ".join(improvements)))
+            failures.append(
+                "%s: %d item(s) newly ported and not in the ledger:"
+                " %s. Re-run with --update to ratchet forward."
+                % (entry.name, len(improvements), "; ".join(improvements))
+            )
     return failures, notices
 
 
@@ -1250,7 +1362,11 @@ def main(argv):
         raise SystemExit("error: no corpus programs found under %s" % args.corpus)
 
     os.makedirs(args.workdir, exist_ok=True)
-    quarantined = load_name_list(args.known_miscompiles, required=False) if args.known_miscompiles else set()
+    quarantined = (
+        load_name_list(args.known_miscompiles, required=False)
+        if args.known_miscompiles
+        else set()
+    )
 
     # FR-44 per-item scoring is a C++-subset instrument: the C corpus is graded
     # by outcome alone, and running the extra incremental cargo build on each
@@ -1259,9 +1375,14 @@ def main(argv):
 
     workers = min(8, os.cpu_count() or 1)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(
-            lambda p: run_single_program(tool, native_cc, native_std, p,
-                                         args.workdir, score_items), programs))
+        results = list(
+            pool.map(
+                lambda p: run_single_program(
+                    tool, native_cc, native_std, p, args.workdir, score_items
+                ),
+                programs,
+            )
+        )
 
     transpiled = {e.name for e in results if e.status == TRANSPILED}
     rejected = [e for e in results if e.status == REJECTED]
@@ -1272,16 +1393,23 @@ def main(argv):
     # point of the run, and for a transpiled one it is the regression guard
     # that says the whole project really did port.
     for entry in sorted(results):
-        suffix = ("  ported=%s" % format_ported_fraction(entry.items)
-                  if entry.items is not None else "")
+        suffix = (
+            "  ported=%s" % format_ported_fraction(entry.items)
+            if entry.items is not None
+            else ""
+        )
         if entry.status == TRANSPILED:
             print("TRANSPILED  %s%s" % (entry.name, suffix))
         elif entry.status == LIB_BUILT:
-            print("LIB_BUILT   %s%s  (library crate: compiled, NOT run --"
-                  " no executable oracle)" % (entry.name, suffix))
+            print(
+                "LIB_BUILT   %s%s  (library crate: compiled, NOT run --"
+                " no executable oracle)" % (entry.name, suffix)
+            )
         elif entry.status == REJECTED:
-            print("REJECTED    %s  [%s]%s  %s"
-                  % (entry.name, entry.tag, suffix, entry.detail))
+            print(
+                "REJECTED    %s  [%s]%s  %s"
+                % (entry.name, entry.tag, suffix, entry.detail)
+            )
         else:
             mark = "known, quarantined" if entry.name in quarantined else "NEW"
             print("MISCOMPILE (%s): %s" % (mark, entry.name))
@@ -1303,26 +1431,39 @@ def main(argv):
         failures.append(
             "%d unquarantined MISCOMPILE(s): %s -- a transpiled program produced"
             " wrong behavior; this always fails, manifest or not."
-            % (len(new_miscompiles), ", ".join(e.name for e in new_miscompiles)))
+            % (len(new_miscompiles), ", ".join(e.name for e in new_miscompiles))
+        )
 
     if args.update:
         if args.manifest_format == "outcomes":
             write_outcome_manifest(args.manifest, results)
-            print("manifest updated: %s (%d project outcomes)"
-                  % (args.manifest, len(results)))
+            print(
+                "manifest updated: %s (%d project outcomes)"
+                % (args.manifest, len(results))
+            )
             for entry in sorted(results):
                 if entry.items is None:
-                    print("note: %s has no per-item score; its %s is left"
-                          " untouched" % (entry.name, ITEMS_MANIFEST_NAME))
+                    print(
+                        "note: %s has no per-item score; its %s is left"
+                        " untouched" % (entry.name, ITEMS_MANIFEST_NAME)
+                    )
                     continue
                 path = items_manifest_path(args.corpus, entry.name)
                 write_items_manifest(path, entry.name, entry.items)
-                print("item ledger updated: %s (%d items, %s ported)"
-                      % (path, len(entry.items.report.get("items", [])),
-                         format_ported_fraction(entry.items)))
+                print(
+                    "item ledger updated: %s (%d items, %s ported)"
+                    % (
+                        path,
+                        len(entry.items.report.get("items", [])),
+                        format_ported_fraction(entry.items),
+                    )
+                )
         else:
             write_name_manifest(args.manifest, transpiled)
-            print("manifest updated: %s (%d transpiled)" % (args.manifest, len(transpiled)))
+            print(
+                "manifest updated: %s (%d transpiled)"
+                % (args.manifest, len(transpiled))
+            )
     elif args.manifest_format == "outcomes":
         ratchet_failures, notices = ratchet_outcomes(args.manifest, results)
         item_failures, item_notices = ratchet_items(args.corpus, results)
@@ -1340,38 +1481,53 @@ def main(argv):
         # indistinguishable from a rejection.
         lib_built = sorted(e.name for e in results if e.status == LIB_BUILT)
         if lib_built:
-            print("note: %d program(s) emitted a LIBRARY crate that compiles"
-                  " (no main, so no differential run; not recorded in this"
-                  " manifest format): %s" % (len(lib_built), ", ".join(lib_built)))
+            print(
+                "note: %d program(s) emitted a LIBRARY crate that compiles"
+                " (no main, so no differential run; not recorded in this"
+                " manifest format): %s" % (len(lib_built), ", ".join(lib_built))
+            )
         regressions = sorted(manifest - transpiled)
         improvements = sorted(transpiled - manifest)
         if regressions:
-            failures.append("%d regression(s) -- in manifest but no longer transpiling: %s"
-                            % (len(regressions), ", ".join(regressions)))
+            failures.append(
+                "%d regression(s) -- in manifest but no longer transpiling: %s"
+                % (len(regressions), ", ".join(regressions))
+            )
         if improvements:
-            failures.append("%d improvement(s) -- transpiling but not in manifest: %s."
-                            " Re-run with --update to ratchet forward."
-                            % (len(improvements), ", ".join(improvements)))
+            failures.append(
+                "%d improvement(s) -- transpiling but not in manifest: %s."
+                " Re-run with --update to ratchet forward."
+                % (len(improvements), ", ".join(improvements))
+            )
 
     # `transpiled` and `lib_built_count` are reported separately and never
     # summed: only the first has been differentially validated, and a single
     # combined "it worked" number would erase exactly the distinction FR-51
     # introduced the outcome to preserve.
     lib_built_count = sum(1 for e in results if e.status == LIB_BUILT)
-    print("\nsummary: total=%d transpiled=%d lib_built=%d rejected=%d"
-          " miscompiled=%d (quarantined=%d)"
-          % (len(results), len(transpiled), lib_built_count, len(rejected),
-             len(miscompiles), len(miscompiles) - len(new_miscompiles)))
+    print(
+        "\nsummary: total=%d transpiled=%d lib_built=%d rejected=%d"
+        " miscompiled=%d (quarantined=%d)"
+        % (
+            len(results),
+            len(transpiled),
+            lib_built_count,
+            len(rejected),
+            len(miscompiles),
+            len(miscompiles) - len(new_miscompiles),
+        )
+    )
 
     scored = [e for e in results if e.items is not None]
     if scored:
         corpus_ported = sum(ported_fraction(e.items)[0] for e in scored)
         corpus_items = sum(ported_fraction(e.items)[1] for e in scored)
         permille = (1000 * corpus_ported // corpus_items) if corpus_items else 0
-        print("per-item (FR-44): %d/%d item(s) ported across %d scored"
-              " project(s) (%d.%d%%)"
-              % (corpus_ported, corpus_items, len(scored), permille // 10,
-                 permille % 10))
+        print(
+            "per-item (FR-44): %d/%d item(s) ported across %d scored"
+            " project(s) (%d.%d%%)"
+            % (corpus_ported, corpus_items, len(scored), permille // 10, permille % 10)
+        )
 
     if failures:
         for failure in failures:

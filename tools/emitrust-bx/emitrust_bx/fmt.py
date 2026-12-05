@@ -47,10 +47,18 @@ C_CONV_FOR = {"i32": "d", "i64": "lld", "u32": "u", "u64": "llu", "usize": "zu"}
 
 # conv letter + length modifier -> required Kernel argument type
 C_ARG_TYPE = {
-    ("d", ""): K.I32, ("i", ""): K.I32,
-    ("d", "l"): K.I64, ("i", "l"): K.I64, ("d", "ll"): K.I64, ("i", "ll"): K.I64,
-    ("u", ""): K.U32, ("u", "l"): K.USIZE, ("u", "ll"): K.U64, ("u", "z"): K.USIZE,
-    ("f", ""): K.F64, ("f", "l"): K.F64,
+    ("d", ""): K.I32,
+    ("i", ""): K.I32,
+    ("d", "l"): K.I64,
+    ("i", "l"): K.I64,
+    ("d", "ll"): K.I64,
+    ("i", "ll"): K.I64,
+    ("u", ""): K.U32,
+    ("u", "l"): K.USIZE,
+    ("u", "ll"): K.U64,
+    ("u", "z"): K.USIZE,
+    ("f", ""): K.F64,
+    ("f", "l"): K.F64,
     ("c", ""): K.I32,
     ("s", ""): K.STR,
 }
@@ -60,17 +68,17 @@ BX_HELPERS = {
         "    pub fn fmt_f(x: f64, prec: usize) -> String {\n"
         "        if x.is_nan() {\n"
         "            if x.is_sign_negative() {\n"
-        "                return String::from(\"-nan\");\n"
+        '                return String::from("-nan");\n'
         "            }\n"
-        "            return String::from(\"nan\");\n"
+        '            return String::from("nan");\n'
         "        }\n"
-        "        format!(\"{:.*}\", prec, x)\n"
+        '        format!("{:.*}", prec, x)\n'
         "    }\n"
     ),
     "chr": (
         "    pub fn chr(x: i32) -> char {\n"
         "        let b: u8 = x as u8;\n"
-        "        assert!(b < 128, \"bx::chr: printf %c of a non-ASCII byte is outside the subset\");\n"
+        '        assert!(b < 128, "bx::chr: printf %c of a non-ASCII byte is outside the subset");\n'
         "        b as char\n"
         "    }\n"
     ),
@@ -80,7 +88,7 @@ BX_HELPERS = {
     "push_byte": (
         "    pub fn push_byte(s: &mut String, c: i8) {\n"
         "        let b: u8 = c as u8;\n"
-        "        assert!(b < 128, \"bx::push_byte: a byte >= 0x80 would break the String ASCII invariant\");\n"
+        '        assert!(b < 128, "bx::push_byte: a byte >= 0x80 would break the String ASCII invariant");\n'
         "        s.push(b as char);\n"
         "    }\n"
     ),
@@ -90,14 +98,14 @@ BX_HELPERS = {
     # and the subset's tests keep away from it.
     "substr": (
         "    pub fn substr(s: &str, pos: usize, n: usize) -> String {\n"
-        "        assert!(pos <= s.len(), \"bx::substr: position past the end (std::out_of_range in C++)\");\n"
+        '        assert!(pos <= s.len(), "bx::substr: position past the end (std::out_of_range in C++)");\n'
         "        let end: usize = pos + std::cmp::min(n, s.len() - pos);\n"
         "        String::from(&s[pos..end])\n"
         "    }\n"
     ),
     "substr_from": (
         "    pub fn substr_from(s: &str, pos: usize) -> String {\n"
-        "        assert!(pos <= s.len(), \"bx::substr_from: position past the end (std::out_of_range in C++)\");\n"
+        '        assert!(pos <= s.len(), "bx::substr_from: position past the end (std::out_of_range in C++)");\n'
         "        String::from(&s[pos..])\n"
         "    }\n"
     ),
@@ -286,7 +294,17 @@ BX_HELPERS = {
         "    }\n"
     ),
 }
-BX_ORDER = ("fmt_f", "chr", "push_byte", "substr", "substr_from", "count", "count_if", "transform", "sort_by_less")
+BX_ORDER = (
+    "fmt_f",
+    "chr",
+    "push_byte",
+    "substr",
+    "substr_from",
+    "count",
+    "count_if",
+    "transform",
+    "sort_by_less",
+)
 
 
 def bx_module(used):
@@ -298,6 +316,7 @@ def bx_module(used):
 
 
 # ---------------------------------------------------------------- C side
+
 
 class FormatError(Exception):
     pass
@@ -388,7 +407,12 @@ def c_spec_text(sg, argty):
         return "%c"
     if sg.kind == "f":
         return "%f" if sg.prec == 6 else "%%.%df" % sg.prec
-    return "%" + sg.flag + ("" if sg.width is None else str(sg.width)) + C_CONV_FOR[argty.name]
+    return (
+        "%"
+        + sg.flag
+        + ("" if sg.width is None else str(sg.width))
+        + C_CONV_FOR[argty.name]
+    )
 
 
 def c_escape(text, fmt):
@@ -438,8 +462,19 @@ def c_unescape_literal(spelling):
                 continue
             i += 1
             e = s[i]
-            simple = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'",
-                      "?": "?", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
+            simple = {
+                "n": "\n",
+                "t": "\t",
+                "r": "\r",
+                "\\": "\\",
+                '"': '"',
+                "'": "'",
+                "?": "?",
+                "a": "\a",
+                "b": "\b",
+                "f": "\f",
+                "v": "\v",
+            }
             if e in simple:
                 out.append(simple[e])
                 i += 1
@@ -453,7 +488,7 @@ def c_unescape_literal(spelling):
                 j = i + 1
                 while j < n and s[j] in "0123456789abcdefABCDEF":
                     j += 1
-                out.append(chr(int(s[i + 1:j], 16)))
+                out.append(chr(int(s[i + 1 : j], 16)))
                 i = j
             else:
                 raise FormatError("string escape '\\%s'" % e)
@@ -462,6 +497,7 @@ def c_unescape_literal(spelling):
 
 
 # ---------------------------------------------------------------- Rust side
+
 
 def rust_placeholder(sg):
     if sg.kind != "d" or sg.width is None:
@@ -510,7 +546,7 @@ def parse_rust_format(text):
             j = text.find("}", i)
             if j < 0:
                 raise FormatError("unterminated `{` in print! format")
-            inner = text[i + 1:j]
+            inner = text[i + 1 : j]
             i = j + 1
             flag, width = "", None
             if inner == "":

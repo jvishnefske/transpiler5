@@ -157,22 +157,58 @@ EMIT_FAIL = "EMIT_FAIL"
 EMIT_TIMEOUT = "EMIT_TIMEOUT"
 
 #: Worst-first, for the outcome table. BUILT is the only success.
-OUTCOME_ORDER = [BUILD_FAIL, EMIT_EMPTY, BUILD_TIMED_OUT, EMIT_TIMEOUT,
-                 EMIT_FAIL, BUILD_SKIPPED, BUILT]
+OUTCOME_ORDER = [
+    BUILD_FAIL,
+    EMIT_EMPTY,
+    BUILD_TIMED_OUT,
+    EMIT_TIMEOUT,
+    EMIT_FAIL,
+    BUILD_SKIPPED,
+    BUILT,
+]
 
 #: Directory names pruned from unit enumeration. These hold a repo's own
 #: tests, examples, fuzz drivers, build outputs and vendored dependencies --
 #: not the library under study. Pruning is part of the denominator and is
 #: printed with it.
-SKIP_DIRS = frozenset({
-    ".git", ".github", "build", "builds", "cmake-build-debug", "out",
-    "target", "test", "tests", "testing", "unittest", "unittests",
-    "example", "examples", "demo", "demos", "sample", "samples",
-    "bench", "benchmark", "benchmarks", "fuzz", "fuzzing", "fuzzer",
-    "ossfuzz", "oss-fuzz",
-    "doc", "docs", "third_party", "3rdparty", "vendor", "deps",
-    "node_modules", "contrib",
-})
+SKIP_DIRS = frozenset(
+    {
+        ".git",
+        ".github",
+        "build",
+        "builds",
+        "cmake-build-debug",
+        "out",
+        "target",
+        "test",
+        "tests",
+        "testing",
+        "unittest",
+        "unittests",
+        "example",
+        "examples",
+        "demo",
+        "demos",
+        "sample",
+        "samples",
+        "bench",
+        "benchmark",
+        "benchmarks",
+        "fuzz",
+        "fuzzing",
+        "fuzzer",
+        "ossfuzz",
+        "oss-fuzz",
+        "doc",
+        "docs",
+        "third_party",
+        "3rdparty",
+        "vendor",
+        "deps",
+        "node_modules",
+        "contrib",
+    }
+)
 
 #: ClangTool prints one of these per input before any diagnostic reaches
 #: stderr, so a naive "first line" of a multi-input run is progress chatter.
@@ -190,7 +226,7 @@ class Unit:
     """One solo translation unit to measure."""
 
     repo: str
-    rel: str            # path relative to the corpus root
+    rel: str  # path relative to the corpus root
     path: Path
     include_dirs: list
     #: Filesystem-safe name of this unit's crate directory. Assigned by
@@ -213,7 +249,7 @@ class Result:
     emit_diagnostics: str = ""
     crate_dir: str = ""
     build_rc: Optional[int] = None
-    rustc_errors: dict = field(default_factory=dict)   # code/lint -> count
+    rustc_errors: dict = field(default_factory=dict)  # code/lint -> count
     build_error_lines: list = field(default_factory=list)
     # emitrust-progress.json, when one was written and parsed.
     progress: Optional[dict] = None
@@ -244,7 +280,9 @@ class Result:
                 "all_kinds_items": totals.get("graph_items", 0),
                 "function_ported": self.function_ported,
                 "function_items": self.function_items,
-            } if self.progress else None,
+            }
+            if self.progress
+            else None,
         }
 
     # -- FR-44 per-item scoring, function-filtered (see module docstring) --
@@ -256,15 +294,19 @@ class Result:
     @property
     def function_items(self) -> int:
         """Function items with something to port (``declared`` has nothing)."""
-        return sum(1 for i in self.progress_items
-                   if i.get("kind") == "function"
-                   and i.get("status") != "declared")
+        return sum(
+            1
+            for i in self.progress_items
+            if i.get("kind") == "function" and i.get("status") != "declared"
+        )
 
     @property
     def function_ported(self) -> int:
-        return sum(1 for i in self.progress_items
-                   if i.get("kind") == "function"
-                   and i.get("status") == "ported")
+        return sum(
+            1
+            for i in self.progress_items
+            if i.get("kind") == "function" and i.get("status") == "ported"
+        )
 
 
 def normalize_diagnostic(text: str) -> str:
@@ -279,9 +321,12 @@ def emit_diagnostics(stderr: str, limit: int = 12) -> str:
     the failure; a trailing "failed to parse one or more C inputs" is only its
     summary.
     """
-    lines = [l.strip() for l in (stderr or "").splitlines()
-             if l.strip() and not _TOOL_PROGRESS_RX.match(l.strip())]
-    errors = [l for l in lines if re.search(r"\b(error|fatal error):", l)]
+    lines = [
+        line.strip()
+        for line in (stderr or "").splitlines()
+        if line.strip() and not _TOOL_PROGRESS_RX.match(line.strip())
+    ]
+    errors = [line for line in lines if re.search(r"\b(error|fatal error):", line)]
     if errors:
         return "\n".join(errors[:limit])
     return "\n".join(lines[-limit:])
@@ -301,9 +346,17 @@ def include_dirs_for(repo_root: Path, unit: Path) -> list:
     """
     repo_root = repo_root.resolve()
     d = unit.parent
-    candidates = [d, d / "include", d.parent, d.parent / "include",
-                  repo_root, repo_root / "include", repo_root / "src",
-                  repo_root / "inc", repo_root / "lib"]
+    candidates = [
+        d,
+        d / "include",
+        d.parent,
+        d.parent / "include",
+        repo_root,
+        repo_root / "include",
+        repo_root / "src",
+        repo_root / "inc",
+        repo_root / "lib",
+    ]
     out, seen = [], set()
     for c in candidates:
         try:
@@ -327,8 +380,12 @@ def git_head(repo_root: Path) -> str:
     than to "whatever was on disk that day" (the FR-144 epoch lesson).
     """
     try:
-        proc = subprocess.run(["git", "-C", str(repo_root), "rev-parse", "HEAD"],
-                              capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return proc.stdout.strip() if proc.returncode == 0 else ""
@@ -346,8 +403,7 @@ def discover(corpus: Path) -> tuple:
         sys.exit(f"error: {corpus} is not a directory")
     for repo_root in sorted(p for p in corpus.iterdir() if p.is_dir()):
         if repo_root.name in SKIP_DIRS:
-            excluded.append((repo_root.name,
-                             "directory name is in the prune list"))
+            excluded.append((repo_root.name, "directory name is in the prune list"))
             continue
         found = []
         for dirpath, dirnames, filenames in os.walk(repo_root):
@@ -356,15 +412,23 @@ def discover(corpus: Path) -> tuple:
                 if name.endswith(".c"):
                     found.append(Path(dirpath) / name)
         if not found:
-            excluded.append((repo_root.name,
-                             "no .c file outside the pruned directories "
-                             "(header-only, or C++/other language)"))
+            excluded.append(
+                (
+                    repo_root.name,
+                    "no .c file outside the pruned directories "
+                    "(header-only, or C++/other language)",
+                )
+            )
             continue
         for path in sorted(found):
-            units.append(Unit(repo=repo_root.name,
-                              rel=str(path.relative_to(corpus)),
-                              path=path,
-                              include_dirs=include_dirs_for(repo_root, path)))
+            units.append(
+                Unit(
+                    repo=repo_root.name,
+                    rel=str(path.relative_to(corpus)),
+                    path=path,
+                    include_dirs=include_dirs_for(repo_root, path),
+                )
+            )
     # Crate-directory names, made unique. The mangling below is not injective,
     # so a collision is disambiguated by position in the (already sorted) unit
     # list -- deterministic, and it never silently merges two units.
@@ -380,8 +444,13 @@ def discover(corpus: Path) -> tuple:
 # ------------------------------------------------------------- measurement
 
 
-def measure(unit: Unit, cc: Path, crates_root: Path, cargo: Optional[str],
-            skip_reason: Optional[str]) -> Result:
+def measure(
+    unit: Unit,
+    cc: Path,
+    crates_root: Path,
+    cargo: Optional[str],
+    skip_reason: Optional[str],
+) -> Result:
     """Emit one crate, then build it. The two verdicts stay separate.
 
     ``skip_reason`` is None when the build oracle runs; otherwise it is the
@@ -391,13 +460,21 @@ def measure(unit: Unit, cc: Path, crates_root: Path, cargo: Optional[str],
     res = Result(unit=unit)
     crate = crates_root / unit.ident
     shutil.rmtree(crate, ignore_errors=True)
-    cmd = [str(cc), "--emit=crate", "--crate-type=lib", "--incremental",
-           str(unit.path), "-o", str(crate)]
+    cmd = [
+        str(cc),
+        "--emit=crate",
+        "--crate-type=lib",
+        "--incremental",
+        str(unit.path),
+        "-o",
+        str(crate),
+    ]
     cmd += ["-I" + d for d in unit.include_dirs]
     res.emit_cmd = cmd
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=EMIT_TIME_LIMIT)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=EMIT_TIME_LIMIT
+        )
     except subprocess.TimeoutExpired:
         res.outcome = EMIT_TIMEOUT
         res.detail = f"emit exceeded {EMIT_TIME_LIMIT}s"
@@ -442,10 +519,12 @@ def measure(unit: Unit, cc: Path, crates_root: Path, cargo: Optional[str],
     assert cargo_exe is not None, "skip_reason must cover every None-cargo path"
     try:
         proc = subprocess.run(
-            [cargo_exe, "build", "--release", "--offline",
-             "--message-format=json"],
-            cwd=str(crate), capture_output=True, text=True,
-            timeout=BUILD_TIME_LIMIT)
+            [cargo_exe, "build", "--release", "--offline", "--message-format=json"],
+            cwd=str(crate),
+            capture_output=True,
+            text=True,
+            timeout=BUILD_TIME_LIMIT,
+        )
     except subprocess.TimeoutExpired:
         res.outcome = BUILD_TIMED_OUT
         res.detail = f"cargo exceeded {BUILD_TIME_LIMIT}s and reached no verdict"
@@ -462,14 +541,19 @@ def measure(unit: Unit, cc: Path, crates_root: Path, cargo: Optional[str],
     res.outcome = BUILD_FAIL
     if res.rustc_errors:
         res.detail = ", ".join(
-            f"{code} x{n}" for code, n in
-            sorted(res.rustc_errors.items(), key=lambda kv: (-kv[1], kv[0])))
+            f"{code} x{n}"
+            for code, n in sorted(
+                res.rustc_errors.items(), key=lambda kv: (-kv[1], kv[0])
+            )
+        )
     else:
         # cargo failed with no compiler-message: a manifest error, a missing
         # dependency under --offline, a toolchain problem. Not the same fact
         # as "rustc rejected the emitted Rust", so say what happened.
-        res.detail = "cargo failed with no rustc diagnostic: " + \
-            "; ".join((proc.stderr or "").split("\n")[:3])[:300]
+        res.detail = (
+            "cargo failed with no rustc diagnostic: "
+            + "; ".join((proc.stderr or "").split("\n")[:3])[:300]
+        )
     return res
 
 
@@ -493,8 +577,9 @@ def parse_cargo_json(stdout: str) -> tuple:
         message = msg.get("message") or {}
         if message.get("level") != "error":
             continue
-        code = ((message.get("code") or {}).get("code")
-                or "uncoded: " + (message.get("message") or "")[:60])
+        code = (message.get("code") or {}).get("code") or "uncoded: " + (
+            message.get("message") or ""
+        )[:60]
         counts[code] = counts.get(code, 0) + 1
         if len(lines) < 20:
             lines.append(f"{code}: {(message.get('message') or '').strip()}")
@@ -532,15 +617,16 @@ def rank_diagnostics(results: list, functions_only: bool, dedupe: bool) -> list:
                 seen.add(dkey)
             counts[key] = counts.get(key, 0) + 1
             examples.setdefault(key, diagnostic)
-    return [(n, key, examples[key])
-            for key, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return [
+        (n, key, examples[key])
+        for key, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
 
 
 # ---------------------------------------------------------------- reporting
 
 
-def write_reports(out_dir: Path, results: list, excluded: list,
-                  meta: dict) -> None:
+def write_reports(out_dir: Path, results: list, excluded: list, meta: dict) -> None:
     payload = {
         "corpus_root": meta["corpus"],
         "emitrust_cc": meta["cc"],
@@ -554,44 +640,59 @@ def write_reports(out_dir: Path, results: list, excluded: list,
         ),
         "repos": meta["repos"],
         "excluded_repos": [{"repo": r, "reason": why} for r, why in excluded],
-        "outcome_counts": {o: sum(1 for r in results if r.outcome == o)
-                           for o in OUTCOME_ORDER},
-        "build_failure_count": sum(1 for r in results
-                                   if r.outcome == BUILD_FAIL),
-        "emit_failure_count": sum(1 for r in results
-                                  if r.outcome in (EMIT_FAIL, EMIT_TIMEOUT,
-                                                   EMIT_EMPTY)),
+        "outcome_counts": {
+            o: sum(1 for r in results if r.outcome == o) for o in OUTCOME_ORDER
+        },
+        "build_failure_count": sum(1 for r in results if r.outcome == BUILD_FAIL),
+        "emit_failure_count": sum(
+            1 for r in results if r.outcome in (EMIT_FAIL, EMIT_TIMEOUT, EMIT_EMPTY)
+        ),
         "ranked_function_diagnostics": [
             {"count": n, "diagnostic": key, "example": ex}
-            for n, key, ex in rank_diagnostics(results, True, True)],
+            for n, key, ex in rank_diagnostics(results, True, True)
+        ],
         "ranked_all_kind_diagnostics": [
             {"count": n, "diagnostic": key, "example": ex}
-            for n, key, ex in rank_diagnostics(results, False, False)],
+            for n, key, ex in rank_diagnostics(results, False, False)
+        ],
         "units": [r.as_dict() for r in results],
     }
-    (out_dir / "results.json").write_text(json.dumps(payload, indent=2) + "\n",
-                                          encoding="utf-8")
+    (out_dir / "results.json").write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
     with (out_dir / "results.tsv").open("w", encoding="utf-8") as fh:
-        fh.write("repo\tunit\toutcome\tfn_ported\tfn_items\tall_ported"
-                 "\tall_items\tdetail\n")
+        fh.write(
+            "repo\tunit\toutcome\tfn_ported\tfn_items\tall_ported\tall_items\tdetail\n"
+        )
         for r in results:
             totals = (r.progress or {}).get("totals", {})
-            fh.write("\t".join([
-                r.unit.repo, r.unit.rel, r.outcome,
-                str(r.function_ported), str(r.function_items),
-                str(totals.get("ported", 0)), str(totals.get("graph_items", 0)),
-                r.detail.replace("\t", " ").replace("\n", " ")[:300],
-            ]) + "\n")
+            fh.write(
+                "\t".join(
+                    [
+                        r.unit.repo,
+                        r.unit.rel,
+                        r.outcome,
+                        str(r.function_ported),
+                        str(r.function_items),
+                        str(totals.get("ported", 0)),
+                        str(totals.get("graph_items", 0)),
+                        r.detail.replace("\t", " ").replace("\n", " ")[:300],
+                    ]
+                )
+                + "\n"
+            )
 
 
-def summarize(results: list, excluded: list, meta: dict, out_dir: Path,
-              elapsed: float) -> None:
+def summarize(
+    results: list, excluded: list, meta: dict, out_dir: Path, elapsed: float
+) -> None:
     n = len(results)
     emitted = [r for r in results if r.emitted]
     built = [r for r in results if r.outcome == BUILT]
     build_failed = [r for r in results if r.outcome == BUILD_FAIL]
-    emit_failed = [r for r in results
-                   if r.outcome in (EMIT_FAIL, EMIT_TIMEOUT, EMIT_EMPTY)]
+    emit_failed = [
+        r for r in results if r.outcome in (EMIT_FAIL, EMIT_TIMEOUT, EMIT_EMPTY)
+    ]
 
     print()
     print("=" * 72)
@@ -603,14 +704,14 @@ def summarize(results: list, excluded: list, meta: dict, out_dir: Path,
     print(f"wall time:   {elapsed:.1f}s")
     print()
     print(f"DENOMINATOR: {n} units over {len(meta['repos'])} repos")
-    print("  a unit is one .c file under an immediate subdirectory of the "
-          "corpus root,")
-    print("  excluding test/example/fuzz/build/vendor directories "
-          "(SKIP_DIRS).")
+    print("  a unit is one .c file under an immediate subdirectory of the corpus root,")
+    print("  excluding test/example/fuzz/build/vendor directories (SKIP_DIRS).")
     for repo in meta["repos"]:
         mine = [r for r in results if r.unit.repo == repo["repo"]]
-        print(f"    {repo['repo']:<16} {len(mine):>4} units   "
-              f"{repo['head'][:12] or '(not a git checkout)'}")
+        print(
+            f"    {repo['repo']:<16} {len(mine):>4} units   "
+            f"{repo['head'][:12] or '(not a git checkout)'}"
+        )
     if excluded:
         print(f"  EXCLUDED, with reason ({len(excluded)}):")
         for name, why in excluded:
@@ -622,16 +723,24 @@ def summarize(results: list, excluded: list, meta: dict, out_dir: Path,
         if k:
             print(f"  {outcome:<16} {k:>4}")
     print()
-    print(f"EMITTED A CRATE:   {len(emitted)}/{n}   "
-          f"(emit failures: {len(emit_failed)})")
+    print(
+        f"EMITTED A CRATE:   {len(emitted)}/{n}   (emit failures: {len(emit_failed)})"
+    )
     if emitted:
-        print(f"CRATE COMPILES:    {len(built)}/{len(emitted)} of the crates "
-              f"that were emitted  ({len(built)}/{n} of all units)")
+        print(
+            f"CRATE COMPILES:    {len(built)}/{len(emitted)} of the crates "
+            f"that were emitted  ({len(built)}/{n} of all units)"
+        )
     print()
     print("!" * 72)
-    print(f"!! BUILD FAILURES: {len(build_failed)}"
-          + ("  -- the emitted Rust was rejected by rustc"
-             if build_failed else "  (every emitted crate compiled)"))
+    print(
+        f"!! BUILD FAILURES: {len(build_failed)}"
+        + (
+            "  -- the emitted Rust was rejected by rustc"
+            if build_failed
+            else "  (every emitted crate compiled)"
+        )
+    )
     print("!" * 72)
     if build_failed:
         tally = {}
@@ -654,38 +763,56 @@ def summarize(results: list, excluded: list, meta: dict, out_dir: Path,
 
     fn_ported = sum(r.function_ported for r in results)
     fn_items = sum(r.function_items for r in results)
-    all_ported = sum((r.progress or {}).get("totals", {}).get("ported", 0)
-                     for r in results)
-    all_items = sum((r.progress or {}).get("totals", {}).get("graph_items", 0)
-                    for r in results)
-    ledger_only = [r for r in results
-                   if (r.progress or {}).get("denominator_source") == "ledger-only"]
-    print("IMPORT SCORE over the crates that emitted "
-          f"({len([r for r in results if r.progress])} progress reports)")
-    print(f"  FUNCTION items: {fn_ported}/{fn_items}"
-          + (f" ({100.0 * fn_ported / fn_items:.1f}%)" if fn_items else ""))
-    print(f"  all kinds:      {all_ported}/{all_items}"
-          + (f" ({100.0 * all_ported / all_items:.1f}%)" if all_items else "")
-          + "   <- inflated by type items replicated per TU; kept for "
-            "comparability only")
+    all_ported = sum(
+        (r.progress or {}).get("totals", {}).get("ported", 0) for r in results
+    )
+    all_items = sum(
+        (r.progress or {}).get("totals", {}).get("graph_items", 0) for r in results
+    )
+    ledger_only = [
+        r
+        for r in results
+        if (r.progress or {}).get("denominator_source") == "ledger-only"
+    ]
+    print(
+        "IMPORT SCORE over the crates that emitted "
+        f"({len([r for r in results if r.progress])} progress reports)"
+    )
+    print(
+        f"  FUNCTION items: {fn_ported}/{fn_items}"
+        + (f" ({100.0 * fn_ported / fn_items:.1f}%)" if fn_items else "")
+    )
+    print(
+        f"  all kinds:      {all_ported}/{all_items}"
+        + (f" ({100.0 * all_ported / all_items:.1f}%)" if all_items else "")
+        + "   <- inflated by type items replicated per TU; kept for "
+        "comparability only"
+    )
     if ledger_only:
-        print(f"  NOTE {len(ledger_only)} report(s) are 'ledger-only' (no item "
-              f"graph): they contribute 0/0, NOT 0%.")
-    off_graph = sum((r.progress or {}).get("totals", {}).get(
-        "off_graph_rejected", 0) for r in results)
+        print(
+            f"  NOTE {len(ledger_only)} report(s) are 'ledger-only' (no item "
+            f"graph): they contribute 0/0, NOT 0%."
+        )
+    off_graph = sum(
+        (r.progress or {}).get("totals", {}).get("off_graph_rejected", 0)
+        for r in results
+    )
     if off_graph:
-        print(f"  NOTE {off_graph} rejected item(s) are OFF-GRAPH (the FR-40 "
-              f"graph does not model them, so they carry no 'kind'). They are "
-              f"in neither figure above nor in the ranking below; stated, not "
-              f"folded in.")
+        print(
+            f"  NOTE {off_graph} rejected item(s) are OFF-GRAPH (the FR-40 "
+            f"graph does not model them, so they carry no 'kind'). They are "
+            f"in neither figure above nor in the ranking below; stated, not "
+            f"folded in."
+        )
     print()
-    print("TOP BLOCKING DIAGNOSTICS -- FUNCTION items only, deduped by "
-          "(repo, symbol, diagnostic):")
+    print(
+        "TOP BLOCKING DIAGNOSTICS -- FUNCTION items only, deduped by "
+        "(repo, symbol, diagnostic):"
+    )
     for i, (k, key, ex) in enumerate(rank_diagnostics(results, True, True)[:20], 1):
         print(f"  {i:>2}. {k:>5}  {key[:110]}")
     print()
-    print("  the same ranking over ALL KINDS, undeduped (the older, inflated "
-          "figure):")
+    print("  the same ranking over ALL KINDS, undeduped (the older, inflated figure):")
     for i, (k, key, _) in enumerate(rank_diagnostics(results, False, False)[:10], 1):
         print(f"  {i:>2}. {k:>5}  {key[:110]}")
 
@@ -701,7 +828,8 @@ def summarize(results: list, excluded: list, meta: dict, out_dir: Path,
             # by how long its path happened to be.
             first = (r.emit_diagnostics.splitlines() or [r.detail])[0]
             key = normalize_diagnostic(
-                re.sub(r"^.*?\b(error|fatal error): ", "", first))[:110]
+                re.sub(r"^.*?\b(error|fatal error): ", "", first)
+            )[:110]
             tally[key] = tally.get(key, 0) + 1
         for key, k in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))[:15]:
             print(f"  {k:>4}  {key}")
@@ -716,37 +844,63 @@ def summarize(results: list, excluded: list, meta: dict, out_dir: Path,
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=(__doc__ or "external probe sweep").splitlines()[0],
-        formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("corpus", type=Path,
-                    help="root of a directory of SEPARATELY CLONED C repos; "
-                         "nothing is cloned or modified here")
-    ap.add_argument("--emitrust-cc", type=Path,
-                    default=Path("build/tools/emitrust-cc"),
-                    help="path to the emitrust-cc driver")
-    ap.add_argument("--out", type=Path, default=None,
-                    help="report directory (default <corpus>/../external-probe-out); "
-                         "the ONLY thing this script writes to")
-    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count(),
-                    help="parallel emit+build jobs")
-    ap.add_argument("-m", "--match", default=None,
-                    help="only measure units whose corpus-relative path "
-                         "matches this regex")
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument(
+        "corpus",
+        type=Path,
+        help="root of a directory of SEPARATELY CLONED C repos; "
+        "nothing is cloned or modified here",
+    )
+    ap.add_argument(
+        "--emitrust-cc",
+        type=Path,
+        default=Path("build/tools/emitrust-cc"),
+        help="path to the emitrust-cc driver",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="report directory (default <corpus>/../external-probe-out); "
+        "the ONLY thing this script writes to",
+    )
+    ap.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=os.cpu_count(),
+        help="parallel emit+build jobs",
+    )
+    ap.add_argument(
+        "-m",
+        "--match",
+        default=None,
+        help="only measure units whose corpus-relative path matches this regex",
+    )
     ap.add_argument("--cargo", default="cargo", help="path to cargo")
-    ap.add_argument("--no-build", action="store_true",
-                    help="emit only, skipping the build oracle; every emitted "
-                         "crate is then BUILD_SKIPPED, never a success")
+    ap.add_argument(
+        "--no-build",
+        action="store_true",
+        help="emit only, skipping the build oracle; every emitted "
+        "crate is then BUILD_SKIPPED, never a success",
+    )
     args = ap.parse_args()
 
     corpus = args.corpus.resolve()
     cc = args.emitrust_cc.resolve()
     if not cc.is_file() or not os.access(cc, os.X_OK):
-        print(f"error: emitrust-cc not found or not executable at {cc}",
-              file=sys.stderr)
+        print(
+            f"error: emitrust-cc not found or not executable at {cc}", file=sys.stderr
+        )
         return 2
     out_dir = (args.out or (corpus.parent / "external-probe-out")).resolve()
     if corpus == out_dir or corpus in out_dir.parents:
-        print(f"error: --out {out_dir} is inside the corpus root; this script "
-              f"must not write into the corpus", file=sys.stderr)
+        print(
+            f"error: --out {out_dir} is inside the corpus root; this script "
+            f"must not write into the corpus",
+            file=sys.stderr,
+        )
         return 2
     out_dir.mkdir(parents=True, exist_ok=True)
     crates_root = out_dir / "crates"
@@ -761,10 +915,13 @@ def main() -> int:
         skip_reason = "--no-build was given; no build was attempted"
     elif cargo is None:
         skip_reason = f"cargo ({args.cargo!r}) is not on PATH"
-        print(f"warning: cargo ({args.cargo!r}) is not on PATH -- NO CRATE "
-              f"WILL BE BUILT and the build oracle, which is the point of "
-              f"this sweep, is not exercised. Every emitted crate is reported "
-              f"BUILD_SKIPPED, never as a success.", file=sys.stderr)
+        print(
+            f"warning: cargo ({args.cargo!r}) is not on PATH -- NO CRATE "
+            f"WILL BE BUILT and the build oracle, which is the point of "
+            f"this sweep, is not exercised. Every emitted crate is reported "
+            f"BUILD_SKIPPED, never as a success.",
+            file=sys.stderr,
+        )
 
     units, excluded = discover(corpus)
     if args.match:
@@ -775,34 +932,40 @@ def main() -> int:
         return 2
 
     repo_names = sorted({u.repo for u in units})
-    repos = [{"repo": name,
-              "head": git_head(corpus / name),
-              "units": sum(1 for u in units if u.repo == name)}
-             for name in repo_names]
+    repos = [
+        {
+            "repo": name,
+            "head": git_head(corpus / name),
+            "units": sum(1 for u in units if u.repo == name),
+        }
+        for name in repo_names
+    ]
     print(f"{len(units)} units over {len(repos)} repos from {corpus}")
     if excluded:
-        print(f"{len(excluded)} directory(ies) excluded with a reason "
-              f"(see the summary)")
+        print(
+            f"{len(excluded)} directory(ies) excluded with a reason (see the summary)"
+        )
 
     start = time.time()
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(
-            lambda u: measure(u, cc, crates_root, cargo, skip_reason), units))
+        results = list(
+            pool.map(lambda u: measure(u, cc, crates_root, cargo, skip_reason), units)
+        )
     elapsed = time.time() - start
 
     meta = {
         "corpus": str(corpus),
         "cc": str(cc),
-        "cc_mtime": time.strftime("%Y-%m-%dT%H:%M:%S",
-                                  time.localtime(cc.stat().st_mtime)),
+        "cc_mtime": time.strftime(
+            "%Y-%m-%dT%H:%M:%S", time.localtime(cc.stat().st_mtime)
+        ),
         "cargo": cargo,
         "repos": repos,
     }
     write_reports(out_dir, results, excluded, meta)
     summarize(results, excluded, meta, out_dir, elapsed)
 
-    bad = sum(1 for r in results
-              if r.outcome in (BUILD_FAIL, EMIT_EMPTY))
+    bad = sum(1 for r in results if r.outcome in (BUILD_FAIL, EMIT_EMPTY))
     return 1 if bad else 0
 
 

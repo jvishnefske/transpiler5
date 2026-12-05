@@ -70,9 +70,7 @@ class TrialStore:
 
     def _row(self, subject: str, email: str | None) -> sqlite3.Row:
         now = datetime.now(timezone.utc).isoformat()
-        cur = self._conn.execute(
-            "SELECT * FROM trial WHERE subject = ?", (subject,)
-        )
+        cur = self._conn.execute("SELECT * FROM trial WHERE subject = ?", (subject,))
         row = cur.fetchone()
         if row is None:
             self._conn.execute(

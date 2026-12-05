@@ -59,7 +59,9 @@ def parse_args(argv):
     parser.add_argument("--start", type=int, default=0, help="First seed (inclusive).")
     parser.add_argument("--count", type=int, default=100, help="Number of seeds.")
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--artifacts", default=None, help="Directory for MISCOMPILE artifacts.")
+    parser.add_argument(
+        "--artifacts", default=None, help="Directory for MISCOMPILE artifacts."
+    )
     parser.add_argument(
         "--fail-on-miscompile",
         action="store_true",
@@ -127,8 +129,16 @@ def probe_cargo_target_dir(emitrust_cc, workdir):
         )
     os.environ["CARGO_TARGET_DIR"] = shared
     rc, _stdout, _stderr, timed_out = run_command(
-        [emitrust_cc, "--emit=crate", source, "-o", os.path.join(probe_dir, "crate"),
-         "--crate-name", "probe_cargo", "--build"],
+        [
+            emitrust_cc,
+            "--emit=crate",
+            source,
+            "-o",
+            os.path.join(probe_dir, "crate"),
+            "--crate-name",
+            "probe_cargo",
+            "--build",
+        ],
         TRANSPILE_BUILD_TIMEOUT,
     )
     landed = os.path.isfile(os.path.join(shared, "release", "probe_cargo"))
@@ -138,8 +148,9 @@ def probe_cargo_target_dir(emitrust_cc, workdir):
     return True
 
 
-def run_seed(emitrust_cc, clang, seed, seeds_dir, cross_fraction, keep_work,
-             range_check=False):
+def run_seed(
+    emitrust_cc, clang, seed, seeds_dir, cross_fraction, keep_work, range_check=False
+):
     """Generate, differentially run, and classify one seed.
 
     Returns (seed, program, PairResult, source_path).  Work products of
@@ -153,11 +164,17 @@ def run_seed(emitrust_cc, clang, seed, seeds_dir, cross_fraction, keep_work,
     with open(source_path, "w", encoding="utf-8") as handle:
         handle.write(program.source)
     result = differ.run_pair(
-        emitrust_cc, clang, source_path, seed_dir,
+        emitrust_cc,
+        clang,
+        source_path,
+        seed_dir,
         expected=(program.expected_exit, program.expected_stdout),
         range_check=range_check,
     )
-    if result.status not in (differ.MISCOMPILE, differ.RANGE_VIOLATION) and not keep_work:
+    if (
+        result.status not in (differ.MISCOMPILE, differ.RANGE_VIOLATION)
+        and not keep_work
+    ):
         # Drop the bulky build products; keep the source for reference.
         for name in ("native", "crate"):
             path = os.path.join(seed_dir, name)
@@ -208,7 +225,11 @@ def main(argv):
     shared = probe_cargo_target_dir(emitrust_cc, workdir)
     print(
         "cargo target dir: %s"
-        % ("shared (%s)" % os.environ["CARGO_TARGET_DIR"] if shared else "per-crate fallback")
+        % (
+            "shared (%s)" % os.environ["CARGO_TARGET_DIR"]
+            if shared
+            else "per-crate fallback"
+        )
     )
 
     seeds = list(range(args.start, args.start + args.count))
@@ -216,8 +237,13 @@ def main(argv):
         results = list(
             pool.map(
                 lambda seed: run_seed(
-                    emitrust_cc, clang, seed, seeds_dir, args.cross_fraction,
-                    args.keep_work, args.range_check
+                    emitrust_cc,
+                    clang,
+                    seed,
+                    seeds_dir,
+                    args.cross_fraction,
+                    args.keep_work,
+                    args.range_check,
                 ),
                 seeds,
             )
@@ -231,7 +257,9 @@ def main(argv):
         differ.GENERATOR_ORACLE_BUG: 0,
         differ.HARNESS_BUG: 0,
     }
-    template_stats = {spec.name: {"seeds": 0, "exercised": 0} for spec in genprog.TEMPLATES}
+    template_stats = {
+        spec.name: {"seeds": 0, "exercised": 0} for spec in genprog.TEMPLATES
+    }
     miscompiles = []
     range_violations = []
     harness_bugs = []
@@ -260,7 +288,9 @@ def main(argv):
         )
         print("  " + result.detail.replace("\n", "\n  "))
     for seed, program, result, _source in miscompiles:
-        print("MISCOMPILE seed=%d templates=%s" % (seed, ",".join(program.template_names)))
+        print(
+            "MISCOMPILE seed=%d templates=%s" % (seed, ",".join(program.template_names))
+        )
         print("  " + result.detail.replace("\n", "\n  "))
         if args.artifacts:
             bundle = save_artifacts(args.artifacts, seed, program, result, _source)
@@ -296,9 +326,11 @@ def main(argv):
     # Oracle agreement: every seed whose native leg ran was checked against
     # the generator oracle; PASS and MISCOMPILE both mean the native leg
     # agreed with it.
-    oracle_checked = counts[differ.PASS] + counts[differ.MISCOMPILE] + counts[
-        differ.GENERATOR_ORACLE_BUG
-    ]
+    oracle_checked = (
+        counts[differ.PASS]
+        + counts[differ.MISCOMPILE]
+        + counts[differ.GENERATOR_ORACLE_BUG]
+    )
     oracle_agreed = counts[differ.PASS] + counts[differ.MISCOMPILE]
     if oracle_checked:
         print(

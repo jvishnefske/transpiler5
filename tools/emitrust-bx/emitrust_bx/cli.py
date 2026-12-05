@@ -39,7 +39,13 @@ from .cxx_import import ClangError, cxx_import
 
 def _key(item):
     loc = item[0]
-    return (loc is None, (loc.file or "") if loc else "", loc.line if loc else 0, loc.col if loc else 0, item[1])
+    return (
+        loc is None,
+        (loc.file or "") if loc else "",
+        loc.line if loc else 0,
+        loc.col if loc else 0,
+        item[1],
+    )
 
 
 def header_cascade(prog, spans, errs):
@@ -65,7 +71,11 @@ def header_cascade(prog, spans, errs):
                 bad.add(path)
     calls = []  # (callee, caller path if a header function else None, loc)
     for fn in prog.all_funcs():
-        caller = fn.path if (fn.loc is not None and fn.loc.file is not None and fn.path in spans) else None
+        caller = (
+            fn.path
+            if (fn.loc is not None and fn.loc.file is not None and fn.path in spans)
+            else None
+        )
         for n in K.walk(fn.body):
             if isinstance(n, K.Call) and n.name in spans:
                 calls.append((n.name, caller, n.loc))
@@ -76,8 +86,15 @@ def header_cascade(prog, spans, errs):
             if callee in bad and caller is not None and caller not in bad:
                 bad.add(caller)
                 changed = True
-    return [(loc, "unsupported: call of a rejected header function '%s'" % callee.rsplit("::", 1)[-1])
-            for callee, _, loc in calls if callee in bad]
+    return [
+        (
+            loc,
+            "unsupported: call of a rejected header function '%s'"
+            % callee.rsplit("::", 1)[-1],
+        )
+        for callee, _, loc in calls
+        if callee in bad
+    ]
 
 
 def load_cpp(path, clang, normalize=False, notes=None, project_root=None):
@@ -91,7 +108,9 @@ def load_cpp(path, clang, normalize=False, notes=None, project_root=None):
     for loc, msg in TC.check(prog):
         if msg.startswith("residual:"):
             continue
-        errs.append((loc, msg if msg.startswith("unsupported:") else "unsupported: " + msg))
+        errs.append(
+            (loc, msg if msg.startswith("unsupported:") else "unsupported: " + msg)
+        )
     if errs:
         errs += header_cascade(prog, spans, errs)
         return None, sorted(set(errs), key=_key)
@@ -106,15 +125,30 @@ def load_rust(path):
 
 
 def report_notes(path, notes):
-    for loc, msg in sorted(set(notes), key=lambda x: (x[0] is None, (x[0].file or "") if x[0] else "",
-                                                 x[0].line if x[0] else 0, x[0].col if x[0] else 0)):
-        where = "%s:%d:%d" % (loc.file or path, loc.line, loc.col) if loc else "%s:1:1" % path
+    for loc, msg in sorted(
+        set(notes),
+        key=lambda x: (
+            x[0] is None,
+            (x[0].file or "") if x[0] else "",
+            x[0].line if x[0] else 0,
+            x[0].col if x[0] else 0,
+        ),
+    ):
+        where = (
+            "%s:%d:%d" % (loc.file or path, loc.line, loc.col)
+            if loc
+            else "%s:1:1" % path
+        )
         sys.stderr.write("%s: note: %s\n" % (where, msg))
 
 
 def report(path, errs):
     for loc, msg in errs:
-        where = "%s:%d:%d" % (loc.file or path, loc.line, loc.col) if loc else "%s:1:1" % path
+        where = (
+            "%s:%d:%d" % (loc.file or path, loc.line, loc.col)
+            if loc
+            else "%s:1:1" % path
+        )
         sys.stderr.write("%s: error: %s\n" % (where, msg))
 
 
@@ -129,11 +163,18 @@ def check_roundtrip(prog, clang):
     try:
         back = RP.rs_parse(rs)
     except RP.ParseError as ex:
-        return ["rust: rs_parse(rs_print(k)) failed at %s: %s\n%s" % (ex.loc, ex.msg, rs)]
+        return [
+            "rust: rs_parse(rs_print(k)) failed at %s: %s\n%s" % (ex.loc, ex.msg, rs)
+        ]
     if back != prog:
-        fails.append("rust: rs_parse(rs_print(k)) != k\n" + _diff(K.dump(prog), K.dump(back), "k", "rs_parse(rs_print(k))"))
+        fails.append(
+            "rust: rs_parse(rs_print(k)) != k\n"
+            + _diff(K.dump(prog), K.dump(back), "k", "rs_parse(rs_print(k))")
+        )
     elif RSP.rs_print(back) != rs:
-        fails.append("rust: print not idempotent\n" + _diff(rs, RSP.rs_print(back), "1", "2"))
+        fails.append(
+            "rust: print not idempotent\n" + _diff(rs, RSP.rs_print(back), "1", "2")
+        )
     cxx = CP.cxx_print(prog)
     fd, tmp = tempfile.mkstemp(suffix=".cpp", prefix="bx-roundtrip-")
     try:
@@ -144,13 +185,21 @@ def check_roundtrip(prog, clang):
         except ClangError as ex:
             return fails + ["c++: clang rejected cxx_print(k):\n%s\n%s" % (ex, cxx)]
         if errs:
-            fails.append("c++: cxx_import(cxx_print(k)) has errors:\n" +
-                         "".join("  %s: %s\n" % (l, m) for l, m in errs) + cxx)
+            fails.append(
+                "c++: cxx_import(cxx_print(k)) has errors:\n"
+                + "".join("  %s: %s\n" % (ln, m) for ln, m in errs)
+                + cxx
+            )
         elif back2 != prog:
-            fails.append("c++: cxx_import(cxx_print(k)) != k\n" +
-                         _diff(K.dump(prog), K.dump(back2), "k", "cxx_import(cxx_print(k))"))
+            fails.append(
+                "c++: cxx_import(cxx_print(k)) != k\n"
+                + _diff(K.dump(prog), K.dump(back2), "k", "cxx_import(cxx_print(k))")
+            )
         elif CP.cxx_print(back2) != cxx:
-            fails.append("c++: print not idempotent\n" + _diff(cxx, CP.cxx_print(back2), "1", "2"))
+            fails.append(
+                "c++: print not idempotent\n"
+                + _diff(cxx, CP.cxx_print(back2), "1", "2")
+            )
     finally:
         os.unlink(tmp)
     return fails
@@ -220,7 +269,9 @@ def main(argv=None):
 
     if emit == "crate":
         if not any(f.path == "main" for f in prog.funcs()):
-            sys.stderr.write("%s:1:1: error: --emit=crate needs a `main` function\n" % a.src)
+            sys.stderr.write(
+                "%s:1:1: error: --emit=crate needs a `main` function\n" % a.src
+            )
             return 1
         crate.write_crate(a.out, a.src, out)
         if a.build:

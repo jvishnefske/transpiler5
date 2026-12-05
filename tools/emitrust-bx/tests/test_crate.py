@@ -15,15 +15,24 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "test", "harness"))
 
 def test_sanitize_matches_ledger_runner():
     import ledger_runner
+
     for stem in ["bx-scalars", "Foo.Bar", "9lives", "", "ünï", "a_b"]:
-        assert crate.sanitize_crate_binary_name(stem) == ledger_runner.sanitize_crate_binary_name(stem)
+        assert crate.sanitize_crate_binary_name(
+            stem
+        ) == ledger_runner.sanitize_crate_binary_name(stem)
 
 
 def test_write_crate_layout(tmp_path):
-    name = crate.write_crate(str(tmp_path / "out"), "/x/bx-demo.cpp", "fn main() {\n}\n")
+    name = crate.write_crate(
+        str(tmp_path / "out"), "/x/bx-demo.cpp", "fn main() {\n}\n"
+    )
     assert name == "bx_demo"
     toml = (tmp_path / "out" / "Cargo.toml").read_text()
-    assert 'name = "bx_demo"' in toml and "[workspace]" in toml and "[dependencies]\n\n" in toml
+    assert (
+        'name = "bx_demo"' in toml
+        and "[workspace]" in toml
+        and "[dependencies]\n\n" in toml
+    )
     assert (tmp_path / "out" / "src" / "main.rs").read_text() == "fn main() {\n}\n"
 
 

@@ -25,18 +25,32 @@ a plain `int main` running asserts.  For a project whose tests register
 through a table (systemd's TEST() macro writes into a linker section, so main
 is only a dispatcher), pass --entry-regex to name the bodies instead.
 """
-import argparse, json, os, re, sys, collections
+
+import argparse
+import json
+import os
+import re
+import sys
+import collections
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--build", required=True, help="meson build directory")
-ap.add_argument("--crates", default="", help="emitted-crate root, to check symbols exist")
+ap.add_argument(
+    "--crates", default="", help="emitted-crate root, to check symbols exist"
+)
 ap.add_argument("--root", default="", help="project source root (for crate naming)")
-ap.add_argument("--entry-regex", default="",
-                help="emit every function in the TU matching this instead of main "
-                     r"(e.g. '^tu0_test_' for a table-registered suite)")
-ap.add_argument("--multi-source", action="store_true",
-                help="also emit tests whose binary is built from several .c files "
-                     "(they need --link; one-TU tests do not)")
+ap.add_argument(
+    "--entry-regex",
+    default="",
+    help="emit every function in the TU matching this instead of main "
+    r"(e.g. '^tu0_test_' for a table-registered suite)",
+)
+ap.add_argument(
+    "--multi-source",
+    action="store_true",
+    help="also emit tests whose binary is built from several .c files "
+    "(they need --link; one-TU tests do not)",
+)
 ap.add_argument("-o", "--out", default="-")
 a = ap.parse_args()
 
@@ -60,8 +74,12 @@ for t in tests:
     if tg is None:
         stats["skip: cmd[0] is not a built target"] += 1
         continue
-    srcs = [os.path.normpath(f) for ts in tg.get("target_sources", [])
-            for f in ts.get("sources", []) if f.endswith(".c")]
+    srcs = [
+        os.path.normpath(f)
+        for ts in tg.get("target_sources", [])
+        for f in ts.get("sources", [])
+        if f.endswith(".c")
+    ]
     if not srcs:
         stats["skip: target has no C sources"] += 1
         continue
@@ -73,9 +91,11 @@ for t in tests:
     rows.append((t["name"], srcs))
     stats["selected"] += 1
 
+
 def crate_dir(src):
     rel = os.path.relpath(src, a.root or os.path.dirname(a.build))
     return os.path.join(a.crates, rel.removesuffix(".c").replace("/", "_"))
+
 
 # DEDUP on the symbol, keeping the first provenance. Two meson tests can
 # invoke the SAME binary with different argv (a parameterized test), and argv
@@ -93,9 +113,13 @@ for name, srcs in rows:
             if not os.path.exists(lib):
                 stats["drop: no emitted crate"] += 1
                 continue
-            syms = [m.group(1) for m in
-                    re.finditer(r'^(?:pub )?fn ([A-Za-z0-9_]+)', open(lib).read(), re.M)
-                    if rx.search(m.group(1))]
+            syms = [
+                m.group(1)
+                for m in re.finditer(
+                    r"^(?:pub )?fn ([A-Za-z0-9_]+)", open(lib).read(), re.M
+                )
+                if rx.search(m.group(1))
+            ]
             if not syms:
                 stats["drop: no symbol matched --entry-regex"] += 1
                 continue

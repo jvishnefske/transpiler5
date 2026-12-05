@@ -5,6 +5,7 @@ Every number in the paper's result tables is produced here from a CSV; none
 is typed by hand. A missing input yields a table that says so rather than a
 stale one.
 """
+
 import csv
 import collections
 import os
@@ -44,8 +45,11 @@ def write(name, text):
 
 
 def missing(name, why):
-    write(name, "\\begin{table}[t]\\centering\\footnotesize\n"
-                "\\textit{Pending: %s.}\n\\end{table}\n" % why)
+    write(
+        name,
+        "\\begin{table}[t]\\centering\\footnotesize\n"
+        "\\textit{Pending: %s.}\n\\end{table}\n" % why,
+    )
 
 
 def e1():
@@ -53,8 +57,19 @@ def e1():
     if not rows:
         return missing("e1.tex", "E1 data not collected")
     agg = collections.defaultdict(collections.Counter)
-    keys = ["items", "green", "yellow", "red", "ported", "stubbed",
-            "dropped", "missing", "declared", "false_green", "false_red"]
+    keys = [
+        "items",
+        "green",
+        "yellow",
+        "red",
+        "ported",
+        "stubbed",
+        "dropped",
+        "missing",
+        "declared",
+        "false_green",
+        "false_red",
+    ]
     for row in rows:
         bucket = agg[row["corpus"]]
         bucket["projects"] += 1
@@ -70,16 +85,37 @@ def e1():
         total.update(v)
         body.append(
             "%s & %d & %d & %d & %d & %d & %d & %d & \\textbf{%d} \\\\"
-            % (LABEL[corpus], v["items"], v["green"], v["yellow"], v["red"],
-               v["ported"], v["dropped"], v["false_green"], v["false_red"]))
+            % (
+                LABEL[corpus],
+                v["items"],
+                v["green"],
+                v["yellow"],
+                v["red"],
+                v["ported"],
+                v["dropped"],
+                v["false_green"],
+                v["false_red"],
+            )
+        )
     body.append("\\midrule")
     body.append(
         "total (%d proj.) & %d & %d & %d & %d & %d & %d & %d & \\textbf{%d} \\\\"
-        % (total["projects"], total["items"], total["green"], total["yellow"],
-           total["red"], total["ported"], total["dropped"],
-           total["false_green"], total["false_red"]))
+        % (
+            total["projects"],
+            total["items"],
+            total["green"],
+            total["yellow"],
+            total["red"],
+            total["ported"],
+            total["dropped"],
+            total["false_green"],
+            total["false_red"],
+        )
+    )
 
-    write("e1.tex", r"""% Nine columns do not fit a single column at 10pt, so this one spans
+    write(
+        "e1.tex",
+        r"""% Nine columns do not fit a single column at 10pt, so this one spans
 % both. Kept as generated output rather than hand-tuned in the source.
 \begin{table*}[t]
 \centering
@@ -98,7 +134,9 @@ unrecoverable, and the quantity \S\ref{sec:directional} argues must be zero.}
 \textbf{corpus} & \textbf{items} & \green{G} & \amber{Y} & \red{R}
  & port. & drop. & FP & FN \\
 \midrule
-""" + "\n".join(body) + r"""
+"""
+        + "\n".join(body)
+        + r"""
 \bottomrule
 \end{tabular}
 
@@ -110,7 +148,8 @@ are prototypes with no definition in the project and are excluded from the
 translated-fraction denominator. The \amber{Y} column is zero throughout:
 see \S\ref{sec:eval-precision}.
 \end{table*}
-""")
+""",
+    )
 
 
 def e2():
@@ -141,16 +180,33 @@ def e2():
         pct = 100.0 * v["ported"] / v["graph_items"] if v["graph_items"] else 0
         body.append(
             "%s & %d & %d & \\textbf{%d} & %d/%d & %.0f\\%% \\\\"
-            % (LABEL.get(corpus, corpus), v["projects"], v["strict_builds"],
-               v["incr_builds"], v["ported"], v["graph_items"], pct))
+            % (
+                LABEL.get(corpus, corpus),
+                v["projects"],
+                v["strict_builds"],
+                v["incr_builds"],
+                v["ported"],
+                v["graph_items"],
+                pct,
+            )
+        )
     body.append("\\midrule")
     pct = 100.0 * total["ported"] / total["graph_items"] if total["graph_items"] else 0
-    body.append("total & %d & %d & \\textbf{%d} & %d/%d & %.0f\\%% \\\\"
-                % (total["projects"], total["strict_builds"],
-                   total["incr_builds"], total["ported"],
-                   total["graph_items"], pct))
+    body.append(
+        "total & %d & %d & \\textbf{%d} & %d/%d & %.0f\\%% \\\\"
+        % (
+            total["projects"],
+            total["strict_builds"],
+            total["incr_builds"],
+            total["ported"],
+            total["graph_items"],
+            pct,
+        )
+    )
 
-    write("e2.tex", r"""\begin{table}[t]
+    write(
+        "e2.tex",
+        r"""\begin{table}[t]
 \centering
 \footnotesize
 \caption{E2: projects yielding a \emph{compiling} Rust crate. ``strict'' is
@@ -163,11 +219,14 @@ crates that were merely emitted.}
 \textbf{corpus} & \textbf{proj.} & \textbf{strict} & \textbf{partial}
  & \textbf{items} & \textbf{\%} \\
 \midrule
-""" + "\n".join(body) + r"""
+"""
+        + "\n".join(body)
+        + r"""
 \bottomrule
 \end{tabular}
 \end{table}
-""")
+""",
+    )
 
 
 if __name__ == "__main__":

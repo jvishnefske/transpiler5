@@ -65,6 +65,7 @@ Exit codes are Result-style: 0 = at or below baseline on BOTH axes,
 NOT WIRED INTO THE MESON GATE. Deliberately: the numbers want a few epochs of
 observation before they become blocking.
 """
+
 import argparse
 import json
 import os
@@ -79,6 +80,7 @@ if HARNESS not in sys.path:
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import epoch as epoch_mod  # noqa: E402
+
 # The pin/drift authority and the crate-naming rules are SHARED, not copied:
 # if these two tools disagreed about which population they measured, the
 # whole point of pairing them on one epoch would be lost.
@@ -87,7 +89,8 @@ import clippy_eval as ce  # noqa: E402
 EMITRUST_CC = os.environ.get("EMITRUST_CC", "./build/tools/emitrust-cc")
 PROBE_DIR = os.path.join(HERE, "binding-probe")
 PROBE_BIN = os.environ.get(
-    "BINDING_PROBE", os.path.join(PROBE_DIR, "target", "release", "binding-probe"))
+    "BINDING_PROBE", os.path.join(PROBE_DIR, "target", "release", "binding-probe")
+)
 
 # CLAUDE.md's epoch discipline: THREE consumers name the baseline document,
 # and if they diverge the controller commits a file the ratchet never reads.
@@ -99,11 +102,23 @@ DEFAULT_BASELINE = os.path.join(HERE, "binding-baseline-epoch7.json")
 
 # The buckets the probe reports for candidates it refused to count. Named
 # here so the report and the baseline agree on the vocabulary.
-BUCKETS = ("blocked_effectful_prefix", "blocked_panicking_prefix",
-           "blocked_place", "blocked_unordered", "blocked_maybe_drop",
-           "skipped_shadowed", "skipped_inline_fmt", "skipped_mut")
-COUNTERS = ("statements", "generated_lets", "unread_generated_lets",
-            "single_use_next_stmt", "free_temps") + BUCKETS
+BUCKETS = (
+    "blocked_effectful_prefix",
+    "blocked_panicking_prefix",
+    "blocked_place",
+    "blocked_unordered",
+    "blocked_maybe_drop",
+    "skipped_shadowed",
+    "skipped_inline_fmt",
+    "skipped_mut",
+)
+COUNTERS = (
+    "statements",
+    "generated_lets",
+    "unread_generated_lets",
+    "single_use_next_stmt",
+    "free_temps",
+) + BUCKETS
 
 
 def ensure_probe():
@@ -111,9 +126,17 @@ def ensure_probe():
     if os.path.exists(PROBE_BIN):
         return PROBE_BIN
     r = subprocess.run(
-        ["cargo", "build", "--offline", "--release",
-         "--manifest-path", os.path.join(PROBE_DIR, "Cargo.toml")],
-        capture_output=True, text=True)
+        [
+            "cargo",
+            "build",
+            "--offline",
+            "--release",
+            "--manifest-path",
+            os.path.join(PROBE_DIR, "Cargo.toml"),
+        ],
+        capture_output=True,
+        text=True,
+    )
     if r.returncode != 0 or not os.path.exists(PROBE_BIN):
         print("could not build binding-probe:\n" + r.stderr, file=sys.stderr)
         sys.exit(2)
@@ -126,15 +149,19 @@ def crate_sources(cfile, workdir):
     as in clippy_eval)."""
     stem = ce.crate_name(cfile)
     crate = os.path.join(workdir, ce.crate_dir_name(cfile))
-    if subprocess.run([EMITRUST_CC, "--emit=crate", cfile, "-o", crate,
-                       "--crate-name", stem],
-                      capture_output=True, text=True).returncode != 0:
+    if (
+        subprocess.run(
+            [EMITRUST_CC, "--emit=crate", cfile, "-o", crate, "--crate-name", stem],
+            capture_output=True,
+            text=True,
+        ).returncode
+        != 0
+    ):
         return None
     src = os.path.join(crate, "src")
     if not os.path.isdir(src):
         return None
-    return sorted(os.path.join(src, f) for f in os.listdir(src)
-                  if f.endswith(".rs"))
+    return sorted(os.path.join(src, f) for f in os.listdir(src) if f.endswith(".rs"))
 
 
 def probe(binary, sources):
@@ -165,8 +192,13 @@ def percentile_and_max(hist):
 
 def measure(corpus, file_list=None, per_file=None, sites_cap=400):
     binary = ensure_probe()
-    files = sorted(file_list) if file_list is not None else sorted(
-        os.path.join(corpus, x) for x in os.listdir(corpus) if x.endswith(".c"))
+    files = (
+        sorted(file_list)
+        if file_list is not None
+        else sorted(
+            os.path.join(corpus, x) for x in os.listdir(corpus) if x.endswith(".c")
+        )
+    )
     tot = {k: 0 for k in COUNTERS}
     hist = {}
     measured = skipped = parse_errors = 0
@@ -199,12 +231,14 @@ def measure(corpus, file_list=None, per_file=None, sites_cap=400):
                 s["crate"] = cfile
                 s["file"] = os.path.basename(s["file"])
                 deep.append(s)
-            entry = {"file": cfile,
-                     "statements": rep["statements"],
-                     "free_temps": rep["free_temps"],
-                     "single_use_next_stmt": rep["single_use_next_stmt"],
-                     "generated_lets": rep["generated_lets"],
-                     "depth_max": rep["depth_max"]}
+            entry = {
+                "file": cfile,
+                "statements": rep["statements"],
+                "free_temps": rep["free_temps"],
+                "single_use_next_stmt": rep["single_use_next_stmt"],
+                "generated_lets": rep["generated_lets"],
+                "depth_max": rep["depth_max"],
+            }
             per_crate.append(entry)
             if per_file is not None:
                 per_file[cfile] = entry
@@ -214,17 +248,19 @@ def measure(corpus, file_list=None, per_file=None, sites_cap=400):
     # twice or dropped silently, and the axis-A numerator is not what the
     # docstring says it is.
     gap = tot["single_use_next_stmt"] - tot["free_temps"]
-    partition = sum(tot[k] for k in BUCKETS
-                    if k not in ("skipped_shadowed", "skipped_inline_fmt"))
+    partition = sum(
+        tot[k] for k in BUCKETS if k not in ("skipped_shadowed", "skipped_inline_fmt")
+    )
     assert gap == partition, (
-        f"refusal buckets do not partition the axis-A gap: {gap} != "
-        f"{partition}")
+        f"refusal buckets do not partition the axis-A gap: {gap} != {partition}"
+    )
 
     p95, dmax, dmean = percentile_and_max(hist)
     stmts = tot["statements"]
     free_per_100 = round(100.0 * tot["free_temps"] / stmts, 4) if stmts else 0.0
-    raw_per_100 = (round(100.0 * tot["single_use_next_stmt"] / stmts, 4)
-                   if stmts else 0.0)
+    raw_per_100 = (
+        round(100.0 * tot["single_use_next_stmt"] / stmts, 4) if stmts else 0.0
+    )
     free_sites = [s for s in sites if s["verdict"] == "free"]
     return {
         "corpus": corpus,
@@ -249,13 +285,15 @@ def measure(corpus, file_list=None, per_file=None, sites_cap=400):
         "depth_mean": round(dmean, 4),
         "depth_hist": {str(k): hist[k] for k in sorted(hist, key=int)},
         # --- the work queue ------------------------------------------------
-        "worst_crates": sorted(per_crate, key=lambda e: (-e["free_temps"],
-                                                         e["file"]))[:40],
+        "worst_crates": sorted(per_crate, key=lambda e: (-e["free_temps"], e["file"]))[
+            :40
+        ],
         "free_sites": free_sites[:sites_cap],
         # Axis B's work queue: without "here is the statement", "depth rose"
         # is a scalar nobody can act on.
-        "deepest_stmts": sorted(deep, key=lambda d: (-d["depth"],
-                                                     d["crate"]))[:sites_cap],
+        "deepest_stmts": sorted(deep, key=lambda d: (-d["depth"], d["crate"]))[
+            :sites_cap
+        ],
     }
 
 
@@ -264,60 +302,85 @@ def _updated_baseline(baseline, report, doc):
     an update can never quietly drop the evidence of WHICH population the
     number came from."""
     fresh = dict(baseline or {})
-    fresh.update({
-        "epoch_id": doc["epoch_id"],
-        "corpus": doc["corpus_root"],
-        "corpus_roots": doc.get("corpus_roots", [doc["corpus_root"]]),
-        "extensions": doc.get("extensions", [".c"]),
-        "corpus_hash": doc["corpus_hash"],
-        "emitter_rev": epoch_mod._git_rev(),
-    })
-    for k in ("crates_measured", "crates_skipped", "parse_errors",
-              "statements", "free_temps", "free_per_100_stmts",
-              "single_use_next_stmt", "single_use_per_100_stmts",
-              "generated_lets", "unread_generated_lets", "rejected",
-              "depth_p95", "depth_max", "depth_mean", "depth_hist",
-              "worst_crates"):
+    fresh.update(
+        {
+            "epoch_id": doc["epoch_id"],
+            "corpus": doc["corpus_root"],
+            "corpus_roots": doc.get("corpus_roots", [doc["corpus_root"]]),
+            "extensions": doc.get("extensions", [".c"]),
+            "corpus_hash": doc["corpus_hash"],
+            "emitter_rev": epoch_mod._git_rev(),
+        }
+    )
+    for k in (
+        "crates_measured",
+        "crates_skipped",
+        "parse_errors",
+        "statements",
+        "free_temps",
+        "free_per_100_stmts",
+        "single_use_next_stmt",
+        "single_use_per_100_stmts",
+        "generated_lets",
+        "unread_generated_lets",
+        "rejected",
+        "depth_p95",
+        "depth_max",
+        "depth_mean",
+        "depth_hist",
+        "worst_crates",
+    ):
         fresh[k] = report[k]
     return fresh
 
 
 def print_report(report, doc, top, sites_n):
-    print(f"crates measured: {report['crates_measured']}  "
-          f"(skipped {report['crates_skipped']})")
+    print(
+        f"crates measured: {report['crates_measured']}  "
+        f"(skipped {report['crates_skipped']})"
+    )
     if doc:
-        print(f"population: epoch-{doc['epoch_id']} pinned, "
-              f"{doc['file_count']} files, {doc['corpus_hash']}")
+        print(
+            f"population: epoch-{doc['epoch_id']} pinned, "
+            f"{doc['file_count']} files, {doc['corpus_hash']}"
+        )
     print(f"statements: {report['statements']}")
     print()
     print("AXIS A -- free single-use temporaries (conditions 1-4)")
     print(f"  free temps                 : {report['free_temps']}")
     print(f"  per 100 statements         : {report['free_per_100_stmts']}")
-    print(f"  (cond 1-3, no side-effect  : {report['single_use_next_stmt']}"
-          f" = {report['single_use_per_100_stmts']} /100)")
-    print(f"  generated `v<N>` lets      : {report['generated_lets']}"
-          f"  (+{report['unread_generated_lets']} unread `_v<N>`)")
+    print(
+        f"  (cond 1-3, no side-effect  : {report['single_use_next_stmt']}"
+        f" = {report['single_use_per_100_stmts']} /100)"
+    )
+    print(
+        f"  generated `v<N>` lets      : {report['generated_lets']}"
+        f"  (+{report['unread_generated_lets']} unread `_v<N>`)"
+    )
     print("  refused (condition 4 and the parser's own limits):")
     for k, v in sorted(report["rejected"].items(), key=lambda kv: -kv[1]):
         if v:
             print(f"    {v:5d}  {k}")
     print()
     print("AXIS B -- expression nesting depth (the anti-cramming guard)")
-    print(f"  p95 : {report['depth_p95']}    max : {report['depth_max']}"
-          f"    mean : {report['depth_mean']}")
+    print(
+        f"  p95 : {report['depth_p95']}    max : {report['depth_max']}"
+        f"    mean : {report['depth_mean']}"
+    )
     print(f"  histogram: {report['depth_hist']}")
     if report["deepest_stmts"]:
         print("  deepest statements (the anti-cramming work queue):")
         for d in report["deepest_stmts"][:top]:
-            print(f"    d={d['depth']:2d}  "
-                  f"{os.path.basename(d['crate'])}:{d['line']}  {d['text']}")
+            print(
+                f"    d={d['depth']:2d}  "
+                f"{os.path.basename(d['crate'])}:{d['line']}  {d['text']}"
+            )
     print()
     print("worst crates (the work queue):")
     print(f"  {'free':>5} {'/100':>6} {'stmt':>5}  file")
     for e in report["worst_crates"][:top]:
         per = 100.0 * e["free_temps"] / e["statements"] if e["statements"] else 0
-        print(f"  {e['free_temps']:5d} {per:6.1f} {e['statements']:5d}  "
-              f"{e['file']}")
+        print(f"  {e['free_temps']:5d} {per:6.1f} {e['statements']:5d}  {e['file']}")
     if sites_n:
         print()
         print("worst sites (crate:line -- the binding that is free to inline):")
@@ -327,23 +390,40 @@ def print_report(report, doc, top, sites_n):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("corpus", nargs="?", default=None,
-                    help="corpus root; ignored when the baseline is pinned to "
-                         "an epoch (the epoch's file list wins)")
+    ap.add_argument(
+        "corpus",
+        nargs="?",
+        default=None,
+        help="corpus root; ignored when the baseline is pinned to "
+        "an epoch (the epoch's file list wins)",
+    )
     ap.add_argument("--baseline", default=DEFAULT_BASELINE)
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--top", type=int, default=20)
-    ap.add_argument("--sites", type=int, default=0,
-                    help="also list this many individual free-temp sites")
-    ap.add_argument("--sites-cap", type=int, default=400,
-                    help="how many free-temp sites to carry in --json (raise "
-                         "it to audit the whole population by hand)")
-    ap.add_argument("--file-list", default=None,
-                    help="newline-separated paths to measure instead of the "
-                         "pinned list (held-out split)")
-    ap.add_argument("--json", default=None,
-                    help="dump the full report to this path (does not touch "
-                         "the baseline)")
+    ap.add_argument(
+        "--sites",
+        type=int,
+        default=0,
+        help="also list this many individual free-temp sites",
+    )
+    ap.add_argument(
+        "--sites-cap",
+        type=int,
+        default=400,
+        help="how many free-temp sites to carry in --json (raise "
+        "it to audit the whole population by hand)",
+    )
+    ap.add_argument(
+        "--file-list",
+        default=None,
+        help="newline-separated paths to measure instead of the "
+        "pinned list (held-out split)",
+    )
+    ap.add_argument(
+        "--json",
+        default=None,
+        help="dump the full report to this path (does not touch the baseline)",
+    )
     args = ap.parse_args()
 
     baseline = None
@@ -378,13 +458,14 @@ def main():
         excluded = sorted(f for f in file_list if f in drop)
         if excluded:
             file_list = [f for f in file_list if f not in drop]
-            print(f"binding-only exclusions: {len(excluded)} "
-                  f"(machine-generated bound tests; see binding-exclude.txt)")
+            print(
+                f"binding-only exclusions: {len(excluded)} "
+                f"(machine-generated bound tests; see binding-exclude.txt)"
+            )
             for f in excluded:
                 print(f"  excluded  {f}")
 
-    report = measure(corpus, file_list=file_list,
-                     sites_cap=args.sites_cap)
+    report = measure(corpus, file_list=file_list, sites_cap=args.sites_cap)
     print_report(report, doc, args.top, args.sites)
 
     if args.json:
@@ -397,8 +478,10 @@ def main():
         if doc is not None and (paired or baseline is None):
             fresh = _updated_baseline(baseline, report, doc)
         elif ce.is_pinned(baseline):
-            print("REFUSING TO --update a pinned baseline from a partial "
-                  "population: measure the whole epoch (drop --file-list).")
+            print(
+                "REFUSING TO --update a pinned baseline from a partial "
+                "population: measure the whole epoch (drop --file-list)."
+            )
             return 2
         else:
             fresh = report
@@ -409,24 +492,31 @@ def main():
         return 0
 
     if not ce.is_pinned(baseline):
-        print(f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
-              "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
-              "evidence it measured the same population and the delta would "
-              "be attributable to nothing (FR-144).")
+        print(
+            f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
+            "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
+            "evidence it measured the same population and the delta would "
+            "be attributable to nothing (FR-144)."
+        )
         return 2
     if not paired:
-        print("measurement only: the file list is not the pinned population, "
-              "so this is NOT a paired comparison and the ratchet was not "
-              "evaluated.")
+        print(
+            "measurement only: the file list is not the pinned population, "
+            "so this is NOT a paired comparison and the ratchet was not "
+            "evaluated."
+        )
         return 0
-    if report["crates_skipped"] or (report["crates_measured"]
-                                    != baseline["crates_measured"]):
-        print(f"POPULATION CHANGED: {baseline['crates_measured']} crates "
-              f"measured at baseline, {report['crates_measured']} now "
-              f"({report['crates_skipped']} skipped). Every pinned file was "
-              "measurable when the epoch was frozen, so a file that stopped "
-              "producing a crate is an emitter regression AND makes the "
-              "totals incomparable. Refusing to ratchet.")
+    if report["crates_skipped"] or (
+        report["crates_measured"] != baseline["crates_measured"]
+    ):
+        print(
+            f"POPULATION CHANGED: {baseline['crates_measured']} crates "
+            f"measured at baseline, {report['crates_measured']} now "
+            f"({report['crates_skipped']} skipped). Every pinned file was "
+            "measurable when the epoch was frozen, so a file that stopped "
+            "producing a crate is an emitter regression AND makes the "
+            "totals incomparable. Refusing to ratchet."
+        )
         return 2
 
     # PARETO. Neither axis may rise; there is no trade between them and no
@@ -453,18 +543,21 @@ def main():
     # total_warnings rather than warnings-per-statement. The ratio stays
     # REPORTED, because it is the number that carries meaning ACROSS epochs
     # where the populations differ.
-    for label, key, fmt in (("A  free temps    ", "free_temps", "{}"),
-                            ("B  depth p95     ", "depth_p95", "{}")):
+    for label, key, fmt in (
+        ("A  free temps    ", "free_temps", "{}"),
+        ("B  depth p95     ", "depth_p95", "{}"),
+    ):
         prev, cur = baseline[key], report[key]
         delta = cur - prev
-        print(f"ratchet {label}: {fmt.format(prev)} -> {fmt.format(cur)} "
-              f"({delta:+g})")
+        print(f"ratchet {label}: {fmt.format(prev)} -> {fmt.format(cur)} ({delta:+g})")
         if delta > 0:
             fired = True
     if fired:
-        print("RATCHET FIRED: binding-hygiene debt rose on at least one axis. "
-              "The axes are Pareto -- an improvement on the other one does "
-              "NOT pay for this. Fix, or --update deliberately.")
+        print(
+            "RATCHET FIRED: binding-hygiene debt rose on at least one axis. "
+            "The axes are Pareto -- an improvement on the other one does "
+            "NOT pay for this. Fix, or --update deliberately."
+        )
         return 1
     # FR-228 inflated the DENOMINATOR, and a reader must not mistake that for
     # progress. Its stdout runtime is ~44 counted statements emitted into
@@ -474,14 +567,18 @@ def main():
     # is the mirror image, gameable by ADDING neutral ones. Both ratchet axes
     # are absolute and were unaffected. Excluding runtime items from the count
     # needs a change to the syn-based probe and is not done.
-    print("(NOTE: `statements` includes FR-228's per-crate stdout runtime, so "
-          "the ratio below\n moved without an emitter change -- compare the "
-          "ABSOLUTE axes above, not this.)")
-    print(f"(free/100 stmts {baseline['free_per_100_stmts']:.4f} -> "
-          f"{report['free_per_100_stmts']:.4f}; statements "
-          f"{baseline['statements']} -> {report['statements']}; "
-          f"depth max {baseline['depth_max']} -> {report['depth_max']}"
-          " -- all reported only, not ratchet inputs)")
+    print(
+        "(NOTE: `statements` includes FR-228's per-crate stdout runtime, so "
+        "the ratio below\n moved without an emitter change -- compare the "
+        "ABSOLUTE axes above, not this.)"
+    )
+    print(
+        f"(free/100 stmts {baseline['free_per_100_stmts']:.4f} -> "
+        f"{report['free_per_100_stmts']:.4f}; statements "
+        f"{baseline['statements']} -> {report['statements']}; "
+        f"depth max {baseline['depth_max']} -> {report['depth_max']}"
+        " -- all reported only, not ratchet inputs)"
+    )
     print("both axes at or below baseline.")
     return 0
 

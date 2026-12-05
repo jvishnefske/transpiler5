@@ -1,0 +1,29 @@
+# Ruff is both the python formatter and the python linter gate (CI: Format,
+# Lint). Ruff comes from the dev shell, so it is pinned by flake.lock and a
+# local `nix develop -c ruff ...` matches CI exactly.
+#
+# Everything tracked here is first-party: the ledger tooling (docs/plans),
+# the evaluators (nix/, scripts/), the test harnesses and corpus runners
+# (test/), emitrust-bx, the paper's measurement scripts, and the web
+# service. None of it is excluded from the gate.
+line-length = 88
+
+extend-exclude = [
+  # Upstream conformance corpora (git submodules) and build output.
+  "third_party",
+  "build",
+  "build-*",
+]
+
+[lint]
+# Ruff's default rule set: pyflakes (F) plus the pycodestyle errors that
+# are not purely cosmetic (E4 imports, E7 statement shape, E9 syntax).
+# Formatting proper is `ruff format`'s job, not the linter's.
+select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+# lit exec's its config files with `config` and `lit_config` already bound
+# in the namespace, so every reference to them is an undefined name on
+# paper and a defined one at run time. There is no import to add; this is
+# the whole of the F821 debt in the tree (27 of 27 hits).
+"test/lit.cfg.py" = ["F821"]

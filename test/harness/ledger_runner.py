@@ -123,8 +123,7 @@ def parse_args(argv, spec):
             "--expected-dir",
             required=True,
             dest="expected_dir",
-            help="Directory holding <relative-path>.expected reference"
-            " stdout files.",
+            help="Directory holding <relative-path>.expected reference stdout files.",
         )
     parser.add_argument(
         "--manifest",
@@ -179,7 +178,9 @@ def sanitize_crate_binary_name(stem):
     """
     lowered = stem.lower()
     sanitized = "".join(
-        ch if (ch.isascii() and (ch.isdigit() or "a" <= ch <= "z" or ch == "_")) else "_"
+        ch
+        if (ch.isascii() and (ch.isdigit() or "a" <= ch <= "z" or ch == "_"))
+        else "_"
         for ch in lowered
     )
     if not sanitized:
@@ -303,7 +304,11 @@ def run_single_test(tool, source_path, name, workdir, spec, expected_dir=None):
         TRANSPILE_BUILD_TIMEOUT,
     )
     if timed_out:
-        return name, UNSUPPORTED, "transpile/build timed out after %ss" % TRANSPILE_BUILD_TIMEOUT
+        return (
+            name,
+            UNSUPPORTED,
+            "transpile/build timed out after %ss" % TRANSPILE_BUILD_TIMEOUT,
+        )
     if rc != 0:
         return name, UNSUPPORTED, first_line(stderr)
 
@@ -311,7 +316,11 @@ def run_single_test(tool, source_path, name, workdir, spec, expected_dir=None):
         crate_dir, "target", "release", sanitize_crate_binary_name(stem)
     )
     if not os.path.isfile(binary):
-        return name, MISCOMPILE, "build reported success but binary missing: %s" % binary
+        return (
+            name,
+            MISCOMPILE,
+            "build reported success but binary missing: %s" % binary,
+        )
 
     if spec.uses_expected_dir:
         expected_path = os.path.join(expected_dir, name + ".expected")
@@ -326,8 +335,9 @@ def run_single_test(tool, source_path, name, workdir, spec, expected_dir=None):
     # files (e.g. 00187.c's fred.txt) stay hermetic instead of writing into
     # the invoker's working directory. The binary path must be absolute
     # because the child's working directory is no longer the invoker's.
-    rc, stdout, stderr, timed_out = run_command([os.path.abspath(binary)],
-                                                RUN_TIMEOUT, cwd=crate_dir)
+    rc, stdout, stderr, timed_out = run_command(
+        [os.path.abspath(binary)], RUN_TIMEOUT, cwd=crate_dir
+    )
     if timed_out:
         return name, MISCOMPILE, "binary timed out after %ss" % RUN_TIMEOUT
     if rc != 0:
@@ -337,7 +347,11 @@ def run_single_test(tool, source_path, name, workdir, spec, expected_dir=None):
             detail += "; stderr: " + stderr_line
         return name, MISCOMPILE, detail
     if stdout != expected:
-        return name, MISCOMPILE, "stdout mismatch:\n" + output_diff_snippet(expected, stdout)
+        return (
+            name,
+            MISCOMPILE,
+            "stdout mismatch:\n" + output_diff_snippet(expected, stdout),
+        )
     return name, PASS, ""
 
 
@@ -355,7 +369,9 @@ def collect_sources(args, spec, suite_dir):
         rels = sorted(load_name_list(args.candidates, required=True))
         if not rels:
             raise SystemExit("error: no candidates listed in %s" % args.candidates)
-        missing = [rel for rel in rels if not os.path.isfile(os.path.join(suite_dir, rel))]
+        missing = [
+            rel for rel in rels if not os.path.isfile(os.path.join(suite_dir, rel))
+        ]
         if missing:
             raise SystemExit(
                 "error: %d candidate(s) missing under %s (stale candidates"
@@ -414,8 +430,12 @@ def main(argv, spec):
         report.append(msg)
 
     passing = {name for name, status, _ in results if status == PASS}
-    miscompiles = [(name, detail) for name, status, detail in results if status == MISCOMPILE]
-    unsupported = [(name, detail) for name, status, detail in results if status == UNSUPPORTED]
+    miscompiles = [
+        (name, detail) for name, status, detail in results if status == MISCOMPILE
+    ]
+    unsupported = [
+        (name, detail) for name, status, detail in results if status == UNSUPPORTED
+    ]
 
     failures = []
 

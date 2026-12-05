@@ -66,8 +66,19 @@ from . import kernel as K
 from .kernel import Loc
 from .rs_lex import LexError, lex
 
-RUST_TYPES = {"i8": K.I8, "u8": K.U8, "i16": K.I16, "u16": K.U16, "i32": K.I32, "i64": K.I64, "u32": K.U32,
-              "u64": K.U64, "usize": K.USIZE, "f64": K.F64, "bool": K.BOOL}
+RUST_TYPES = {
+    "i8": K.I8,
+    "u8": K.U8,
+    "i16": K.I16,
+    "u16": K.U16,
+    "i32": K.I32,
+    "i64": K.I64,
+    "u32": K.U32,
+    "u64": K.U64,
+    "usize": K.USIZE,
+    "f64": K.F64,
+    "bool": K.BOOL,
+}
 
 BIN_LEVELS = [
     {"||": "or"},
@@ -80,8 +91,18 @@ BIN_LEVELS = [
     {"+": "add", "-": "sub"},
     {"*": "mul", "/": "div", "%": "rem"},
 ]
-COMPOUND = {"+=": "add", "-=": "sub", "*=": "mul", "/=": "div", "%=": "rem", "&=": "band",
-            "|=": "bor", "^=": "bxor", "<<=": "shl", ">>=": "shr"}
+COMPOUND = {
+    "+=": "add",
+    "-=": "sub",
+    "*=": "mul",
+    "/=": "div",
+    "%=": "rem",
+    "&=": "band",
+    "|=": "bor",
+    "^=": "bxor",
+    "<<=": "shl",
+    ">>=": "shr",
+}
 WRAPPING_METHODS = {"wrapping_add": "add", "wrapping_sub": "sub", "wrapping_mul": "mul"}
 
 
@@ -104,9 +125,19 @@ class _Iter:
     loc: Optional[Loc] = field(default=None, compare=False)
 
 
-STMT_METHODS = {"push": 1, "pop": 0, "clear": 0, "resize": 2, "push_str": 1,
-                # FR-253
-                "sort_unstable": 0, "sort": 0, "reverse": 0, "fill": 1, "extend": 1}
+STMT_METHODS = {
+    "push": 1,
+    "pop": 0,
+    "clear": 0,
+    "resize": 2,
+    "push_str": 1,
+    # FR-253
+    "sort_unstable": 0,
+    "sort": 0,
+    "reverse": 0,
+    "fill": 1,
+    "extend": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -167,7 +198,9 @@ class _Parser:
         self.impls = []  # FR-257: (struct raw name, ns, [Func], loc)
         self.bx_defined = set()  # helpers defined in `mod bx`
         self.bx_uses = []  # (helper name, token): each must be defined (rustc E0433)
-        self.closures = [set()]  # FR-252: closure / callable-parameter names per block scope
+        self.closures = [
+            set()
+        ]  # FR-252: closure / callable-parameter names per block scope
 
     # -------------------------------------------------------------- helpers
     @property
@@ -193,7 +226,9 @@ class _Parser:
     def expect(self, text):
         t = self.tok
         if t.text != text or t.kind not in ("punct", "ident"):
-            raise ParseError(t.loc, "expected `%s`, found %s" % (text, self.describe(t)))
+            raise ParseError(
+                t.loc, "expected `%s`, found %s" % (text, self.describe(t))
+            )
         return self.next()
 
     @staticmethod
@@ -208,7 +243,9 @@ class _Parser:
     def ident(self):
         t = self.tok
         if t.kind != "ident":
-            raise ParseError(t.loc, "expected an identifier, found %s" % self.describe(t))
+            raise ParseError(
+                t.loc, "expected an identifier, found %s" % self.describe(t)
+            )
         return self.next()
 
     def close_angle(self):
@@ -216,6 +253,7 @@ class _Parser:
         t = self.tok
         if t.kind == "punct" and t.text == ">>":
             from .rs_lex import Tok
+
             self.toks[self.i] = Tok("punct", ">", Loc(t.loc.line, t.loc.col + 1))
             return t
         return self.expect(">")
@@ -264,8 +302,11 @@ class _Parser:
             self.unsupported(t, "reference type")
         if t.text == "(":
             self.unsupported(t, "tuple or unit type")
-        if t.kind == "ident" and t.text not in _tc().RUST_KEYWORDS | {"crate", "self", "super"} \
-                and self.peek().text != "<":
+        if (
+            t.kind == "ident"
+            and t.text not in _tc().RUST_KEYWORDS | {"crate", "self", "super"}
+            and self.peek().text != "<"
+        ):
             # FR-257: a struct, by a path resolved after the whole crate is
             # read (an unknown name is reported then, as `type `X``)
             raw = self.path_segments()
@@ -286,8 +327,11 @@ class _Parser:
         if tr.text not in ("Fn", "FnMut", "FnOnce"):
             self.unsupported(tr, "trait `impl %s`" % tr.text)
         if tr.text != want:
-            self.unsupported(tr, "`&%simpl %s` (the subset spells a callable parameter `&impl Fn(..)` or "
-                                 "`&mut impl FnMut(..)`)" % ("mut " if mut else "", tr.text))
+            self.unsupported(
+                tr,
+                "`&%simpl %s` (the subset spells a callable parameter `&impl Fn(..)` or "
+                "`&mut impl FnMut(..)`)" % ("mut " if mut else "", tr.text),
+            )
         self.expect("(")
         ps = []
         while not self.at(")"):
@@ -313,7 +357,10 @@ class _Parser:
         prog = K.Program(tuple(self.items(top=True)))
         for name, t in self.bx_uses:
             if name not in self.bx_defined:
-                self.unsupported(t, "`bx::%s` without its definition in `mod bx` (rustc E0433)" % name)
+                self.unsupported(
+                    t,
+                    "`bx::%s` without its definition in `mod bx` (rustc E0433)" % name,
+                )
         return prog
 
     def items(self, top):
@@ -332,42 +379,75 @@ class _Parser:
                 if self.peek().text == "(":
                     self.unsupported(t, "restricted visibility `pub(..)`")
                 if top:
-                    self.unsupported(t, "`pub` at the crate root (the subset spells root items without it)")
+                    self.unsupported(
+                        t,
+                        "`pub` at the crate root (the subset spells root items without it)",
+                    )
                 pub = True
                 self.next()
             if derive is not None and not self.at("struct"):
                 self.unsupported(derive, "attribute on something other than a struct")
             if self.at("struct"):
                 if derive is None:
-                    self.unsupported(t, "struct without `#[derive(Clone)]` (the subset's structs are Clone, "
-                                        "like every copyable C++ aggregate)")
+                    self.unsupported(
+                        t,
+                        "struct without `#[derive(Clone)]` (the subset's structs are Clone, "
+                        "like every copyable C++ aggregate)",
+                    )
                 sd = self.struct_()
                 # a private struct in a module is a C++ anonymous-namespace member
-                items.append(K.StructDef(sd.name, sd.fields, sd.methods, sd.loc, sd.ns, bool(self.ns) and not pub))
+                items.append(
+                    K.StructDef(
+                        sd.name,
+                        sd.fields,
+                        sd.methods,
+                        sd.loc,
+                        sd.ns,
+                        bool(self.ns) and not pub,
+                    )
+                )
             elif self.at("impl"):
                 if pub:
                     self.unsupported(t, "`pub impl`")
                 self.impl_()
             elif self.at("fn"):
                 f = self.func()
-                items.append(K.Func(f.name, f.params, f.ret, f.body, f.loc, self.ns, bool(self.ns) and not pub))
+                items.append(
+                    K.Func(
+                        f.name,
+                        f.params,
+                        f.ret,
+                        f.body,
+                        f.loc,
+                        self.ns,
+                        bool(self.ns) and not pub,
+                    )
+                )
             elif self.at("mod") and top and not pub and self.peek().text == "bx":
                 self.bx_module()
             elif self.at("mod"):
                 if not top and not pub:
-                    self.unsupported(t, "private nested module (the subset spells it `pub mod`: a private "
-                                        "one is unreachable from the crate root)")
+                    self.unsupported(
+                        t,
+                        "private nested module (the subset spells it `pub mod`: a private "
+                        "one is unreachable from the crate root)",
+                    )
                 self.next()
                 name = self.ident()
                 p = _tc().ident_problem(name.text) or (
                     "identifier '%s' names a Rust prelude type" % name.text
-                    if name.text in _tc().NS_RESERVED else None)
+                    if name.text in _tc().NS_RESERVED
+                    else None
+                )
                 if p:
                     raise ParseError(name.loc, "unsupported: module name: " + p)
                 if name.text in seen_mods:
-                    raise ParseError(name.loc, "unsupported: module '%s' defined twice (a Rust module cannot be "
-                                               "reopened; the subset merges a reopened C++ namespace into one "
-                                               "`mod`)" % name.text)
+                    raise ParseError(
+                        name.loc,
+                        "unsupported: module '%s' defined twice (a Rust module cannot be "
+                        "reopened; the subset merges a reopened C++ namespace into one "
+                        "`mod`)" % name.text,
+                    )
                 seen_mods.add(name.text)
                 self.expect("{")
                 saved = self.ns
@@ -379,9 +459,21 @@ class _Parser:
                 self.expect("}")
             elif pub:
                 self.unsupported(self.tok, "`pub` item other than `pub fn` / `pub mod`")
-            elif t.kind == "ident" and t.text in ("use", "struct", "enum", "impl", "trait", "static",
-                                                  "const", "type", "mod", "pub", "extern", "unsafe",
-                                                  "macro_rules"):
+            elif t.kind == "ident" and t.text in (
+                "use",
+                "struct",
+                "enum",
+                "impl",
+                "trait",
+                "static",
+                "const",
+                "type",
+                "mod",
+                "pub",
+                "extern",
+                "unsafe",
+                "macro_rules",
+            ):
                 self.unsupported(t, "item `%s`" % t.text)
             else:
                 raise ParseError(t.loc, "expected an item, found %s" % self.describe(t))
@@ -392,7 +484,7 @@ class _Parser:
         """Exactly `#[derive(Clone)]`."""
         t = self.expect("#")
         want = ["[", "derive", "(", "Clone", ")", "]"]
-        got = [x.text for x in self.toks[self.i:self.i + len(want)]]
+        got = [x.text for x in self.toks[self.i : self.i + len(want)]]
         if got != want:
             self.unsupported(t, "attribute other than `#[derive(Clone)]` on a struct")
         self.i += len(want)
@@ -410,7 +502,11 @@ class _Parser:
         while not self.at("}"):
             ft = self.tok
             if not self.at("pub"):
-                self.unsupported(ft, "private field (the subset's data members are public: `pub %s`)" % ft.text)
+                self.unsupported(
+                    ft,
+                    "private field (the subset's data members are public: `pub %s`)"
+                    % ft.text,
+                )
             self.next()
             if self.at("("):
                 self.unsupported(ft, "restricted visibility `pub(..)`")
@@ -440,7 +536,9 @@ class _Parser:
             if self.tok.kind == "eof":
                 raise ParseError(mt.loc, "expected `}`, found end of file")
             if not self.at("pub"):
-                self.unsupported(mt, "private member function (the subset spells it `pub fn`)")
+                self.unsupported(
+                    mt, "private member function (the subset spells it `pub fn`)"
+                )
             self.next()
             if self.at("("):
                 self.unsupported(mt, "restricted visibility `pub(..)`")
@@ -459,11 +557,17 @@ class _Parser:
             t = self.tok
             name = self.peek(2).text if self.at("pub") else None
             if name not in fmt.BX_HELPERS:
-                raise ParseError(t.loc, "unsupported: `mod bx` item that is not a canonical bx helper")
+                raise ParseError(
+                    t.loc,
+                    "unsupported: `mod bx` item that is not a canonical bx helper",
+                )
             want = [x.text for x in lex(fmt.BX_HELPERS[name])[:-1]]
-            got = [x.text for x in self.toks[self.i:self.i + len(want)]]
+            got = [x.text for x in self.toks[self.i : self.i + len(want)]]
             if got != want:
-                raise ParseError(t.loc, "unsupported: `bx::%s` differs from the canonical helper" % name)
+                raise ParseError(
+                    t.loc,
+                    "unsupported: `bx::%s` differs from the canonical helper" % name,
+                )
             self.i += len(want)
             self.bx_defined.add(name)
         self.expect("}")
@@ -489,8 +593,13 @@ class _Parser:
             self.next()
             if not self.at(")"):
                 self.expect(",")
-        elif owner is not None and (self.at("self") or (self.at("mut") and self.peek().text == "self")):
-            self.unsupported(self.tok, "member function taking `self` by value (C++ has no by-value `this`)")
+        elif owner is not None and (
+            self.at("self") or (self.at("mut") and self.peek().text == "self")
+        ):
+            self.unsupported(
+                self.tok,
+                "member function taking `self` by value (C++ has no by-value `this`)",
+            )
         while not self.at(")"):
             pt = self.tok
             mutable = False
@@ -509,10 +618,26 @@ class _Parser:
             self.next()
             ret = self.type_()
         # FR-252: a callable parameter is called like a closure
-        self.closures = [{p.name for p in params if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)}]
+        self.closures = [
+            {
+                p.name
+                for p in params
+                if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)
+            }
+        ]
         body = self.block()
         if owner is not None:
-            return K.Func(name.text, tuple(params), ret, body, start.loc, self.ns, False, owner, recv)
+            return K.Func(
+                name.text,
+                tuple(params),
+                ret,
+                body,
+                start.loc,
+                self.ns,
+                False,
+                owner,
+                recv,
+            )
         return K.Func(name.text, tuple(params), ret, body, start.loc)
 
     # -------------------------------------------------------------- stmts
@@ -551,7 +676,9 @@ class _Parser:
             if kw == "for":
                 return self.for_()
             if kw == "loop":
-                self.unsupported(t, "`loop` (C++ has no direct canonical spelling; use `while`)")
+                self.unsupported(
+                    t, "`loop` (C++ has no direct canonical spelling; use `while`)"
+                )
             if kw == "match":
                 self.unsupported(t, "`match`")
             if kw in ("break", "continue"):
@@ -596,22 +723,30 @@ class _Parser:
         if isinstance(e, _MStmt):
             self.expect(";")
             return self.method_stmt(e, t)
-        if self.tok.kind == "punct" and (self.tok.text == "=" or self.tok.text in COMPOUND):
+        if self.tok.kind == "punct" and (
+            self.tok.text == "=" or self.tok.text in COMPOUND
+        ):
             op_tok = self.next()
             v = self.expr()
             self.expect(";")
             if isinstance(e, K.Var) and e.spelling == "deref":
                 if op_tok.text == "=":
                     return K.Assign(e.name, v, t.loc)
-                return K.CompoundAssign(COMPOUND[op_tok.text], e.name, v, t.loc, "plain")
+                return K.CompoundAssign(
+                    COMPOUND[op_tok.text], e.name, v, t.loc, "plain"
+                )
             if isinstance(e, (K.Index, K.Field)):
                 if op_tok.text == "=":
                     return K.Store(e, v, t.loc)
                 return K.CompoundStore(COMPOUND[op_tok.text], e, v, t.loc, "plain")
-            self.unsupported(t, "assignment to something other than a variable or an element")
+            self.unsupported(
+                t, "assignment to something other than a variable or an element"
+            )
         if not isinstance(e, (K.Call, K.MethodCall, K.ClosureCall)):
             if self.at("}"):
-                self.unsupported(t, "tail expression (the subset spells it `return e;`)")
+                self.unsupported(
+                    t, "tail expression (the subset spells it `return e;`)"
+                )
             self.unsupported(t, "expression statement that is not a call")
         self.expect(";")
         return K.ExprStmt(e, t.loc)
@@ -633,7 +768,13 @@ class _Parser:
         # FR-253
         kind = m.kind
         if kind in ("sort_unstable", "sort", "reverse"):
-            return K.AlgStmt({"sort_unstable": "sort", "sort": "stable_sort"}.get(kind, kind), m.target, None, (), L)
+            return K.AlgStmt(
+                {"sort_unstable": "sort", "sort": "stable_sort"}.get(kind, kind),
+                m.target,
+                None,
+                (),
+                L,
+            )
         if kind == "fill":
             return K.AlgStmt("fill", m.target, None, m.args, L)
         if kind in ("sort_by", "transform"):
@@ -643,8 +784,11 @@ class _Parser:
         if kind == "extend":
             it = m.args[0]
             if not isinstance(it, _IterMap):
-                raise ParseError(getattr(it, "loc", None) or L, "unsupported: `.extend()` of something other than "
-                                                                "`v.iter().copied().map(&f)`")
+                raise ParseError(
+                    getattr(it, "loc", None) or L,
+                    "unsupported: `.extend()` of something other than "
+                    "`v.iter().copied().map(&f)`",
+                )
             return K.AlgStmt("extend_map", m.target, it.recv, (it.fn,), L)
         raise ParseError(L, "unsupported: method `.%s()`" % m.kind)
 
@@ -660,8 +804,10 @@ class _Parser:
         if self.at("=") and (self.peek().text in ("|", "||", "move")):
             return self.closure(t, name, mutable)
         if not self.at(":"):
-            self.unsupported(self.tok if self.tok.kind != "eof" else t,
-                             "`let` without a type annotation (every declaration is explicitly typed)")
+            self.unsupported(
+                self.tok if self.tok.kind != "eof" else t,
+                "`let` without a type annotation (every declaration is explicitly typed)",
+            )
         self.next()
         ty = self.type_()
         if not self.at("="):
@@ -691,7 +837,9 @@ class _Parser:
                     pm = True
                 pname = self.ident()
                 if not self.at(":"):
-                    self.unsupported(self.tok, "closure parameter without a type annotation")
+                    self.unsupported(
+                        self.tok, "closure parameter without a type annotation"
+                    )
                 self.next()
                 ty = self.type_()
                 params.append(K.Param(pname.text, ty, pm, pt.loc))
@@ -714,7 +862,15 @@ class _Parser:
             self.closures = saved
         self.expect(";")
         self.closures[-1].add(name.text)
-        return K.Closure(name.text, move, tuple(params), ret, body, t.loc, "let mut" if mutable else "let")
+        return K.Closure(
+            name.text,
+            move,
+            tuple(params),
+            ret,
+            body,
+            t.loc,
+            "let mut" if mutable else "let",
+        )
 
     def if_(self):
         t = self.expect("if")
@@ -755,7 +911,9 @@ class _Parser:
         if self.at("..="):
             self.unsupported(self.tok, "inclusive range `..=`")
         if not self.at(".."):
-            self.unsupported(self.tok, "`for` over something other than a half-open range `a..b`")
+            self.unsupported(
+                self.tok, "`for` over something other than a half-open range `a..b`"
+            )
         self.next()
         hi = self.cond_expr()
         body = self.block()
@@ -767,7 +925,9 @@ class _Parser:
         self.expect("(")
         ft = self.tok
         if ft.kind != "str":
-            raise ParseError(ft.loc, "unsupported: print! without a string-literal format")
+            raise ParseError(
+                ft.loc, "unsupported: print! without a string-literal format"
+            )
         self.next()
         text = ft.value + ("\n" if newline else "")
         try:
@@ -784,7 +944,10 @@ class _Parser:
         self.expect(";")
         holes = [p for p in parts if isinstance(p, tuple)]
         if len(holes) != len(args):
-            raise ParseError(t.loc, "print! has %d placeholders and %d arguments" % (len(holes), len(args)))
+            raise ParseError(
+                t.loc,
+                "print! has %d placeholders and %d arguments" % (len(holes), len(args)),
+            )
         segs = []
         it = iter(args)
         for p in parts:
@@ -794,7 +957,9 @@ class _Parser:
             flag, width = p
             kind, arg, prec, aloc = next(it)
             if kind != "d" and width is not None:
-                raise ParseError(aloc, "unsupported: width on a non-integer print! argument")
+                raise ParseError(
+                    aloc, "unsupported: width on a non-integer print! argument"
+                )
             segs.append(K.Spec(kind, arg, flag, width, prec))
         return K.Print(tuple(segs), t.loc)
 
@@ -804,21 +969,39 @@ class _Parser:
         t = self.tok
         if t.kind != "ident":
             return
-        if (t.text == "crate" and self.peek().text == "::" and self.peek(2).text == "bx"
-                and self.peek(3).text == "::"):
+        if (
+            t.text == "crate"
+            and self.peek().text == "::"
+            and self.peek(2).text == "bx"
+            and self.peek(3).text == "::"
+        ):
             self.next()
             self.next()
-        elif (t.text == "bx" and self.peek().text == "::" and self.ns
-              and not (self.i >= 2 and self.toks[self.i - 2].text == "crate"
-                       and self.toks[self.i - 1].text == "::")):
-            self.unsupported(t, "`bx::` inside a module resolves relative to it (the subset spells it "
-                                "`crate::bx::`)")
+        elif (
+            t.text == "bx"
+            and self.peek().text == "::"
+            and self.ns
+            and not (
+                self.i >= 2
+                and self.toks[self.i - 2].text == "crate"
+                and self.toks[self.i - 1].text == "::"
+            )
+        ):
+            self.unsupported(
+                t,
+                "`bx::` inside a module resolves relative to it (the subset spells it "
+                "`crate::bx::`)",
+            )
 
     def print_arg(self):
         self.take_crate_bx()
         t = self.tok
-        if (t.kind == "ident" and t.text == "bx" and self.peek().text == "::"
-                and self.peek(2).text in ("fmt_f", "chr")):
+        if (
+            t.kind == "ident"
+            and t.text == "bx"
+            and self.peek().text == "::"
+            and self.peek(2).text in ("fmt_f", "chr")
+        ):
             self.next()
             self.next()
             name = self.ident()
@@ -829,7 +1012,10 @@ class _Parser:
                 self.expect(",")
                 pt = self.tok
                 if pt.kind != "int" or pt.suffix not in ("", "usize"):
-                    raise ParseError(pt.loc, "unsupported: bx::fmt_f precision must be an integer literal")
+                    raise ParseError(
+                        pt.loc,
+                        "unsupported: bx::fmt_f precision must be an integer literal",
+                    )
                 self.next()
                 self.expect(")")
                 return ("f", e, pt.value, t.loc)
@@ -874,7 +1060,9 @@ class _Parser:
             lhs = K.Binary(ops[t.text], lhs, rhs, t.loc, "plain")
             if level == 2:
                 if self.tok.kind == "punct" and self.tok.text in ops:
-                    raise ParseError(self.tok.loc, "comparison operators cannot be chained")
+                    raise ParseError(
+                        self.tok.loc, "comparison operators cannot be chained"
+                    )
                 break
         return lhs
 
@@ -900,9 +1088,12 @@ class _Parser:
         while stack:
             n = stack.pop()
             if isinstance(n, K.IntLit) and n.unsuffixed:
-                raise ParseError(n.loc, "unsupported: unsuffixed integer literal in the operand of "
-                                        "`as` (rustc infers its type from the cast target); "
-                                        "write `%di32`" % n.value)
+                raise ParseError(
+                    n.loc,
+                    "unsupported: unsuffixed integer literal in the operand of "
+                    "`as` (rustc infers its type from the cast target); "
+                    "write `%di32`" % n.value,
+                )
             if isinstance(n, K.Unary):
                 stack.append(n.operand)
             elif isinstance(n, K.Binary):
@@ -910,7 +1101,9 @@ class _Parser:
             elif isinstance(n, K.Cast):
                 stack.append(n.operand)
             elif isinstance(n, K.Cond):
-                stack.extend([n.then, n.els])  # (the arms take the cast's expectation too)
+                stack.extend(
+                    [n.then, n.els]
+                )  # (the arms take the cast's expectation too)
 
     def unary(self):
         t = self.tok
@@ -930,8 +1123,12 @@ class _Parser:
                 e = self.unary()
                 if isinstance(e, _SliceIdx):
                     # FR-261: `&p[k..]` / `&mut v[..]` is a re-slice
-                    return K.Offset(e.base, e.start, getattr(e.base, "loc", None) or t.loc,
-                                    "&mut" if mut else "&")
+                    return K.Offset(
+                        e.base,
+                        e.start,
+                        getattr(e.base, "loc", None) or t.loc,
+                        "&mut" if mut else "&",
+                    )
                 return K.Borrow(e, mut, t.loc)
             if t.text == "&&":
                 self.unsupported(t, "reference `&&`")
@@ -939,21 +1136,41 @@ class _Parser:
                 self.next()
                 e = self.unary()
                 if isinstance(e, _Unwrap):
-                    return K.Alg(e.op, e.recv, (), t.loc)  # FR-253: `*v.iter().max().unwrap()`
+                    return K.Alg(
+                        e.op, e.recv, (), t.loc
+                    )  # FR-253: `*v.iter().max().unwrap()`
                 if not isinstance(e, K.Var) or e.spelling:
-                    self.unsupported(t, "dereference `*` of something other than a reference variable")
+                    self.unsupported(
+                        t,
+                        "dereference `*` of something other than a reference variable",
+                    )
                 return K.Var(e.name, e.loc, "deref")
         return self.postfix()
 
     def postfix(self):
         start = self.tok
         e = self.primary()
-        if isinstance(e, (K.Cond, K.IncDec)) and not (start.kind == "punct" and start.text == "("):
+        if isinstance(e, (K.Cond, K.IncDec)) and not (
+            start.kind == "punct" and start.text == "("
+        ):
             t = self.tok
-            if t.kind == "punct" and (t.text in (".", "[", "?") or any(t.text in lv for lv in BIN_LEVELS)) \
-                    or (t.kind == "ident" and t.text == "as"):
-                self.unsupported(t, "`%s` after an unparenthesized %s (the subset parenthesizes it)" % (
-                    t.text, "`if` expression" if isinstance(e, K.Cond) else "block expression"))
+            if (
+                t.kind == "punct"
+                and (
+                    t.text in (".", "[", "?") or any(t.text in lv for lv in BIN_LEVELS)
+                )
+                or (t.kind == "ident" and t.text == "as")
+            ):
+                self.unsupported(
+                    t,
+                    "`%s` after an unparenthesized %s (the subset parenthesizes it)"
+                    % (
+                        t.text,
+                        "`if` expression"
+                        if isinstance(e, K.Cond)
+                        else "block expression",
+                    ),
+                )
         while True:
             t = self.tok
             if t.kind == "punct" and t.text == ".":
@@ -962,10 +1179,16 @@ class _Parser:
                 if m.kind != "ident":
                     self.unsupported(m, "field access")
                 self.next()
-                if not self.at("(") and m.text not in WRAPPING_METHODS and m.text != "wrapping_neg":
+                if (
+                    not self.at("(")
+                    and m.text not in WRAPPING_METHODS
+                    and m.text != "wrapping_neg"
+                ):
                     if isinstance(e, (_MStmt, _Iter, _IterMap, _Unwrap)):
                         self.unsupported(m, "field access `.%s`" % m.text)
-                    e = K.Field(e, m.text, getattr(e, "loc", None) or m.loc)  # located at its start, like C++
+                    e = K.Field(
+                        e, m.text, getattr(e, "loc", None) or m.loc
+                    )  # located at its start, like C++
                     continue
                 if m.text in WRAPPING_METHODS:
                     self.expect("(")
@@ -991,15 +1214,20 @@ class _Parser:
                 if self.at(".."):
                     self.next()
                     if not self.at("]"):
-                        self.unsupported(self.tok, "slice range with an end (the subset's pointers are suffix "
-                                                   "slices `&p[k..]`)")
+                        self.unsupported(
+                            self.tok,
+                            "slice range with an end (the subset's pointers are suffix "
+                            "slices `&p[k..]`)",
+                        )
                     self.next()
                     e = _SliceIdx(e, idx, t.loc)
                     continue
                 if self.at("..="):
                     self.unsupported(self.tok, "inclusive range `..=`")
                 self.expect("]")
-                e = K.Index(e, idx, getattr(e, "loc", None) or t.loc)  # located at its start, like C++
+                e = K.Index(
+                    e, idx, getattr(e, "loc", None) or t.loc
+                )  # located at its start, like C++
                 continue
             if t.kind == "punct" and t.text == "?":
                 self.unsupported(t, "`?` operator")
@@ -1010,17 +1238,36 @@ class _Parser:
         name = m.text
         if not self.at("("):
             self.unsupported(m, "field access `.%s`" % name)
-        if isinstance(recv, _Iter) and name in ("max", "min", "fold", "any", "all", "for_each", "map"):
-            return self.iter_method(recv, m)  # FR-253 (any other name keeps the generic wording)
+        if isinstance(recv, _Iter) and name in (
+            "max",
+            "min",
+            "fold",
+            "any",
+            "all",
+            "for_each",
+            "map",
+        ):
+            return self.iter_method(
+                recv, m
+            )  # FR-253 (any other name keeps the generic wording)
         if isinstance(recv, (_MStmt, _Iter, _IterMap, _Unwrap)):
             self.unsupported(m, "method call `.%s()`" % name)
         if name == "contains":
             args = self.call_args()
             if len(args) != 1:
                 self.unsupported(m, "`.contains()` with %d arguments" % len(args))
-            return K.Alg("contains", recv, (args[0],), getattr(recv, "loc", None) or m.loc)  # FR-253
-        if name in ("len", "is_empty", "clone", "to_string", "as_bytes", "iter", "iter_mut") \
-                or (name in STMT_METHODS and STMT_METHODS[name] == 0):
+            return K.Alg(
+                "contains", recv, (args[0],), getattr(recv, "loc", None) or m.loc
+            )  # FR-253
+        if name in (
+            "len",
+            "is_empty",
+            "clone",
+            "to_string",
+            "as_bytes",
+            "iter",
+            "iter_mut",
+        ) or (name in STMT_METHODS and STMT_METHODS[name] == 0):
             self.expect("(")
             self.expect(")")
             if name == "len":
@@ -1034,18 +1281,27 @@ class _Parser:
             if name == "as_bytes":
                 lb = self.tok
                 if not self.at("["):
-                    self.unsupported(m, "`.as_bytes()` other than `s.as_bytes()[i] as i8`")
+                    self.unsupported(
+                        m, "`.as_bytes()` other than `s.as_bytes()[i] as i8`"
+                    )
                 self.next()
                 idx = self.expr()
                 self.expect("]")
                 if not self.at("as") or self.peek().text != "i8":
-                    self.unsupported(lb, "byte read other than `s.as_bytes()[i] as i8` (std::string's "
-                                         "char is signed)")
+                    self.unsupported(
+                        lb,
+                        "byte read other than `s.as_bytes()[i] as i8` (std::string's "
+                        "char is signed)",
+                    )
                 self.next()
                 self.next()
                 return K.ByteAt(recv, idx, m.loc)
             if name == "iter":
-                if self.at(".") and self.peek().text in ("copied", "cloned") and self.peek(2).text == "(":
+                if (
+                    self.at(".")
+                    and self.peek().text in ("copied", "cloned")
+                    and self.peek(2).text == "("
+                ):
                     self.next()
                     how = self.next().text
                     self.expect("(")
@@ -1071,9 +1327,11 @@ class _Parser:
         return K.MethodCall(recv, name, tuple(self.call_args()), m.loc)
 
     # ---------------------------------------------------- FR-253
-    ITER_BAD = ("iterator method `.%s()` (the subset's iterator chains are `v.iter().fold(init, |a, &e| ..)`, "
-                "`v.iter().max().unwrap()` / `.min()`, and `v.iter().copied()` followed by `.fold(init, &f)`, "
-                "`.any(&p)`, `.all(&p)`, `.for_each(&f)` or, inside `w.extend(..)`, `.map(&f)`)")
+    ITER_BAD = (
+        "iterator method `.%s()` (the subset's iterator chains are `v.iter().fold(init, |a, &e| ..)`, "
+        "`v.iter().max().unwrap()` / `.min()`, and `v.iter().copied()` followed by `.fold(init, &f)`, "
+        "`.any(&p)`, `.all(&p)`, `.for_each(&f)` or, inside `w.extend(..)`, `.map(&f)`)"
+    )
 
     def iter_method(self, it, m):
         """`.name(..)` on `v.iter()` / `v.iter().copied()`: the algorithm rows."""
@@ -1082,8 +1340,14 @@ class _Parser:
         if it.mode == "ref" and name in ("max", "min"):
             self.expect("(")
             self.expect(")")
-            if not (self.at(".") and self.peek().text == "unwrap" and self.peek(2).text == "("):
-                self.unsupported(m, "`.%s()` other than `*v.iter().%s().unwrap()`" % (name, name))
+            if not (
+                self.at(".")
+                and self.peek().text == "unwrap"
+                and self.peek(2).text == "("
+            ):
+                self.unsupported(
+                    m, "`.%s()` other than `*v.iter().%s().unwrap()`" % (name, name)
+                )
             self.next()
             self.next()
             self.expect("(")
@@ -1115,9 +1379,11 @@ class _Parser:
         `|a, &e| a.wrapping_add(e)`, either with `e as T`.  Returns
         (wrapping, cast type name or '') for the checker."""
         t = self.tok
-        bad = ("fold closure other than `|a, &e| a + e` (the canonical std::accumulate step: `a.wrapping_add(e)` "
-               "for an unsigned accumulator, `e as T` when the element type differs; any other operation is a "
-               "closure variable `.copied().fold(init, &f)`)")
+        bad = (
+            "fold closure other than `|a, &e| a + e` (the canonical std::accumulate step: `a.wrapping_add(e)` "
+            "for an unsigned accumulator, `e as T` when the element type differs; any other operation is a "
+            "closure variable `.copied().fold(init, &f)`)"
+        )
         for want in ("|", "a", ",", "&", "e", "|", "a"):
             if self.tok.text != want:
                 self.unsupported(t, bad)
@@ -1185,7 +1451,9 @@ class _Parser:
             self.expect("(")
             st = self.tok
             if st.kind != "str":
-                self.unsupported(st, "`String::from` of something other than a string literal")
+                self.unsupported(
+                    st, "`String::from` of something other than a string literal"
+                )
             self.next()
             self.expect(")")
             return K.StrFrom(st.value, t.loc)
@@ -1197,7 +1465,12 @@ class _Parser:
                 self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
             if m.text in ("count", "count_if"):
                 return K.Alg(m.text, args[0], (args[1],), t.loc)
-            return _MStmt("sort_by" if m.text == "sort_by_less" else "transform", args[0], (args[1],), t.loc)
+            return _MStmt(
+                "sort_by" if m.text == "sort_by_less" else "transform",
+                args[0],
+                (args[1],),
+                t.loc,
+            )
         if path in ("bx::substr", "bx::substr_from", "bx::push_byte"):
             self.bx_uses.append((m.text, t))
             args = self.call_args()
@@ -1206,7 +1479,9 @@ class _Parser:
                 self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
             if path == "bx::push_byte":
                 return _MStmt("push_byte", args[0], (args[1],), t.loc)
-            return K.Substr(args[0], args[1], args[2] if len(args) == 3 else None, t.loc)
+            return K.Substr(
+                args[0], args[1], args[2] if len(args) == 3 else None, t.loc
+            )
         self.unsupported(t, "path expression `%s`" % path)
 
     def slice_from(self, fn, t):
@@ -1217,7 +1492,9 @@ class _Parser:
             self.unsupported(t, "`std::slice::%s` with %d arguments" % (fn, len(args)))
         a = args[0]
         if isinstance(a, K.Borrow):
-            return K.AddrOf(a.operand, t.loc, "%s(%s)" % (fn, "&mut" if a.mutable else "&"))
+            return K.AddrOf(
+                a.operand, t.loc, "%s(%s)" % (fn, "&mut" if a.mutable else "&")
+            )
         return K.AddrOf(a, t.loc, fn + "()")
 
     def struct_lit(self, raw, t):
@@ -1238,7 +1515,9 @@ class _Parser:
             if not self.at("}"):
                 self.expect(",")
         self.expect("}")
-        return K.StructLit(_RawPath(raw, self.ns, t.loc), tuple(values), t.loc, tuple(names))
+        return K.StructLit(
+            _RawPath(raw, self.ns, t.loc), tuple(values), t.loc, tuple(names)
+        )
 
     # ---------------------------------------------------- FR-259
     def if_expr(self):
@@ -1265,8 +1544,10 @@ class _Parser:
     def incdec_block(self):
         """A block expression: only the canonical increment of FR-259."""
         t = self.expect("{")
-        bad = ("block expression other than the canonical increment `{ x += 1; x }` / `{ x += 1; x - 1 }` "
-               "(`{ x = x.wrapping_add(1u32); x }` when unsigned)")
+        bad = (
+            "block expression other than the canonical increment `{ x += 1; x }` / `{ x += 1; x - 1 }` "
+            "(`{ x = x.wrapping_add(1u32); x }` when unsigned)"
+        )
         saved, self.no_struct = self.no_struct, False
         try:
             lhs = self.unary()
@@ -1288,13 +1569,17 @@ class _Parser:
         if shape is None:
             self.unsupported(t, bad)
         var, kop, post, wrapping, lit_ty = shape
-        return K.IncDec(K.Var(var.name, var.loc, var.spelling), kop, post, t.loc, (wrapping, lit_ty))
+        return K.IncDec(
+            K.Var(var.name, var.loc, var.spelling), kop, post, t.loc, (wrapping, lit_ty)
+        )
 
     def vec_macro(self, t):
         self.next()  # !
         self.expect("[")
         if self.at("]"):
-            self.unsupported(t, "`vec![]` (the subset spells the empty vector `Vec::new()`)")
+            self.unsupported(
+                t, "`vec![]` (the subset spells the empty vector `Vec::new()`)"
+            )
         first = self.free_expr()
         if self.at(";"):
             self.next()
@@ -1337,8 +1622,18 @@ class _Parser:
                 return K.BoolLit(t.text == "true", t.loc)
             if t.text == "if":
                 return self.if_expr()
-            if t.text in ("match", "loop", "while", "for", "unsafe", "move", "return",
-                          "break", "continue", "let"):
+            if t.text in (
+                "match",
+                "loop",
+                "while",
+                "for",
+                "unsafe",
+                "move",
+                "return",
+                "break",
+                "continue",
+                "let",
+            ):
                 self.unsupported(t, "`%s` expression" % t.text)
             self.next()
             if self.at("::"):
@@ -1348,12 +1643,23 @@ class _Parser:
                 while self.at("::"):
                     self.next()
                     segs.append(self.ident().text)
-                if segs[:2] == ["std", "slice"] and len(segs) == 3 and segs[2] in ("from_ref", "from_mut"):
+                if (
+                    segs[:2] == ["std", "slice"]
+                    and len(segs) == 3
+                    and segs[2] in ("from_ref", "from_mut")
+                ):
                     return self.slice_from(segs[2], t)
-                if segs[:2] == ["std", "cmp"] and len(segs) == 3 and segs[2] in ("max", "min") and self.at("("):
+                if (
+                    segs[:2] == ["std", "cmp"]
+                    and len(segs) == 3
+                    and segs[2] in ("max", "min")
+                    and self.at("(")
+                ):
                     args = self.call_args()  # FR-253
                     if len(args) != 2:
-                        self.unsupported(t, "`std::cmp::%s` with %d arguments" % (segs[2], len(args)))
+                        self.unsupported(
+                            t, "`std::cmp::%s` with %d arguments" % (segs[2], len(args))
+                        )
                     return K.MinMax(segs[2], args[0], args[1], t.loc)
                 if self.at("{") and not self.no_struct:
                     return self.struct_lit("::".join(segs), t)
@@ -1399,11 +1705,16 @@ class _Parser:
 def _incdec_shape(stmt_lhs, stmt_op, stmt_val, tail):
     """(var, op, post, wrapping, literal type) of a canonical increment block,
     or None.  ``stmt_*``: the block's one statement `lhs op= val;` / `lhs = val;`."""
+
     def one(x):
         return isinstance(x, K.IntLit) and x.value == 1
 
     def same(v):
-        return isinstance(v, K.Var) and v.name == stmt_lhs.name and v.spelling == stmt_lhs.spelling
+        return (
+            isinstance(v, K.Var)
+            and v.name == stmt_lhs.name
+            and v.spelling == stmt_lhs.spelling
+        )
 
     if not isinstance(stmt_lhs, K.Var):
         return None
@@ -1413,8 +1724,13 @@ def _incdec_shape(stmt_lhs, stmt_op, stmt_val, tail):
         op, wrapping, lit = ("add" if stmt_op == "+=" else "sub"), False, stmt_val
     elif stmt_op == "=":
         v = stmt_val
-        if not (isinstance(v, K.Binary) and v.spelling == "wrapping" and v.op in K.INCDEC_OPS and same(v.lhs)
-                and one(v.rhs)):
+        if not (
+            isinstance(v, K.Binary)
+            and v.spelling == "wrapping"
+            and v.op in K.INCDEC_OPS
+            and same(v.lhs)
+            and one(v.rhs)
+        ):
             return None
         op, wrapping, lit = v.op, True, v.rhs
     else:
@@ -1422,8 +1738,14 @@ def _incdec_shape(stmt_lhs, stmt_op, stmt_val, tail):
     inv = "sub" if op == "add" else "add"
     if same(tail):
         post = False
-    elif (isinstance(tail, K.Binary) and tail.op == inv and same(tail.lhs) and one(tail.rhs)
-          and tail.rhs.ty == lit.ty and (tail.spelling == "wrapping") == wrapping):
+    elif (
+        isinstance(tail, K.Binary)
+        and tail.op == inv
+        and same(tail.lhs)
+        and one(tail.rhs)
+        and tail.rhs.ty == lit.ty
+        and (tail.spelling == "wrapping") == wrapping
+    ):
         post = True
     else:
         return None
@@ -1434,6 +1756,7 @@ def _tc():
     # typecheck imports this module's siblings; import it lazily, like
     # rs_parse_all does
     from . import typecheck
+
     return typecheck
 
 
@@ -1448,8 +1771,11 @@ def _resolve(raw, ns, funcs, loc, what="function"):
     lead = 0
     while lead < len(segs) and segs[lead] == "super":
         lead += 1
-    if any(x in PATH_KEYWORDS for x in segs[max(lead, 1):]):
-        raise ParseError(loc, "unsupported: `crate`/`self`/`super` in the middle of the path `%s`" % raw)
+    if any(x in PATH_KEYWORDS for x in segs[max(lead, 1) :]):
+        raise ParseError(
+            loc,
+            "unsupported: `crate`/`self`/`super` in the middle of the path `%s`" % raw,
+        )
     head = segs[0]
     if head == "crate":
         absolute = segs[1:]
@@ -1461,7 +1787,7 @@ def _resolve(raw, ns, funcs, loc, what="function"):
             k += 1
         if k > len(ns):
             raise ParseError(loc, "unsupported: `super` above the crate root")
-        absolute = list(ns[:len(ns) - k]) + segs[k:]
+        absolute = list(ns[: len(ns) - k]) + segs[k:]
     else:
         absolute = list(ns) + segs
     if not absolute:
@@ -1472,9 +1798,12 @@ def _resolve(raw, ns, funcs, loc, what="function"):
         for i in range(len(ns) - 1, -1, -1):
             outer = K.path_of(ns[:i], raw)
             if outer in funcs:
-                raise ParseError(loc, "unsupported: `%s` is not defined in module `%s`: a Rust path does not "
-                                      "search enclosing modules (C++ unqualified lookup would find `%s`); spell "
-                                      "it `crate::%s`" % (raw, "::".join(ns), outer, outer))
+                raise ParseError(
+                    loc,
+                    "unsupported: `%s` is not defined in module `%s`: a Rust path does not "
+                    "search enclosing modules (C++ unqualified lookup would find `%s`); spell "
+                    "it `crate::%s`" % (raw, "::".join(ns), outer, outer),
+                )
     return path
 
 
@@ -1505,6 +1834,7 @@ def _resolve_calls(node, ns, funcs, structs=frozenset()):
     """Rebuild ``node`` with every Call's raw path resolved (FR-257: and
     every struct type / struct literal path)."""
     from dataclasses import fields as dfields, is_dataclass, replace
+
     if isinstance(node, tuple):
         out = tuple(_resolve_calls(x, ns, funcs, structs) for x in node)
         return node if all(a is b for a, b in zip(out, node)) else out
@@ -1541,9 +1871,16 @@ def rs_parse_surface(src):
     items = []
     for it in prog.items:
         if isinstance(it, K.StructDef):
-            items.append(K.StructDef(it.name, _resolve_calls(it.fields, it.ns, funcs, structs),
-                                     tuple(_resolve_func(m, funcs, structs) for m in it.methods), it.loc, it.ns,
-                                     it.internal))
+            items.append(
+                K.StructDef(
+                    it.name,
+                    _resolve_calls(it.fields, it.ns, funcs, structs),
+                    tuple(_resolve_func(m, funcs, structs) for m in it.methods),
+                    it.loc,
+                    it.ns,
+                    it.internal,
+                )
+            )
         else:
             items.append(_resolve_func(it, funcs, structs))
     prog = K.Program(tuple(items))
@@ -1554,19 +1891,37 @@ def rs_parse_surface(src):
         if isinstance(n, _Iter):
             raise ParseError(n.loc, "unsupported: iterator outside a `for` loop")
         if isinstance(n, _IterMap):
-            raise ParseError(n.loc, "unsupported: `.map(&f)` outside `w.extend(v.iter().copied().map(&f))`")
+            raise ParseError(
+                n.loc,
+                "unsupported: `.map(&f)` outside `w.extend(v.iter().copied().map(&f))`",
+            )
         if isinstance(n, _Unwrap):
-            raise ParseError(n.loc, "unsupported: `v.iter().%s().unwrap()` other than dereferenced at once "
-                                    "(`*v.iter().%s().unwrap()`)" % (n.op[:3], n.op[:3]))
+            raise ParseError(
+                n.loc,
+                "unsupported: `v.iter().%s().unwrap()` other than dereferenced at once "
+                "(`*v.iter().%s().unwrap()`)" % (n.op[:3], n.op[:3]),
+            )
         if isinstance(n, _SliceIdx):
-            raise ParseError(n.loc, "unsupported: unsized slice place `x[k..]` (the subset spells a re-slice "
-                                    "`&x[k..]` / `&mut x[k..]`)")
+            raise ParseError(
+                n.loc,
+                "unsupported: unsized slice place `x[k..]` (the subset spells a re-slice "
+                "`&x[k..]` / `&mut x[k..]`)",
+            )
     return prog
 
 
 def _resolve_func(f, funcs, structs):
-    return K.Func(f.name, _resolve_calls(f.params, f.ns, funcs, structs), _resolve_ty(f.ret, structs),
-                  _resolve_calls(f.body, f.ns, funcs, structs), f.loc, f.ns, f.internal, f.owner, f.recv)
+    return K.Func(
+        f.name,
+        _resolve_calls(f.params, f.ns, funcs, structs),
+        _resolve_ty(f.ret, structs),
+        _resolve_calls(f.body, f.ns, funcs, structs),
+        f.loc,
+        f.ns,
+        f.internal,
+        f.owner,
+        f.recv,
+    )
 
 
 def _attach_impls(prog, impls):
@@ -1576,21 +1931,37 @@ def _attach_impls(prog, impls):
     methods = {}
     for name, ns, ms, loc, nloc in impls:
         if (ns, name) not in by:
-            raise ParseError(nloc, "unsupported: `impl %s` without a struct `%s` in the same module" % (name, name))
+            raise ParseError(
+                nloc,
+                "unsupported: `impl %s` without a struct `%s` in the same module"
+                % (name, name),
+            )
         if (ns, name) in methods:
-            raise ParseError(loc, "unsupported: second `impl %s` block (the subset spells one per struct, "
-                                  "like the one C++ class definition)" % name)
+            raise ParseError(
+                loc,
+                "unsupported: second `impl %s` block (the subset spells one per struct, "
+                "like the one C++ class definition)" % name,
+            )
         out = []
         for m in ms:
             recv = m.recv
             if m.name == "new" and recv == "static":
                 recv = "ctor"
-            out.append(K.Func(m.name, m.params, m.ret, m.body, m.loc, ns, False, name, recv))
+            out.append(
+                K.Func(m.name, m.params, m.ret, m.body, m.loc, ns, False, name, recv)
+            )
         methods[(ns, name)] = tuple(out)
     items = []
     for it in prog.items:
         if isinstance(it, K.StructDef):
-            it = K.StructDef(it.name, it.fields, methods.get((it.ns, it.name), ()), it.loc, it.ns, it.internal)
+            it = K.StructDef(
+                it.name,
+                it.fields,
+                methods.get((it.ns, it.name), ()),
+                it.loc,
+                it.ns,
+                it.internal,
+            )
         items.append(it)
     return K.Program(tuple(items))
 
@@ -1602,9 +1973,12 @@ def _check_literal_fields(prog):
     decl = {sd.path: tuple(f.name for f in sd.fields) for sd in prog.structs()}
     for n in K.walk(prog):
         if isinstance(n, K.StructLit) and n.path in decl and n.names != decl[n.path]:
-            raise ParseError(n.loc, "unsupported: the literal of struct '%s' does not list every field in "
-                                    "declaration order (Rust evaluates field initializers in written order, "
-                                    "C++ in declaration order)" % n.path)
+            raise ParseError(
+                n.loc,
+                "unsupported: the literal of struct '%s' does not list every field in "
+                "declaration order (Rust evaluates field initializers in written order, "
+                "C++ in declaration order)" % n.path,
+            )
 
 
 def rs_parse(src):
@@ -1620,6 +1994,7 @@ def rs_parse(src):
 def rs_parse_all(src):
     """(normalized program or None, [(loc, msg)...])"""
     from . import typecheck as TC
+
     try:
         surf = rs_parse_surface(src)
     except ParseError as ex:

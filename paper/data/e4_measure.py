@@ -10,6 +10,7 @@ Held constant across every commit under measurement:
 Usage: e4_measure.py --tool <emitrust-cc> --corpus-root <dir> --workdir <dir>
                      --mode plain|incremental --out <json>
 """
+
 import argparse
 import json
 import os
@@ -24,10 +25,19 @@ CARGO_TIMEOUT = 600
 
 def run(cmd, timeout, cwd=None):
     try:
-        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=timeout)
-        return p.returncode, p.stdout.decode("utf-8", "replace"), \
-            p.stderr.decode("utf-8", "replace"), False
+        p = subprocess.run(
+            cmd,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+        )
+        return (
+            p.returncode,
+            p.stdout.decode("utf-8", "replace"),
+            p.stderr.decode("utf-8", "replace"),
+            False,
+        )
     except subprocess.TimeoutExpired:
         return -1, "", "", True
     except OSError as exc:
@@ -41,8 +51,9 @@ def discover_c(corpus_dir):
         if os.path.isfile(path) and entry.endswith(".c"):
             progs.append((entry[:-2], [path], []))
         elif os.path.isdir(path):
-            srcs = sorted(os.path.join(path, f) for f in os.listdir(path)
-                          if f.endswith(".c"))
+            srcs = sorted(
+                os.path.join(path, f) for f in os.listdir(path) if f.endswith(".c")
+            )
             if srcs:
                 progs.append((entry, srcs, []))
     return progs
@@ -107,11 +118,16 @@ def measure(tool, corpus, name, sources, incs, workdir, mode):
     cmd += list(sources) + ["-I" + d for d in incs] + ["-o", crate]
     rc, out, err, to = run(cmd, TRANSPILE_TIMEOUT)
     rec = {
-        "corpus": corpus, "project": name, "mode": mode,
-        "tool_rc": rc, "tool_timeout": to,
+        "corpus": corpus,
+        "project": name,
+        "mode": mode,
+        "tool_rc": rc,
+        "tool_timeout": to,
         "tool_stderr_head": err[:800],
-        "crate_emitted": 0, "crate_builds": 0,
-        "graph_items": None, "ported": None,
+        "crate_emitted": 0,
+        "crate_builds": 0,
+        "graph_items": None,
+        "ported": None,
     }
     manifest = os.path.join(crate, "Cargo.toml")
     rec["crate_emitted"] = 1 if (rc == 0 and os.path.isfile(manifest)) else 0
@@ -139,9 +155,9 @@ def measure(tool, corpus, name, sources, incs, workdir, mode):
 
     if rec["crate_emitted"]:
         brc, _, berr, bto = run(
-            ["cargo", "build", "--release", "--offline",
-             "--manifest-path", manifest],
-            CARGO_TIMEOUT)
+            ["cargo", "build", "--release", "--offline", "--manifest-path", manifest],
+            CARGO_TIMEOUT,
+        )
         rec["crate_builds"] = 1 if (brc == 0 and not bto) else 0
         if not rec["crate_builds"]:
             rec["cargo_stderr_head"] = berr[:800]

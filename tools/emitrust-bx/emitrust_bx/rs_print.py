@@ -124,10 +124,24 @@ from . import typecheck as TC
 from .typecheck import is_place
 
 RUST_BINOP = {
-    "add": "+", "sub": "-", "mul": "*", "div": "/", "rem": "%",
-    "band": "&", "bor": "|", "bxor": "^", "shl": "<<", "shr": ">>",
-    "eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">=",
-    "and": "&&", "or": "||",
+    "add": "+",
+    "sub": "-",
+    "mul": "*",
+    "div": "/",
+    "rem": "%",
+    "band": "&",
+    "bor": "|",
+    "bxor": "^",
+    "shl": "<<",
+    "shr": ">>",
+    "eq": "==",
+    "ne": "!=",
+    "lt": "<",
+    "le": "<=",
+    "gt": ">",
+    "ge": ">=",
+    "and": "&&",
+    "or": "||",
 }
 
 
@@ -142,9 +156,12 @@ def rs_ty(t, ns=()):
         return "String"
     if isinstance(t, K.RefT) and isinstance(t.inner, K.FnT):
         # FR-252: `const F& f` <=> `&impl Fn(..)`, `F& f` <=> `&mut impl FnMut(..)`
-        return "&%simpl %s(%s)%s" % ("mut " if t.mutable else "", "FnMut" if t.mutable else "Fn",
-                                     ", ".join(rs_ty(p, ns) for p in t.inner.params),
-                                     "" if t.inner.ret == K.UNIT else " -> " + rs_ty(t.inner.ret, ns))
+        return "&%simpl %s(%s)%s" % (
+            "mut " if t.mutable else "",
+            "FnMut" if t.mutable else "Fn",
+            ", ".join(rs_ty(p, ns) for p in t.inner.params),
+            "" if t.inner.ret == K.UNIT else " -> " + rs_ty(t.inner.ret, ns),
+        )
     if isinstance(t, K.RefT):
         return "&%s%s" % ("mut " if t.mutable else "", rs_ty(t.inner, ns))
     if isinstance(t, K.StructT):
@@ -210,15 +227,44 @@ class _Printer:
     def atomic(self, e, scope):
         if isinstance(e, K.Var):
             return not self.is_ref(e, scope)
-        if isinstance(e, (K.IntLit, K.FloatLit, K.BoolLit, K.Call, K.ClosureCall, K.StrLit, K.Clone, K.Index, K.Len,
-                          K.IsEmpty, K.VecLit, K.VecFill, K.StrNew, K.StrFrom, K.Substr, K.ToStr, K.Field,
-                          K.MethodCall, K.StructLit, K.MinMax)):
+        if isinstance(
+            e,
+            (
+                K.IntLit,
+                K.FloatLit,
+                K.BoolLit,
+                K.Call,
+                K.ClosureCall,
+                K.StrLit,
+                K.Clone,
+                K.Index,
+                K.Len,
+                K.IsEmpty,
+                K.VecLit,
+                K.VecFill,
+                K.StrNew,
+                K.StrFrom,
+                K.Substr,
+                K.ToStr,
+                K.Field,
+                K.MethodCall,
+                K.StructLit,
+                K.MinMax,
+            ),
+        ):
             return True
         if isinstance(e, K.Alg):
-            return e.op not in ("max_element", "min_element")  # `*v.iter().max().unwrap()`
+            return e.op not in (
+                "max_element",
+                "min_element",
+            )  # `*v.iter().max().unwrap()`
         if isinstance(e, K.Binary) and self.is_wrapping(e, scope):
             return True
-        if isinstance(e, K.Unary) and e.op == "neg" and K.is_unsigned(self.ty(e.operand, scope)):
+        if (
+            isinstance(e, K.Unary)
+            and e.op == "neg"
+            and K.is_unsigned(self.ty(e.operand, scope))
+        ):
             return True
         return False
 
@@ -242,19 +288,41 @@ class _Printer:
         if isinstance(e, K.ClosureCall):
             saved, self.in_cast = self.in_cast, 0
             try:
-                return "%s(%s)" % (e.name, ", ".join(self.expr(a, scope) for a in e.args))
+                return "%s(%s)" % (
+                    e.name,
+                    ", ".join(self.expr(a, scope) for a in e.args),
+                )
             finally:
                 self.in_cast = saved
         if isinstance(e, K.Call):
             saved, self.in_cast = self.in_cast, 0
             try:
                 sig = self.sigs.get(e.name)
-                return "%s(%s)" % (self.callee(e.name), ", ".join(self.arg(pt, a, scope)
-                                                                 for pt, a in zip(sig[0], e.args)))
+                return "%s(%s)" % (
+                    self.callee(e.name),
+                    ", ".join(self.arg(pt, a, scope) for pt, a in zip(sig[0], e.args)),
+                )
             finally:
                 self.in_cast = saved
-        if isinstance(e, (K.Clone, K.Index, K.ByteAt, K.Len, K.IsEmpty, K.VecLit, K.VecFill, K.StrNew,
-                          K.StrFrom, K.Substr, K.ToStr, K.Field, K.StructLit, K.MethodCall)):
+        if isinstance(
+            e,
+            (
+                K.Clone,
+                K.Index,
+                K.ByteAt,
+                K.Len,
+                K.IsEmpty,
+                K.VecLit,
+                K.VecFill,
+                K.StrNew,
+                K.StrFrom,
+                K.Substr,
+                K.ToStr,
+                K.Field,
+                K.StructLit,
+                K.MethodCall,
+            ),
+        ):
             saved, self.in_cast = self.in_cast, 0
             try:
                 return self.nc_expr(e, scope)
@@ -272,7 +340,10 @@ class _Printer:
                 inner = self.expr(e.operand, scope)
             finally:
                 self.in_cast -= 1
-            return "%s as %s" % (self.paren_if(not self.atomic(e.operand, scope), inner), e.ty.name)
+            return "%s as %s" % (
+                self.paren_if(not self.atomic(e.operand, scope), inner),
+                e.ty.name,
+            )
         if isinstance(e, K.Cond):
             return self.cond(e, scope)
         if isinstance(e, K.IncDec):
@@ -285,19 +356,28 @@ class _Printer:
             t = self.ty(e.operand, scope)
             inner = self.expr(e.operand, scope)
             if e.op == "neg" and K.is_unsigned(t):
-                return "%s.wrapping_neg()" % self.paren_if(not self.atomic(e.operand, scope), inner)
+                return "%s.wrapping_neg()" % self.paren_if(
+                    not self.atomic(e.operand, scope), inner
+                )
             sym = "-" if e.op == "neg" else "!"
             return sym + self.paren_if(not self.atomic(e.operand, scope), inner)
         if isinstance(e, K.Binary):
             if self.is_wrapping(e, scope):
-                recv = self.paren_if(not self.atomic(e.lhs, scope), self.expr(e.lhs, scope))
+                recv = self.paren_if(
+                    not self.atomic(e.lhs, scope), self.expr(e.lhs, scope)
+                )
                 return "%s.wrapping_%s(%s)" % (recv, e.op, self.expr(e.rhs, scope))
             lt = self.ty(e.lhs, scope)
             if lt == K.STRING and e.op == "add":
-                return "%s + %s" % (self.operand(e, e.lhs, scope, True, consume=True),
-                                    self.borrow(e.rhs, scope, False))
-            return "%s %s %s" % (self.operand(e, e.lhs, scope, True), RUST_BINOP[e.op],
-                                 self.operand(e, e.rhs, scope, False))
+                return "%s + %s" % (
+                    self.operand(e, e.lhs, scope, True, consume=True),
+                    self.borrow(e.rhs, scope, False),
+                )
+            return "%s %s %s" % (
+                self.operand(e, e.lhs, scope, True),
+                RUST_BINOP[e.op],
+                self.operand(e, e.rhs, scope, False),
+            )
         raise PrintError("cannot print %r" % (e,))
 
     # ---------------------------------------------------- FR-253
@@ -307,16 +387,26 @@ class _Printer:
 
     def alg(self, e, scope):
         if isinstance(e, K.MinMax):
-            return "std::cmp::%s(%s, %s)" % (e.op, self.expr(e.lhs, scope), self.expr(e.rhs, scope))
+            return "std::cmp::%s(%s, %s)" % (
+                e.op,
+                self.expr(e.lhs, scope),
+                self.expr(e.rhs, scope),
+            )
         v = self.recv(e.src, scope)
         if e.op == "contains":
             return "%s.contains(%s)" % (v, self.borrow(e.args[0], scope, False))
         if e.op == "count":
             self.used.add("count")
-            return self.bxp + "count(%s, %s)" % (self.borrow(e.src, scope, False), self.borrow(e.args[0], scope, False))
+            return self.bxp + "count(%s, %s)" % (
+                self.borrow(e.src, scope, False),
+                self.borrow(e.args[0], scope, False),
+            )
         if e.op == "count_if":
             self.used.add("count_if")
-            return self.bxp + "count_if(%s, %s)" % (self.borrow(e.src, scope, False), self.fn_arg(e.args[0]))
+            return self.bxp + "count_if(%s, %s)" % (
+                self.borrow(e.src, scope, False),
+                self.fn_arg(e.args[0]),
+            )
         if e.op in ("any_of", "all_of"):
             return "%s.iter().copied().%s(%s)" % (v, e.op[:3], self.fn_arg(e.args[0]))
         if e.op in ("max_element", "min_element"):
@@ -324,7 +414,11 @@ class _Printer:
         if e.op == "accumulate":
             init = self.expr(e.args[0], scope)
             if len(e.args) == 2:
-                return "%s.iter().copied().fold(%s, %s)" % (v, init, self.fn_arg(e.args[1]))
+                return "%s.iter().copied().fold(%s, %s)" % (
+                    v,
+                    init,
+                    self.fn_arg(e.args[1]),
+                )
             A = self.ty(e, scope)
             E = self.ty(e.src, scope).elem
             wrapping, cast = TC.fold_spelling(A, E)
@@ -335,19 +429,41 @@ class _Printer:
 
     def alg_stmt(self, s, scope, d):
         if s.op in ("sort", "stable_sort", "reverse"):
-            m = {"sort": "sort_unstable", "stable_sort": "sort", "reverse": "reverse"}[s.op]
+            m = {"sort": "sort_unstable", "stable_sort": "sort", "reverse": "reverse"}[
+                s.op
+            ]
             self.emit(d, "%s.%s();" % (self.recv(s.target, scope), m))
         elif s.op == "fill":
-            self.emit(d, "%s.fill(%s);" % (self.recv(s.target, scope), self.copied(s.args[0], scope)))
+            self.emit(
+                d,
+                "%s.fill(%s);"
+                % (self.recv(s.target, scope), self.copied(s.args[0], scope)),
+            )
         elif s.op in ("sort_by", "transform"):
             h = "sort_by_less" if s.op == "sort_by" else "transform"
             self.used.add(h)
-            self.emit(d, self.bxp + "%s(%s, %s);" % (h, self.borrow(s.target, scope, True), self.fn_arg(s.args[0])))
+            self.emit(
+                d,
+                self.bxp
+                + "%s(%s, %s);"
+                % (h, self.borrow(s.target, scope, True), self.fn_arg(s.args[0])),
+            )
         elif s.op == "for_each":
-            self.emit(d, "%s.iter().copied().for_each(%s);" % (self.recv(s.src, scope), self.fn_arg(s.args[0])))
+            self.emit(
+                d,
+                "%s.iter().copied().for_each(%s);"
+                % (self.recv(s.src, scope), self.fn_arg(s.args[0])),
+            )
         elif s.op == "extend_map":
-            self.emit(d, "%s.extend(%s.iter().copied().map(%s));" % (self.recv(s.target, scope), self.recv(s.src, scope),
-                                                                      self.fn_arg(s.args[0])))
+            self.emit(
+                d,
+                "%s.extend(%s.iter().copied().map(%s));"
+                % (
+                    self.recv(s.target, scope),
+                    self.recv(s.src, scope),
+                    self.fn_arg(s.args[0]),
+                ),
+            )
         else:
             raise PrintError("cannot print %r" % (s,))
 
@@ -372,8 +488,18 @@ class _Printer:
         one = int_lit(K.IntLit(1, t))
         inv = "sub" if e.op == "add" else "add"
         if K.is_unsigned(t):
-            step = "%s = %s.wrapping_%s(%s)" % (x, self.paren_if(not self.atomic(e.var, scope), x), e.op, one)
-            tail = "%s.wrapping_%s(%s)" % (self.paren_if(not self.atomic(e.var, scope), x), inv, one) if e.post else x
+            step = "%s = %s.wrapping_%s(%s)" % (
+                x,
+                self.paren_if(not self.atomic(e.var, scope), x),
+                e.op,
+                one,
+            )
+            tail = (
+                "%s.wrapping_%s(%s)"
+                % (self.paren_if(not self.atomic(e.var, scope), x), inv, one)
+                if e.post
+                else x
+            )
         else:
             step = "%s %s= %s" % (x, RUST_BINOP[e.op], one)
             tail = "%s %s %s" % (x, RUST_BINOP[inv], one) if e.post else x
@@ -432,12 +558,18 @@ class _Printer:
             saved, self.in_cast = self.in_cast, 0
             try:
                 start = "" if e.start is None else self.expr(e.start, scope)
-                return "&%s%s[%s..]" % ("mut " if mutable else "", self.recv(e.base, scope), start)
+                return "&%s%s[%s..]" % (
+                    "mut " if mutable else "",
+                    self.recv(e.base, scope),
+                    start,
+                )
             finally:
                 self.in_cast = saved
         if isinstance(e, K.AddrOf):
-            return "std::slice::%s(%s)" % ("from_mut" if mutable else "from_ref",
-                                           self.borrow(e.place, scope, mutable))
+            return "std::slice::%s(%s)" % (
+                "from_mut" if mutable else "from_ref",
+                self.borrow(e.place, scope, mutable),
+            )
         return self.expr(e, scope)
 
     def nc_expr(self, e, scope):
@@ -449,7 +581,11 @@ class _Printer:
             sd = TC.structs_of(self.sigs)[e.path]
             parts = []
             for fd, v in zip(sd.fields, e.values):
-                if isinstance(v, K.Var) and v.name == fd.name and not self.is_ref(v, scope):
+                if (
+                    isinstance(v, K.Var)
+                    and v.name == fd.name
+                    and not self.is_ref(v, scope)
+                ):
                     parts.append(fd.name)  # field-init shorthand
                 else:
                     parts.append("%s: %s" % (fd.name, self.typed(v, scope)))
@@ -458,12 +594,18 @@ class _Printer:
         if isinstance(e, K.MethodCall):
             rt = self.ty(e.recv, scope)
             sig = self.sigs[TC.method_path(rt.path, e.name)]
-            return "%s.%s(%s)" % (self.recv(e.recv, scope), e.name,
-                                  ", ".join(self.arg(pt, a, scope) for pt, a in zip(sig[0], e.args)))
+            return "%s.%s(%s)" % (
+                self.recv(e.recv, scope),
+                e.name,
+                ", ".join(self.arg(pt, a, scope) for pt, a in zip(sig[0], e.args)),
+            )
         if isinstance(e, K.Index):
             return "%s[%s]" % (self.recv(e.base, scope), self.expr(e.index, scope))
         if isinstance(e, K.ByteAt):
-            return "%s.as_bytes()[%s] as i8" % (self.recv(e.base, scope), self.expr(e.index, scope))
+            return "%s.as_bytes()[%s] as i8" % (
+                self.recv(e.base, scope),
+                self.expr(e.index, scope),
+            )
         if isinstance(e, K.Len):
             return self.recv(e.base, scope) + ".len()"
         if isinstance(e, K.IsEmpty):
@@ -473,7 +615,10 @@ class _Printer:
                 return "Vec::<%s>::new()" % self.rty(e.elem)
             return "vec![%s]" % ", ".join(self.copied(x, scope) for x in e.elems)
         if isinstance(e, K.VecFill):
-            return "vec![%s; %s]" % (self.copied(e.value, scope), self.expr(e.count, scope))
+            return "vec![%s; %s]" % (
+                self.copied(e.value, scope),
+                self.expr(e.count, scope),
+            )
         if isinstance(e, K.StrNew):
             return "String::new()"
         if isinstance(e, K.StrFrom):
@@ -481,10 +626,16 @@ class _Printer:
         if isinstance(e, K.Substr):
             if e.count is None:
                 self.used.add("substr_from")
-                return self.bxp + "substr_from(%s, %s)" % (self.borrow(e.base, scope, False), self.expr(e.pos, scope))
+                return self.bxp + "substr_from(%s, %s)" % (
+                    self.borrow(e.base, scope, False),
+                    self.expr(e.pos, scope),
+                )
             self.used.add("substr")
-            return self.bxp + "substr(%s, %s, %s)" % (self.borrow(e.base, scope, False), self.expr(e.pos, scope),
-                                               self.expr(e.count, scope))
+            return self.bxp + "substr(%s, %s, %s)" % (
+                self.borrow(e.base, scope, False),
+                self.expr(e.pos, scope),
+                self.expr(e.count, scope),
+            )
         if isinstance(e, K.ToStr):
             return self.recv(e.operand, scope) + ".to_string()"
         raise PrintError("cannot print %r" % (e,))
@@ -516,11 +667,17 @@ class _Printer:
         elif isinstance(s, K.Closure):
             # FR-252: `let f = move |a: i32| -> i32 {` .. `};` (`let mut f`
             # when it modifies state or is passed as `&mut impl FnMut`)
-            ps = ", ".join("%s%s: %s" % ("mut " if p.mutable else "", p.name, self.rty(p.ty)) for p in s.params)
+            ps = ", ".join(
+                "%s%s: %s" % ("mut " if p.mutable else "", p.name, self.rty(p.ty))
+                for p in s.params
+            )
             ret = "" if s.ret == K.UNIT else " -> " + self.rty(s.ret)
             mut = s.name in self.mut_closures
-            self.emit(d, "let %s%s = %s|%s|%s {" % ("mut " if mut else "", s.name, "move " if s.move else "",
-                                                     ps, ret))
+            self.emit(
+                d,
+                "let %s%s = %s|%s|%s {"
+                % ("mut " if mut else "", s.name, "move " if s.move else "", ps, ret),
+            )
             inner = scope.child()
             for p in s.params:
                 inner.declare(p.name, p.ty, p.mutable)
@@ -528,46 +685,100 @@ class _Printer:
             self.emit(d, "};")
             scope.declare(s.name, K.FnT(tuple(p.ty for p in s.params), s.ret), mut)
         elif isinstance(s, K.Let):
-            init = self.ptr_val(s.init, scope, s.ty.mutable) if isinstance(s.ty, K.PtrT) else self.typed(s.init, scope)
-            self.emit(d, "let %s%s: %s = %s;" % ("mut " if s.mutable else "", s.name, self.rty(s.ty), init))
+            init = (
+                self.ptr_val(s.init, scope, s.ty.mutable)
+                if isinstance(s.ty, K.PtrT)
+                else self.typed(s.init, scope)
+            )
+            self.emit(
+                d,
+                "let %s%s: %s = %s;"
+                % ("mut " if s.mutable else "", s.name, self.rty(s.ty), init),
+            )
             scope.declare(s.name, s.ty, s.mutable)
         elif isinstance(s, K.Assign):
-            self.emit(d, "%s = %s;" % (self.expr(K.Var(s.name), scope), self.typed(s.value, scope)))
+            self.emit(
+                d,
+                "%s = %s;"
+                % (self.expr(K.Var(s.name), scope), self.typed(s.value, scope)),
+            )
         elif isinstance(s, K.CompoundAssign):
             t = K.deref(scope.lookup(s.name)[0])
             lhs = self.expr(K.Var(s.name), scope)
             if isinstance(t, K.PtrT):
                 # FR-261: `p += k;` <=> `p = &p[k..];` (a forward re-slice)
-                self.emit(d, "%s = %s;" % (s.name, self.ptr_val(K.Offset(K.Var(s.name), s.value), scope, t.mutable)))
+                self.emit(
+                    d,
+                    "%s = %s;"
+                    % (
+                        s.name,
+                        self.ptr_val(
+                            K.Offset(K.Var(s.name), s.value), scope, t.mutable
+                        ),
+                    ),
+                )
             elif s.op in K.WRAPPING_OPS and K.is_unsigned(t):
                 recv = self.paren_if(not self.atomic(K.Var(s.name), scope), lhs)
-                self.emit(d, "%s = %s.wrapping_%s(%s);" % (lhs, recv, s.op, self.expr(s.value, scope)))
+                self.emit(
+                    d,
+                    "%s = %s.wrapping_%s(%s);"
+                    % (lhs, recv, s.op, self.expr(s.value, scope)),
+                )
             else:
-                self.emit(d, "%s %s= %s;" % (lhs, RUST_BINOP[s.op], self.expr(s.value, scope)))
+                self.emit(
+                    d, "%s %s= %s;" % (lhs, RUST_BINOP[s.op], self.expr(s.value, scope))
+                )
         elif isinstance(s, K.Store):
-            self.emit(d, "%s = %s;" % (self.expr(s.target, scope), self.expr(s.value, scope)))
+            self.emit(
+                d, "%s = %s;" % (self.expr(s.target, scope), self.expr(s.value, scope))
+            )
         elif isinstance(s, K.CompoundStore):
             t = self.ty(s.target, scope)
             lhs = self.expr(s.target, scope)
             if s.op in K.WRAPPING_OPS and K.is_unsigned(t):
-                self.emit(d, "%s = %s.wrapping_%s(%s);" % (lhs, lhs, s.op, self.expr(s.value, scope)))
+                self.emit(
+                    d,
+                    "%s = %s.wrapping_%s(%s);"
+                    % (lhs, lhs, s.op, self.expr(s.value, scope)),
+                )
             else:
-                self.emit(d, "%s %s= %s;" % (lhs, RUST_BINOP[s.op], self.expr(s.value, scope)))
+                self.emit(
+                    d, "%s %s= %s;" % (lhs, RUST_BINOP[s.op], self.expr(s.value, scope))
+                )
         elif isinstance(s, K.Push):
-            self.emit(d, "%s.push(%s);" % (self.recv(s.target, scope), self.consume(s.value, scope)))
+            self.emit(
+                d,
+                "%s.push(%s);"
+                % (self.recv(s.target, scope), self.consume(s.value, scope)),
+            )
         elif isinstance(s, K.Pop):
             self.emit(d, "%s.pop();" % self.recv(s.target, scope))
         elif isinstance(s, K.Clear):
             self.emit(d, "%s.clear();" % self.recv(s.target, scope))
         elif isinstance(s, K.Resize):
-            self.emit(d, "%s.resize(%s, %s);" % (self.recv(s.target, scope), self.expr(s.count, scope),
-                                                 self.copied(s.value, scope)))
+            self.emit(
+                d,
+                "%s.resize(%s, %s);"
+                % (
+                    self.recv(s.target, scope),
+                    self.expr(s.count, scope),
+                    self.copied(s.value, scope),
+                ),
+            )
         elif isinstance(s, K.PushStr):
-            self.emit(d, "%s.push_str(%s);" % (self.recv(s.target, scope), self.borrow(s.value, scope, False)))
+            self.emit(
+                d,
+                "%s.push_str(%s);"
+                % (self.recv(s.target, scope), self.borrow(s.value, scope, False)),
+            )
         elif isinstance(s, K.PushByte):
             self.used.add("push_byte")
-            self.emit(d, self.bxp + "push_byte(%s, %s);" % (self.borrow(s.target, scope, True),
-                                                     self.expr(s.value, scope)))
+            self.emit(
+                d,
+                self.bxp
+                + "push_byte(%s, %s);"
+                % (self.borrow(s.target, scope, True), self.expr(s.value, scope)),
+            )
         elif isinstance(s, K.ForEach):
             t = self.ty(s.iterable, scope)
             it = self.recv(s.iterable, scope)
@@ -604,7 +815,9 @@ class _Printer:
                     self.used.add("chr")
                     a = self.bxp + "chr(%s)" % a
                 args.append(a)
-            self.emit(d, 'print!("%s"%s);' % ("".join(text), "".join(", " + a for a in args)))
+            self.emit(
+                d, 'print!("%s"%s);' % ("".join(text), "".join(", " + a for a in args))
+            )
         elif isinstance(s, K.If):
             self.if_chain(s, scope, d, "if")
         elif isinstance(s, K.While):
@@ -613,7 +826,11 @@ class _Printer:
             self.emit(d, "}")
         elif isinstance(s, K.For):
             t = self.ty(s.lo, scope)
-            self.emit(d, "for %s in %s..%s {" % (s.var, self.expr(s.lo, scope), self.expr(s.hi, scope)))
+            self.emit(
+                d,
+                "for %s in %s..%s {"
+                % (s.var, self.expr(s.lo, scope), self.expr(s.hi, scope)),
+            )
             inner = scope.child()
             inner.declare(s.var, t, False)
             self.block_body(s.body, inner, d + 1, same=True)
@@ -666,9 +883,15 @@ class _Printer:
         ps = []
         if f.recv in ("ref", "mut"):
             ps.append("&mut self" if f.recv == "mut" else "&self")
-            scope.declare("self", K.RefT(K.StructT(K.path_of(f.ns, f.owner)), f.recv == "mut"), False)
+            scope.declare(
+                "self",
+                K.RefT(K.StructT(K.path_of(f.ns, f.owner)), f.recv == "mut"),
+                False,
+            )
         for p in f.params:
-            ps.append("%s%s: %s" % ("mut " if p.mutable else "", p.name, self.rty(p.ty)))
+            ps.append(
+                "%s%s: %s" % ("mut " if p.mutable else "", p.name, self.rty(p.ty))
+            )
             scope.declare(p.name, p.ty, p.mutable)
         ret = "" if f.ret == K.UNIT else " -> " + self.rty(f.ret)
         vis = "pub " if (f.ns and not f.internal) or f.owner else ""

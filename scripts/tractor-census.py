@@ -86,7 +86,6 @@ import collections
 import importlib.util
 import itertools
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -100,7 +99,8 @@ HERE = Path(__file__).resolve().parent
 def _load_eval():
     """Import tractor-eval.py despite the hyphen in its name."""
     spec = importlib.util.spec_from_file_location(
-        "tractor_eval", HERE / "tractor-eval.py")
+        "tractor_eval", HERE / "tractor-eval.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -127,8 +127,12 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
     shutil.rmtree(crate, ignore_errors=True)
     crate.parent.mkdir(parents=True, exist_ok=True)
 
-    cmd = [str(cc), "--emit=crate", f"--crate-name={case.crate_name}",
-           "--crate-type=" + ("lib" if case.is_library else "bin")]
+    cmd = [
+        str(cc),
+        "--emit=crate",
+        f"--crate-name={case.crate_name}",
+        "--crate-type=" + ("lib" if case.is_library else "bin"),
+    ]
     if case.is_library:
         cmd.append("--c-abi-exports")
     cmd += ["--recover", "--incremental", "-o", str(crate)]
@@ -139,8 +143,11 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
         sources, err = TE.target_closure(build, case.crate_name)
     if sources is not None:
         db, err = TE.filtered_compdb(
-            build, sources, case.crate_name,
-            out_dir / "compdb" / (case.rel_name.replace("/", "__") + ".json"))
+            build,
+            sources,
+            case.crate_name,
+            out_dir / "compdb" / (case.rel_name.replace("/", "__") + ".json"),
+        )
         if db is not None:
             cmd.append(f"--compdb={db}")
     if "--compdb" not in " ".join(cmd):
@@ -150,21 +157,32 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
 
     def run(argv):
         try:
-            return subprocess.run(argv, cwd=str(case.root), capture_output=True,
-                                  text=True, timeout=RECOVER_TIMEOUT)
+            return subprocess.run(
+                argv,
+                cwd=str(case.root),
+                capture_output=True,
+                text=True,
+                timeout=RECOVER_TIMEOUT,
+            )
         except subprocess.TimeoutExpired:
             return None
 
     proc = run(cmd)
     if proc is None:
-        return set(), "recover timed out", 0, (
-            {"verdict": "unknown", "blocker": "", "why": "recover timed out"}
-            if case.is_library else None)
+        return (
+            set(),
+            "recover timed out",
+            0,
+            (
+                {"verdict": "unknown", "blocker": "", "why": "recover timed out"}
+                if case.is_library
+                else None
+            ),
+        )
 
     prog = crate / "emitrust-progress.json"
     note = ""
-    if not prog.exists() and "does not define a 'main' function" in (
-            proc.stderr or ""):
+    if not prog.exists() and "does not define a 'main' function" in (proc.stderr or ""):
         # THE DROPPED-MAIN BLIND SPOT. Recovery dropped `c_main`, so the bin
         # crate cannot be emitted and NOTHING is written -- not even the
         # progress JSON this tool reads. The census then scored the case
@@ -176,8 +194,9 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
         # needed beyond its first blocker is still unreachable -- but a lower
         # bound of 1 with a dropped item flagged beats a silent 0.
         shutil.rmtree(crate, ignore_errors=True)
-        retry = [("--crate-type=lib" if a.startswith("--crate-type=") else a)
-                 for a in cmd]
+        retry = [
+            ("--crate-type=lib" if a.startswith("--crate-type=") else a) for a in cmd
+        ]
         retry = [a for a in retry if a != "--c-abi-exports"]
         proc = run(retry) or proc
         note = "dropped-main"
@@ -207,22 +226,34 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
         for line in (proc.stderr or "").splitlines():
             if "unsupported:" in line:
                 got.add(line.split("unsupported:", 1)[1].strip()[:110])
-        return (got, (note or "no-progress-json"), dropped,
-                export_verdict(case, crate, proc.stderr or ""))
+        return (
+            got,
+            (note or "no-progress-json"),
+            dropped,
+            export_verdict(case, crate, proc.stderr or ""),
+        )
 
     try:
         data = json.loads(prog.read_text())
     except (OSError, json.JSONDecodeError):
-        return (set(), "progress unreadable", dropped,
-                export_verdict(case, crate, proc.stderr or ""))
+        return (
+            set(),
+            "progress unreadable",
+            dropped,
+            export_verdict(case, crate, proc.stderr or ""),
+        )
 
     blockers = set()
     items = data.get("items") or data.get("entries") or []
     totals = data.get("totals") or {}
     dropped = int(totals.get("stubbed", 0)) + int(totals.get("dropped", 0))
     if not totals:
-        dropped = sum(1 for it in items if isinstance(it, dict)
-                      and (it.get("status") or "") in ("stubbed", "dropped"))
+        dropped = sum(
+            1
+            for it in items
+            if isinstance(it, dict)
+            and (it.get("status") or "") in ("stubbed", "dropped")
+        )
     for it in items:
         if not isinstance(it, dict):
             continue
@@ -237,17 +268,22 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
         # "fix `other` for +36" has told you nothing. `normalize` then folds
         # `object 'buffer'` and `object 'p'` into one class, so preferring the
         # sentence does not re-inflate the count the way a raw histogram would.
-        b = (it.get("diagnostic") or it.get("blocker") or it.get("reason")
-             or it.get("detail") or "")
+        b = (
+            it.get("diagnostic")
+            or it.get("blocker")
+            or it.get("reason")
+            or it.get("detail")
+            or ""
+        )
         if b:
             blockers.add(str(b).strip()[:110])
-    return blockers, note, dropped, export_verdict(case, crate,
-                                                   proc.stderr or "")
+    return blockers, note, dropped, export_verdict(case, crate, proc.stderr or "")
 
 
 _EXPORT_REFUSAL_RX = re.compile(
     r"no C-ABI export for '([^']+)': (.*?); it stays a plain 'pub fn' and is "
-    r"not reachable by dlsym")
+    r"not reachable by dlsym"
+)
 
 #: `#[export_name = "sym"]` -- FR-208's spelling, used whenever the emitted
 #: item's name is NOT the C symbol (the FR-53 idiomatic rename), and by every
@@ -258,8 +294,9 @@ _EXPORT_NAME_RX = re.compile(r'#\[export_name\s*=\s*"([^"]+)"\]')
 #: `#[no_mangle] pub extern "C" fn sym` -- the plain all-scalar export, where
 #: the item's own name IS the symbol. Attributes between the two are tolerated.
 _NO_MANGLE_RX = re.compile(
-    r'#\[no_mangle\]\s*(?:#\[[^\]]*\]\s*)*'
-    r'pub\s+(?:unsafe\s+)?extern\s+"C"\s+fn\s+([A-Za-z_]\w*)')
+    r"#\[no_mangle\]\s*(?:#\[[^\]]*\]\s*)*"
+    r'pub\s+(?:unsafe\s+)?extern\s+"C"\s+fn\s+([A-Za-z_]\w*)'
+)
 
 
 def _fold(name: str) -> str:
@@ -341,7 +378,8 @@ def export_verdict(case, crate: Path, stderr: str) -> dict:
         try:
             (crate / "export-warnings.txt").write_text(
                 "".join(f"{k}\t{v}\n" for k, v in sorted(refusals.items())),
-                encoding="utf-8")
+                encoding="utf-8",
+            )
         except OSError:
             pass
 
@@ -363,55 +401,77 @@ def export_verdict(case, crate: Path, stderr: str) -> dict:
     if prog.is_file():
         try:
             items = json.loads(prog.read_text()).get("items") or []
-            hits = [i for i in items
-                    if isinstance(i, dict) and _fold(i.get("symbol", ""))
-                    == _fold(symbol)]
+            hits = [
+                i
+                for i in items
+                if isinstance(i, dict) and _fold(i.get("symbol", "")) == _fold(symbol)
+            ]
             if hits:
                 status = str(hits[0].get("status") or "")
         except (OSError, json.JSONDecodeError):
             pass
 
-    rec = {"symbol": symbol,
-           "refused_symbols": len(refusals),
-           "exported_symbols": len(exported_names),
-           "item_status": status,
-           "matched_as": "exact"}
+    rec = {
+        "symbol": symbol,
+        "refused_symbols": len(refusals),
+        "exported_symbols": len(exported_names),
+        "item_status": status,
+        "matched_as": "exact",
+    }
 
     if symbol in exported_names:
-        rec.update(verdict="exports", blocker="",
-                   via="no_mangle" if symbol in plain else "wrapper",
-                   body_derived_risk=bool(symbol in wrapped
-                                          and status not in ("ported", "")))
+        rec.update(
+            verdict="exports",
+            blocker="",
+            via="no_mangle" if symbol in plain else "wrapper",
+            body_derived_risk=bool(symbol in wrapped and status not in ("ported", "")),
+        )
         return rec
     if symbol in refusals:
         rec.update(verdict="refused", blocker=refusals[symbol])
         return rec
     if not text:
-        rec.update(verdict="absent", blocker="", matched_as="none",
-                   why="no crate was written by the recover run")
+        rec.update(
+            verdict="absent",
+            blocker="",
+            matched_as="none",
+            why="no crate was written by the recover run",
+        )
         return rec
 
     # The rename path. Try the refusals first -- a named refusal is strictly
     # more informative than a bare presence.
     hit = _unique_fold_match(symbol, refusals)
     if hit:
-        rec.update(verdict="refused", blocker=refusals[hit],
-                   matched_as=f"renamed to '{hit}'")
+        rec.update(
+            verdict="refused", blocker=refusals[hit], matched_as=f"renamed to '{hit}'"
+        )
         return rec
     if [n for n in refusals if _fold(n) == _fold(symbol)]:
-        rec.update(verdict="ambiguous", blocker="", matched_as="ambiguous",
-                   why="more than one emitted item folds to this C symbol")
+        rec.update(
+            verdict="ambiguous",
+            blocker="",
+            matched_as="ambiguous",
+            why="more than one emitted item folds to this C symbol",
+        )
         return rec
     hit = _unique_fold_match(symbol, emitted_fns)
     if hit:
-        rec.update(verdict="unexported", blocker="",
-                   matched_as="exact" if hit == symbol else f"renamed to '{hit}'",
-                   why="the item is emitted but takes no export path and drew "
-                       "no refusal (FR-159 per-TU module, not public, or a "
-                       "recovery stub the exporter skipped)")
+        rec.update(
+            verdict="unexported",
+            blocker="",
+            matched_as="exact" if hit == symbol else f"renamed to '{hit}'",
+            why="the item is emitted but takes no export path and drew "
+            "no refusal (FR-159 per-TU module, not public, or a "
+            "recovery stub the exporter skipped)",
+        )
         return rec
-    rec.update(verdict="absent", blocker="", matched_as="none",
-               why="the symbol is not in the emitted module")
+    rec.update(
+        verdict="absent",
+        blocker="",
+        matched_as="none",
+        why="the symbol is not in the emitted module",
+    )
     return rec
 
 
@@ -436,8 +496,12 @@ def main() -> int:
     ap.add_argument("-j", "--jobs", type=int, default=6)
     ap.add_argument("--extra-cflags", default="")
     ap.add_argument("--results", help="tractor-eval results.json to join against")
-    ap.add_argument("--max-combo", type=int, default=3,
-                    help="largest fix-combination to score in the set cover")
+    ap.add_argument(
+        "--max-combo",
+        type=int,
+        default=3,
+        help="largest fix-combination to score in the set cover",
+    )
     args = ap.parse_args()
 
     corpus = Path(args.corpus).resolve()
@@ -454,27 +518,37 @@ def main() -> int:
     # that could drift from the one that counts.
     res_path = Path(args.results) if args.results else None
     if res_path is None or not res_path.exists():
-        print("ERROR: pass --results <tractor-eval results.json>. Run the "
-              "scorer first; this tool joins against it rather than "
-              "redefining PASS.", file=sys.stderr)
+        print(
+            "ERROR: pass --results <tractor-eval results.json>. Run the "
+            "scorer first; this tool joins against it rather than "
+            "redefining PASS.",
+            file=sys.stderr,
+        )
         return 2
     scored_doc = json.loads(res_path.read_text())
-    rows = scored_doc["cases"] if isinstance(scored_doc, dict) and "cases" in scored_doc else scored_doc
+    rows = (
+        scored_doc["cases"]
+        if isinstance(scored_doc, dict) and "cases" in scored_doc
+        else scored_doc
+    )
     rows = list(rows.values()) if isinstance(rows, dict) else rows
-    scored = {r.get("case"): (r.get("outcome"), r.get("detail") or "")
-              for r in rows}
+    scored = {r.get("case"): (r.get("outcome"), r.get("detail") or "") for r in rows}
     passing = {k for k, (o, _) in scored.items() if o == TE.PASS}
     kinds = {r.get("case"): r.get("kind") for r in rows}
     print(f"  scored: PASS {len(passing)} / {len(scored)}", flush=True)
 
     # --- stage 2: the COMPLETE blocker set, recover mode -------------------
-    print("collecting full blocker sets (--recover --incremental) ...",
-          flush=True)
+    print("collecting full blocker sets (--recover --incremental) ...", flush=True)
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:
-        recs = list(ex.map(
-            lambda c: (c.rel_name,
-                       *recover_blockers(c, cc, out, args.extra_cflags)),
-            cases))
+        recs = list(
+            ex.map(
+                lambda c: (
+                    c.rel_name,
+                    *recover_blockers(c, cc, out, args.extra_cflags),
+                ),
+                cases,
+            )
+        )
 
     sets = {}
     notes = {}
@@ -493,8 +567,11 @@ def main() -> int:
     todo = {k: v for k, v in sets.items() if k not in passing}
     unmatched = [k for k in sets if k not in scored]
     if unmatched:
-        print(f"WARNING: {len(unmatched)} census cases have no scored row "
-              f"(key mismatch); e.g. {unmatched[:2]}", file=sys.stderr)
+        print(
+            f"WARNING: {len(unmatched)} census cases have no scored row "
+            f"(key mismatch); e.g. {unmatched[:2]}",
+            file=sys.stderr,
+        )
     print(f"\nnon-passing cases: {len(todo)}", flush=True)
 
     depth = collections.Counter(len(v) for v in todo.values())
@@ -541,82 +618,108 @@ def main() -> int:
     for name, v in todo.items():
         if len(v) == 1:
             solo.update(v)
-    print("\nSINGLE-BLOCKER CASES -- AN UPPER BOUND on what one fix clears at"
-          "\nEMIT, never a promise. The interior of every rejected item is"
-          "\nunimported, so a second blocker can hide behind any of these:")
+    print(
+        "\nSINGLE-BLOCKER CASES -- AN UPPER BOUND on what one fix clears at"
+        "\nEMIT, never a promise. The interior of every rejected item is"
+        "\nunimported, so a second blocker can hide behind any of these:"
+    )
     if not solo:
         print("  (none)")
     for b, n in solo.most_common(14):
         print(f"  <={n:3}  {b[:76]}")
-    print("\nAND AT THE EMIT STAGE ONLY. A `lib` case that clears emit must "
-          "still\nexport a dlsym-able symbol before it counts as PASS; check "
-          "`kind` in the\nrubric's results.json before quoting any of these "
-          "as a yield.")
+    print(
+        "\nAND AT THE EMIT STAGE ONLY. A `lib` case that clears emit must "
+        "still\nexport a dlsym-able symbol before it counts as PASS; check "
+        "`kind` in the\nrubric's results.json before quoting any of these "
+        "as a yield."
+    )
     ri = collections.Counter(dropped.get(k, 0) for k in todo)
-    print("\nREJECTED ITEMS PER CASE (how much code is hidden behind the "
-          "stubs --\nmore items means a looser bound):")
+    print(
+        "\nREJECTED ITEMS PER CASE (how much code is hidden behind the "
+        "stubs --\nmore items means a looser bound):"
+    )
     for k in sorted(ri):
         print(f"  {ri[k]:4} cases have {k} rejected item(s)")
 
     # --- the EXPORT stage, for `lib` cases only ---------------------------
     # Printed BEFORE the set cover because it is what the set cover is now
     # allowed to say. Not a prediction: see the module docstring.
-    walled = {k for k, e in exports.items()
-              if e.get("verdict") != "exports"}
-    print("\nEXPORT VERDICT for the {} `lib` cases (an OBSERVATION of what "
-          "this\nbinary does to each case's dlsym'd symbol TODAY -- not a "
-          "prediction, and\nnot a claim the wall is permanent; widening an "
-          "export class is itself a fix):"
-          .format(len(exports)))
+    walled = {k for k, e in exports.items() if e.get("verdict") != "exports"}
+    print(
+        "\nEXPORT VERDICT for the {} `lib` cases (an OBSERVATION of what "
+        "this\nbinary does to each case's dlsym'd symbol TODAY -- not a "
+        "prediction, and\nnot a claim the wall is permanent; widening an "
+        "export class is itself a fix):".format(len(exports))
+    )
     vd = collections.Counter(e.get("verdict") for e in exports.values())
     for v in sorted(vd, key=lambda x: -vd[x]):
         print(f"  {vd[v]:4}  {v}")
     soft = sum(1 for e in exports.values() if e.get("body_derived_risk"))
-    stub = sum(1 for e in exports.values()
-               if e.get("verdict") == "exports"
-               and e.get("item_status") == "stubbed")
-    print(f"\n  {stub} of the `exports` verdicts are for an item RECOVERY "
-          f"STUBBED, and {soft} of\n  those reach the C ABI through a "
-          f"delegating wrapper. Only the second number is\n  soft: FR-202's "
-          f"bound and FR-226's unaccessed pointer are decided FROM THE BODY,\n"
-          f"  and a stub has none, so it can satisfy them vacuously. "
-          f"FR-139's plain\n  `#[no_mangle]` reads the signature only and is "
-          f"unaffected by the stub.")
-    renamed = sum(1 for e in exports.values()
-                  if str(e.get("matched_as", "")).startswith("renamed"))
-    print(f"\n  {renamed} of those verdicts were attributed through FR-53's "
-          f"rename (the C symbol\n  `SPX_prf_addr` is the item `spx_prf_addr` "
-          f"everywhere but `#[export_name]`),\n  by a UNIQUE case/underscore "
-          f"fold. Ambiguous folds are reported, never guessed.")
-    agree_ok = sum(1 for k, e in exports.items()
-                   if k in passing and e.get("verdict") == "exports")
-    agree_no = sum(1 for k, e in exports.items()
-                   if scored.get(k, ("", ""))[0] == "SYMBOL_MISSING"
-                   and e.get("verdict") != "exports")
+    stub = sum(
+        1
+        for e in exports.values()
+        if e.get("verdict") == "exports" and e.get("item_status") == "stubbed"
+    )
+    print(
+        f"\n  {stub} of the `exports` verdicts are for an item RECOVERY "
+        f"STUBBED, and {soft} of\n  those reach the C ABI through a "
+        f"delegating wrapper. Only the second number is\n  soft: FR-202's "
+        f"bound and FR-226's unaccessed pointer are decided FROM THE BODY,\n"
+        f"  and a stub has none, so it can satisfy them vacuously. "
+        f"FR-139's plain\n  `#[no_mangle]` reads the signature only and is "
+        f"unaffected by the stub."
+    )
+    renamed = sum(
+        1
+        for e in exports.values()
+        if str(e.get("matched_as", "")).startswith("renamed")
+    )
+    print(
+        f"\n  {renamed} of those verdicts were attributed through FR-53's "
+        f"rename (the C symbol\n  `SPX_prf_addr` is the item `spx_prf_addr` "
+        f"everywhere but `#[export_name]`),\n  by a UNIQUE case/underscore "
+        f"fold. Ambiguous folds are reported, never guessed."
+    )
+    agree_ok = sum(
+        1 for k, e in exports.items() if k in passing and e.get("verdict") == "exports"
+    )
+    agree_no = sum(
+        1
+        for k, e in exports.items()
+        if scored.get(k, ("", ""))[0] == "SYMBOL_MISSING"
+        and e.get("verdict") != "exports"
+    )
     npass = sum(1 for k in exports if k in passing)
-    nsym = sum(1 for k in exports
-               if scored.get(k, ("", ""))[0] == "SYMBOL_MISSING")
-    print(f"\n  CALIBRATION against the scored run, on the cases whose "
-          f"outcome the\n  export stage already decided: {agree_ok}/{npass} "
-          f"PASS cases read `exports`,\n  {agree_no}/{nsym} SYMBOL_MISSING "
-          f"cases read otherwise. A disagreement here\n  means this parser "
-          f"is wrong, not that the binary is.")
+    nsym = sum(1 for k in exports if scored.get(k, ("", ""))[0] == "SYMBOL_MISSING")
+    print(
+        f"\n  CALIBRATION against the scored run, on the cases whose "
+        f"outcome the\n  export stage already decided: {agree_ok}/{npass} "
+        f"PASS cases read `exports`,\n  {agree_no}/{nsym} SYMBOL_MISSING "
+        f"cases read otherwise. A disagreement here\n  means this parser "
+        f"is wrong, not that the binary is."
+    )
 
     exb = collections.Counter(
-        normalize(e.get("blocker") or "") for e in exports.values()
-        if e.get("verdict") == "refused")
-    print("\nEXPORT REFUSAL WORDINGS -- kept APART on purpose. The census "
-          "keys on the\ndiagnostic, and collapsing shape-specific refusals "
-          "into one bucket is exactly\nwhat moves a real class into the "
-          "`other` junk heap where nobody ranks it:")
+        normalize(e.get("blocker") or "")
+        for e in exports.values()
+        if e.get("verdict") == "refused"
+    )
+    print(
+        "\nEXPORT REFUSAL WORDINGS -- kept APART on purpose. The census "
+        "keys on the\ndiagnostic, and collapsing shape-specific refusals "
+        "into one bucket is exactly\nwhat moves a real class into the "
+        "`other` junk heap where nobody ranks it:"
+    )
     if not exb:
         print("  (none)")
     for b, n in exb.most_common(12):
         print(f"  {n:4}  {b[:100]}")
-    print("\nNOT-EXPORTED `lib` cases that are ALSO non-passing at emit: "
-          f"{len(walled & set(todo))}.\nAn importer fix that clears every "
-          "emit blocker in one of those still scores\nZERO, because the "
-          "rubric pays on dlsym.")
+    print(
+        "\nNOT-EXPORTED `lib` cases that are ALSO non-passing at emit: "
+        f"{len(walled & set(todo))}.\nAn importer fix that clears every "
+        "emit blocker in one of those still scores\nZERO, because the "
+        "rubric pays on dlsym."
+    )
 
     # SET COVER. Two exclusions, both of which changed the answer materially
     # when they were added, so neither is cosmetic:
@@ -647,18 +750,28 @@ def main() -> int:
     NON_ACTIONABLE = {"unreached-by-import", ""}
     solid = {k: v - NON_ACTIONABLE for k, v in todo.items()}
     solid = {k: v for k, v in solid.items() if v}
-    cands = [b for b, _ in collections.Counter(
-        b for v in solid.values() for b in v).most_common(20)]
-    print(f"\nSET COVER over the top {len(cands)} ACTIONABLE blockers "
-          f"(combinations up to {args.max_combo});\n{len(solid)} of "
-          f"{len(todo)} non-passing cases have an actionable blocker.\n"
-          f"EVERY FIGURE IS AN UPPER BOUND -- see the note above the "
-          f"single-blocker table.")
+    cands = [
+        b
+        for b, _ in collections.Counter(
+            b for v in solid.values() for b in v
+        ).most_common(20)
+    ]
+    print(
+        f"\nSET COVER over the top {len(cands)} ACTIONABLE blockers "
+        f"(combinations up to {args.max_combo});\n{len(solid)} of "
+        f"{len(todo)} non-passing cases have an actionable blocker.\n"
+        f"EVERY FIGURE IS AN UPPER BOUND -- see the note above the "
+        f"single-blocker table."
+    )
+
     def split(got):
         """(exec, lib-that-exports, lib-that-is-export-walled)."""
         nexec = sum(1 for c in got if kinds.get(c) == "exec")
-        nok = sum(1 for c in got if kinds.get(c) != "exec"
-                  and exports.get(c, {}).get("verdict") == "exports")
+        nok = sum(
+            1
+            for c in got
+            if kinds.get(c) != "exec" and exports.get(c, {}).get("verdict") == "exports"
+        )
         return nexec, nok, len(got) - nexec - nok
 
     def cover(objective):
@@ -668,8 +781,7 @@ def main() -> int:
             best = (0, None)
             for combo in itertools.combinations(cands, k):
                 cs = set(combo)
-                score = sum(1 for c, v in solid.items()
-                            if v <= cs and objective(c))
+                score = sum(1 for c, v in solid.items() if v <= cs and objective(c))
                 if score > best[0]:
                     best = (score, combo)
             table[k] = best
@@ -682,9 +794,11 @@ def main() -> int:
                 continue
             got = [c for c, v in solid.items() if v <= set(combo)]
             nexec, nok, nwall = split(got)
-            print(f"  {k} fix(es) -> +{len(got)} EMIT   "
-                  f"(exec {nexec}, lib-exports {nok}, EXPORT-WALLED {nwall})"
-                  + (f"   [{label} {score}]" if label else ""))
+            print(
+                f"  {k} fix(es) -> +{len(got)} EMIT   "
+                f"(exec {nexec}, lib-exports {nok}, EXPORT-WALLED {nwall})"
+                + (f"   [{label} {score}]" if label else "")
+            )
             for b in combo:
                 print(f"        {b[:72]}")
 
@@ -696,16 +810,18 @@ def main() -> int:
     # the table that told FR-233 it had found +34 when the rubric would have
     # paid 0.
     def not_walled(c):
-        return (kinds.get(c) == "exec"
-                or exports.get(c, {}).get("verdict") == "exports")
+        return kinds.get(c) == "exec" or exports.get(c, {}).get("verdict") == "exports"
+
     yield_by_size = cover(not_walled)
     npayable = sum(1 for c in solid if not_walled(c))
-    print(f"\nSET COVER, EXPORT-AWARE -- the same search re-optimised over "
-          f"only the\n{npayable} of {len(solid)} actionable cases whose "
-          f"symbol can reach dlsym as this\nbinary stands. STILL AN UPPER "
-          f"BOUND (every blocker set is a lower bound),\nand still not a "
-          f"prediction: the walled cases are not unreachable, they need an\n"
-          f"EXPORT-class fix in addition to the importer one.")
+    print(
+        f"\nSET COVER, EXPORT-AWARE -- the same search re-optimised over "
+        f"only the\n{npayable} of {len(solid)} actionable cases whose "
+        f"symbol can reach dlsym as this\nbinary stands. STILL AN UPPER "
+        f"BOUND (every blocker set is a lower bound),\nand still not a "
+        f"prediction: the walled cases are not unreachable, they need an\n"
+        f"EXPORT-class fix in addition to the importer one."
+    )
     emit_table(yield_by_size, "payable")
 
     report = {
@@ -719,14 +835,17 @@ def main() -> int:
         "frequency": dict(freq.most_common()),
         "single_blocker_upper_bound": dict(solo.most_common()),
         "rejected_items": dropped,
-        "set_cover": {str(k): {"cleared": v[0], "fixes": list(v[1] or [])}
-                      for k, v in best_by_size.items()},
+        "set_cover": {
+            str(k): {"cleared": v[0], "fixes": list(v[1] or [])}
+            for k, v in best_by_size.items()
+        },
         "export_verdicts": exports,
         "export_verdict_is_an_observation_not_a_prediction": True,
         "export_refusal_wordings": dict(exb.most_common()),
         "set_cover_export_aware": {
             str(k): {"payable": v[0], "fixes": list(v[1] or [])}
-            for k, v in yield_by_size.items()},
+            for k, v in yield_by_size.items()
+        },
     }
     (out / "census.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"\nreport: {out / 'census.json'}")

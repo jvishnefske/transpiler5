@@ -212,32 +212,162 @@ class KernelTypeError(Exception):
 
 # Identifiers that cannot be used on one side or the other.
 RUST_KEYWORDS = {
-    "as", "break", "const", "continue", "crate", "else", "enum", "extern",
-    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
-    "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
-    "super", "trait", "true", "type", "unsafe", "use", "where", "while",
-    "async", "await", "dyn", "abstract", "become", "box", "do", "final",
-    "macro", "override", "priv", "typeof", "unsized", "virtual", "yield",
-    "try", "union", "gen",
+    "as",
+    "break",
+    "const",
+    "continue",
+    "crate",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "fn",
+    "for",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "pub",
+    "ref",
+    "return",
+    "self",
+    "Self",
+    "static",
+    "struct",
+    "super",
+    "trait",
+    "true",
+    "type",
+    "unsafe",
+    "use",
+    "where",
+    "while",
+    "async",
+    "await",
+    "dyn",
+    "abstract",
+    "become",
+    "box",
+    "do",
+    "final",
+    "macro",
+    "override",
+    "priv",
+    "typeof",
+    "unsized",
+    "virtual",
+    "yield",
+    "try",
+    "union",
+    "gen",
     # prelude names that are patterns in `let` position
-    "Some", "None", "Ok", "Err",
+    "Some",
+    "None",
+    "Ok",
+    "Err",
 }
 CXX_KEYWORDS = {
-    "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor",
-    "bool", "break", "case", "catch", "char", "char16_t", "char32_t",
-    "char8_t", "class", "compl", "concept", "const", "consteval",
-    "constexpr", "constinit", "const_cast", "continue", "co_await",
-    "co_return", "co_yield", "decltype", "default", "delete", "do",
-    "double", "dynamic_cast", "else", "enum", "explicit", "export",
-    "extern", "false", "float", "for", "friend", "goto", "if", "inline",
-    "int", "long", "mutable", "namespace", "new", "noexcept", "not",
-    "not_eq", "nullptr", "operator", "or", "or_eq", "private", "protected",
-    "public", "register", "reinterpret_cast", "requires", "return", "short",
-    "signed", "sizeof", "static", "static_assert", "static_cast", "struct",
-    "switch", "template", "this", "thread_local", "throw", "true", "try",
-    "typedef", "typeid", "typename", "union", "unsigned", "using",
-    "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq",
-    "final", "override", "import", "module",
+    "alignas",
+    "alignof",
+    "and",
+    "and_eq",
+    "asm",
+    "auto",
+    "bitand",
+    "bitor",
+    "bool",
+    "break",
+    "case",
+    "catch",
+    "char",
+    "char16_t",
+    "char32_t",
+    "char8_t",
+    "class",
+    "compl",
+    "concept",
+    "const",
+    "consteval",
+    "constexpr",
+    "constinit",
+    "const_cast",
+    "continue",
+    "co_await",
+    "co_return",
+    "co_yield",
+    "decltype",
+    "default",
+    "delete",
+    "do",
+    "double",
+    "dynamic_cast",
+    "else",
+    "enum",
+    "explicit",
+    "export",
+    "extern",
+    "false",
+    "float",
+    "for",
+    "friend",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "mutable",
+    "namespace",
+    "new",
+    "noexcept",
+    "not",
+    "not_eq",
+    "nullptr",
+    "operator",
+    "or",
+    "or_eq",
+    "private",
+    "protected",
+    "public",
+    "register",
+    "reinterpret_cast",
+    "requires",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "static_assert",
+    "static_cast",
+    "struct",
+    "switch",
+    "template",
+    "this",
+    "thread_local",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "typeid",
+    "typename",
+    "union",
+    "unsigned",
+    "using",
+    "virtual",
+    "void",
+    "volatile",
+    "wchar_t",
+    "while",
+    "xor",
+    "xor_eq",
+    "final",
+    "override",
+    "import",
+    "module",
 }
 # Names the canonical outputs themselves use or that <cstdio> declares.
 # FR-260: names a namespace (a Rust module) may not take on top of RESERVED:
@@ -248,10 +378,45 @@ NS_RESERVED = {"Vec"}
 # shadows it for the whole module: `Clone` would break `#[derive(Clone)]` /
 # `.clone()`, `Iterator` `.iter().copied()`, `ToString` `.to_string()`.
 STRUCT_RESERVED = {
-    "Vec", "String", "Clone", "Copy", "Send", "Sync", "Sized", "Unpin", "Drop", "Fn", "FnMut", "FnOnce",
-    "Box", "ToOwned", "ToString", "Option", "Some", "None", "Result", "Ok", "Err", "Iterator",
-    "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "Extend", "Default", "Eq", "PartialEq",
-    "Ord", "PartialOrd", "AsRef", "AsMut", "Into", "From", "TryFrom", "TryInto", "FromIterator", "Debug",
+    "Vec",
+    "String",
+    "Clone",
+    "Copy",
+    "Send",
+    "Sync",
+    "Sized",
+    "Unpin",
+    "Drop",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "Box",
+    "ToOwned",
+    "ToString",
+    "Option",
+    "Some",
+    "None",
+    "Result",
+    "Ok",
+    "Err",
+    "Iterator",
+    "IntoIterator",
+    "DoubleEndedIterator",
+    "ExactSizeIterator",
+    "Extend",
+    "Default",
+    "Eq",
+    "PartialEq",
+    "Ord",
+    "PartialOrd",
+    "AsRef",
+    "AsMut",
+    "Into",
+    "From",
+    "TryFrom",
+    "TryInto",
+    "FromIterator",
+    "Debug",
 }
 # FR-257: member-function names rs_parse reads as a Vec/String/Clone method
 # (or that the derived Clone already defines).  FR-261 found two more: the
@@ -261,51 +426,160 @@ STRUCT_RESERVED = {
 # name (measured, rustc 1.96/1.98: `p.into(4)` is E0061, `p.try_into()`
 # E0277) -- a struct with such a member was accepted and emitted unbuildable.
 METHOD_RESERVED = {
-    "len", "is_empty", "clone", "clone_from", "to_string", "as_bytes", "iter", "iter_mut", "push", "pop",
-    "clear", "resize", "push_str", "wrapping_add", "wrapping_sub", "wrapping_mul", "wrapping_neg",
-    "copied", "cloned", "into", "try_into",
+    "len",
+    "is_empty",
+    "clone",
+    "clone_from",
+    "to_string",
+    "as_bytes",
+    "iter",
+    "iter_mut",
+    "push",
+    "pop",
+    "clear",
+    "resize",
+    "push_str",
+    "wrapping_add",
+    "wrapping_sub",
+    "wrapping_mul",
+    "wrapping_neg",
+    "copied",
+    "cloned",
+    "into",
+    "try_into",
     # FR-253: the algorithm rows' Vec methods
-    "sort", "sort_unstable", "reverse", "fill", "contains", "extend",
+    "sort",
+    "sort_unstable",
+    "reverse",
+    "fill",
+    "contains",
+    "extend",
 }
 
 RESERVED = {
-    "std", "bx", "printf", "fprintf", "sprintf", "snprintf", "puts",
-    "putchar", "getchar", "scanf", "perror", "fflush", "fopen", "fclose",
-    "remove", "rename", "stdout", "stdin", "stderr", "EOF", "NULL", "FILE",
-    "BUFSIZ", "size_t", "print", "println", "format", "main",
-    "i8", "u8", "i32", "i64", "u32", "u64", "usize", "f64", "str",
+    "std",
+    "bx",
+    "printf",
+    "fprintf",
+    "sprintf",
+    "snprintf",
+    "puts",
+    "putchar",
+    "getchar",
+    "scanf",
+    "perror",
+    "fflush",
+    "fopen",
+    "fclose",
+    "remove",
+    "rename",
+    "stdout",
+    "stdin",
+    "stderr",
+    "EOF",
+    "NULL",
+    "FILE",
+    "BUFSIZ",
+    "size_t",
+    "print",
+    "println",
+    "format",
+    "main",
+    "i8",
+    "u8",
+    "i32",
+    "i64",
+    "u32",
+    "u64",
+    "usize",
+    "f64",
+    "str",
     # the rest of <cstdio>'s global names and object-like macros: a C++
     # local or function by one of these names either fails to compile
     # (macro expansion, same-signature redefinition) or overloads libc
-    "getc", "putc", "fgetc", "fputc", "fgets", "fputs", "gets", "ungetc",
-    "fread", "fwrite", "fseek", "ftell", "rewind", "feof", "ferror",
-    "clearerr", "setbuf", "setvbuf", "tmpfile", "tmpnam", "freopen",
-    "vprintf", "vfprintf", "vsprintf", "vsnprintf", "sscanf", "fscanf",
-    "vscanf", "dprintf", "getline", "getdelim", "popen", "pclose", "fileno",
-    "fgetpos", "fsetpos", "fpos_t", "va_list", "L_tmpnam", "FILENAME_MAX",
-    "FOPEN_MAX", "TMP_MAX", "SEEK_SET", "SEEK_CUR", "SEEK_END", "P_tmpdir",
+    "getc",
+    "putc",
+    "fgetc",
+    "fputc",
+    "fgets",
+    "fputs",
+    "gets",
+    "ungetc",
+    "fread",
+    "fwrite",
+    "fseek",
+    "ftell",
+    "rewind",
+    "feof",
+    "ferror",
+    "clearerr",
+    "setbuf",
+    "setvbuf",
+    "tmpfile",
+    "tmpnam",
+    "freopen",
+    "vprintf",
+    "vfprintf",
+    "vsprintf",
+    "vsnprintf",
+    "sscanf",
+    "fscanf",
+    "vscanf",
+    "dprintf",
+    "getline",
+    "getdelim",
+    "popen",
+    "pclose",
+    "fileno",
+    "fgetpos",
+    "fsetpos",
+    "fpos_t",
+    "va_list",
+    "L_tmpnam",
+    "FILENAME_MAX",
+    "FOPEN_MAX",
+    "TMP_MAX",
+    "SEEK_SET",
+    "SEEK_CUR",
+    "SEEK_END",
+    "P_tmpdir",
     "String",
 }
 
 
 # FR-259's sequencing refusal, shared with the FR-254 normalizer's R3 guard
-INCDEC_ALSO_USES = ("increment/decrement of '%s' used as a value in a statement that also uses '%s' (C++ leaves "
-                    "the order unsequenced or unspecified)")
+INCDEC_ALSO_USES = (
+    "increment/decrement of '%s' used as a value in a statement that also uses '%s' (C++ leaves "
+    "the order unsequenced or unspecified)"
+)
 
 # FR-252 wordings shared by the checker and cxx_import
-CLOSURE_VALUE = ("unsupported: closure '%s' used other than by calling it or passing it to a callable "
-                 "parameter (copying a closure copies its state in C++ and moves it in Rust)")
+CLOSURE_VALUE = (
+    "unsupported: closure '%s' used other than by calling it or passing it to a callable "
+    "parameter (copying a closure copies its state in C++ and moves it in Rust)"
+)
 
 
 # ---------------------------------------------------------------- FR-253
 # The C++ name of each algorithm row (messages name the C++ side; the Rust
 # spellings are in kernel.py).
 ALG_CXX = {
-    "contains": "std::find", "count": "std::count", "count_if": "std::count_if", "any_of": "std::any_of",
-    "all_of": "std::all_of", "accumulate": "std::accumulate", "max_element": "std::max_element",
-    "min_element": "std::min_element", "sort": "std::sort", "stable_sort": "std::stable_sort",
-    "reverse": "std::reverse", "fill": "std::fill", "sort_by": "std::sort", "transform": "std::transform",
-    "for_each": "std::for_each", "extend_map": "std::transform",
+    "contains": "std::find",
+    "count": "std::count",
+    "count_if": "std::count_if",
+    "any_of": "std::any_of",
+    "all_of": "std::all_of",
+    "accumulate": "std::accumulate",
+    "max_element": "std::max_element",
+    "min_element": "std::min_element",
+    "sort": "std::sort",
+    "stable_sort": "std::stable_sort",
+    "reverse": "std::reverse",
+    "fill": "std::fill",
+    "sort_by": "std::sort",
+    "transform": "std::transform",
+    "for_each": "std::for_each",
+    "extend_map": "std::transform",
 }
 # element types whose `<` is a total order with no distinguishable
 # equivalents: sorting them is unique (sort_unstable == std::sort)
@@ -369,18 +643,33 @@ def alg_fn(a, scope, want, what):
     a = a.operand if isinstance(a, K.Borrow) else a
     L = getattr(a, "loc", None)
     if not isinstance(a, K.Var):
-        raise KernelTypeError(L, "unsupported: the callable argument of %s is not a local closure variable" % what)
+        raise KernelTypeError(
+            L,
+            "unsupported: the callable argument of %s is not a local closure variable"
+            % what,
+        )
     v = scope.lookup(a.name)
     if v is None:
         raise KernelTypeError(L, "use of undeclared variable '%s'" % a.name)
     if isinstance(v[0], K.RefT) and isinstance(v[0].inner, K.FnT):
-        raise KernelTypeError(L, "unsupported: callable parameter '%s' passed to %s (the subset passes a local "
-                                 "closure to an algorithm)" % (a.name, what))
+        raise KernelTypeError(
+            L,
+            "unsupported: callable parameter '%s' passed to %s (the subset passes a local "
+            "closure to an algorithm)" % (a.name, what),
+        )
     if not isinstance(v[0], K.FnT):
-        raise KernelTypeError(L, "unsupported: the callable argument of %s is not a local closure variable" % what)
+        raise KernelTypeError(
+            L,
+            "unsupported: the callable argument of %s is not a local closure variable"
+            % what,
+        )
     if v[0] != want:
-        raise KernelTypeError(L, "unsupported: closure '%s' has type %s, but %s calls it as %s (the subset "
-                                 "has no implicit conversion of an argument or result)" % (a.name, v[0], what, want))
+        raise KernelTypeError(
+            L,
+            "unsupported: closure '%s' has type %s, but %s calls it as %s (the subset "
+            "has no implicit conversion of an argument or result)"
+            % (a.name, v[0], what, want),
+        )
     return a.name
 
 
@@ -388,8 +677,11 @@ def alg_src(e, scope, sigs, what):
     """FR-253: the element type of an algorithm's whole-container operand."""
     bt = type_of(e, scope, sigs)
     if not isinstance(bt, K.VecT):
-        raise KernelTypeError(getattr(e, "loc", None), "unsupported: %s over a %s (the subset's algorithms take "
-                                                       "a std::vector)" % (what, bt))
+        raise KernelTypeError(
+            getattr(e, "loc", None),
+            "unsupported: %s over a %s (the subset's algorithms take "
+            "a std::vector)" % (what, bt),
+        )
     return bt.elem
 
 
@@ -402,51 +694,75 @@ def _alg_type(e, scope, sigs):
         if n != 1:
             raise KernelTypeError(L, "%s takes one value" % what)
         if not (isinstance(E, K.Prim) or E == K.STRING):
-            raise KernelTypeError(L, "unsupported: %s over a vector of %s (the subset compares scalars and "
-                                     "strings)" % (what, E))
+            raise KernelTypeError(
+                L,
+                "unsupported: %s over a vector of %s (the subset compares scalars and "
+                "strings)" % (what, E),
+            )
         t = type_of(e.args[0], scope, sigs)
         if t != E:
-            raise KernelTypeError(getattr(e.args[0], "loc", None) or L,
-                                  "unsupported: %s of a value of type %s in a vector of %s (C++ would compare "
-                                  "after the usual arithmetic conversions; normalizer: static_cast the value to "
-                                  "the element type)" % (what, t, E))
+            raise KernelTypeError(
+                getattr(e.args[0], "loc", None) or L,
+                "unsupported: %s of a value of type %s in a vector of %s (C++ would compare "
+                "after the usual arithmetic conversions; normalizer: static_cast the value to "
+                "the element type)" % (what, t, E),
+            )
         return K.BOOL if e.op == "contains" else K.I64
     if e.op in ("count_if", "any_of", "all_of"):
         if n != 1:
             raise KernelTypeError(L, "%s takes one predicate" % what)
         if E not in K.ALL_PRIMS:
-            raise KernelTypeError(L, "unsupported: %s over a vector of %s (the subset's closures take scalars)"
-                                  % (what, E))
+            raise KernelTypeError(
+                L,
+                "unsupported: %s over a vector of %s (the subset's closures take scalars)"
+                % (what, E),
+            )
         alg_fn(e.args[0], scope, K.FnT((E,), K.BOOL), what)
         return K.I64 if e.op == "count_if" else K.BOOL
     if e.op == "accumulate":
         if n not in (1, 2):
-            raise KernelTypeError(L, "std::accumulate takes an initial value and an optional operation")
+            raise KernelTypeError(
+                L, "std::accumulate takes an initial value and an optional operation"
+            )
         A = type_of(e.args[0], scope, sigs)
         if n == 2:
             if A not in K.ALL_PRIMS or E not in K.ALL_PRIMS:
-                raise KernelTypeError(L, "unsupported: std::accumulate with an operation over %s from %s (the "
-                                         "subset's closures take scalars)" % (E, A))
+                raise KernelTypeError(
+                    L,
+                    "unsupported: std::accumulate with an operation over %s from %s (the "
+                    "subset's closures take scalars)" % (E, A),
+                )
             alg_fn(e.args[1], scope, K.FnT((A, E), A), what)
             return A
         if E not in K.ARITH and E not in K.INT_TYPES:
-            raise KernelTypeError(L, "unsupported: std::accumulate over a vector of %s" % E)
+            raise KernelTypeError(
+                L, "unsupported: std::accumulate over a vector of %s" % E
+            )
         if not acc_ok(A, E):
-            raise KernelTypeError(getattr(e.args[0], "loc", None) or L,
-                                  "unsupported: std::accumulate of %s elements from an initial value of type %s "
-                                  "(C++ sums in the initial value's type, converting every step; normalizer: give "
-                                  "the initial value a type that holds every element, e.g. `0LL` / `0i64`)" % (E, A))
+            raise KernelTypeError(
+                getattr(e.args[0], "loc", None) or L,
+                "unsupported: std::accumulate of %s elements from an initial value of type %s "
+                "(C++ sums in the initial value's type, converting every step; normalizer: give "
+                "the initial value a type that holds every element, e.g. `0LL` / `0i64`)"
+                % (E, A),
+            )
         return A
     if e.op in ("max_element", "min_element"):
         if n:
             raise KernelTypeError(L, "%s takes no comparator in the subset" % what)
         if E == K.F64:
-            raise KernelTypeError(L, "unsupported: %s over a vector of double (it returns the FIRST extreme, "
-                                     "and -0.0 / 0.0 compare equal but print differently; f64 has no total order "
-                                     "in Rust)" % what)
+            raise KernelTypeError(
+                L,
+                "unsupported: %s over a vector of double (it returns the FIRST extreme, "
+                "and -0.0 / 0.0 compare equal but print differently; f64 has no total order "
+                "in Rust)" % what,
+            )
         if E not in K.INT_TYPES:
-            raise KernelTypeError(L, "unsupported: %s over a vector of %s (the subset dereferences it as an "
-                                     "integer)" % (what, E))
+            raise KernelTypeError(
+                L,
+                "unsupported: %s over a vector of %s (the subset dereferences it as an "
+                "integer)" % (what, E),
+            )
         return E
     raise KernelTypeError(L, "unknown algorithm %r" % e.op)
 
@@ -474,14 +790,23 @@ def closure_info(body, sigs):
             if sig is None:
                 continue
             for pt, a in zip(sig[0], n.args):
-                a = a.operand if isinstance(a, K.Borrow) else a  # (the Rust surface's `&mut f`)
-                if isinstance(pt, K.RefT) and isinstance(pt.inner, K.FnT) and pt.mutable and isinstance(a, K.Var):
+                a = (
+                    a.operand if isinstance(a, K.Borrow) else a
+                )  # (the Rust surface's `&mut f`)
+                if (
+                    isinstance(pt, K.RefT)
+                    and isinstance(pt.inner, K.FnT)
+                    and pt.mutable
+                    and isinstance(a, K.Var)
+                ):
                     mut.add(a.name)
     return cm, fnmut, mut
 
 
 def unsequenced_uses(exprs, name):
-    return unsequenced_hits(exprs, lambda e: isinstance(e, (K.ClosureCall, K.Var)) and e.name == name)
+    return unsequenced_hits(
+        exprs, lambda e: isinstance(e, (K.ClosureCall, K.Var)) and e.name == name
+    )
 
 
 def unsequenced_hits(exprs, hit, nested_ok=False):
@@ -502,7 +827,9 @@ def unsequenced_hits(exprs, hit, nested_ok=False):
             return a + b, ba or bb
         if isinstance(e, K.Cond):
             parts = [uses(x) for x in (e.cond, e.then, e.els)]
-            return sum((p[0] for p in parts), []), next((p[1] for p in parts if p[1] is not None), None)
+            return sum((p[0] for p in parts), []), next(
+                (p[1] for p in parts if p[1] is not None), None
+            )
         own = [e] if hit(e) else []
         groups = [own]
         bad = None
@@ -510,7 +837,7 @@ def unsequenced_hits(exprs, hit, nested_ok=False):
             if f.name in ("loc", "spelling", "ty", "elem"):
                 continue
             v = getattr(e, f.name)
-            for c in (v if isinstance(v, tuple) else (v,)):
+            for c in v if isinstance(v, tuple) else (v,):
                 if isinstance(c, K.Spec):
                     c = c.arg
                 if is_dataclass(c) and not isinstance(c, (K.Loc,) + K.TYPE_CLASSES):
@@ -520,7 +847,10 @@ def unsequenced_hits(exprs, hit, nested_ok=False):
         flat = [x for g in groups for x in g]
         # nested_ok (FR-263): a call's arguments are sequenced before its
         # body, so a hit is unsequenced only with a SIBLING's hits
-        if bad is None and sum(1 for g in (groups[1:] if nested_ok else groups) if g) > 1:
+        if (
+            bad is None
+            and sum(1 for g in (groups[1:] if nested_ok else groups) if g) > 1
+        ):
             bad = flat[1]
         return flat, bad
 
@@ -537,8 +867,9 @@ def mut_closure_names(f, sigs):
 
 def fn_sig_ok(ft):
     """FR-252: a closure signature: scalar parameters, a scalar or unit result."""
-    return (all(p in K.ALL_PRIMS for p in ft.params)
-            and (ft.ret in K.ALL_PRIMS or ft.ret == K.UNIT))
+    return all(p in K.ALL_PRIMS for p in ft.params) and (
+        ft.ret in K.ALL_PRIMS or ft.ret == K.UNIT
+    )
 
 
 def own_nodes(node):
@@ -558,7 +889,9 @@ def ident_problem(name):
     if not all(c.isascii() and (c.isalnum() or c == "_") for c in name):
         return "identifier '%s' is not ASCII" % name
     if name.startswith("_"):
-        return "identifier '%s' starts with an underscore (reserved/unused-marker)" % name
+        return (
+            "identifier '%s' starts with an underscore (reserved/unused-marker)" % name
+        )
     if "__" in name:
         return "identifier '%s' contains a double underscore (reserved in C++)" % name
     if name in RUST_KEYWORDS:
@@ -761,7 +1094,7 @@ def arg_target(pt, a):
 
 def path_prefix(a, b):
     """Is place path ``a`` a prefix of (or equal to) place path ``b``?"""
-    return a is not None and b is not None and len(a) <= len(b) and b[:len(a)] == a
+    return a is not None and b is not None and len(a) <= len(b) and b[: len(a)] == a
 
 
 def has_index(e):
@@ -785,18 +1118,31 @@ def type_of(e, scope, sigs):
     """The Kernel type of ``e``; raises KernelTypeError when ill-typed."""
     if isinstance(e, K.IntLit):
         if e.ty not in LITERAL_TYPES:
-            raise KernelTypeError(e.loc, "integer literal of non-integer type %s" % e.ty)
+            raise KernelTypeError(
+                e.loc, "integer literal of non-integer type %s" % e.ty
+            )
         lo, hi = K.INT_RANGE[e.ty.name]
         if not (0 <= e.value <= hi):
-            raise KernelTypeError(e.loc, "integer literal %d out of range for %s" % (e.value, e.ty))
+            raise KernelTypeError(
+                e.loc, "integer literal %d out of range for %s" % (e.value, e.ty)
+            )
         return e.ty
     if isinstance(e, K.FloatLit):
         try:
             v = float(e.text)
         except ValueError:
             raise KernelTypeError(e.loc, "malformed float literal %r" % e.text)
-        if v != v or v in (float("inf"),) or e.text.startswith("-") or repr(v) != e.text:
-            raise KernelTypeError(e.loc, "float literal %r is not a canonical finite non-negative value" % e.text)
+        if (
+            v != v
+            or v in (float("inf"),)
+            or e.text.startswith("-")
+            or repr(v) != e.text
+        ):
+            raise KernelTypeError(
+                e.loc,
+                "float literal %r is not a canonical finite non-negative value"
+                % e.text,
+            )
         return K.F64
     if isinstance(e, K.BoolLit):
         return K.BOOL
@@ -833,7 +1179,9 @@ def type_of(e, scope, sigs):
                 raise KernelTypeError(e.loc, "logical %s of %s and %s" % (op, a, b))
             return K.BOOL
         if a != b:
-            raise KernelTypeError(e.loc, "operands of %s have different types %s and %s" % (op, a, b))
+            raise KernelTypeError(
+                e.loc, "operands of %s have different types %s and %s" % (op, a, b)
+            )
         if op in K.CMP_OPS:
             if a not in K.ARITH:
                 raise KernelTypeError(e.loc, "comparison of %s" % a)
@@ -863,7 +1211,9 @@ def type_of(e, scope, sigs):
         if e.name == "main":
             raise KernelTypeError(e.loc, "call to main")
         if recv_of(sigs).get(e.name) in ("ref", "mut"):
-            raise KernelTypeError(e.loc, "member function '%s' called without an object" % e.name)
+            raise KernelTypeError(
+                e.loc, "member function '%s' called without an object" % e.name
+            )
         return _call_type(e, e.name, sig, e.args, scope, sigs)
     if isinstance(e, K.MethodCall):
         rt = type_of(e.recv, scope, sigs)
@@ -873,10 +1223,15 @@ def type_of(e, scope, sigs):
         sig = sigs.get(mp)
         kind = recv_of(sigs).get(mp)
         if sig is None or kind is None:
-            raise KernelTypeError(e.loc, "struct '%s' has no member function '%s'" % (rt.path, e.name))
+            raise KernelTypeError(
+                e.loc, "struct '%s' has no member function '%s'" % (rt.path, e.name)
+            )
         if kind not in ("ref", "mut"):
-            raise KernelTypeError(e.loc, "%s '%s' called on an object" % (
-                "constructor" if kind == "ctor" else "static member function", mp))
+            raise KernelTypeError(
+                e.loc,
+                "%s '%s' called on an object"
+                % ("constructor" if kind == "ctor" else "static member function", mp),
+            )
         return _call_type(e, mp, sig, e.args, scope, sigs)
     if isinstance(e, K.Field):
         bt = type_of(e.base, scope, sigs)
@@ -887,20 +1242,28 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "use of undeclared struct '%s'" % bt.path)
         ft = sd.field_ty(e.name)
         if ft is None:
-            raise KernelTypeError(e.loc, "struct '%s' has no field '%s'" % (bt.path, e.name))
+            raise KernelTypeError(
+                e.loc, "struct '%s' has no field '%s'" % (bt.path, e.name)
+            )
         return ft
     if isinstance(e, K.StructLit):
         sd = structs_of(sigs).get(e.path)
         if sd is None:
             raise KernelTypeError(e.loc, "use of undeclared struct '%s'" % e.path)
         if len(e.values) != len(sd.fields):
-            raise KernelTypeError(e.loc, "initializer of '%s' has %d values for %d fields" % (
-                e.path, len(e.values), len(sd.fields)))
+            raise KernelTypeError(
+                e.loc,
+                "initializer of '%s' has %d values for %d fields"
+                % (e.path, len(e.values), len(sd.fields)),
+            )
         for fd, v in zip(sd.fields, e.values):
             t = type_of(v, scope, sigs)
             if t != fd.ty:
-                raise KernelTypeError(getattr(v, "loc", None) or e.loc,
-                                      "field '%s' of '%s' initialized with %s, expected %s" % (fd.name, e.path, t, fd.ty))
+                raise KernelTypeError(
+                    getattr(v, "loc", None) or e.loc,
+                    "field '%s' of '%s' initialized with %s, expected %s"
+                    % (fd.name, e.path, t, fd.ty),
+                )
         return K.StructT(e.path)
     if isinstance(e, K.Clone):
         t = type_of(e.operand, scope, sigs)
@@ -913,15 +1276,20 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "indexing a value of type %s" % bt)
         it = type_of(e.index, scope, sigs)
         if it != K.USIZE:
-            raise KernelTypeError(getattr(e.index, "loc", None) or e.loc, "index of type %s, expected usize" % it)
+            raise KernelTypeError(
+                getattr(e.index, "loc", None) or e.loc,
+                "index of type %s, expected usize" % it,
+            )
         return bt.elem if isinstance(bt, K.VecT) else bt.inner
     if isinstance(e, K.Offset):
         bt = type_of(e.base, scope, sigs)
         if e.start is not None:
             st = type_of(e.start, scope, sigs)
             if st != K.USIZE:
-                raise KernelTypeError(getattr(e.start, "loc", None) or e.loc,
-                                      "pointer offset of type %s, expected usize" % st)
+                raise KernelTypeError(
+                    getattr(e.start, "loc", None) or e.loc,
+                    "pointer offset of type %s, expected usize" % st,
+                )
         if isinstance(bt, K.PtrT):
             return bt
         if isinstance(bt, K.VecT):
@@ -930,7 +1298,9 @@ def type_of(e, scope, sigs):
     if isinstance(e, K.AddrOf):
         t = type_of(e.place, scope, sigs)
         if isinstance(t, K.PtrT):
-            raise KernelTypeError(e.loc, "unsupported: address of a pointer (a pointer to a pointer)")
+            raise KernelTypeError(
+                e.loc, "unsupported: address of a pointer (a pointer to a pointer)"
+            )
         return K.PtrT(t, place_mut(e.place, scope))
     if isinstance(e, K.ByteAt):
         bt = type_of(e.base, scope, sigs)
@@ -938,13 +1308,19 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "byte read of a value of type %s" % bt)
         it = type_of(e.index, scope, sigs)
         if it != K.USIZE:
-            raise KernelTypeError(getattr(e.index, "loc", None) or e.loc, "index of type %s, expected usize" % it)
+            raise KernelTypeError(
+                getattr(e.index, "loc", None) or e.loc,
+                "index of type %s, expected usize" % it,
+            )
         return K.I8
     if isinstance(e, (K.Len, K.IsEmpty)):
         bt = type_of(e.base, scope, sigs)
         if not (isinstance(bt, K.VecT) or bt == K.STRING):
-            raise KernelTypeError(e.loc, "%s of a value of type %s" % (
-                "size" if isinstance(e, K.Len) else "empty", bt))
+            raise KernelTypeError(
+                e.loc,
+                "%s of a value of type %s"
+                % ("size" if isinstance(e, K.Len) else "empty", bt),
+            )
         return K.USIZE if isinstance(e, K.Len) else K.BOOL
     if isinstance(e, K.VecLit):
         if e.elem is None:
@@ -954,8 +1330,10 @@ def type_of(e, scope, sigs):
         for x in e.elems:
             t = type_of(x, scope, sigs)
             if t != e.elem:
-                raise KernelTypeError(getattr(x, "loc", None) or e.loc,
-                                      "vector element of type %s, expected %s" % (t, e.elem))
+                raise KernelTypeError(
+                    getattr(x, "loc", None) or e.loc,
+                    "vector element of type %s, expected %s" % (t, e.elem),
+                )
         return K.VecT(e.elem)
     if isinstance(e, K.VecFill):
         t = type_of(e.value, scope, sigs)
@@ -963,7 +1341,10 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "vector of %s" % t)
         ct = type_of(e.count, scope, sigs)
         if ct != K.USIZE:
-            raise KernelTypeError(getattr(e.count, "loc", None) or e.loc, "vector count of type %s, expected usize" % ct)
+            raise KernelTypeError(
+                getattr(e.count, "loc", None) or e.loc,
+                "vector count of type %s, expected usize" % ct,
+            )
         return K.VecT(t)
     if isinstance(e, (K.StrNew, K.StrFrom)):
         return K.STRING
@@ -972,39 +1353,60 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "substr of a non-string")
         for x in (e.pos, e.count):
             if x is not None and type_of(x, scope, sigs) != K.USIZE:
-                raise KernelTypeError(getattr(x, "loc", None) or e.loc, "substr position/count must be usize")
+                raise KernelTypeError(
+                    getattr(x, "loc", None) or e.loc,
+                    "substr position/count must be usize",
+                )
         return K.STRING
     if isinstance(e, K.ToStr):
         t = type_of(e.operand, scope, sigs)
         if t not in K.ARITH_INT:
-            raise KernelTypeError(e.loc, "to_string of %s (only int, long long, unsigned, unsigned long long, "
-                                         "std::size_t)" % t)
+            raise KernelTypeError(
+                e.loc,
+                "to_string of %s (only int, long long, unsigned, unsigned long long, "
+                "std::size_t)" % t,
+            )
         return K.STRING
     if isinstance(e, K.Borrow):
         return type_of(e.operand, scope, sigs)
     if isinstance(e, K.Cond):
         c = type_of(e.cond, scope, sigs)
         if c != K.BOOL:
-            raise KernelTypeError(getattr(e.cond, "loc", None) or e.loc,
-                                  "condition of a conditional expression has type %s" % c)
+            raise KernelTypeError(
+                getattr(e.cond, "loc", None) or e.loc,
+                "condition of a conditional expression has type %s" % c,
+            )
         a = type_of(e.then, scope, sigs)
         b = type_of(e.els, scope, sigs)
         if a != b:
-            raise KernelTypeError(e.loc, "arms of a conditional expression have different types %s and %s" % (a, b))
+            raise KernelTypeError(
+                e.loc,
+                "arms of a conditional expression have different types %s and %s"
+                % (a, b),
+            )
         if a not in K.ALL_PRIMS:
-            raise KernelTypeError(e.loc, "conditional expression of type %s (its arms must be scalars)" % a)
+            raise KernelTypeError(
+                e.loc,
+                "conditional expression of type %s (its arms must be scalars)" % a,
+            )
         return a
     if isinstance(e, K.IncDec):
         if not isinstance(e.var, K.Var):
-            raise KernelTypeError(e.loc, "increment/decrement of something other than a variable")
+            raise KernelTypeError(
+                e.loc, "increment/decrement of something other than a variable"
+            )
         v = scope.lookup(e.var.name)
         if v is None:
-            raise KernelTypeError(e.var.loc or e.loc, "use of undeclared variable '%s'" % e.var.name)
+            raise KernelTypeError(
+                e.var.loc or e.loc, "use of undeclared variable '%s'" % e.var.name
+            )
         t = K.deref(v[0])
         if e.op not in K.INCDEC_OPS:
             raise KernelTypeError(e.loc, "unknown increment op %r" % e.op)
         if t not in K.ARITH_INT:
-            raise KernelTypeError(e.loc, "increment/decrement of %s used as a value" % t)
+            raise KernelTypeError(
+                e.loc, "increment/decrement of %s used as a value" % t
+            )
         return t
     if isinstance(e, K.ClosureCall):
         v = scope.lookup(e.name)
@@ -1012,7 +1414,9 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "call to undeclared closure '%s'" % e.name)
         ft = K.deref(v[0])
         if not isinstance(ft, K.FnT):
-            raise KernelTypeError(e.loc, "call of '%s', which is not a closure" % e.name)
+            raise KernelTypeError(
+                e.loc, "call of '%s', which is not a closure" % e.name
+            )
         return _call_type(e, e.name, (ft.params, ft.ret), e.args, scope, sigs)
     if isinstance(e, K.Alg):
         return _alg_type(e, scope, sigs)
@@ -1020,14 +1424,23 @@ def type_of(e, scope, sigs):
         a = type_of(e.lhs, scope, sigs)
         b = type_of(e.rhs, scope, sigs)
         if a != b:
-            raise KernelTypeError(e.loc, "operands of std::%s have different types %s and %s" % (e.op, a, b))
+            raise KernelTypeError(
+                e.loc,
+                "operands of std::%s have different types %s and %s" % (e.op, a, b),
+            )
         if a == K.F64:
-            raise KernelTypeError(e.loc, "unsupported: std::%s of two doubles (it returns its first argument "
-                                         "unless the second compares %s, which differs from f64::%s on NaN and "
-                                         "signed zero)" % (e.op, "greater" if e.op == "max" else "less", e.op))
+            raise KernelTypeError(
+                e.loc,
+                "unsupported: std::%s of two doubles (it returns its first argument "
+                "unless the second compares %s, which differs from f64::%s on NaN and "
+                "signed zero)" % (e.op, "greater" if e.op == "max" else "less", e.op),
+            )
         if a not in K.INT_TYPES:
-            raise KernelTypeError(e.loc, "unsupported: std::%s of two values of type %s (the subset's std::%s "
-                                         "takes integers)" % (e.op, a, e.op))
+            raise KernelTypeError(
+                e.loc,
+                "unsupported: std::%s of two values of type %s (the subset's std::%s "
+                "takes integers)" % (e.op, a, e.op),
+            )
         return a
     if isinstance(e, K.ResidualExpr):
         raise KernelTypeError(e.loc, "residual: " + e.reason)
@@ -1037,12 +1450,17 @@ def type_of(e, scope, sigs):
 def _call_type(e, name, sig, args, scope, sigs):
     ptys, ret = sig
     if len(ptys) != len(args):
-        raise KernelTypeError(e.loc, "'%s' takes %d arguments, %d given" % (name, len(ptys), len(args)))
+        raise KernelTypeError(
+            e.loc, "'%s' takes %d arguments, %d given" % (name, len(ptys), len(args))
+        )
     for i, (pt, a) in enumerate(zip(ptys, args)):
         at = type_of(a, scope, sigs)
         if not K.ptr_fits(at, K.deref(pt)):
-            raise KernelTypeError(getattr(a, "loc", None) or e.loc,
-                                  "argument %d of '%s' has type %s, expected %s" % (i + 1, name, at, K.deref(pt)))
+            raise KernelTypeError(
+                getattr(a, "loc", None) or e.loc,
+                "argument %d of '%s' has type %s, expected %s"
+                % (i + 1, name, at, K.deref(pt)),
+            )
     return ret
 
 
@@ -1067,9 +1485,14 @@ def value_type(e, scope, sigs):
     """type_of, additionally rejecting unit-typed calls and bare strings."""
     t = type_of(e, scope, sigs)
     if t == K.UNIT and isinstance(e, K.ClosureCall):
-        raise KernelTypeError(e.loc, "call to void closure '%s' used as a value" % e.name)
+        raise KernelTypeError(
+            e.loc, "call to void closure '%s' used as a value" % e.name
+        )
     if t == K.UNIT:
-        raise KernelTypeError(e.loc, "call to void function '%s' used as a value" % getattr(e, "name", "?"))
+        raise KernelTypeError(
+            e.loc,
+            "call to void function '%s' used as a value" % getattr(e, "name", "?"),
+        )
     if isinstance(t, K.FnT):
         raise KernelTypeError(e.loc, CLOSURE_VALUE % getattr(e, "name", "?"))
     if isinstance(e, K.StructLit) or K.has_struct(t):
@@ -1084,7 +1507,9 @@ def _struct_known(t, e, sigs):
     while isinstance(t, (K.VecT, K.RefT, K.PtrT)):
         t = t.elem if isinstance(t, K.VecT) else t.inner
     if isinstance(t, K.StructT) and t.path not in structs_of(sigs):
-        raise KernelTypeError(getattr(e, "loc", None), "use of undeclared struct '%s'" % t.path)
+        raise KernelTypeError(
+            getattr(e, "loc", None), "use of undeclared struct '%s'" % t.path
+        )
 
 
 def _strlit_slots(e, scope, sigs):
@@ -1113,11 +1538,17 @@ def _check_value_subexprs(e, scope, sigs):
         if isinstance(n, K.StrLit) and id(n) not in ok:
             raise KernelTypeError(n.loc, "string literal outside a printf %s argument")
         if isinstance(n, K.Call) and sigs.get(n.name, (None, None))[1] == K.UNIT:
-            raise KernelTypeError(n.loc, "call to void function '%s' used as a value" % n.name)
+            raise KernelTypeError(
+                n.loc, "call to void function '%s' used as a value" % n.name
+            )
         if isinstance(n, K.MethodCall) and type_of(n, scope, sigs) == K.UNIT:
-            raise KernelTypeError(n.loc, "call to void function '%s' used as a value" % n.name)
+            raise KernelTypeError(
+                n.loc, "call to void function '%s' used as a value" % n.name
+            )
         if isinstance(n, K.ClosureCall) and type_of(n, scope, sigs) == K.UNIT:
-            raise KernelTypeError(n.loc, "call to void closure '%s' used as a value" % n.name)
+            raise KernelTypeError(
+                n.loc, "call to void closure '%s' used as a value" % n.name
+            )
 
 
 def definitely_returns(s):
@@ -1126,7 +1557,11 @@ def definitely_returns(s):
     if isinstance(s, K.Block):
         return any(definitely_returns(x) for x in s.stmts)
     if isinstance(s, K.If):
-        return s.els is not None and definitely_returns(s.then) and definitely_returns(s.els)
+        return (
+            s.els is not None
+            and definitely_returns(s.then)
+            and definitely_returns(s.els)
+        )
     return False
 
 
@@ -1167,8 +1602,16 @@ def mut_receivers(block, sigs):
     name without a scope: ANY struct's non-const member function of that
     name counts (conservative)."""
     names = {p.rsplit("::", 1)[1] for p, k in recv_of(sigs).items() if k == "mut"}
-    return [n.recv for n in K.walk(block) if isinstance(n, K.MethodCall)
-            and (recv_of(sigs).get(method_path(n.owner, n.name)) == "mut" if n.owner else n.name in names)]
+    return [
+        n.recv
+        for n in K.walk(block)
+        if isinstance(n, K.MethodCall)
+        and (
+            recv_of(sigs).get(method_path(n.owner, n.name)) == "mut"
+            if n.owner
+            else n.name in names
+        )
+    ]
 
 
 def method_sigs(n, sigs):
@@ -1177,8 +1620,11 @@ def method_sigs(n, sigs):
     if n.owner:
         sig = (sigs or {}).get(method_path(n.owner, n.name))
         return [sig] if sig else []
-    return [sg for pth, sg in (sigs or {}).items()
-            if recv_of(sigs).get(pth) in ("ref", "mut") and pth.rsplit("::", 1)[1] == n.name]
+    return [
+        sg
+        for pth, sg in (sigs or {}).items()
+        if recv_of(sigs).get(pth) in ("ref", "mut") and pth.rsplit("::", 1)[1] == n.name
+    ]
 
 
 def printing_funcs(program):
@@ -1196,22 +1642,36 @@ def printing_funcs(program):
     out, via = set(), set()
 
     def body_prints(body, f):
-        return any(isinstance(n, K.Print) or (isinstance(n, K.ClosureCall) and n.name in callables(f)
-                                              and f.path in via)
-                   or (isinstance(n, (K.Call, K.MethodCall)) and calls_printing(n, out)) for n in K.walk(body))
+        return any(
+            isinstance(n, K.Print)
+            or (
+                isinstance(n, K.ClosureCall)
+                and n.name in callables(f)
+                and f.path in via
+            )
+            or (isinstance(n, (K.Call, K.MethodCall)) and calls_printing(n, out))
+            for n in K.walk(body)
+        )
 
     changed = True
     while changed:
         changed = False
         for f in funcs:
-            clo = {n.name: body_prints(n.body, f) for n in K.walk(f.body) if isinstance(n, K.Closure)}
+            clo = {
+                n.name: body_prints(n.body, f)
+                for n in K.walk(f.body)
+                if isinstance(n, K.Closure)
+            }
             for n in K.walk(f.body):
                 if not isinstance(n, K.Call) or n.name in via or n.name not in sigs:
                     continue
                 for pt, a in zip(sigs[n.name][0], n.args):
                     a = a.operand if isinstance(a, K.Borrow) else a
-                    if isinstance(pt, K.RefT) and isinstance(pt.inner, K.FnT) and (
-                            not isinstance(a, K.Var) or clo.get(a.name, True)):
+                    if (
+                        isinstance(pt, K.RefT)
+                        and isinstance(pt.inner, K.FnT)
+                        and (not isinstance(a, K.Var) or clo.get(a.name, True))
+                    ):
                         via.add(n.name)
                         changed = True
                         break
@@ -1223,7 +1683,11 @@ def printing_funcs(program):
 
 def callables(f):
     """FR-263: the callable parameters of ``f``."""
-    return {p.name for p in f.params if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)}
+    return {
+        p.name
+        for p in f.params
+        if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)
+    }
 
 
 def calls_printing(n, printing):
@@ -1293,7 +1757,12 @@ def mutated_bases(block, sigs, skip=None):
             b = base_var(n.target)  # FR-253: sort / fill / transform / extend write it
             if b:
                 out.add(b)
-        elif isinstance(n, K.Let) and isinstance(n.ty, K.PtrT) and n.ty.mutable and ptr_root(n.init):
+        elif (
+            isinstance(n, K.Let)
+            and isinstance(n.ty, K.PtrT)
+            and n.ty.mutable
+            and ptr_root(n.init)
+        ):
             # FR-261: a mutable pointer local is a `&mut` borrow of its root
             out.add(ptr_root(n.init))
     for r in mut_receivers(block, sigs):
@@ -1317,12 +1786,17 @@ def resizes(block, sigs, bound):
     if P[0] in assigned_names(block, None):
         return True
     cm = closure_effects(sigs)
-    if any(isinstance(n, (K.ClosureCall, K.Var)) and P[0] in cm.get(n.name, ()) for n in K.walk(block)):
+    if any(
+        isinstance(n, (K.ClosureCall, K.Var)) and P[0] in cm.get(n.name, ())
+        for n in K.walk(block)
+    ):
         return True  # FR-252: a call of a closure that modifies the bound's root
     targets = []
     for n in K.walk(block):
         if isinstance(n, (K.Store, K.CompoundStore) + K.MUTATING_STMTS):
-            targets.append(n.target.operand if isinstance(n.target, K.Borrow) else n.target)
+            targets.append(
+                n.target.operand if isinstance(n.target, K.Borrow) else n.target
+            )
         elif isinstance(n, (K.Call, K.MethodCall)):
             if isinstance(n, K.Call):
                 sig = (sigs or {}).get(n.name)
@@ -1334,20 +1808,35 @@ def resizes(block, sigs, bound):
                     a = a.operand if isinstance(a, K.Borrow) else a
                     if isinstance(pt, K.RefT) and pt.mutable and is_place(a):
                         targets.append(a)
-                    elif isinstance(pt, K.PtrT) and pt.mutable and arg_target(pt, a) is not None:
+                    elif (
+                        isinstance(pt, K.PtrT)
+                        and pt.mutable
+                        and arg_target(pt, a) is not None
+                    ):
                         targets.append(arg_target(pt, a))
         elif isinstance(n, K.ForEach) and n.mode == "mut":
             targets.append(K.Index(n.iterable, K.IntLit(0, K.USIZE)))
         elif isinstance(n, K.AlgStmt) and n.target is not None:
             # FR-253: extend_map grows its target; the others rewrite (permute,
             # fill) its ELEMENTS only, like a store `v[i] = x`
-            targets.append(n.target if n.op == "extend_map" else K.Index(n.target, K.IntLit(0, K.USIZE)))
-        elif isinstance(n, K.Let) and isinstance(n.ty, K.PtrT) and n.ty.mutable and ptr_root(n.init) == P[0]:
+            targets.append(
+                n.target
+                if n.op == "extend_map"
+                else K.Index(n.target, K.IntLit(0, K.USIZE))
+            )
+        elif (
+            isinstance(n, K.Let)
+            and isinstance(n.ty, K.PtrT)
+            and n.ty.mutable
+            and ptr_root(n.init) == P[0]
+        ):
             # FR-261: a mutable pointer made in the body may write ANYTHING
             # reachable from its root (it is a `&mut` alias of it)
             return True
     targets += mut_receivers(block, sigs)
-    return any(path_prefix(place_path(t), P) for t in targets if place_path(t) is not None)
+    return any(
+        path_prefix(place_path(t), P) for t in targets if place_path(t) is not None
+    )
 
 
 def resized_vars(block, sigs):
@@ -1427,9 +1916,13 @@ class _Checker:
         self.cur = None  # FR-257: the function being checked
         self.ctor_lit = None
         # FR-252
-        self.capture_moves = set()  # ids of the synthetic Vars of by-copy captures of non-Copy values
+        self.capture_moves = (
+            set()
+        )  # ids of the synthetic Vars of by-copy captures of non-Copy values
         self.cap_vars = {}  # id(Closure) -> (Closure, [Var per capture])
-        self.mut_closures = set()  # closures bound `let mut` (FnMut, or passed to an `F&` parameter)
+        self.mut_closures = (
+            set()
+        )  # closures bound `let mut` (FnMut, or passed to an `F&` parameter)
         self.fnmut = set()  # closures that modify state (FnMut)
         self.in_closure = None  # the Closure whose body is being checked
 
@@ -1458,7 +1951,10 @@ class _Checker:
         if self.surface == "rust":
             self.rust_spelling(e, scope)
         if want is not None and not K.ptr_fits(t, want):
-            self.err(getattr(e, "loc", None), "expression has type %s, expected %s" % (t, want))
+            self.err(
+                getattr(e, "loc", None),
+                "expression has type %s, expected %s" % (t, want),
+            )
             return t
         self.wf(e, scope, pos)
         return t
@@ -1482,56 +1978,96 @@ class _Checker:
             return
         if pos == "consume" and not K.is_copy(t):
             if isinstance(e, K.Index):
-                self.err(L, "unsupported: move out of an indexed element (the subset copies it: "
-                            "C++ copy, Rust `.clone()`)")
+                self.err(
+                    L,
+                    "unsupported: move out of an indexed element (the subset copies it: "
+                    "C++ copy, Rust `.clone()`)",
+                )
             elif isinstance(e, K.Field):
-                self.err(L, "unsupported: move out of a data member (the subset copies it: "
-                            "C++ copy, Rust `.clone()`)")
+                self.err(
+                    L,
+                    "unsupported: move out of a data member (the subset copies it: "
+                    "C++ copy, Rust `.clone()`)",
+                )
             elif isinstance(e, K.Var):
                 v = scope.lookup(e.name)
                 if v is not None and isinstance(v[0], K.RefT):
-                    self.err(L, "unsupported: move out of reference '%s' (the subset copies it: "
-                                "C++ copy, Rust `.clone()`)" % e.name)
+                    self.err(
+                        L,
+                        "unsupported: move out of reference '%s' (the subset copies it: "
+                        "C++ copy, Rust `.clone()`)" % e.name,
+                    )
                 elif v is not None and not v[1]:
-                    self.err(L, "unsupported: move of immutable '%s' (C++ cannot move a const "
-                                "object; it would copy)" % e.name)
+                    self.err(
+                        L,
+                        "unsupported: move of immutable '%s' (C++ cannot move a const "
+                        "object; it would copy)" % e.name,
+                    )
                 else:
                     self.moves.append(e)
         if isinstance(e, K.Clone):
             if pos == "copy" and self.surface != "rust":
                 # (the Rust spelling of a copied non-Copy place IS `.clone()`; N8 drops it)
-                self.err(L, "clone in a copied position (C++ copies from `const T&` already)")
+                self.err(
+                    L, "clone in a copied position (C++ copies from `const T&` already)"
+                )
             if not is_place(e.operand):
-                self.err(L, "clone of a temporary (only a variable or an element is copied)")
+                self.err(
+                    L, "clone of a temporary (only a variable or an element is copied)"
+                )
             self.wf(e.operand, scope, "borrow")
         elif isinstance(e, K.Var):
             if e.spelling == "deref":
                 v = scope.lookup(e.name)
                 if v is not None and not isinstance(v[0], K.RefT):
-                    self.err(L, "unsupported: `*` of '%s', which is not a reference" % e.name)
+                    self.err(
+                        L, "unsupported: `*` of '%s', which is not a reference" % e.name
+                    )
         elif isinstance(e, (K.Index, K.ByteAt)):
-            if isinstance(e, K.Index) and not isinstance(e.base, K.Var) and self.is_ptr_expr(e.base, scope):
-                self.err(L, "unsupported: indexing a pointer expression other than a pointer variable")
+            if (
+                isinstance(e, K.Index)
+                and not isinstance(e.base, K.Var)
+                and self.is_ptr_expr(e.base, scope)
+            ):
+                self.err(
+                    L,
+                    "unsupported: indexing a pointer expression other than a pointer variable",
+                )
             self.wf(e.base, scope, "borrow")
             self.wf(e.index, scope, "value")
         elif isinstance(e, K.Offset):
             bt = self.place_ty(e.base, scope)
             if isinstance(bt, K.PtrT):
                 if not isinstance(e.base, K.Var):
-                    self.err(L, "unsupported: pointer arithmetic on something other than a pointer variable")
+                    self.err(
+                        L,
+                        "unsupported: pointer arithmetic on something other than a pointer variable",
+                    )
                 if e.start is None:
-                    self.err(L, "unsupported: whole slice `&p[..]` of a pointer (the subset spells it `p`)")
+                    self.err(
+                        L,
+                        "unsupported: whole slice `&p[..]` of a pointer (the subset spells it `p`)",
+                    )
             elif not is_place(e.base):
-                self.err(L, "unsupported: std::vector::data of something other than a variable or element")
+                self.err(
+                    L,
+                    "unsupported: std::vector::data of something other than a variable or element",
+                )
             self.wf(e.base, scope, "borrow")
             if e.start is not None:
                 self.wf(e.start, scope, "value")
         elif isinstance(e, K.AddrOf):
             if not is_place(e.place):
-                self.err(L, "unsupported: address of something other than a variable or data member")
+                self.err(
+                    L,
+                    "unsupported: address of something other than a variable or data member",
+                )
             elif isinstance(e.place, K.Index):
-                self.err(L, "unsupported: address of an element in the Kernel (normal form N17 spells it as "
-                            "the suffix slice)")
+                self.err(
+                    L,
+                    "unsupported: address of an element in the Kernel (normal form N17 spells it as "
+                    "the suffix slice)",
+                )
             self.wf(e.place, scope, "borrow")
         elif isinstance(e, (K.Len, K.IsEmpty)):
             self.wf(e.base, scope, "borrow")
@@ -1543,8 +2079,11 @@ class _Checker:
             self.wf(e.count, scope, "value")
         elif isinstance(e, K.StrFrom):
             if any(not (1 <= ord(c) <= 0x7F) for c in e.value):
-                self.err(L, "unsupported: non-ASCII string literal (every String is ASCII so byte "
-                            "indexing never splits a character)")
+                self.err(
+                    L,
+                    "unsupported: non-ASCII string literal (every String is ASCII so byte "
+                    "indexing never splits a character)",
+                )
         elif isinstance(e, K.Substr):
             self.wf(e.base, scope, "borrow")
             self.wf(e.pos, scope, "value")
@@ -1581,8 +2120,11 @@ class _Checker:
             sd = self.structs.get(e.path)
             if sd is not None:
                 if sd.ctor() is not None and e is not self.ctor_lit:
-                    self.err(L, "unsupported: aggregate initialization of '%s', which has a constructor "
-                                "(C++ would call the constructor)" % e.path)
+                    self.err(
+                        L,
+                        "unsupported: aggregate initialization of '%s', which has a constructor "
+                        "(C++ would call the constructor)" % e.path,
+                    )
                 for fd, v in zip(sd.fields, e.values):
                     self.wf(v, scope, self.consume_pos(fd.ty))
         elif isinstance(e, K.MethodCall):
@@ -1604,19 +2146,33 @@ class _Checker:
                     mut = ty.mutable
                 if not mut:
                     self.err(L, "increment of immutable '%s'" % e.var.name)
-                if self.surface == "rust" and isinstance(ty, K.RefT) != (e.var.spelling == "deref"):
-                    self.err(L, "unsupported: increment block of '%s' not spelled the canonical way (`%s`)"
-                             % (e.var.name, "*" + e.var.name if isinstance(ty, K.RefT) else e.var.name))
+                if self.surface == "rust" and isinstance(ty, K.RefT) != (
+                    e.var.spelling == "deref"
+                ):
+                    self.err(
+                        L,
+                        "unsupported: increment block of '%s' not spelled the canonical way (`%s`)"
+                        % (
+                            e.var.name,
+                            "*" + e.var.name if isinstance(ty, K.RefT) else e.var.name,
+                        ),
+                    )
                 if self.surface == "rust" and e.spelling:
                     # `{ x += 1; x }` for signed, `{ x = x.wrapping_add(1u32); x }`
                     # for unsigned, the literal of the variable's own type
                     wrapping, lit_ty = e.spelling
                     if wrapping != K.is_unsigned(t) or lit_ty != t:
                         sym = "+" if e.op == "add" else "-"
-                        want = ("x = x.wrapping_%s(1%s)" % (e.op, t.name) if K.is_unsigned(t)
-                                else "x %s= 1%s" % (sym, "" if t == K.I32 else t.name))
-                        self.err(L, "unsupported: increment block not spelled the canonical way (`{ %s; .. }`)"
-                                 % want)
+                        want = (
+                            "x = x.wrapping_%s(1%s)" % (e.op, t.name)
+                            if K.is_unsigned(t)
+                            else "x %s= 1%s" % (sym, "" if t == K.I32 else t.name)
+                        )
+                        self.err(
+                            L,
+                            "unsupported: increment block not spelled the canonical way (`{ %s; .. }`)"
+                            % want,
+                        )
             self.wf(e.var, scope, "value")
         elif isinstance(e, K.StrLit):
             pass
@@ -1637,14 +2193,24 @@ class _Checker:
         one the expected type ``want`` fixes."""
         L = getattr(a, "loc", None)
         if not isinstance(a, (K.Var, K.Offset, K.AddrOf)):
-            self.err(L, "unsupported: %s is a pointer other than a pointer variable, `p + k`, `v.data()` or "
-                        "`&x`" % what)
+            self.err(
+                L,
+                "unsupported: %s is a pointer other than a pointer variable, `p + k`, `v.data()` or "
+                "`&x`" % what,
+            )
             return
         root = ptr_root(a)
         if want.mutable and root is not None:
-            if isinstance(a, K.Offset) and a.start is not None and mentions(a.start, root):
-                self.err(L, "unsupported: a mutable slice of '%s' starts at an offset that reads '%s' "
-                            "(a second borrow in Rust)" % (root, root))
+            if (
+                isinstance(a, K.Offset)
+                and a.start is not None
+                and mentions(a.start, root)
+            ):
+                self.err(
+                    L,
+                    "unsupported: a mutable slice of '%s' starts at an offset that reads '%s' "
+                    "(a second borrow in Rust)" % (root, root),
+                )
             elif isinstance(a, K.Offset) and has_index(a.base):
                 self.self_indexed(a.base)
             elif isinstance(a, K.AddrOf):
@@ -1654,15 +2220,23 @@ class _Checker:
         if isinstance(a, K.Offset):
             want_sp = "&mut" if want.mutable else "&"
             if a.spelling != want_sp:
-                self.err(L, "unsupported: %s is not spelled the canonical way (`%s%s[..]`)" % (
-                    what, want_sp + (" " if want.mutable else ""), "x"))
+                self.err(
+                    L,
+                    "unsupported: %s is not spelled the canonical way (`%s%s[..]`)"
+                    % (what, want_sp + (" " if want.mutable else ""), "x"),
+                )
         elif isinstance(a, K.AddrOf):
-            bare = isinstance(a.place, K.Var) and isinstance((scope.lookup(a.place.name) or (None,))[0], K.RefT)
+            bare = isinstance(a.place, K.Var) and isinstance(
+                (scope.lookup(a.place.name) or (None,))[0], K.RefT
+            )
             fn = "from_mut" if want.mutable else "from_ref"
             want_sp = fn + ("()" if bare else "(&mut)" if want.mutable else "(&)")
             if a.spelling != want_sp:
-                self.err(L, "unsupported: %s is not spelled the canonical way (`std::slice::%s(%s)`)" % (
-                    what, fn, "x" if bare else ("&mut x" if want.mutable else "&x")))
+                self.err(
+                    L,
+                    "unsupported: %s is not spelled the canonical way (`std::slice::%s(%s)`)"
+                    % (what, fn, "x" if bare else ("&mut x" if want.mutable else "&x")),
+                )
 
     def call_args(self, e, scope, name=None, sig=None, recv_use=None):
         if sig is None:
@@ -1694,46 +2268,89 @@ class _Checker:
                     # callable parameter passed on with the same constness
                     cv = scope.lookup(inner.name) if isinstance(inner, K.Var) else None
                     if cv is None or not isinstance(K.deref(cv[0]), K.FnT):
-                        self.err(L, "unsupported: argument %d of '%s' is a callable other than a closure variable"
-                                 % (i + 1, e_name))
+                        self.err(
+                            L,
+                            "unsupported: argument %d of '%s' is a callable other than a closure variable"
+                            % (i + 1, e_name),
+                        )
                         continue
                     if isinstance(cv[0], K.RefT) and cv[0].mutable != pt.mutable:
-                        self.err(L, "unsupported: callable parameter '%s' passed on as a%s callable parameter"
-                                 % (inner.name, " mutable" if pt.mutable else " const"))
+                        self.err(
+                            L,
+                            "unsupported: callable parameter '%s' passed on as a%s callable parameter"
+                            % (inner.name, " mutable" if pt.mutable else " const"),
+                        )
                         continue
                     if not pt.mutable and inner.name in self.fnmut:
-                        self.err(L, "unsupported: closure '%s' modifies state but is passed to a `const F&` "
-                                    "parameter of '%s' (Rust's `&impl Fn` cannot call it; normalizer: take it as `F&`)"
-                                 % (inner.name, e_name))
+                        self.err(
+                            L,
+                            "unsupported: closure '%s' modifies state but is passed to a `const F&` "
+                            "parameter of '%s' (Rust's `&impl Fn` cannot call it; normalizer: take it as `F&`)"
+                            % (inner.name, e_name),
+                        )
                         continue
                 if pt.mutable and not is_place(inner):
-                    self.err(L, "unsupported: argument %d of '%s' binds a non-const reference to something "
-                                "other than a variable or element" % (i + 1, e_name))
+                    self.err(
+                        L,
+                        "unsupported: argument %d of '%s' binds a non-const reference to something "
+                        "other than a variable or element" % (i + 1, e_name),
+                    )
                     continue
                 b = base_var(inner) if is_place(inner) else None
                 v = scope.lookup(b) if b is not None else None
-                is_refvar = isinstance(inner, K.Var) and v is not None and isinstance(v[0], K.RefT)
+                is_refvar = (
+                    isinstance(inner, K.Var)
+                    and v is not None
+                    and isinstance(v[0], K.RefT)
+                )
                 if pt.mutable and isinstance(inner, K.Index):
                     self.self_indexed(inner)
-                if pt.mutable and v is not None and not (
-                        (isinstance(v[0], K.RefT) and v[0].mutable) or (not isinstance(v[0], K.RefT) and v[1])):
-                    self.err(L, "argument %d of '%s' binds a non-const reference to immutable '%s'" % (i + 1, e_name, b))
+                if (
+                    pt.mutable
+                    and v is not None
+                    and not (
+                        (isinstance(v[0], K.RefT) and v[0].mutable)
+                        or (not isinstance(v[0], K.RefT) and v[1])
+                    )
+                ):
+                    self.err(
+                        L,
+                        "argument %d of '%s' binds a non-const reference to immutable '%s'"
+                        % (i + 1, e_name, b),
+                    )
                 if self.surface == "rust":
                     if isinstance(raw, K.Borrow):
                         if is_refvar or raw.mutable != pt.mutable:
-                            self.err(raw.loc, "unsupported: argument %d of '%s' is not spelled the canonical "
-                                              "way (`%s`)" % (i + 1, e_name, "x" if is_refvar else
-                                                              ("&mut x" if pt.mutable else "&x")))
+                            self.err(
+                                raw.loc,
+                                "unsupported: argument %d of '%s' is not spelled the canonical "
+                                "way (`%s`)"
+                                % (
+                                    i + 1,
+                                    e_name,
+                                    "x"
+                                    if is_refvar
+                                    else ("&mut x" if pt.mutable else "&x"),
+                                ),
+                            )
                         self.borrow_ok.add(id(raw))
                     elif not is_refvar:
-                        self.err(L, "unsupported: argument %d of '%s' binds a reference; the subset spells it "
-                                    "`%s`" % (i + 1, e_name, "&mut x" if pt.mutable else "&x"))
+                        self.err(
+                            L,
+                            "unsupported: argument %d of '%s' binds a reference; the subset spells it "
+                            "`%s`" % (i + 1, e_name, "&mut x" if pt.mutable else "&x"),
+                        )
                 self.wf(raw, scope, "borrow")
                 if b is not None:
                     uses.append((b, "mut" if pt.mutable else "shared", i))
                 for n in K.walk(inner):
-                    if isinstance(n, K.Var) and n is not inner and not (isinstance(inner, K.Index)
-                                                                        and n.name == b and is_place(n)):
+                    if (
+                        isinstance(n, K.Var)
+                        and n is not inner
+                        and not (
+                            isinstance(inner, K.Index) and n.name == b and is_place(n)
+                        )
+                    ):
                         uses.append((n.name, "read", i))
                     elif isinstance(n, K.Var) and b is None:
                         uses.append((n.name, "read", i))
@@ -1748,13 +2365,19 @@ class _Checker:
             others = [u for u in uses if u[0] == name and u[2] != i]
             if others and kind == "pmut":
                 # FR-261 R1: `f(&mut v[1..], &v[..])` is E0502, `f(from_mut(&mut x), x)` E0503
-                self.err(e.loc, "unsupported: '%s' is passed to '%s' as a mutable pointer and also used by "
-                                "another argument of the same call (aliasing: a second borrow in Rust)"
-                         % (name, e_name))
+                self.err(
+                    e.loc,
+                    "unsupported: '%s' is passed to '%s' as a mutable pointer and also used by "
+                    "another argument of the same call (aliasing: a second borrow in Rust)"
+                    % (name, e_name),
+                )
                 break
             if others:
-                self.err(e.loc, "unsupported: '%s' is passed to '%s' by non-const reference and also used "
-                                "by another argument of the same call (aliasing)" % (name, e_name))
+                self.err(
+                    e.loc,
+                    "unsupported: '%s' is passed to '%s' by non-const reference and also used "
+                    "by another argument of the same call (aliasing)" % (name, e_name),
+                )
                 break
         return uses
 
@@ -1778,32 +2401,54 @@ class _Checker:
         sig = self.sigs.get(mp)
         L = e.loc
         if not is_place(e.recv):
-            self.err(getattr(e.recv, "loc", None) or L,
-                     "unsupported: member function call on something other than a variable, element or "
-                     "data member")
+            self.err(
+                getattr(e.recv, "loc", None) or L,
+                "unsupported: member function call on something other than a variable, element or "
+                "data member",
+            )
             return
         if kind == "mut":
-            self.writable(e.recv, scope, "call of non-const member function '%s'" % e.name)
+            self.writable(
+                e.recv, scope, "call of non-const member function '%s'" % e.name
+            )
         self.wf(e.recv, scope, "borrow")
         b = base_var(e.recv)
         uses = self.call_args(e, scope, mp, sig) or []
         if b is None:
             return
-        direct_ref = [u for u in uses if u[0] == b and u[1] in ("shared", "mut", "pshared", "pmut")]
+        direct_ref = [
+            u
+            for u in uses
+            if u[0] == b and u[1] in ("shared", "mut", "pshared", "pmut")
+        ]
         mutating = [u for u in uses if u[0] == b and u[1] in ("mut", "pmut")]
         for a in e.args:
             for n in K.walk(a):
-                if isinstance(n, (K.Call, K.MethodCall)) and b in self.call_mutates(n, scope):
+                if isinstance(n, (K.Call, K.MethodCall)) and b in self.call_mutates(
+                    n, scope
+                ):
                     mutating.append(n)
         if mutating:
-            self.err(L, "unsupported: an argument of '%s' modifies '%s', the object it is called on "
-                        "(a second borrow in Rust)" % (e.name, b))
+            self.err(
+                L,
+                "unsupported: an argument of '%s' modifies '%s', the object it is called on "
+                "(a second borrow in Rust)" % (e.name, b),
+            )
         elif kind == "mut" and direct_ref:
-            self.err(L, "unsupported: '%s' is passed by reference to '%s', a non-const member function "
-                        "called on it (aliasing)" % (b, e.name))
-        elif kind == "mut" and has_index(e.recv) and any(mentions(a, b) for a in e.args):
-            self.err(L, "unsupported: non-const member function '%s' is called on an element of '%s' "
-                        "with an argument that reads '%s' (a second borrow in Rust)" % (e.name, b, b))
+            self.err(
+                L,
+                "unsupported: '%s' is passed by reference to '%s', a non-const member function "
+                "called on it (aliasing)" % (b, e.name),
+            )
+        elif (
+            kind == "mut" and has_index(e.recv) and any(mentions(a, b) for a in e.args)
+        ):
+            self.err(
+                L,
+                "unsupported: non-const member function '%s' is called on an element of '%s' "
+                "with an argument that reads '%s' (a second borrow in Rust)"
+                % (e.name, b, b),
+            )
 
     def call_mutates(self, n, scope):
         """Variables a single call node may modify itself: `T&` arguments
@@ -1828,7 +2473,10 @@ class _Checker:
     def writable(self, place, scope, what):
         b = base_var(place)
         if b is None:
-            self.err(getattr(place, "loc", None), "%s of something other than a variable or element" % what)
+            self.err(
+                getattr(place, "loc", None),
+                "%s of something other than a variable or element" % what,
+            )
             return
         self.self_indexed(place)
         v = scope.lookup(b)
@@ -1838,9 +2486,14 @@ class _Checker:
         if isinstance(ty, K.RefT):
             mut = ty.mutable
         elif isinstance(ty, K.PtrT) and not isinstance(place, K.Var):
-            mut = ty.mutable  # FR-261: through a pointer the pointee's constness decides
+            mut = (
+                ty.mutable
+            )  # FR-261: through a pointer the pointee's constness decides
             if not mut:
-                self.err(getattr(place, "loc", None), "%s through '%s', a pointer to const" % (what, b))
+                self.err(
+                    getattr(place, "loc", None),
+                    "%s through '%s', a pointer to const" % (what, b),
+                )
                 return
         if not mut:
             self.err(getattr(place, "loc", None), "%s of immutable '%s'" % (what, b))
@@ -1854,9 +2507,11 @@ class _Checker:
         p = place
         while isinstance(p, (K.Index, K.Field)):
             if isinstance(p, K.Index) and mentions(p.index, b):
-                self.err(getattr(place, "loc", None),
-                         "unsupported: an element of '%s' is written through an index that reads '%s' "
-                         "(a second borrow in Rust)" % (b, b))
+                self.err(
+                    getattr(place, "loc", None),
+                    "unsupported: an element of '%s' is written through an index that reads '%s' "
+                    "(a second borrow in Rust)" % (b, b),
+                )
                 return True
             p = p.base
         return False
@@ -1874,22 +2529,34 @@ class _Checker:
                 t = type_of(n.lhs, scope, self.sigs)
                 if isinstance(t, K.Prim):
                     self._spelled(n, t, n.op)
-                elif t == K.STRING and isinstance(n.rhs, K.Borrow) and not n.rhs.mutable:
+                elif (
+                    t == K.STRING and isinstance(n.rhs, K.Borrow) and not n.rhs.mutable
+                ):
                     self.borrow_ok.add(id(n.rhs))
             elif isinstance(n, K.Unary) and n.op == "neg":
                 t = type_of(n.operand, scope, self.sigs)
                 self._spelled(n, t, "neg")
-            elif isinstance(n, K.Substr) and isinstance(n.base, K.Borrow) and not n.base.mutable:
+            elif (
+                isinstance(n, K.Substr)
+                and isinstance(n.base, K.Borrow)
+                and not n.base.mutable
+            ):
                 self.borrow_ok.add(id(n.base))
 
     def _spelled(self, n, t, op):
         sym = {"add": "+", "sub": "-", "mul": "*", "neg": "-"}[op]
         if K.is_unsigned(t) and n.spelling == "plain":
-            self.err(n.loc, "unsupported: unsigned `%s` (panics on overflow in debug builds); "
-                            "the subset spells it `.wrapping_%s(..)`" % (sym, op))
+            self.err(
+                n.loc,
+                "unsupported: unsigned `%s` (panics on overflow in debug builds); "
+                "the subset spells it `.wrapping_%s(..)`" % (sym, op),
+            )
         elif not K.is_unsigned(t) and n.spelling == "wrapping":
-            self.err(n.loc, "unsupported: `.wrapping_%s` on %s (signed overflow is undefined "
-                            "behaviour in C++)" % (op, t))
+            self.err(
+                n.loc,
+                "unsupported: `.wrapping_%s` on %s (signed overflow is undefined "
+                "behaviour in C++)" % (op, t),
+            )
 
     def run(self):
         seen = set()
@@ -1901,15 +2568,19 @@ class _Checker:
         self.internal = {}
         for f in funcs + structs:
             for i in range(len(f.ns)):
-                ns_names.add(f.ns[:i + 1])
+                ns_names.add(f.ns[: i + 1])
             if f.internal and isinstance(f, K.Func):
                 self.internal[f.path] = f.ns
         bad_ns = set()
         for f in funcs + structs:
             for i, c in enumerate(f.ns):
-                p = ident_problem(c) or (("identifier '%s' names a Rust prelude type" % c) if c in NS_RESERVED else None)
-                if p and f.ns[:i + 1] not in bad_ns:
-                    bad_ns.add(f.ns[:i + 1])
+                p = ident_problem(c) or (
+                    ("identifier '%s' names a Rust prelude type" % c)
+                    if c in NS_RESERVED
+                    else None
+                )
+                if p and f.ns[: i + 1] not in bad_ns:
+                    bad_ns.add(f.ns[: i + 1])
                     self.err(f.loc, "namespace name: " + p)
         for f in funcs:
             if f.path in seen:
@@ -1922,7 +2593,11 @@ class _Checker:
                 if p:
                     self.err(f.loc, p)
             if f.ns + (f.name,) in ns_names:
-                self.err(f.loc, "function '%s' has the name of a namespace declared in the same scope" % f.path)
+                self.err(
+                    f.loc,
+                    "function '%s' has the name of a namespace declared in the same scope"
+                    % f.path,
+                )
             if f.internal and not f.ns:
                 self.err(f.loc, "internal function at the root (normal form N14)")
             if f.owner or f.recv:
@@ -1938,19 +2613,35 @@ class _Checker:
         with a closure -- directly, or by a function that is, passing its
         own callable parameter on.  Rust compiles an uncalled generic
         function; its C++ template would have no signature to import."""
-        callable = {f.path for f in funcs if any(isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)
-                                                 for p in f.params)}
+        callable = {
+            f.path
+            for f in funcs
+            if any(
+                isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)
+                for p in f.params
+            )
+        }
         if not callable:
             return
-        edges = collections.defaultdict(set)  # g -> functions g passes its callable parameter to
+        edges = collections.defaultdict(
+            set
+        )  # g -> functions g passes its callable parameter to
         done = set()
         for f in self.program.all_funcs():
-            own = {p.name for p in f.params if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)}
+            own = {
+                p.name
+                for p in f.params
+                if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)
+            }
             for n in K.walk(f.body):
                 if isinstance(n, K.Call) and n.name in callable:
                     for pt, a in zip(self.sigs[n.name][0], n.args):
                         a = a.operand if isinstance(a, K.Borrow) else a
-                        if not (isinstance(pt, K.RefT) and isinstance(pt.inner, K.FnT) and isinstance(a, K.Var)):
+                        if not (
+                            isinstance(pt, K.RefT)
+                            and isinstance(pt.inner, K.FnT)
+                            and isinstance(a, K.Var)
+                        ):
                             continue
                         if a.name in own:
                             edges[f.path].add(n.name)
@@ -1965,9 +2656,12 @@ class _Checker:
                     todo.append(h)
         for f in funcs:
             if f.path in callable and f.path not in done:
-                self.err(f.loc, "unsupported: function '%s' with a callable parameter is never called with a "
-                                "closure (its C++ template would never be instantiated, and is typed only by "
-                                "its instantiations)" % f.path)
+                self.err(
+                    f.loc,
+                    "unsupported: function '%s' with a callable parameter is never called with a "
+                    "closure (its C++ template would never be instantiated, and is typed only by "
+                    "its instantiations)" % f.path,
+                )
 
     # ---------------------------------------------------- FR-257 structs
     def check_structs(self, structs, ns_names, free_paths):
@@ -1977,13 +2671,24 @@ class _Checker:
                 self.err(sd.loc, "struct '%s' defined twice" % sd.path)
             seen.add(sd.path)
             p = ident_problem(sd.name) or (
-                "identifier '%s' names a Rust prelude item" % sd.name if sd.name in STRUCT_RESERVED else None)
+                "identifier '%s' names a Rust prelude item" % sd.name
+                if sd.name in STRUCT_RESERVED
+                else None
+            )
             if p:
                 self.err(sd.loc, "struct name: " + p)
             if sd.path in free_paths:
-                self.err(sd.loc, "struct '%s' has the name of a function declared in the same scope" % sd.path)
+                self.err(
+                    sd.loc,
+                    "struct '%s' has the name of a function declared in the same scope"
+                    % sd.path,
+                )
             if sd.ns + (sd.name,) in ns_names:
-                self.err(sd.loc, "struct '%s' has the name of a namespace declared in the same scope" % sd.path)
+                self.err(
+                    sd.loc,
+                    "struct '%s' has the name of a namespace declared in the same scope"
+                    % sd.path,
+                )
             if sd.internal and not sd.ns:
                 self.err(sd.loc, "internal struct at the root (normal form N14)")
             self.struct_visibility(sd.ns, [fd.ty for fd in sd.fields], sd.loc)
@@ -1993,15 +2698,24 @@ class _Checker:
                 if p:
                     self.err(fd.loc or sd.loc, p)
                 elif fd.name in self.struct_leaves:
-                    self.err(fd.loc or sd.loc, "data member '%s' has the name of a struct" % fd.name)
+                    self.err(
+                        fd.loc or sd.loc,
+                        "data member '%s' has the name of a struct" % fd.name,
+                    )
                 if fd.name in names:
-                    self.err(fd.loc or sd.loc, "data member '%s' declared twice" % fd.name)
+                    self.err(
+                        fd.loc or sd.loc, "data member '%s' declared twice" % fd.name
+                    )
                 names.add(fd.name)
                 if not self.type_ok(fd.ty, fd.loc or sd.loc):
                     self.err(fd.loc or sd.loc, "data member type %s" % fd.ty)
             mnames = set()
             for m in sd.methods:
-                if m.owner != sd.name or tuple(m.ns) != tuple(sd.ns) or m.recv not in K.RECV_KINDS:
+                if (
+                    m.owner != sd.name
+                    or tuple(m.ns) != tuple(sd.ns)
+                    or m.recv not in K.RECV_KINDS
+                ):
                     self.err(m.loc, "malformed member function '%s'" % m.path)
                     continue
                 if m.recv == "ctor":
@@ -2009,19 +2723,31 @@ class _Checker:
                         self.err(m.loc, "constructor not named 'new'")
                 else:
                     p = ident_problem(m.name) or (
-                        "identifier '%s' is reserved by the canonical Rust spelling (%s)" % (
-                            m.name, "a by-value prelude trait method, found before a `&self` one"
-                            if m.name in ("into", "try_into") else "a method of Vec/String or of the derived Clone")
-                        if m.name in METHOD_RESERVED else None)
+                        "identifier '%s' is reserved by the canonical Rust spelling (%s)"
+                        % (
+                            m.name,
+                            "a by-value prelude trait method, found before a `&self` one"
+                            if m.name in ("into", "try_into")
+                            else "a method of Vec/String or of the derived Clone",
+                        )
+                        if m.name in METHOD_RESERVED
+                        else None
+                    )
                     if p:
                         self.err(m.loc, p)
                     elif m.name in self.struct_leaves:
-                        self.err(m.loc, "member function '%s' has the name of a struct" % m.name)
+                        self.err(
+                            m.loc,
+                            "member function '%s' has the name of a struct" % m.name,
+                        )
                 if m.name in mnames:
                     self.err(m.loc, "member function '%s' defined twice" % m.path)
                 mnames.add(m.name)
                 if m.name in names:
-                    self.err(m.loc, "member function '%s' has the name of a data member" % m.path)
+                    self.err(
+                        m.loc,
+                        "member function '%s' has the name of a data member" % m.path,
+                    )
                 self.func(m)
         self.check_recursion(structs)
 
@@ -2029,14 +2755,22 @@ class _Checker:
         by = {sd.path: sd for sd in structs}
 
         def direct(sd):
-            return {fd.ty.path for fd in sd.fields if isinstance(fd.ty, K.StructT) and fd.ty.path in by}
+            return {
+                fd.ty.path
+                for fd in sd.fields
+                if isinstance(fd.ty, K.StructT) and fd.ty.path in by
+            }
 
         for sd in structs:
             stack, seen = list(direct(sd)), set()
             while stack:
                 x = stack.pop()
                 if x == sd.path:
-                    self.err(sd.loc, "struct '%s' contains itself by value (infinite size)" % sd.path)
+                    self.err(
+                        sd.loc,
+                        "struct '%s' contains itself by value (infinite size)"
+                        % sd.path,
+                    )
                     break
                 if x in seen:
                     continue
@@ -2070,9 +2804,17 @@ class _Checker:
                 names.append(t.path)
         for p in list(names) + list(paths):
             sd = self.structs.get(p)
-            if sd is not None and sd.internal and tuple(ns[:len(sd.ns)]) != tuple(sd.ns):
-                self.err(loc, "unsupported: '%s' is internal to namespace '%s' (a C++ anonymous-namespace member, "
-                              "a private Rust `struct`) and is named outside it" % (p, "::".join(sd.ns)))
+            if (
+                sd is not None
+                and sd.internal
+                and tuple(ns[: len(sd.ns)]) != tuple(sd.ns)
+            ):
+                self.err(
+                    loc,
+                    "unsupported: '%s' is internal to namespace '%s' (a C++ anonymous-namespace member, "
+                    "a private Rust `struct`) and is named outside it"
+                    % (p, "::".join(sd.ns)),
+                )
 
     def func_struct_visibility(self, f):
         types = [p.ty for p in f.params] + [f.ret]
@@ -2094,10 +2836,13 @@ class _Checker:
         Rust's privacy rule (E0603).  C++ would also accept `::a::h` from
         outside, which has no 1:1 Rust spelling, so it is a residual."""
         owner = self.internal.get(call.name)
-        if owner is not None and self.ns[:len(owner)] != owner:
-            self.err(call.loc, "unsupported: '%s' is internal to namespace '%s' (a C++ anonymous-namespace "
-                               "member, a private Rust `fn`) and is referenced from outside it"
-                     % (call.name, "::".join(owner)))
+        if owner is not None and self.ns[: len(owner)] != owner:
+            self.err(
+                call.loc,
+                "unsupported: '%s' is internal to namespace '%s' (a C++ anonymous-namespace "
+                "member, a private Rust `fn`) and is referenced from outside it"
+                % (call.name, "::".join(owner)),
+            )
 
     def func(self, f):
         self.moves = []
@@ -2130,30 +2875,53 @@ class _Checker:
             # FR-257: C++ `this` (const in a const member function) <=> Rust
             # `&self` / `&mut self`; `self` is a Rust keyword, so no Kernel
             # identifier can collide with it
-            scope.declare("self", K.RefT(K.StructT(K.path_of(f.ns, f.owner)), f.recv == "mut"), False)
+            scope.declare(
+                "self",
+                K.RefT(K.StructT(K.path_of(f.ns, f.owner)), f.recv == "mut"),
+                False,
+            )
         self.ctor_lit = None
         has_res = any(isinstance(x, K.ResidualStmt) for x in f.body.stmts)
         if f.recv == "ctor" and not has_res:
             self.ctor_shape(f)
         if f.recv == "ctor":
             st = f.body.stmts
-            if st and isinstance(st[-1], K.Return) and isinstance(st[-1].value, K.StructLit):
+            if (
+                st
+                and isinstance(st[-1], K.Return)
+                and isinstance(st[-1].value, K.StructLit)
+            ):
                 # only the returned literal itself is the member-initializer
                 # list; a nested `S{..}` would call the constructor in C++
                 self.ctor_lit = st[-1].value
-        callables = [p for p in f.params if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)]
+        callables = [
+            p
+            for p in f.params
+            if isinstance(p.ty, K.RefT) and isinstance(p.ty.inner, K.FnT)
+        ]
         if callables:
             # FR-252: C++ spells it `template <typename F> R g(const F& f, ..)`
             if len(callables) > 1:
-                self.err(f.loc, "unsupported: function '%s' with more than one callable parameter (the subset's "
-                                "template has the one type parameter F)" % f.path)
+                self.err(
+                    f.loc,
+                    "unsupported: function '%s' with more than one callable parameter (the subset's "
+                    "template has the one type parameter F)" % f.path,
+                )
             if f.owner:
-                self.err(f.loc, "unsupported: member function '%s' with a callable parameter (a member function "
-                                "template)" % f.path)
-            if "F" in self.struct_leaves or any(n == "F" for n in [p.name for p in f.params]
-                                                 + list(declared_names(f.body))):
-                self.err(f.loc, "unsupported: function '%s' with a callable parameter uses the name 'F' (its "
-                                "template parameter)" % f.path)
+                self.err(
+                    f.loc,
+                    "unsupported: member function '%s' with a callable parameter (a member function "
+                    "template)" % f.path,
+                )
+            if "F" in self.struct_leaves or any(
+                n == "F"
+                for n in [p.name for p in f.params] + list(declared_names(f.body))
+            ):
+                self.err(
+                    f.loc,
+                    "unsupported: function '%s' with a callable parameter uses the name 'F' (its "
+                    "template parameter)" % f.path,
+                )
         for p in f.params:
             self.ident(p.name, p.loc)
             if not self.type_ok(p.ty, p.loc, ref_ok=True, ptr_ok=True):
@@ -2165,8 +2933,15 @@ class _Checker:
             scope.declare(p.name, p.ty, p.mutable)
         self.ret = K.deref(f.ret)  # a returned reference is reported above, once
         self.block(f.body, scope, loop=False, same_scope=True)
-        if f.ret != K.UNIT and not definitely_returns(f.body) and not (f.recv == "ctor" and has_res):
-            self.err(f.loc, "function '%s' may reach its end without returning a value" % f.path)
+        if (
+            f.ret != K.UNIT
+            and not definitely_returns(f.body)
+            and not (f.recv == "ctor" and has_res)
+        ):
+            self.err(
+                f.loc,
+                "function '%s' may reach its end without returning a value" % f.path,
+            )
         self.check_moves(f)
         self.check_ptr_scopes(f)
         self.check_closure_scopes(f.body)
@@ -2176,10 +2951,15 @@ class _Checker:
         """The whole-container operand: a variable, element or data member
         whose path calls nothing (C++ names it twice, `v.begin(), v.end()`)."""
         inner = p.operand if isinstance(p, K.Borrow) else p
-        if not is_place(inner) or any(isinstance(x, (K.Call, K.MethodCall, K.ClosureCall, K.IncDec, K.Alg))
-                                      for x in K.walk(inner)):
-            self.err(getattr(inner, "loc", None), "unsupported: %s over something other than a variable, element "
-                                                  "or data member" % what)
+        if not is_place(inner) or any(
+            isinstance(x, (K.Call, K.MethodCall, K.ClosureCall, K.IncDec, K.Alg))
+            for x in K.walk(inner)
+        ):
+            self.err(
+                getattr(inner, "loc", None),
+                "unsupported: %s over something other than a variable, element "
+                "or data member" % what,
+            )
             return None
         return inner
 
@@ -2189,17 +2969,25 @@ class _Checker:
         if self.surface != "rust":
             return
         inner = raw.operand if isinstance(raw, K.Borrow) else raw
-        is_refvar = isinstance(inner, K.Var) and isinstance((scope.lookup(inner.name) or (None,))[0], K.RefT)
+        is_refvar = isinstance(inner, K.Var) and isinstance(
+            (scope.lookup(inner.name) or (None,))[0], K.RefT
+        )
         want = "x" if is_refvar else ("&mut x" if mutable else "&x")
         if isinstance(raw, K.Borrow):
             if is_refvar or raw.mutable != mutable:
-                self.err(raw.loc, "unsupported: an argument of %s is not spelled the canonical way (`%s`)"
-                         % (what, want))
+                self.err(
+                    raw.loc,
+                    "unsupported: an argument of %s is not spelled the canonical way (`%s`)"
+                    % (what, want),
+                )
             else:
                 self.borrow_ok.add(id(raw))
         elif not is_refvar:
-            self.err(getattr(inner, "loc", None), "unsupported: an argument of %s is not spelled the canonical "
-                                                  "way (`%s`)" % (what, want))
+            self.err(
+                getattr(inner, "loc", None),
+                "unsupported: an argument of %s is not spelled the canonical "
+                "way (`%s`)" % (what, want),
+            )
 
     def alg_callable(self, raw, scope, want, what):
         """A closure argument: Rust `&f`, `&mut f` exactly when f modifies
@@ -2213,17 +3001,24 @@ class _Checker:
             return
         L = getattr(raw, "loc", None)
         if name in self.fnmut and name in self.move_closures:
-            self.err(L, "unsupported: closure '%s' modifies its own copy of a capture (a `mutable` lambda) and is "
-                        "passed to %s, which copies it in C++ while Rust would borrow it (normalizer: capture the "
-                        "state by reference)" % (name, what))
+            self.err(
+                L,
+                "unsupported: closure '%s' modifies its own copy of a capture (a `mutable` lambda) and is "
+                "passed to %s, which copies it in C++ while Rust would borrow it (normalizer: capture the "
+                "state by reference)" % (name, what),
+            )
             return
         if self.surface == "rust":
             fm = name in self.fnmut
             if isinstance(raw, K.Borrow) and raw.mutable == fm:
                 self.borrow_ok.add(id(raw))
             else:
-                self.err(L, "unsupported: closure argument '%s' of %s is not spelled the canonical way (`%s%s`: "
-                            "`&mut` exactly when it modifies state)" % (name, what, "&mut " if fm else "&", name))
+                self.err(
+                    L,
+                    "unsupported: closure argument '%s' of %s is not spelled the canonical way (`%s%s`: "
+                    "`&mut` exactly when it modifies state)"
+                    % (name, what, "&mut " if fm else "&", name),
+                )
 
     def alg_expr(self, e, scope):
         what = ALG_CXX.get(e.op, e.op)
@@ -2250,11 +3045,24 @@ class _Checker:
             self.wf(e.args[0], scope, "value")
             if len(e.args) == 2:
                 self.alg_callable(e.args[1], scope, K.FnT((A, E), A), what)
-            elif self.surface == "rust" and e.spelling and acc_ok(A, E) and e.spelling != fold_spelling(A, E):
+            elif (
+                self.surface == "rust"
+                and e.spelling
+                and acc_ok(A, E)
+                and e.spelling != fold_spelling(A, E)
+            ):
                 w, c = fold_spelling(A, E)
-                body = "a.wrapping_add(%s)" % ("e as " + c if c else "e") if w else "a + %s" % ("e as " + c if c else "e")
-                self.err(e.loc, "unsupported: the fold of std::accumulate is not spelled the canonical way "
-                                "(`|a, &e| %s` for a %s accumulator over %s elements)" % (body, A, E))
+                body = (
+                    "a.wrapping_add(%s)" % ("e as " + c if c else "e")
+                    if w
+                    else "a + %s" % ("e as " + c if c else "e")
+                )
+                self.err(
+                    e.loc,
+                    "unsupported: the fold of std::accumulate is not spelled the canonical way "
+                    "(`|a, &e| %s` for a %s accumulator over %s elements)"
+                    % (body, A, E),
+                )
 
     def alg_stmt(self, s, scope):
         what = ALG_CXX.get(s.op, s.op)
@@ -2268,13 +3076,19 @@ class _Checker:
             if ty is None:
                 return
             if not isinstance(ty, K.VecT):
-                self.err(s.loc, "unsupported: %s over a %s (the subset's algorithms take a std::vector)" % (what, ty))
+                self.err(
+                    s.loc,
+                    "unsupported: %s over a %s (the subset's algorithms take a std::vector)"
+                    % (what, ty),
+                )
                 return
             self.writable(tgt, scope, what)
             if s.op in ("sort_by", "transform"):
                 self.rs_ref(s.target, scope, True, what)  # `bx::..(&mut v, ..)`
             elif isinstance(s.target, K.Borrow):
-                self.err(s.target.loc, "unsupported: `&` borrow outside an argument position")
+                self.err(
+                    s.target.loc, "unsupported: `&` borrow outside an argument position"
+                )
             self.wf(tgt, scope, "borrow")
             E = ty.elem
         if s.src is not None:
@@ -2285,17 +3099,28 @@ class _Checker:
             if ty is None:
                 return
             if not isinstance(ty, K.VecT):
-                self.err(s.loc, "unsupported: %s over a %s (the subset's algorithms take a std::vector)" % (what, ty))
+                self.err(
+                    s.loc,
+                    "unsupported: %s over a %s (the subset's algorithms take a std::vector)"
+                    % (what, ty),
+                )
                 return
             self.wf(src, scope, "borrow")
             Es = ty.elem
         if s.op in ("sort", "stable_sort"):
             if E == K.F64:
-                self.err(s.loc, "unsupported: %s of a vector of double without a comparator (-0.0 and 0.0 are "
-                                "equivalent but print differently, so the result depends on the algorithm; f64 has "
-                                "no total order in Rust)" % what)
+                self.err(
+                    s.loc,
+                    "unsupported: %s of a vector of double without a comparator (-0.0 and 0.0 are "
+                    "equivalent but print differently, so the result depends on the algorithm; f64 has "
+                    "no total order in Rust)" % what,
+                )
             elif E not in ORD_ELEMS:
-                self.err(s.loc, "unsupported: %s of a vector of %s (the subset sorts integers and strings)" % (what, E))
+                self.err(
+                    s.loc,
+                    "unsupported: %s of a vector of %s (the subset sorts integers and strings)"
+                    % (what, E),
+                )
         elif s.op == "fill":
             if not (isinstance(E, K.Prim) or E == K.STRING):
                 self.err(s.loc, "unsupported: std::fill of a vector of %s" % E)
@@ -2303,35 +3128,52 @@ class _Checker:
             self.expr(s.args[0], scope, E, "copy")
             hit = overlapping_place(tgt, s.args[0])
             if hit is not None:
-                self.err(getattr(hit, "loc", None) or s.loc,
-                         "unsupported: the value of std::fill reads '%s', the vector it fills (a second borrow "
-                         "in Rust)" % base_var(tgt))
+                self.err(
+                    getattr(hit, "loc", None) or s.loc,
+                    "unsupported: the value of std::fill reads '%s', the vector it fills (a second borrow "
+                    "in Rust)" % base_var(tgt),
+                )
         elif s.op == "sort_by":
             if E not in K.ALL_PRIMS:
-                self.err(s.loc, "unsupported: std::sort with a comparator over a vector of %s (the subset's "
-                                "closures take scalars)" % E)
+                self.err(
+                    s.loc,
+                    "unsupported: std::sort with a comparator over a vector of %s (the subset's "
+                    "closures take scalars)" % E,
+                )
                 return
             self.alg_callable(s.args[0], scope, K.FnT((E, E), K.BOOL), what)
         elif s.op == "transform":
             if E not in K.ALL_PRIMS:
-                self.err(s.loc, "unsupported: std::transform over a vector of %s (the subset's closures take "
-                                "scalars)" % E)
+                self.err(
+                    s.loc,
+                    "unsupported: std::transform over a vector of %s (the subset's closures take "
+                    "scalars)" % E,
+                )
                 return
             self.alg_callable(s.args[0], scope, K.FnT((E,), E), what)
         elif s.op == "for_each":
             if Es not in K.ALL_PRIMS:
-                self.err(s.loc, "unsupported: std::for_each over a vector of %s (the subset's closures take "
-                                "scalars)" % Es)
+                self.err(
+                    s.loc,
+                    "unsupported: std::for_each over a vector of %s (the subset's closures take "
+                    "scalars)" % Es,
+                )
                 return
             self.alg_callable(s.args[0], scope, K.FnT((Es,), K.UNIT), what)
         elif s.op == "extend_map":
             if Es not in K.ALL_PRIMS or E not in K.ALL_PRIMS:
-                self.err(s.loc, "unsupported: std::transform into a std::back_inserter over vectors of %s and %s "
-                                "(the subset's closures take and return scalars)" % (Es, E))
+                self.err(
+                    s.loc,
+                    "unsupported: std::transform into a std::back_inserter over vectors of %s and %s "
+                    "(the subset's closures take and return scalars)" % (Es, E),
+                )
                 return
             if overlapping_place(tgt, src) is not None:
-                self.err(s.loc, "unsupported: std::transform appends to '%s' while reading it (iterator "
-                                "invalidation in C++, a second borrow in Rust)" % base_var(tgt))
+                self.err(
+                    s.loc,
+                    "unsupported: std::transform appends to '%s' while reading it (iterator "
+                    "invalidation in C++, a second borrow in Rust)" % base_var(tgt),
+                )
                 return
             self.alg_callable(s.args[0], scope, K.FnT((Es,), E), what)
         elif s.op != "reverse":
@@ -2344,15 +3186,22 @@ class _Checker:
         closures modify state (FnMut), and which are bound `let mut`."""
         self.sigs.closure_muts = {}
         cm, self.fnmut, self.mut_closures = closure_info(f.body, self.sigs)
-        self.move_closures = {n.name for n in K.walk(f.body) if isinstance(n, K.Closure) and n.move}  # FR-253
+        self.move_closures = {
+            n.name for n in K.walk(f.body) if isinstance(n, K.Closure) and n.move
+        }  # FR-253
         self.sigs.closure_muts = cm
         # FR-263: local closure -> its body may print (by name, conservative
         # over same-named closures)
         self.closure_prints = {}
         for c in (n for n in K.walk(f.body) if isinstance(n, K.Closure)):
             self.closure_prints[c.name] = self.closure_prints.get(c.name, False) or any(
-                isinstance(n, K.Print) or (isinstance(n, (K.Call, K.MethodCall)) and calls_printing(n, self.printing))
-                for n in K.walk(c.body))
+                isinstance(n, K.Print)
+                or (
+                    isinstance(n, (K.Call, K.MethodCall))
+                    and calls_printing(n, self.printing)
+                )
+                for n in K.walk(c.body)
+            )
 
     def capture_vars(self, s):
         """One synthetic Var per capture of closure ``s`` (stable ids: the
@@ -2376,8 +3225,11 @@ class _Checker:
         if s.name in scope.vars:
             self.err(s.loc, "redeclaration of '%s' in the same scope" % s.name)
         if self.in_closure is not None:
-            self.err(s.loc, "unsupported: closure '%s' defined inside closure '%s' (nested closures are not in "
-                            "the subset)" % (s.name, self.in_closure.name))
+            self.err(
+                s.loc,
+                "unsupported: closure '%s' defined inside closure '%s' (nested closures are not in "
+                "the subset)" % (s.name, self.in_closure.name),
+            )
         caps = K.closure_captures(s)
         for c in caps:
             v = scope.lookup(c)
@@ -2385,30 +3237,51 @@ class _Checker:
                 continue  # reported when the body is typed
             ty = v[0]
             if c == "self":
-                self.err(s.loc, "unsupported: closure '%s' captures `this` / `self`" % s.name)
+                self.err(
+                    s.loc, "unsupported: closure '%s' captures `this` / `self`" % s.name
+                )
             elif isinstance(K.deref(ty), K.FnT):
-                self.err(s.loc, "unsupported: closure '%s' uses the callable '%s' (a closure is not captured by "
-                                "another closure in the subset)" % (s.name, c))
+                self.err(
+                    s.loc,
+                    "unsupported: closure '%s' uses the callable '%s' (a closure is not captured by "
+                    "another closure in the subset)" % (s.name, c),
+                )
             elif isinstance(ty, K.PtrT):
-                self.err(s.loc, "unsupported: closure '%s' captures the pointer '%s'" % (s.name, c))
+                self.err(
+                    s.loc,
+                    "unsupported: closure '%s' captures the pointer '%s'" % (s.name, c),
+                )
             elif isinstance(ty, K.RefT) and s.move:
-                self.err(s.loc, "unsupported: closure '%s' captures the reference '%s' by copy (C++ copies the "
-                                "referent, a Rust `move` closure the reference)" % (s.name, c))
+                self.err(
+                    s.loc,
+                    "unsupported: closure '%s' captures the reference '%s' by copy (C++ copies the "
+                    "referent, a Rust `move` closure the reference)" % (s.name, c),
+                )
         own = {p.name for p in s.params} | declared_names(s.body)
         for nm in sorted(own):
             if scope.lookup(nm) is not None:
-                self.err(s.loc, "unsupported: closure '%s' declares '%s', which names a variable of the enclosing "
-                                "scope (a capture and a local must not share a name)" % (s.name, nm))
+                self.err(
+                    s.loc,
+                    "unsupported: closure '%s' declares '%s', which names a variable of the enclosing "
+                    "scope (a capture and a local must not share a name)"
+                    % (s.name, nm),
+                )
         if not (s.ret in K.ALL_PRIMS or s.ret == K.UNIT):
-            self.err(s.loc, "unsupported: closure '%s' returning %s (the subset's closures return a scalar or "
-                            "nothing)" % (s.name, s.ret))
+            self.err(
+                s.loc,
+                "unsupported: closure '%s' returning %s (the subset's closures return a scalar or "
+                "nothing)" % (s.name, s.ret),
+            )
         inner = scope.child()
         seen = set()
         for p in s.params:
             self.ident(p.name, p.loc)
             if p.ty not in K.ALL_PRIMS:
-                self.err(p.loc or s.loc, "unsupported: closure parameter '%s' of type %s (the subset's closures "
-                                         "take scalars)" % (p.name, p.ty))
+                self.err(
+                    p.loc or s.loc,
+                    "unsupported: closure parameter '%s' of type %s (the subset's closures "
+                    "take scalars)" % (p.name, p.ty),
+                )
             if p.name in seen:
                 self.err(p.loc or s.loc, "duplicate parameter '%s'" % p.name)
             seen.add(p.name)
@@ -2418,14 +3291,20 @@ class _Checker:
         try:
             self.block(s.body, inner, loop=False, same_scope=True)
             if s.ret != K.UNIT and not definitely_returns(s.body):
-                self.err(s.loc, "closure '%s' may reach its end without returning a value" % s.name)
+                self.err(
+                    s.loc,
+                    "closure '%s' may reach its end without returning a value" % s.name,
+                )
             pseudo = K.Func(s.name, s.params, s.ret, s.body, s.loc)
             capset = set(caps)
             own_moves = []
             for v in self.moves:
                 if v.name in capset:
-                    self.err(v.loc or s.loc, "unsupported: closure '%s' moves its capture '%s' out (Rust makes "
-                                             "it FnOnce: callable once)" % (s.name, v.name))
+                    self.err(
+                        v.loc or s.loc,
+                        "unsupported: closure '%s' moves its capture '%s' out (Rust makes "
+                        "it FnOnce: callable once)" % (s.name, v.name),
+                    )
                 else:
                     own_moves.append(v)
             self.moves = own_moves
@@ -2442,7 +3321,11 @@ class _Checker:
             if isinstance(ty, K.RefT):
                 m = ty.mutable
             if not m:
-                self.err(s.loc, "unsupported: closure '%s' modifies its capture of immutable '%s'" % (s.name, c))
+                self.err(
+                    s.loc,
+                    "unsupported: closure '%s' modifies its capture of immutable '%s'"
+                    % (s.name, c),
+                )
         if s.move:
             for v in self.capture_vars(s):
                 d = scope.lookup(v.name)
@@ -2454,10 +3337,17 @@ class _Checker:
         if self.surface == "rust":
             want = "let mut" if s.name in self.mut_closures else "let"
             if s.spelling and s.spelling != want:
-                self.err(s.loc, "unsupported: closure '%s' is not spelled the canonical way (`%s %s = ..`: `let "
-                                "mut` exactly when it modifies state or is passed as `&mut impl FnMut`)"
-                         % (s.name, want, s.name))
-        scope.declare(s.name, K.FnT(tuple(p.ty for p in s.params), s.ret), s.name in self.mut_closures)
+                self.err(
+                    s.loc,
+                    "unsupported: closure '%s' is not spelled the canonical way (`%s %s = ..`: `let "
+                    "mut` exactly when it modifies state or is passed as `&mut impl FnMut`)"
+                    % (s.name, want, s.name),
+                )
+        scope.declare(
+            s.name,
+            K.FnT(tuple(p.ty for p in s.params), s.ret),
+            s.name in self.mut_closures,
+        )
 
     def check_closure_scopes(self, body):
         """FR-252 alias discipline (modelled on FR-261's R2): a BY-REFERENCE
@@ -2471,7 +3361,7 @@ class _Checker:
         def visit(block):
             for i, s in enumerate(block.stmts):
                 if isinstance(s, K.Closure) and not s.move:
-                    self.closure_live(s, block.stmts[i + 1:], moved)
+                    self.closure_live(s, block.stmts[i + 1 :], moved)
                 for b in child_blocks(s):
                     visit(b)
 
@@ -2483,25 +3373,36 @@ class _Checker:
             return
         last = -1
         for k, s in enumerate(rest):
-            if any(isinstance(n, (K.ClosureCall, K.Var)) and n.name == c.name for n in K.walk(s)):
+            if any(
+                isinstance(n, (K.ClosureCall, K.Var)) and n.name == c.name
+                for n in K.walk(s)
+            ):
                 last = k
         muts = self.sigs.closure_muts.get(c.name, set()) & set(caps)
-        for s in rest[:last + 1]:
+        for s in rest[: last + 1]:
             blk = K.Block((s,))
             mb = mutated_bases(blk, self.sigs, skip=c.name)
             for x in caps:
                 if x in muts:
                     hit = [n for n in K.walk(s) if isinstance(n, K.Var) and n.name == x]
                     if hit or x in mb:
-                        self.err((hit[0].loc if hit else None) or s.loc,
-                                 "unsupported: '%s' is used while closure '%s', which modifies it through a "
-                                 "by-reference capture, is still called later (a second borrow in Rust)"
-                                 % (x, c.name))
+                        self.err(
+                            (hit[0].loc if hit else None) or s.loc,
+                            "unsupported: '%s' is used while closure '%s', which modifies it through a "
+                            "by-reference capture, is still called later (a second borrow in Rust)"
+                            % (x, c.name),
+                        )
                         return
-                elif x in mb or any(isinstance(n, K.Var) and n.name == x and id(n) in moved for n in K.walk(s)):
-                    self.err(s.loc, "unsupported: '%s' is modified or moved while closure '%s', which captures it "
-                                    "by reference, is still called later (a borrow conflict in Rust)"
-                             % (x, c.name))
+                elif x in mb or any(
+                    isinstance(n, K.Var) and n.name == x and id(n) in moved
+                    for n in K.walk(s)
+                ):
+                    self.err(
+                        s.loc,
+                        "unsupported: '%s' is modified or moved while closure '%s', which captures it "
+                        "by reference, is still called later (a borrow conflict in Rust)"
+                        % (x, c.name),
+                    )
                     return
 
     # ---------------------------------------------------- FR-261 R2
@@ -2516,7 +3417,11 @@ class _Checker:
         roots_of = {}
         # `return x;` ends the function, and every pointer local with it, so
         # moving the root there is no conflict (rustc agrees: NLL)
-        ret_vals = {id(n.value) for n in K.walk(f.body) if isinstance(n, K.Return) and isinstance(n.value, K.Var)}
+        ret_vals = {
+            id(n.value)
+            for n in K.walk(f.body)
+            if isinstance(n, K.Return) and isinstance(n.value, K.Var)
+        }
         moved = {id(v) for v in self.moves} - ret_vals
         # name -> is it (in this scope) a CONST pointer variable?
         top = {p.name: isinstance(p.ty, K.PtrT) and not p.ty.mutable for p in f.params}
@@ -2537,7 +3442,7 @@ class _Checker:
                             # it borrows its pointee, never the variable, which
                             # may be re-sliced freely (its own roots still count)
                             continue
-                        self.ptr_live(s, root, block.stmts[i + 1:], moved)
+                        self.ptr_live(s, root, block.stmts[i + 1 :], moved)
                 if isinstance(s, K.Let):
                     env[s.name] = isinstance(s.ty, K.PtrT) and not s.ty.mutable
                 for b in child_blocks(s):
@@ -2555,15 +3460,24 @@ class _Checker:
                 if not hit and root in mutated_bases(K.Block((s,)), self.sigs):
                     hit = [s]  # `x = e;` names x as a target, not a Var (E0506)
                 if hit:
-                    self.err(hit[0].loc or s.loc,"unsupported: '%s' is used while '%s', a mutable pointer derived "
-                                                  "from it, is in scope (a second borrow in Rust)" % (root, let.name))
+                    self.err(
+                        hit[0].loc or s.loc,
+                        "unsupported: '%s' is used while '%s', a mutable pointer derived "
+                        "from it, is in scope (a second borrow in Rust)"
+                        % (root, let.name),
+                    )
                     return
             else:
                 blk = K.Block((s,))
                 if root in mutated_bases(blk, self.sigs) or any(
-                        isinstance(n, K.Var) and n.name == root and id(n) in moved for n in K.walk(s)):
-                    self.err(s.loc, "unsupported: '%s' is modified or moved while '%s', a pointer into it, is in "
-                                    "scope (a borrow conflict in Rust)" % (root, let.name))
+                    isinstance(n, K.Var) and n.name == root and id(n) in moved
+                    for n in K.walk(s)
+                ):
+                    self.err(
+                        s.loc,
+                        "unsupported: '%s' is modified or moved while '%s', a pointer into it, is in "
+                        "scope (a borrow conflict in Rust)" % (root, let.name),
+                    )
                     return
 
     def ctor_shape(self, f):
@@ -2571,17 +3485,33 @@ class _Checker:
         `return S { every field };` and it returns its own struct."""
         owner = K.path_of(f.ns, f.owner)
         st = f.body.stmts
-        if (f.ret != K.StructT(owner) or len(st) != 1 or not isinstance(st[0], K.Return)
-                or not isinstance(st[0].value, K.StructLit) or st[0].value.path != owner):
-            self.err(f.loc, "unsupported: constructor of '%s' whose body is not a member-initializer list "
-                            "of every data member" % owner)
+        if (
+            f.ret != K.StructT(owner)
+            or len(st) != 1
+            or not isinstance(st[0], K.Return)
+            or not isinstance(st[0].value, K.StructLit)
+            or st[0].value.path != owner
+        ):
+            self.err(
+                f.loc,
+                "unsupported: constructor of '%s' whose body is not a member-initializer list "
+                "of every data member" % owner,
+            )
 
     @staticmethod
     def param_type_ok(t):
         if isinstance(t, K.RefT):
             t = t.inner
-            return t in K.ALL_PRIMS or t == K.STRING or (isinstance(t, K.VecT) and K.elem_ok(t.elem))
-        return t in K.ALL_PRIMS or t == K.STRING or (isinstance(t, K.VecT) and K.elem_ok(t.elem))
+            return (
+                t in K.ALL_PRIMS
+                or t == K.STRING
+                or (isinstance(t, K.VecT) and K.elem_ok(t.elem))
+            )
+        return (
+            t in K.ALL_PRIMS
+            or t == K.STRING
+            or (isinstance(t, K.VecT) and K.elem_ok(t.elem))
+        )
 
     def local_type_ok(self, t):
         return self.type_ok(t, ptr_ok=True)
@@ -2607,7 +3537,9 @@ class _Checker:
                 inner_loops = loops
                 if isinstance(s, K.While):
                     inner_loops = loops + (s,)
-                    units.append((s, exprs, inner_loops, None))  # cond runs every iteration
+                    units.append(
+                        (s, exprs, inner_loops, None)
+                    )  # cond runs every iteration
                 elif isinstance(s, K.Let):
                     units.append((s, exprs, loops, s.name))
                 else:
@@ -2634,32 +3566,52 @@ class _Checker:
                         continue
                     name = n.name
                     is_return = isinstance(s, K.Return) and s.value is n
-                    same = sum(1 for x in exprs for m in K.walk(x)
-                               if isinstance(m, K.Var) and m.name == name)
+                    same = sum(
+                        1
+                        for x in exprs
+                        for m in K.walk(x)
+                        if isinstance(m, K.Var) and m.name == name
+                    )
                     # `return x;` ends the path: textually later code is on other paths
-                    later = not is_return and any(isinstance(m, K.Var) and m.name == name
-                                                  for (_, ex2, _, _) in units[i + 1:] for x in ex2
-                                                  for m in K.walk(x))
+                    later = not is_return and any(
+                        isinstance(m, K.Var) and m.name == name
+                        for (_, ex2, _, _) in units[i + 1 :]
+                        for x in ex2
+                        for m in K.walk(x)
+                    )
                     dl = decl_loops.get(name, ())
                     in_loop = len(loops) > len(dl) and not is_return
                     if id(n) in self.capture_moves and (same > 1 or later):
                         reported.add(id(n))
-                        self.err(n.loc, "unsupported: '%s' is used after closure '%s' captures it by copy (C++ "
-                                        "copies it, Rust moves it into the closure: the subset requires no later "
-                                        "mention of '%s')" % (name, s.name, name))
+                        self.err(
+                            n.loc,
+                            "unsupported: '%s' is used after closure '%s' captures it by copy (C++ "
+                            "copies it, Rust moves it into the closure: the subset requires no later "
+                            "mention of '%s')" % (name, s.name, name),
+                        )
                     elif id(n) in self.capture_moves and in_loop:
                         reported.add(id(n))
-                        self.err(n.loc, "unsupported: closure '%s' captures '%s' by copy inside a loop '%s' was "
-                                        "declared outside of (Rust moves it on the first iteration)"
-                                 % (s.name, name, name))
+                        self.err(
+                            n.loc,
+                            "unsupported: closure '%s' captures '%s' by copy inside a loop '%s' was "
+                            "declared outside of (Rust moves it on the first iteration)"
+                            % (s.name, name, name),
+                        )
                     elif same > 1 or later:
                         reported.add(id(n))
-                        self.err(n.loc, "unsupported: '%s' is used after it is moved (std::move(%s) <=> %s "
-                                        "requires no later mention of %s)" % (name, name, name, name))
+                        self.err(
+                            n.loc,
+                            "unsupported: '%s' is used after it is moved (std::move(%s) <=> %s "
+                            "requires no later mention of %s)"
+                            % (name, name, name, name),
+                        )
                     elif in_loop:
                         reported.add(id(n))
-                        self.err(n.loc, "unsupported: move of '%s' inside a loop it was declared outside of"
-                                 % name)
+                        self.err(
+                            n.loc,
+                            "unsupported: move of '%s' inside a loop it was declared outside of"
+                            % name,
+                        )
             if declared is not None:
                 decl_loops[declared] = loops
 
@@ -2689,9 +3641,11 @@ class _Checker:
             return calls_printing(e, self.printing)
         if isinstance(e, K.Alg):
             # FR-253: an algorithm call IS a call of its closure argument
-            return any(self.prints(K.ClosureCall(a.name, (), e.loc)) for a in
-                       (x.operand if isinstance(x, K.Borrow) else x for x in e.args) if isinstance(a, K.Var)
-                       and a.name in self.closure_prints)
+            return any(
+                self.prints(K.ClosureCall(a.name, (), e.loc))
+                for a in (x.operand if isinstance(x, K.Borrow) else x for x in e.args)
+                if isinstance(a, K.Var) and a.name in self.closure_prints
+            )
         return False
 
     def stmt_alias(self, s):
@@ -2709,35 +3663,52 @@ class _Checker:
         for n in (n for e in exprs for n in K.walk(e)):
             nm = n.name if isinstance(n, (K.ClosureCall, K.Var)) else None
             cv = self.scope_now.lookup(nm) if nm is not None else None
-            if nm in self.mut_closures or (cv is not None and isinstance(cv[0], K.RefT)
-                                           and isinstance(cv[0].inner, K.FnT) and cv[0].mutable):
+            if nm in self.mut_closures or (
+                cv is not None
+                and isinstance(cv[0], K.RefT)
+                and isinstance(cv[0].inner, K.FnT)
+                and cv[0].mutable
+            ):
                 names.add(nm)
         for nm in sorted(names):
             hit = unsequenced_uses(exprs, nm)
             if hit is not None:
-                self.err(hit.loc or s.loc, "unsupported: closure '%s', which modifies state, is called twice "
-                                           "in one statement without a sequence point between the calls (C++ "
-                                           "leaves the order unspecified)" % nm)
+                self.err(
+                    hit.loc or s.loc,
+                    "unsupported: closure '%s', which modifies state, is called twice "
+                    "in one statement without a sequence point between the calls (C++ "
+                    "leaves the order unspecified)" % nm,
+                )
                 return
         # FR-263: two calls that may print, unsequenced against each other:
         # `printf("%d %d", g(3), g(4))` prints g's lines in either order in
         # C++ (g++ right to left, clang left to right), Rust left to right
         hit = unsequenced_hits(exprs, self.prints, nested_ok=True)
         if hit is not None:
-            self.err(hit.loc or s.loc, "unsupported: two calls that may print in one statement without a "
-                                       "sequence point between them (C++ leaves their order unspecified; "
-                                       "normalizer: evaluate each into a local first)")
+            self.err(
+                hit.loc or s.loc,
+                "unsupported: two calls that may print in one statement without a "
+                "sequence point between them (C++ leaves their order unspecified; "
+                "normalizer: evaluate each into a local first)",
+            )
             return
         for n in (n for e in exprs for n in K.walk(e) if isinstance(n, K.IncDec)):
             # FR-259: `i++ + i` is unsequenced (undefined) in C++, `f(i++, i)`
             # unspecified, `x = x++` defined only since C++17 -- Rust fixes
             # every one left to right; the subset needs no order at all
             b = n.var.name
-            total = sum(1 for e in exprs for m in K.walk(e) if isinstance(m, K.Var) and m.name == b)
+            total = sum(
+                1
+                for e in exprs
+                for m in K.walk(e)
+                if isinstance(m, K.Var) and m.name == b
+            )
             if total > 1:
                 self.err(n.loc, "unsupported: " + INCDEC_ALSO_USES % (b, b))
                 return
-        calls = [n for e in exprs for n in K.walk(e) if isinstance(n, (K.Call, K.MethodCall))]
+        calls = [
+            n for e in exprs for n in K.walk(e) if isinstance(n, (K.Call, K.MethodCall))
+        ]
         for c in calls:
             path, sig = call_sig(c, self.scope_now, self.sigs)
             if sig is None:
@@ -2746,28 +3717,55 @@ class _Checker:
                 if not mut_param(pt) or arg_root(pt, a) is None:
                     continue
                 b = arg_root(pt, a)
-                inside = sum(1 for n in K.walk(c) if isinstance(n, K.Var) and n.name == b)
-                total = sum(1 for e in exprs for n in K.walk(e) if isinstance(n, K.Var) and n.name == b)
+                inside = sum(
+                    1 for n in K.walk(c) if isinstance(n, K.Var) and n.name == b
+                )
+                total = sum(
+                    1
+                    for e in exprs
+                    for n in K.walk(e)
+                    if isinstance(n, K.Var) and n.name == b
+                )
                 if total > inside and isinstance(pt, K.PtrT):
-                    self.err(c.loc or s.loc, "unsupported: '%s' is passed to '%s' as a mutable pointer and "
-                                             "also used elsewhere in the statement (C++ leaves the order "
-                                             "unspecified)" % (b, path))
+                    self.err(
+                        c.loc or s.loc,
+                        "unsupported: '%s' is passed to '%s' as a mutable pointer and "
+                        "also used elsewhere in the statement (C++ leaves the order "
+                        "unspecified)" % (b, path),
+                    )
                     return
                 if total > inside:
-                    self.err(c.loc or s.loc, "unsupported: '%s' is passed to '%s' by non-const reference and "
-                                             "also used elsewhere in the statement (C++ leaves the order "
-                                             "unspecified)" % (b, path))
+                    self.err(
+                        c.loc or s.loc,
+                        "unsupported: '%s' is passed to '%s' by non-const reference and "
+                        "also used elsewhere in the statement (C++ leaves the order "
+                        "unspecified)" % (b, path),
+                    )
                     return
-            if isinstance(c, K.MethodCall) and recv_of(self.sigs).get(path) == "mut" and is_place(c.recv):
+            if (
+                isinstance(c, K.MethodCall)
+                and recv_of(self.sigs).get(path) == "mut"
+                and is_place(c.recv)
+            ):
                 # FR-257: the receiver of a non-const member function is
                 # modified exactly like a `T&` argument
                 b = base_var(c.recv)
-                inside = sum(1 for n in K.walk(c) if isinstance(n, K.Var) and n.name == b)
-                total = sum(1 for e in exprs for n in K.walk(e) if isinstance(n, K.Var) and n.name == b)
+                inside = sum(
+                    1 for n in K.walk(c) if isinstance(n, K.Var) and n.name == b
+                )
+                total = sum(
+                    1
+                    for e in exprs
+                    for n in K.walk(e)
+                    if isinstance(n, K.Var) and n.name == b
+                )
                 if total > inside:
-                    self.err(c.loc or s.loc, "unsupported: non-const member function '%s' is called on '%s', "
-                                             "which is also used elsewhere in the statement (C++ leaves the "
-                                             "order unspecified)" % (c.name, b))
+                    self.err(
+                        c.loc or s.loc,
+                        "unsupported: non-const member function '%s' is called on '%s', "
+                        "which is also used elsewhere in the statement (C++ leaves the "
+                        "order unspecified)" % (c.name, b),
+                    )
                     return
 
     def stmt_inner(self, s, scope, loop):
@@ -2782,7 +3780,11 @@ class _Checker:
                 # C++'s point of declaration is BEFORE the initializer, so
                 # `int x = x + 1;` reads the new, uninitialized x; Rust's
                 # `let x = x + 1;` reads the outer one.
-                self.err(s.loc, "initializer of '%s' refers to a variable of the same name" % s.name)
+                self.err(
+                    s.loc,
+                    "initializer of '%s' refers to a variable of the same name"
+                    % s.name,
+                )
             if not self.local_type_ok(s.ty):
                 self.err(s.loc, "variable type %s" % s.ty)
             t = self.expr(s.init, scope, s.ty, self.consume_pos(s.ty))
@@ -2824,18 +3826,30 @@ class _Checker:
             if ty is not None:
                 self.wf(s.target, scope, "borrow")
                 self.compound(s, ty, scope)
-                if (K.is_unsigned(ty) and s.op in K.WRAPPING_OPS
-                        and any(isinstance(n, K.Call) for n in K.walk(s.target))):
+                if (
+                    K.is_unsigned(ty)
+                    and s.op in K.WRAPPING_OPS
+                    and any(isinstance(n, K.Call) for n in K.walk(s.target))
+                ):
                     # Rust spells it `v[i] = v[i].wrapping_add(e)`: the index
                     # would be evaluated twice
-                    self.err(s.loc, "unsupported: unsigned compound assignment to an element whose index "
-                                    "calls a function")
-                elif (K.is_unsigned(ty) and s.op in K.WRAPPING_OPS
-                        and any(isinstance(n, K.IncDec) for n in K.walk(s.target))):
+                    self.err(
+                        s.loc,
+                        "unsupported: unsigned compound assignment to an element whose index "
+                        "calls a function",
+                    )
+                elif (
+                    K.is_unsigned(ty)
+                    and s.op in K.WRAPPING_OPS
+                    and any(isinstance(n, K.IncDec) for n in K.walk(s.target))
+                ):
                     # FR-259: likewise an index that increments (`v[i++] += 1u`
                     # would increment i twice)
-                    self.err(s.loc, "unsupported: unsigned compound assignment to an element whose index "
-                                    "increments or decrements a variable")
+                    self.err(
+                        s.loc,
+                        "unsupported: unsigned compound assignment to an element whose index "
+                        "increments or decrements a variable",
+                    )
         elif isinstance(s, K.Push):
             ty = self.place_ty(s.target, scope)
             if ty is None:
@@ -2851,10 +3865,17 @@ class _Checker:
             ty = self.place_ty(s.target, scope)
             if ty is None:
                 return
-            if not (isinstance(ty, K.VecT) or (isinstance(s, K.Clear) and ty == K.STRING)):
-                self.err(s.loc, "%s on %s" % ("pop_back" if isinstance(s, K.Pop) else "clear", ty))
+            if not (
+                isinstance(ty, K.VecT) or (isinstance(s, K.Clear) and ty == K.STRING)
+            ):
+                self.err(
+                    s.loc,
+                    "%s on %s" % ("pop_back" if isinstance(s, K.Pop) else "clear", ty),
+                )
                 return
-            self.writable(s.target, scope, "pop_back" if isinstance(s, K.Pop) else "clear")
+            self.writable(
+                s.target, scope, "pop_back" if isinstance(s, K.Pop) else "clear"
+            )
             self.wf(s.target, scope, "borrow")
         elif isinstance(s, K.Resize):
             ty = self.place_ty(s.target, scope)
@@ -2879,11 +3900,18 @@ class _Checker:
             self.wf(s.target, scope, "borrow")
             if isinstance(s.value, K.StrLit):
                 if any(not (1 <= ord(c) <= 0x7F) for c in s.value.value):
-                    self.err(s.value.loc, "unsupported: non-ASCII string literal (every String is ASCII so "
-                                          "byte indexing never splits a character)")
+                    self.err(
+                        s.value.loc,
+                        "unsupported: non-ASCII string literal (every String is ASCII so "
+                        "byte indexing never splits a character)",
+                    )
             else:
                 raw = s.value
-                if isinstance(raw, K.Borrow) and self.surface == "rust" and not raw.mutable:
+                if (
+                    isinstance(raw, K.Borrow)
+                    and self.surface == "rust"
+                    and not raw.mutable
+                ):
                     self.borrow_ok.add(id(raw))
                 self.expr(raw, scope, K.STRING, "borrow")
             b = base_var(s.target)
@@ -2901,7 +3929,9 @@ class _Checker:
             if ty != K.STRING:
                 self.err(s.loc, "push_back of a char on %s" % ty)
                 return
-            self.writable(raw.operand if isinstance(raw, K.Borrow) else raw, scope, "push_back")
+            self.writable(
+                raw.operand if isinstance(raw, K.Borrow) else raw, scope, "push_back"
+            )
             self.wf(raw, scope, "borrow")
             self.expr(s.value, scope, K.I8)
             self.elem_arg_alias(s, [s.value])
@@ -2911,12 +3941,16 @@ class _Checker:
                 return
             if isinstance(s.expr, K.Call) and recv_of(sigs).get(s.expr.name) == "ctor":
                 # C++ `S(x);` DECLARES a variable x (the most vexing parse)
-                self.err(s.loc, "unsupported: constructor call evaluated only for its effect")
+                self.err(
+                    s.loc, "unsupported: constructor call evaluated only for its effect"
+                )
                 return
             try:
                 type_of(s.expr, scope, sigs)
                 for a in s.expr.args:
-                    if not isinstance(type_of(a, scope, sigs), K.FnT):  # (FR-252: a callable argument)
+                    if not isinstance(
+                        type_of(a, scope, sigs), K.FnT
+                    ):  # (FR-252: a callable argument)
                         value_type(a, scope, sigs)
             except KernelTypeError as ex:
                 self.err(ex.loc or s.loc, ex.msg)
@@ -2939,15 +3973,27 @@ class _Checker:
             self.ident(s.var, s.loc)
             t = self.expr(s.lo, scope)
             if t is not None and t not in (K.I32, K.USIZE):
-                self.err(s.loc, "counting loop variable of type %s (only int and std::size_t)" % t)
+                self.err(
+                    s.loc,
+                    "counting loop variable of type %s (only int and std::size_t)" % t,
+                )
             if mentions(s.lo, s.var) or mentions(s.hi, s.var):
                 # in C++ both bounds would see the NEW loop variable
-                self.err(s.loc, "counting loop bounds refer to a variable of the loop variable's name '%s'" % s.var)
-            len_bound = (isinstance(s.hi, K.Len) and is_place(s.hi.base)
-                         and not any(isinstance(n, K.Call) for n in K.walk(s.hi.base)))
+                self.err(
+                    s.loc,
+                    "counting loop bounds refer to a variable of the loop variable's name '%s'"
+                    % s.var,
+                )
+            len_bound = (
+                isinstance(s.hi, K.Len)
+                and is_place(s.hi.base)
+                and not any(isinstance(n, K.Call) for n in K.walk(s.hi.base))
+            )
             if not isinstance(s.hi, (K.IntLit, K.Var)) and not len_bound:
-                self.err(getattr(s.hi, "loc", None) or s.loc,
-                         "counting loop bound must be a literal or a variable")
+                self.err(
+                    getattr(s.hi, "loc", None) or s.loc,
+                    "counting loop bound must be a literal or a variable",
+                )
             self.expr(s.hi, scope, t)
             assigned = assigned_names(s.body, sigs)
             if len_bound:
@@ -2957,16 +4003,28 @@ class _Checker:
                 # and Rust holds no borrow of v across the loop)
                 b = base_var(s.hi.base)
                 if resizes(s.body, sigs, s.hi.base) or b in declared_names(s.body):
-                    self.err(s.loc, "unsupported: counting loop body modifies or shadows '%s', whose size is "
-                                    "the bound" % b)
+                    self.err(
+                        s.loc,
+                        "unsupported: counting loop body modifies or shadows '%s', whose size is "
+                        "the bound" % b,
+                    )
             if s.var in assigned:
-                self.err(s.loc, "counting loop body assigns the loop variable '%s'" % s.var)
+                self.err(
+                    s.loc, "counting loop body assigns the loop variable '%s'" % s.var
+                )
             if isinstance(s.hi, K.Var):
                 # (FR-261: mutated_bases adds a mutable pointer made of the bound
                 # in the body -- `int* q = &n; *q = 0;` changes what C++ re-reads)
-                if (s.hi.name in assigned or s.hi.name in declared_names(s.body)
-                        or s.hi.name in mutated_bases(s.body, sigs)):
-                    self.err(s.loc, "counting loop body assigns or shadows the bound '%s'" % s.hi.name)
+                if (
+                    s.hi.name in assigned
+                    or s.hi.name in declared_names(s.body)
+                    or s.hi.name in mutated_bases(s.body, sigs)
+                ):
+                    self.err(
+                        s.loc,
+                        "counting loop body assigns or shadows the bound '%s'"
+                        % s.hi.name,
+                    )
             inner = scope.child()
             # already reported above if the body assigns it: declaring it
             # mutable then avoids a second, cascading "immutable" error
@@ -2980,7 +4038,10 @@ class _Checker:
         elif isinstance(s, K.Return):
             if s.value is None:
                 if self.ret != K.UNIT:
-                    self.err(s.loc, "return without a value in a function returning %s" % self.ret)
+                    self.err(
+                        s.loc,
+                        "return without a value in a function returning %s" % self.ret,
+                    )
             else:
                 if self.ret == K.UNIT:
                     self.err(s.loc, "return with a value in a void function")
@@ -3003,31 +4064,51 @@ class _Checker:
         error, and a local's would need a borrow-scope proof."""
         if isinstance(s, K.Assign):
             v = s.value
-            if self.surface == "rust" and isinstance(v, K.Offset) and isinstance(v.base, K.Var) \
-                    and v.base.name == s.name and v.start is not None:
+            if (
+                self.surface == "rust"
+                and isinstance(v, K.Offset)
+                and isinstance(v.base, K.Var)
+                and v.base.name == s.name
+                and v.start is not None
+            ):
                 # the Rust surface `p = &p[k..];` (N18 makes it `p += k`)
                 self.expr(v, scope, ty)
                 self.ptr_value(v, ty, scope, "the re-slice of '%s'" % s.name)
                 return
             if self.surface == "rust":
-                self.err(s.loc, "unsupported: assignment of a slice other than a re-slice of itself "
-                                "(`%s = &%s[k..];`)" % (s.name, s.name))
+                self.err(
+                    s.loc,
+                    "unsupported: assignment of a slice other than a re-slice of itself "
+                    "(`%s = &%s[k..];`)" % (s.name, s.name),
+                )
             else:
-                self.err(s.loc, "unsupported: assignment of a pointer (the subset re-slices a pointer only by "
-                                "`p += k;` / `++p;`)")
+                self.err(
+                    s.loc,
+                    "unsupported: assignment of a pointer (the subset re-slices a pointer only by "
+                    "`p += k;` / `++p;`)",
+                )
             return
         if self.surface == "rust":
-            self.err(s.loc, "unsupported: `%s=` on a slice (the subset spells a re-slice `%s = &%s[k..];`)" % (
-                {"add": "+", "sub": "-"}.get(s.op, s.op), s.name, s.name))
+            self.err(
+                s.loc,
+                "unsupported: `%s=` on a slice (the subset spells a re-slice `%s = &%s[k..];`)"
+                % ({"add": "+", "sub": "-"}.get(s.op, s.op), s.name, s.name),
+            )
             return
         if s.op != "add":
-            self.err(s.loc, "unsupported: pointer decrement or `p -= k` (a Rust suffix slice cannot move "
-                            "backwards)")
+            self.err(
+                s.loc,
+                "unsupported: pointer decrement or `p -= k` (a Rust suffix slice cannot move "
+                "backwards)",
+            )
             return
         self.expr(s.value, scope, K.USIZE)
         if ty.mutable and mentions(s.value, s.name):
-            self.err(s.loc, "unsupported: a mutable slice of '%s' starts at an offset that reads '%s' "
-                            "(a second borrow in Rust)" % (s.name, s.name))
+            self.err(
+                s.loc,
+                "unsupported: a mutable slice of '%s' starts at an offset that reads '%s' "
+                "(a second borrow in Rust)" % (s.name, s.name),
+            )
 
     def elem_arg_alias(self, s, args):
         """`v[i].push(v[j].len())` borrows v mutably (IndexMut) while the
@@ -3038,7 +4119,11 @@ class _Checker:
             return
         b = base_var(tgt)
         if b is not None and any(mentions(a, b) for a in args):
-            self.err(s.loc, "unsupported: mutating an element of '%s' with an argument that reads '%s'" % (b, b))
+            self.err(
+                s.loc,
+                "unsupported: mutating an element of '%s' with an argument that reads '%s'"
+                % (b, b),
+            )
 
     def compound(self, s, ty, scope):
         op = s.op
@@ -3056,10 +4141,18 @@ class _Checker:
             if ty not in ok:
                 self.err(s.loc, "compound %s on %s" % (op, ty))
             self.expr(s.value, scope, ty)
-        if self.surface == "rust" and op in K.WRAPPING_OPS and K.is_unsigned(ty) and s.spelling == "plain":
+        if (
+            self.surface == "rust"
+            and op in K.WRAPPING_OPS
+            and K.is_unsigned(ty)
+            and s.spelling == "plain"
+        ):
             sym = {"add": "+", "sub": "-", "mul": "*"}[op]
-            self.err(s.loc, "unsupported: unsigned `%s=` (panics on overflow in debug builds); "
-                            "the subset spells it `x = x.wrapping_%s(..)`" % (sym, op))
+            self.err(
+                s.loc,
+                "unsupported: unsigned `%s=` (panics on overflow in debug builds); "
+                "the subset spells it `x = x.wrapping_%s(..)`" % (sym, op),
+            )
 
     def foreach(self, s, scope):
         self.ident(s.var, s.loc)
@@ -3067,8 +4160,10 @@ class _Checker:
             self.err(s.loc, "bad range-for mode %r" % s.mode)
             return
         if not is_place(s.iterable):
-            self.err(getattr(s.iterable, "loc", None) or s.loc,
-                     "unsupported: range-based for over something other than a variable or element")
+            self.err(
+                getattr(s.iterable, "loc", None) or s.loc,
+                "unsupported: range-based for over something other than a variable or element",
+            )
             return
         ty = self.place_ty(s.iterable, scope)
         if ty is None:
@@ -3080,19 +4175,33 @@ class _Checker:
         if s.mode == "mut":
             self.writable(s.iterable, scope, "mutable iteration")
         if s.mutable and s.mode != "copy":
-            self.err(s.loc, "range-for reference variable '%s' declared mutable" % s.var)
+            self.err(
+                s.loc, "range-for reference variable '%s' declared mutable" % s.var
+            )
         if mentions(s.iterable, s.var):
-            self.err(s.loc, "range-for over a variable of the loop variable's name '%s'" % s.var)
+            self.err(
+                s.loc,
+                "range-for over a variable of the loop variable's name '%s'" % s.var,
+            )
         b = base_var(s.iterable)
         if b is not None:
             if s.mode == "mut" and mentions(s.body, b):
-                self.err(s.loc, "unsupported: the body of a mutating range-for over '%s' uses '%s' "
-                                "(iterator invalidation in C++, a second borrow in Rust)" % (b, b))
+                self.err(
+                    s.loc,
+                    "unsupported: the body of a mutating range-for over '%s' uses '%s' "
+                    "(iterator invalidation in C++, a second borrow in Rust)" % (b, b),
+                )
             elif b in mutated_bases(s.body, self.sigs):
-                self.err(s.loc, "unsupported: the body of a range-for over '%s' modifies '%s' "
-                                "(iterator invalidation in C++, a borrow conflict in Rust)" % (b, b))
+                self.err(
+                    s.loc,
+                    "unsupported: the body of a range-for over '%s' modifies '%s' "
+                    "(iterator invalidation in C++, a borrow conflict in Rust)"
+                    % (b, b),
+                )
             elif b in declared_names(s.body) or b == s.var:
-                self.err(s.loc, "unsupported: range-for body shadows the iterated '%s'" % b)
+                self.err(
+                    s.loc, "unsupported: range-for body shadows the iterated '%s'" % b
+                )
         if s.mode == "copy":
             vt, vm = ty.elem, s.mutable
         else:
@@ -3142,8 +4251,12 @@ class _Checker:
                     continue
                 self.expr(sg.arg, scope, K.STRING, "borrow")
                 continue
-            if (sg.kind == "d" and self.surface == "rust" and sg.width is None
-                    and not isinstance(sg.arg, K.StrLit)):
+            if (
+                sg.kind == "d"
+                and self.surface == "rust"
+                and sg.width is None
+                and not isinstance(sg.arg, K.StrLit)
+            ):
                 try:
                     if type_of(sg.arg, scope, self.sigs) == K.STRING:
                         # `{}` of a String: normalize makes it %s
@@ -3155,12 +4268,20 @@ class _Checker:
             if t is None:
                 continue
             if sg.kind == "d" and t not in K.ARITH_INT:
-                self.err(getattr(sg.arg, "loc", None) or s.loc,
-                         "printf integer conversion of a %s argument" % t)
+                self.err(
+                    getattr(sg.arg, "loc", None) or s.loc,
+                    "printf integer conversion of a %s argument" % t,
+                )
             if sg.kind == "f" and t != K.F64:
-                self.err(getattr(sg.arg, "loc", None) or s.loc, "printf %%f of a %s argument" % t)
+                self.err(
+                    getattr(sg.arg, "loc", None) or s.loc,
+                    "printf %%f of a %s argument" % t,
+                )
             if sg.kind == "c" and t != K.I32:
-                self.err(getattr(sg.arg, "loc", None) or s.loc, "printf %%c of a %s argument" % t)
+                self.err(
+                    getattr(sg.arg, "loc", None) or s.loc,
+                    "printf %%c of a %s argument" % t,
+                )
 
 
 def check(program, surface=None):
@@ -3196,17 +4317,39 @@ class _Normalizer:
             return K.Unary(e.op, self.expr(e.operand, scope), e.loc, e.spelling)
         if isinstance(e, K.Binary):
             lhs = self.expr(e.lhs, scope)
-            return K.Binary(e.op, lhs, self.expr(e.rhs, scope, self.ty(lhs, scope)), e.loc, e.spelling)
+            return K.Binary(
+                e.op,
+                lhs,
+                self.expr(e.rhs, scope, self.ty(lhs, scope)),
+                e.loc,
+                e.spelling,
+            )
         if isinstance(e, K.Call):
             sig = self.sigs.get(e.name)
-            ptys = sig[0] if sig and len(sig[0]) == len(e.args) else (None,) * len(e.args)
-            return K.Call(e.name, tuple(self.expr(a, scope, None if pt is None else K.deref(pt))
-                                        for pt, a in zip(ptys, e.args)), e.loc)
+            ptys = (
+                sig[0] if sig and len(sig[0]) == len(e.args) else (None,) * len(e.args)
+            )
+            return K.Call(
+                e.name,
+                tuple(
+                    self.expr(a, scope, None if pt is None else K.deref(pt))
+                    for pt, a in zip(ptys, e.args)
+                ),
+                e.loc,
+            )
         if isinstance(e, K.ClosureCall):
             v = scope.lookup(e.name)
             ft = K.deref(v[0]) if v else None
-            ptys = ft.params if isinstance(ft, K.FnT) and len(ft.params) == len(e.args) else (None,) * len(e.args)
-            return K.ClosureCall(e.name, tuple(self.expr(a, scope, pt) for pt, a in zip(ptys, e.args)), e.loc)
+            ptys = (
+                ft.params
+                if isinstance(ft, K.FnT) and len(ft.params) == len(e.args)
+                else (None,) * len(e.args)
+            )
+            return K.ClosureCall(
+                e.name,
+                tuple(self.expr(a, scope, pt) for pt, a in zip(ptys, e.args)),
+                e.loc,
+            )
         if isinstance(e, K.Clone):
             return K.Clone(self.expr(e.operand, scope), e.loc)
         if isinstance(e, K.Index):
@@ -3227,45 +4370,86 @@ class _Normalizer:
             return K.VecLit(elem, elems, e.loc)
         if isinstance(e, K.VecFill):
             el = expect.elem if isinstance(expect, K.VecT) else None
-            return K.VecFill(self.copied(e.value, scope, el), self.expr(e.count, scope), e.loc)
+            return K.VecFill(
+                self.copied(e.value, scope, el), self.expr(e.count, scope), e.loc
+            )
         if isinstance(e, K.Substr):
-            return K.Substr(self.expr(e.base, scope), self.expr(e.pos, scope),
-                            None if e.count is None else self.expr(e.count, scope), e.loc)
+            return K.Substr(
+                self.expr(e.base, scope),
+                self.expr(e.pos, scope),
+                None if e.count is None else self.expr(e.count, scope),
+                e.loc,
+            )
         if isinstance(e, K.ToStr):
             return K.ToStr(self.expr(e.operand, scope), e.loc)
         if isinstance(e, K.Field):
             return K.Field(self.expr(e.base, scope), e.name, e.loc)
         if isinstance(e, K.Offset):
-            return K.Offset(self.expr(e.base, scope), None if e.start is None else self.expr(e.start, scope),
-                            e.loc, e.spelling)
+            return K.Offset(
+                self.expr(e.base, scope),
+                None if e.start is None else self.expr(e.start, scope),
+                e.loc,
+                e.spelling,
+            )
         if isinstance(e, K.AddrOf):
             return K.AddrOf(self.expr(e.place, scope), e.loc, e.spelling)
         if isinstance(e, K.Cond):
             then = self.expr(e.then, scope, expect)
-            return K.Cond(self.expr(e.cond, scope), then,
-                          self.expr(e.els, scope, self.ty(then, scope) or expect), e.loc)
+            return K.Cond(
+                self.expr(e.cond, scope),
+                then,
+                self.expr(e.els, scope, self.ty(then, scope) or expect),
+                e.loc,
+            )
         if isinstance(e, K.StructLit):
             sd = structs_of(self.sigs).get(e.path)
-            ftys = [f.ty for f in sd.fields] if sd is not None and len(sd.fields) == len(e.values) \
+            ftys = (
+                [f.ty for f in sd.fields]
+                if sd is not None and len(sd.fields) == len(e.values)
                 else [None] * len(e.values)
-            return K.StructLit(e.path, tuple(self.expr(v, scope, t) for t, v in zip(ftys, e.values)), e.loc,
-                               e.names)
+            )
+            return K.StructLit(
+                e.path,
+                tuple(self.expr(v, scope, t) for t, v in zip(ftys, e.values)),
+                e.loc,
+                e.names,
+            )
         if isinstance(e, K.MethodCall):
             recv = self.expr(e.recv, scope)
             path, sig = call_sig(K.MethodCall(recv, e.name, e.args), scope, self.sigs)
-            ptys = sig[0] if sig and len(sig[0]) == len(e.args) else (None,) * len(e.args)
+            ptys = (
+                sig[0] if sig and len(sig[0]) == len(e.args) else (None,) * len(e.args)
+            )
             owner = path.rsplit("::", 1)[0] if path else ""
-            return K.MethodCall(recv, e.name, tuple(self.expr(a, scope, None if pt is None else K.deref(pt))
-                                                    for pt, a in zip(ptys, e.args)), e.loc, owner)
+            return K.MethodCall(
+                recv,
+                e.name,
+                tuple(
+                    self.expr(a, scope, None if pt is None else K.deref(pt))
+                    for pt, a in zip(ptys, e.args)
+                ),
+                e.loc,
+                owner,
+            )
         if isinstance(e, K.Alg):
             src = self.expr(e.src, scope)
             t = self.ty(src, scope)
             E = t.elem if isinstance(t, K.VecT) else None
-            return K.Alg(e.op, src, tuple(self.expr(a, scope, E if e.op in ("contains", "count") else None)
-                                          for a in e.args), e.loc, e.spelling)
+            return K.Alg(
+                e.op,
+                src,
+                tuple(
+                    self.expr(a, scope, E if e.op in ("contains", "count") else None)
+                    for a in e.args
+                ),
+                e.loc,
+                e.spelling,
+            )
         if isinstance(e, K.MinMax):
             lhs = self.expr(e.lhs, scope)
-            return K.MinMax(e.op, lhs, self.expr(e.rhs, scope, self.ty(lhs, scope)), e.loc)
+            return K.MinMax(
+                e.op, lhs, self.expr(e.rhs, scope, self.ty(lhs, scope)), e.loc
+            )
         if isinstance(e, K.Cast):
             inner = self.expr(e.operand, scope)
             T = e.ty
@@ -3279,12 +4463,20 @@ class _Normalizer:
                     return K.IntLit(inner.value, T, e.loc)  # N2
                 if T == K.F64 and inner.value <= _F64_EXACT:
                     return K.FloatLit(repr(float(inner.value)), e.loc)  # N3
-            if isinstance(inner, K.Unary) and inner.op == "neg" and isinstance(inner.operand, K.IntLit):
+            if (
+                isinstance(inner, K.Unary)
+                and inner.op == "neg"
+                and isinstance(inner.operand, K.IntLit)
+            ):
                 v = inner.operand.value
                 if T in (K.I32, K.I64) and v <= K.INT_RANGE[T.name][1]:
-                    return K.Unary("neg", K.IntLit(v, T, inner.operand.loc), e.loc)  # N4
+                    return K.Unary(
+                        "neg", K.IntLit(v, T, inner.operand.loc), e.loc
+                    )  # N4
                 if T == K.F64 and v <= _F64_EXACT:
-                    return K.Unary("neg", K.FloatLit(repr(float(v)), inner.operand.loc), e.loc)
+                    return K.Unary(
+                        "neg", K.FloatLit(repr(float(v)), inner.operand.loc), e.loc
+                    )
             return K.Cast(T, inner, e.loc)
         return e
 
@@ -3329,29 +4521,63 @@ class _Normalizer:
         if isinstance(s, K.Assign):
             t = self.var_ty(scope, s.name)
             v = self.expr(s.value, scope, t)
-            if (isinstance(v, K.Binary) and v.op in K.COMPOUND_OPS and isinstance(v.lhs, K.Var)
-                    and v.lhs.name == s.name and isinstance(t, K.Prim) and not self.keep):
+            if (
+                isinstance(v, K.Binary)
+                and v.op in K.COMPOUND_OPS
+                and isinstance(v.lhs, K.Var)
+                and v.lhs.name == s.name
+                and isinstance(t, K.Prim)
+                and not self.keep
+            ):
                 return K.CompoundAssign(v.op, s.name, v.rhs, s.loc, v.spelling)  # N5
-            if (isinstance(t, K.PtrT) and isinstance(v, K.Offset) and isinstance(v.base, K.Var)
-                    and v.base.name == s.name and v.start is not None and not self.keep):
-                return K.CompoundAssign("add", s.name, v.start, s.loc)  # N18: `p = p + k` is `p += k`
+            if (
+                isinstance(t, K.PtrT)
+                and isinstance(v, K.Offset)
+                and isinstance(v.base, K.Var)
+                and v.base.name == s.name
+                and v.start is not None
+                and not self.keep
+            ):
+                return K.CompoundAssign(
+                    "add", s.name, v.start, s.loc
+                )  # N18: `p = p + k` is `p += k`
             return K.Assign(s.name, v, s.loc)
         if isinstance(s, K.CompoundAssign):
-            return K.CompoundAssign(s.op, s.name, self.expr(s.value, scope), s.loc, s.spelling)
+            return K.CompoundAssign(
+                s.op, s.name, self.expr(s.value, scope), s.loc, s.spelling
+            )
         if isinstance(s, K.Store):
             tgt = self.expr(s.target, scope)
             t = self.ty(tgt, scope)
             v = self.expr(s.value, scope, t)
-            if (isinstance(v, K.Binary) and v.op in K.COMPOUND_OPS and v.lhs == tgt and isinstance(t, K.Prim)
-                    and not self.keep and not any(isinstance(n, (K.Call, K.IncDec)) for n in K.walk(tgt))):
-                return K.CompoundStore(v.op, tgt, v.rhs, s.loc, v.spelling)  # N5 on an element
+            if (
+                isinstance(v, K.Binary)
+                and v.op in K.COMPOUND_OPS
+                and v.lhs == tgt
+                and isinstance(t, K.Prim)
+                and not self.keep
+                and not any(isinstance(n, (K.Call, K.IncDec)) for n in K.walk(tgt))
+            ):
+                return K.CompoundStore(
+                    v.op, tgt, v.rhs, s.loc, v.spelling
+                )  # N5 on an element
             return K.Store(tgt, v, s.loc)
         if isinstance(s, K.CompoundStore):
-            return K.CompoundStore(s.op, self.expr(s.target, scope), self.expr(s.value, scope), s.loc, s.spelling)
+            return K.CompoundStore(
+                s.op,
+                self.expr(s.target, scope),
+                self.expr(s.value, scope),
+                s.loc,
+                s.spelling,
+            )
         if isinstance(s, K.Push):
             tgt = self.expr(s.target, scope)
             t = self.ty(tgt, scope)
-            return K.Push(tgt, self.expr(s.value, scope, t.elem if isinstance(t, K.VecT) else None), s.loc)
+            return K.Push(
+                tgt,
+                self.expr(s.value, scope, t.elem if isinstance(t, K.VecT) else None),
+                s.loc,
+            )
         if isinstance(s, K.Pop):
             return K.Pop(self.expr(s.target, scope), s.loc)
         if isinstance(s, K.Clear):
@@ -3359,12 +4585,20 @@ class _Normalizer:
         if isinstance(s, K.Resize):
             tgt = self.expr(s.target, scope)
             t = self.ty(tgt, scope)
-            return K.Resize(tgt, self.expr(s.count, scope),
-                            self.copied(s.value, scope, t.elem if isinstance(t, K.VecT) else None), s.loc)
+            return K.Resize(
+                tgt,
+                self.expr(s.count, scope),
+                self.copied(s.value, scope, t.elem if isinstance(t, K.VecT) else None),
+                s.loc,
+            )
         if isinstance(s, K.PushStr):
-            return K.PushStr(self.expr(s.target, scope), self.expr(s.value, scope), s.loc)
+            return K.PushStr(
+                self.expr(s.target, scope), self.expr(s.value, scope), s.loc
+            )
         if isinstance(s, K.PushByte):
-            return K.PushByte(self.expr(s.target, scope), self.expr(s.value, scope), s.loc)
+            return K.PushByte(
+                self.expr(s.target, scope), self.expr(s.value, scope), s.loc
+            )
         if isinstance(s, K.ExprStmt):
             return K.ExprStmt(self.expr(s.expr, scope), s.loc)
         if isinstance(s, K.AlgStmt):
@@ -3372,7 +4606,10 @@ class _Normalizer:
             src = None if s.src is None else self.expr(s.src, scope)
             t = self.ty(tgt, scope) if tgt is not None else None
             el = t.elem if isinstance(t, K.VecT) else None
-            args = tuple(self.copied(a, scope, el) if s.op == "fill" else self.expr(a, scope) for a in s.args)
+            args = tuple(
+                self.copied(a, scope, el) if s.op == "fill" else self.expr(a, scope)
+                for a in s.args
+            )
             return K.AlgStmt(s.op, tgt, src, args, s.loc)
         if isinstance(s, K.Print):
             segs = []
@@ -3387,14 +4624,23 @@ class _Normalizer:
                 else:
                     a = self.expr(sg.arg, scope)
                     kind = sg.kind
-                    if (kind == "d" and sg.width is None and not sg.flag and not self.keep
-                            and self.ty(a, scope) == K.STRING):
+                    if (
+                        kind == "d"
+                        and sg.width is None
+                        and not sg.flag
+                        and not self.keep
+                        and self.ty(a, scope) == K.STRING
+                    ):
                         kind = "s"  # N10: `{}` of a String is %s
                     segs.append(K.Spec(kind, a, sg.flag, sg.width, sg.prec))
             return K.Print(tuple(segs), s.loc)
         if isinstance(s, K.If):
-            return K.If(self.expr(s.cond, scope), self.block(s.then, scope),
-                        None if s.els is None else self.block(s.els, scope), s.loc)
+            return K.If(
+                self.expr(s.cond, scope),
+                self.block(s.then, scope),
+                None if s.els is None else self.block(s.els, scope),
+                s.loc,
+            )
         if isinstance(s, K.While):
             return K.While(self.expr(s.cond, scope), self.block(s.body, scope), s.loc)
         if isinstance(s, K.For):
@@ -3413,12 +4659,23 @@ class _Normalizer:
                 inner.declare(s.var, el, s.mutable)
             else:
                 inner.declare(s.var, K.RefT(el, s.mode == "mut"), False)
-            return K.ForEach(s.var, s.mutable, s.mode, it, self.block(s.body, inner, same=True), s.loc)
+            return K.ForEach(
+                s.var,
+                s.mutable,
+                s.mode,
+                it,
+                self.block(s.body, inner, same=True),
+                s.loc,
+            )
         if isinstance(s, K.Return):
             if s.value is None:
                 return K.Return(None, s.loc)
             v = self.expr(s.value, scope, self.ret)
-            if isinstance(v, K.Clone) and isinstance(v.operand, K.Var) and not self.keep:
+            if (
+                isinstance(v, K.Clone)
+                and isinstance(v.operand, K.Var)
+                and not self.keep
+            ):
                 d = scope.lookup(v.operand.name)
                 if d is not None and not isinstance(d[0], K.RefT) and d[1]:
                     v = v.operand  # N9: C++ `return x;` of a local moves
@@ -3432,17 +4689,36 @@ class _Normalizer:
     def func(self, f):
         scope = Scope()
         if f.recv in ("ref", "mut"):
-            scope.declare("self", K.RefT(K.StructT(K.path_of(f.ns, f.owner)), f.recv == "mut"), False)
+            scope.declare(
+                "self",
+                K.RefT(K.StructT(K.path_of(f.ns, f.owner)), f.recv == "mut"),
+                False,
+            )
         for p in f.params:
             scope.declare(p.name, p.ty, p.mutable)
         self.ret = f.ret
         internal = f.internal and bool(f.ns) and not f.owner  # N14
-        return K.Func(f.name, f.params, f.ret, self.block(f.body, scope, same=True), f.loc, f.ns, internal,
-                      f.owner, f.recv)
+        return K.Func(
+            f.name,
+            f.params,
+            f.ret,
+            self.block(f.body, scope, same=True),
+            f.loc,
+            f.ns,
+            internal,
+            f.owner,
+            f.recv,
+        )
 
     def struct(self, sd):
-        return K.StructDef(sd.name, sd.fields, tuple(self.func(m) for m in sd.methods), sd.loc, sd.ns,
-                           sd.internal and bool(sd.ns))  # N14
+        return K.StructDef(
+            sd.name,
+            sd.fields,
+            tuple(self.func(m) for m in sd.methods),
+            sd.loc,
+            sd.ns,
+            sd.internal and bool(sd.ns),
+        )  # N14
 
 
 def struct_order(structs):
@@ -3452,8 +4728,14 @@ def struct_order(structs):
     It depends only on the SET of structs, so neither language's source
     order (C++ must define before use; Rust does not care) survives."""
     by = {sd.path: sd for sd in structs}
-    deps = {p: {f.ty.path for f in sd.fields if isinstance(f.ty, K.StructT) and f.ty.path in by and f.ty.path != p}
-            for p, sd in by.items()}
+    deps = {
+        p: {
+            f.ty.path
+            for f in sd.fields
+            if isinstance(f.ty, K.StructT) and f.ty.path in by and f.ty.path != p
+        }
+        for p, sd in by.items()
+    }
     out, done = [], set()
     while len(done) < len(by):
         ready = sorted(p for p in by if p not in done and deps[p] <= done)
@@ -3468,8 +4750,14 @@ def struct_order(structs):
 
 def normalize(program, keep_surface=False):
     n = _Normalizer(program, keep_surface)
-    items = tuple(n.func(i) if isinstance(i, K.Func) else n.struct(i) if isinstance(i, K.StructDef) else i
-                  for i in program.items)
+    items = tuple(
+        n.func(i)
+        if isinstance(i, K.Func)
+        else n.struct(i)
+        if isinstance(i, K.StructDef)
+        else i
+        for i in program.items
+    )
     if not keep_surface:
         structs = struct_order([i for i in items if isinstance(i, K.StructDef)])
         rest = [i for i in items if not isinstance(i, K.StructDef)]

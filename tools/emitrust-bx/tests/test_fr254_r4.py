@@ -42,9 +42,15 @@ from emitrust_bx import cxx_print as CP
 from emitrust_bx import kernel as K
 from emitrust_bx import rs_print as RSP
 
-needs_clang = pytest.mark.skipif(shutil.which("clang++") is None, reason="clang++ not on PATH")
-needs_rustc = pytest.mark.skipif(shutil.which("rustc") is None, reason="rustc not on PATH")
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+needs_clang = pytest.mark.skipif(
+    shutil.which("clang++") is None, reason="clang++ not on PATH"
+)
+needs_rustc = pytest.mark.skipif(
+    shutil.which("rustc") is None, reason="rustc not on PATH"
+)
+REPO = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
 NOTE = "normalized: header-inline '%s' from %s"
 
 HEADER = """#pragma once
@@ -118,9 +124,11 @@ def test_default_off_and_no_root_keep_the_library_refusal(tmp_path):
         prog, es, notes = load(p, root, normalize)
         assert prog is None
         msgs = sorted(m for _, m in es)
-        assert msgs == ["unsupported: call to library function 'Put16'",
-                        "unsupported: call to library function 'Shift'",
-                        "unsupported: call to library function 'SumSq'"], msgs
+        assert msgs == [
+            "unsupported: call to library function 'Put16'",
+            "unsupported: call to library function 'Shift'",
+            "unsupported: call to library function 'SumSq'",
+        ], msgs
         assert all(loc.file is None for loc, _ in es)
         assert notes == []
 
@@ -137,11 +145,22 @@ def test_lazy_transitive_import_in_first_user_order(tmp_path):
     p = project(tmp_path)
     prog, es, notes = load(p, str(tmp_path))
     assert es == [], es
-    assert [f.path for f in prog.funcs()] == ["codec::Shift", "codec::Encode", "Put16", "Sq", "SumSq", "main"]
+    assert [f.path for f in prog.funcs()] == [
+        "codec::Shift",
+        "codec::Encode",
+        "Put16",
+        "Sq",
+        "SumSq",
+        "main",
+    ]
     hdr = str(tmp_path / "inc" / "h.h")
     got = sorted((where(loc), m) for loc, m in notes)
-    assert got == [(("h.h", 4, 20), NOTE % ("Put16", hdr)), (("h.h", 9, 12), NOTE % ("Sq", hdr)),
-                   (("h.h", 12, 12), NOTE % ("SumSq", hdr)), (("h.h", 23, 12), NOTE % ("Shift", hdr))], got
+    assert got == [
+        (("h.h", 4, 20), NOTE % ("Put16", hdr)),
+        (("h.h", 9, 12), NOTE % ("Sq", hdr)),
+        (("h.h", 12, 12), NOTE % ("SumSq", hdr)),
+        (("h.h", 23, 12), NOTE % ("Shift", hdr)),
+    ], got
     assert cli.check_roundtrip(prog, "clang++") == []
     cxx = CP.cxx_print(prog)
     assert "Unused" not in cxx and "Id" not in cxx and '#include "' not in cxx
@@ -157,7 +176,10 @@ def test_header_outside_the_root_and_templates_stay_library(tmp_path):
     (tmp_path / "other").mkdir()
     prog, es, notes = load(p, str(tmp_path / "other"))
     assert prog is None and notes == []
-    assert {m for _, m in es} == {"unsupported: call to library function '%s'" % n for n in ("Put16", "Shift", "SumSq")}
+    assert {m for _, m in es} == {
+        "unsupported: call to library function '%s'" % n
+        for n in ("Put16", "Shift", "SumSq")
+    }
     main = MAIN.replace("SumSq(3, 4)", "Id(3)")
     prog, es, notes = load(project(tmp_path, main), str(tmp_path))
     assert [m for _, m in es] == ["unsupported: call to library function 'Id'"], es
@@ -168,7 +190,9 @@ def test_non_inline_header_definition_is_not_eligible(tmp_path):
     hdr = "int Plain(int a) {\n    return a + 1;\n}\n"
     main = '#include <cstdio>\n#include "inc/h.h"\nint main() {\n    std::printf("%d\\n", Plain(1));\n    return 0;\n}\n'
     prog, es, notes = load(project(tmp_path, main, hdr), str(tmp_path))
-    assert [(where(loc), m) for loc, m in es] == [(("main", 4, 25), "unsupported: call to library function 'Plain'")]
+    assert [(where(loc), m) for loc, m in es] == [
+        (("main", 4, 25), "unsupported: call to library function 'Plain'")
+    ]
 
 
 REJ_H = """#pragma once
@@ -231,10 +255,14 @@ int main() {
 """
 
 CALL = "unsupported: call of a rejected header function '%s'"
-OVERLOAD = ("unsupported: header function 'Store16' is overloaded (normalize header-inline: the subset has one "
-            "function per name)")
-COLLIDE = ("unsupported: header function 'Scale' has the same name as a function of the main file (normalize "
-           "header-inline: the subset has one function per name)")
+OVERLOAD = (
+    "unsupported: header function 'Store16' is overloaded (normalize header-inline: the subset has one "
+    "function per name)"
+)
+COLLIDE = (
+    "unsupported: header function 'Scale' has the same name as a function of the main file (normalize "
+    "header-inline: the subset has one function per name)"
+)
 
 
 @needs_clang
@@ -250,10 +278,16 @@ def test_refusals_located_in_the_header_and_at_every_call(tmp_path):
         (("main", 16, 12), CALL % "Scale"),
         (("main", 19, 12), CALL % "Twice"),
         (("h.h", 3, 5), "unsupported: static local variable"),
-        (("h.h", 4, 5), "unsupported: assignment to something other than a local variable"),
+        (
+            ("h.h", 4, 5),
+            "unsupported: assignment to something other than a local variable",
+        ),
         (("h.h", 8, 5), "unsupported: variable of type 'int[2]'"),
         (("h.h", 9, 12), "unsupported: array subscript"),
-        (("h.h", 12, 12), CALL % "Inner"),  # transitive: Outer's own call site, in the header
+        (
+            ("h.h", 12, 12),
+            CALL % "Inner",
+        ),  # transitive: Outer's own call site, in the header
         (("h.h", 14, 12), OVERLOAD),
         (("h.h", 17, 12), OVERLOAD),
         (("h.h", 20, 12), COLLIDE),
@@ -269,19 +303,25 @@ def test_collision_never_binds_the_call_to_the_main_file_function(tmp_path):
     # `Scale(2)` resolves to the HEADER's int overload; a by-name binding would
     # call the main file's double one and print 4.0 instead of 6
     hdr = "inline int Scale(int v) {\n    return v * 3;\n}\n"
-    main = ('#include <cstdio>\n#include "inc/h.h"\nint Scale(int v, int w) {\n    return v * w;\n}\n'
-            'int main() {\n    std::printf("%d\\n", Scale(2));\n    return 0;\n}\n')
+    main = (
+        '#include <cstdio>\n#include "inc/h.h"\nint Scale(int v, int w) {\n    return v * w;\n}\n'
+        'int main() {\n    std::printf("%d\\n", Scale(2));\n    return 0;\n}\n'
+    )
     prog, es, _ = load(project(tmp_path, main, hdr), str(tmp_path))
     assert prog is None
-    assert [(where(loc), m) for loc, m in es] == [(("main", 7, 25), CALL % "Scale"),
-                                                  (("h.h", 1, 12), COLLIDE)], es
+    assert [(where(loc), m) for loc, m in es] == [
+        (("main", 7, 25), CALL % "Scale"),
+        (("h.h", 1, 12), COLLIDE),
+    ], es
 
 
 @needs_clang
 def test_a_redeclaration_in_the_main_file_is_not_a_collision(tmp_path):
     hdr = "inline int Twice(int v) {\n    return v * 2;\n}\n"
-    main = ('#include <cstdio>\n#include "inc/h.h"\ninline int Twice(int v);\n'
-            'int main() {\n    std::printf("%d\\n", Twice(2));\n    return 0;\n}\n')
+    main = (
+        '#include <cstdio>\n#include "inc/h.h"\ninline int Twice(int v);\n'
+        'int main() {\n    std::printf("%d\\n", Twice(2));\n    return 0;\n}\n'
+    )
     prog, es, notes = load(project(tmp_path, main, hdr), str(tmp_path))
     assert not any("same name" in m for _, m in es), es
 
@@ -292,11 +332,15 @@ def test_rust_keyword_name_in_the_header_cascades_to_the_caller(tmp_path):
     main = '#include <cstdio>\n#include "inc/h.h"\nint main() {\n    std::printf("%d\\n", Ok(2));\n    return 0;\n}\n'
     prog, es, _ = load(project(tmp_path, main, hdr), str(tmp_path))
     assert [(where(loc), m) for loc, m in es] == [
-        (("main", 4, 25), CALL % "Ok"), (("h.h", 1, 12), "unsupported: identifier 'Ok' is a Rust keyword")], es
+        (("main", 4, 25), CALL % "Ok"),
+        (("h.h", 1, 12), "unsupported: identifier 'Ok' is a Rust keyword"),
+    ], es
 
 
 def _census():
-    spec = importlib.util.spec_from_file_location("bx_census_r4", os.path.join(REPO, "scripts", "bx-census.py"))
+    spec = importlib.util.spec_from_file_location(
+        "bx_census_r4", os.path.join(REPO, "scripts", "bx-census.py")
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -304,13 +348,23 @@ def _census():
 
 def test_census_classifies_the_new_wordings():
     c = _census()
-    assert c.classify(CALL % "Store16") == ("normalize: header-inline callee rejected", "libfn:Store16", True)
+    assert c.classify(CALL % "Store16") == (
+        "normalize: header-inline callee rejected",
+        "libfn:Store16",
+        True,
+    )
     assert c.classify(OVERLOAD) == ("normalize: header-inline overload", None, True)
-    assert c.classify(COLLIDE) == ("normalize: header-inline name collision", None, True)
+    assert c.classify(COLLIDE) == (
+        "normalize: header-inline name collision",
+        None,
+        True,
+    )
 
 
 @needs_clang
-def test_census_counts_only_main_file_functions_and_callers_of_rejected_ones(tmp_path, monkeypatch):
+def test_census_counts_only_main_file_functions_and_callers_of_rejected_ones(
+    tmp_path, monkeypatch
+):
     c = _census()
     p = project(tmp_path, REJ_MAIN, REJ_H)
     bx = os.path.join(REPO, "tools", "emitrust-bx", "emitrust-bx.py")
@@ -318,8 +372,19 @@ def test_census_counts_only_main_file_functions_and_callers_of_rejected_ones(tmp
     rec = c.analyze((str(p), bx, "clang++", 120))
     assert rec["status"] == "BLOCKED", rec
     fns = {f["name"]: f for f in rec["functions"]}
-    assert sorted(fns) == ["A", "B", "C", "D", "E", "F", "Scale", "main"]  # no header function
-    clean = sorted(n for n, f in fns.items() if not f["diags"] and not f["container_diags"])
+    assert sorted(fns) == [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "Scale",
+        "main",
+    ]  # no header function
+    clean = sorted(
+        n for n, f in fns.items() if not f["diags"] and not f["container_diags"]
+    )
     assert clean == ["F", "Scale", "main"], clean
     tags = {rec["diags"][i]["tag"] for i in fns["B"]["diags"]}
     assert tags == {"normalize: header-inline callee rejected"}
@@ -327,21 +392,28 @@ def test_census_counts_only_main_file_functions_and_callers_of_rejected_ones(tmp
 
 def _run_native(tmp_path, name, srcs):
     exe = tmp_path / name
-    subprocess.run(["clang++", "-std=c++17", "-O1"] + [str(s) for s in srcs] + ["-o", str(exe)], check=True,
-                   capture_output=True, cwd=str(tmp_path))
+    subprocess.run(
+        ["clang++", "-std=c++17", "-O1"] + [str(s) for s in srcs] + ["-o", str(exe)],
+        check=True,
+        capture_output=True,
+        cwd=str(tmp_path),
+    )
     return subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout
 
 
 @needs_clang
 @needs_rustc
 def test_original_unity_cpp_and_rust_print_the_same_bytes(tmp_path):
-    hdr = HEADER + """inline std::uint32_t Mix(std::uint32_t h, std::uint32_t v) {
+    hdr = (
+        HEADER
+        + """inline std::uint32_t Mix(std::uint32_t h, std::uint32_t v) {
     for (; v != 0; v >>= 3) {
         h = h * 31u + (v & 7u);
     }
     return h;
 }
 """
+    )
     main = """#include <cstdio>
 #include <vector>
 #include "inc/h.h"
@@ -368,7 +440,9 @@ int main() {
     p = project(tmp_path, main, hdr)
     prog, es, notes = load(p, str(tmp_path))
     assert es == [], es
-    assert any(m == "normalized: for->while" and loc.file for loc, m in notes)  # R1 inside the header body
+    assert any(
+        m == "normalized: for->while" and loc.file for loc, m in notes
+    )  # R1 inside the header body
     assert cli.check_roundtrip(prog, "clang++") == []
     want = _run_native(tmp_path, "orig", [p])
     assert want.count(" ") >= 40
@@ -379,12 +453,22 @@ int main() {
     rs.write_text(RSP.rs_print(prog))
     assert "unsafe" not in rs.read_text()
     exe = tmp_path / "norm_rs"
-    subprocess.run(["rustc", "-O", "--edition", "2021", "-A", "warnings", str(rs), "-o", str(exe)], check=True,
-                   capture_output=True)
-    assert subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout == want
+    subprocess.run(
+        ["rustc", "-O", "--edition", "2021", "-A", "warnings", str(rs), "-o", str(exe)],
+        check=True,
+        capture_output=True,
+    )
+    assert (
+        subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout
+        == want
+    )
 
 
 def test_loc_file_is_not_part_of_kernel_equality():
     a = K.Var("x", K.Loc(1, 2))
     b = K.Var("x", K.Loc(1, 2, "h.h"))
-    assert a == b and K.Loc(1, 2) != K.Loc(1, 2, "h.h") and str(K.Loc(1, 2, "h.h")) == "1:2"
+    assert (
+        a == b
+        and K.Loc(1, 2) != K.Loc(1, 2, "h.h")
+        and str(K.Loc(1, 2, "h.h")) == "1:2"
+    )

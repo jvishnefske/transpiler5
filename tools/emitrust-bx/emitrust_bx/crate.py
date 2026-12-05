@@ -19,7 +19,9 @@ def sanitize_crate_binary_name(stem):
     """Mirror of test/harness/ledger_runner.py sanitize_crate_binary_name."""
     lowered = stem.lower()
     sanitized = "".join(
-        ch if (ch.isascii() and (ch.isdigit() or "a" <= ch <= "z" or ch == "_")) else "_"
+        ch
+        if (ch.isascii() and (ch.isdigit() or "a" <= ch <= "z" or ch == "_"))
+        else "_"
         for ch in lowered
     )
     if not sanitized:
@@ -32,9 +34,9 @@ def sanitize_crate_binary_name(stem):
 def cargo_toml(name):
     return (
         "[package]\n"
-        "name = \"%s\"\n"
-        "version = \"0.1.0\"\n"
-        "edition = \"2021\"\n"
+        'name = "%s"\n'
+        'version = "0.1.0"\n'
+        'edition = "2021"\n'
         "\n"
         "[dependencies]\n"
         "\n"
@@ -60,8 +62,16 @@ def build_crate(out_dir):
     cargo = shutil.which("cargo")
     if cargo is None:
         return False, "cannot find 'cargo' on PATH"
-    p = subprocess.run([cargo, "build", "--release", "--offline", "--manifest-path",
-                        os.path.join(out_dir, "Cargo.toml")])
+    p = subprocess.run(
+        [
+            cargo,
+            "build",
+            "--release",
+            "--offline",
+            "--manifest-path",
+            os.path.join(out_dir, "Cargo.toml"),
+        ]
+    )
     if p.returncode != 0:
         return False, "cargo build failed with exit code %d" % p.returncode
     return True, ""

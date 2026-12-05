@@ -68,6 +68,7 @@ Design constraints (CLAUDE.md): immutable-by-default (every write is a fresh
 JSON document), Result-style exit codes (non-zero on any inconsistency), no
 heap-of-object-graphs -- flat dicts keyed by stable ids.
 """
+
 import argparse
 import datetime
 import hashlib
@@ -109,8 +110,7 @@ def _enumerate(roots, exts=(".c",), recursive=False, exclude=()):
                 dirnames.sort()
                 for name in filenames:
                     if name.endswith(exts):
-                        found.add(os.path.normpath(
-                            os.path.join(dirpath, name)))
+                        found.add(os.path.normpath(os.path.join(dirpath, name)))
         else:
             for name in os.listdir(root):
                 path = os.path.join(root, name)
@@ -131,15 +131,19 @@ def read_path_list(path):
     a held-out list can be fed straight back in as an exclusion list.
     """
     with open(path) as f:
-        return [ln.strip() for ln in f
-                if ln.strip() and not ln.lstrip().startswith("#")]
+        return [
+            ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")
+        ]
 
 
 def _git_rev():
     try:
-        return subprocess.run(["git", "rev-parse", "HEAD"],
-                              capture_output=True, text=True,
-                              cwd=HERE).stdout.strip() or "unknown"
+        return (
+            subprocess.run(
+                ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=HERE
+            ).stdout.strip()
+            or "unknown"
+        )
     except OSError:
         return "unknown"
 
@@ -158,8 +162,7 @@ def corpus_hash(entries):
     return "sha256:" + hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
-def freeze(corpus, epoch_id, out=None, exts=None, recursive=False,
-           exclude=()):
+def freeze(corpus, epoch_id, out=None, exts=None, recursive=False, exclude=()):
     """Pin a corpus. ``corpus`` is a root dir or a list of root dirs."""
     roots = [corpus] if isinstance(corpus, str) else list(corpus)
     # Canonicalize so the epoch DOCUMENT is a pure function of the sample too,
@@ -169,8 +172,7 @@ def freeze(corpus, epoch_id, out=None, exts=None, recursive=False,
     exclude = sorted({os.path.normpath(p) for p in exclude})
     files = _enumerate(roots, exts, recursive, exclude)
     if not files:
-        raise SystemExit(
-            f"no {'/'.join(exts)} files under {', '.join(roots)}")
+        raise SystemExit(f"no {'/'.join(exts)} files under {', '.join(roots)}")
     entries = [{"path": f, "sha256": _sha256_file(f)} for f in files]
     doc = {
         "epoch_id": epoch_id,
@@ -191,9 +193,11 @@ def freeze(corpus, epoch_id, out=None, exts=None, recursive=False,
     with open(out, "w") as f:
         json.dump(doc, f, indent=2)
         f.write("\n")
-    print(f"epoch-{epoch_id} frozen: {len(entries)} files"
-          f"{f' (+{len(exclude)} excluded)' if exclude else ''}, "
-          f"{doc['corpus_hash']}")
+    print(
+        f"epoch-{epoch_id} frozen: {len(entries)} files"
+        f"{f' (+{len(exclude)} excluded)' if exclude else ''}, "
+        f"{doc['corpus_hash']}"
+    )
     print(f"  written: {out}")
     return doc
 
@@ -224,8 +228,7 @@ def drift(doc):
 
 
 def _format_drift(epoch_id, bad, limit=20):
-    lines = [f"epoch-{epoch_id} DRIFTED ({len(bad)} files no longer match "
-             f"the freeze):"]
+    lines = [f"epoch-{epoch_id} DRIFTED ({len(bad)} files no longer match the freeze):"]
     lines += [f"  {why:16s} {path}" for path, why in bad[:limit]]
     if len(bad) > limit:
         lines.append(f"  ... and {len(bad) - limit} more")
@@ -255,10 +258,12 @@ def _last_change(path):
     """`git log -1` for a drifted file -- the WHEN of the drift, recorded once
     at closure time so the evidence survives the file's later history."""
     try:
-        r = subprocess.run(["git", "log", "-1", "--date=short",
-                            "--format=%h %ad %s", "--", path],
-                           capture_output=True, text=True,
-                           cwd=os.path.abspath(os.path.join(HERE, "..", "..")))
+        r = subprocess.run(
+            ["git", "log", "-1", "--date=short", "--format=%h %ad %s", "--", path],
+            capture_output=True,
+            text=True,
+            cwd=os.path.abspath(os.path.join(HERE, "..", "..")),
+        )
         return r.stdout.strip() or "unknown"
     except OSError:
         return "unknown"
@@ -281,12 +286,12 @@ def close_epoch(epoch_id, reason, note="", timestamp=None):
         raise SystemExit(
             f"epoch-{epoch_id} is already closed ({prior['closed_at']}: "
             f"{prior['reason']}) -- a closure is history and is never "
-            "rewritten.")
+            "rewritten."
+        )
     bad = drift(doc)
     status["epochs"][key] = {
         "epoch_id": epoch_id,
-        "closed_at": timestamp or datetime.datetime.now().isoformat(
-            timespec="seconds"),
+        "closed_at": timestamp or datetime.datetime.now().isoformat(timespec="seconds"),
         "closed_at_rev": _git_rev(),
         "reason": reason,
         "note": note,
@@ -294,9 +299,10 @@ def close_epoch(epoch_id, reason, note="", timestamp=None):
         "corpus_hash": doc["corpus_hash"],
         "file_count": doc["file_count"],
         "drifted": bool(bad),
-        "drifted_files": [{"path": path, "state": why,
-                           "last_changed": _last_change(path)}
-                          for path, why in bad],
+        "drifted_files": [
+            {"path": path, "state": why, "last_changed": _last_change(path)}
+            for path, why in bad
+        ],
     }
     save_status(status)
     print(f"epoch-{epoch_id} CLOSED: {reason}")
@@ -321,14 +327,16 @@ def assert_comparable(epoch_id):
         raise SystemExit(
             f"epoch-{epoch_id} is CLOSED ({state['closed_at']}: "
             f"{state['reason']}) -- refusing to measure or record against it. "
-            "Its numbers are history, not a baseline; freeze a NEW epoch.")
+            "Its numbers are history, not a baseline; freeze a NEW epoch."
+        )
     bad = drift(doc)
     if bad:
         raise SystemExit(
             _format_drift(epoch_id, bad) + "\n"
             "Refusing: a delta measured over a moved population is "
             "attributable to nothing. Freeze a NEW epoch (and `close` this "
-            "one) rather than re-freezing this document.")
+            "one) rather than re-freezing this document."
+        )
     return doc
 
 
@@ -336,13 +344,19 @@ def verify(epoch_id):
     doc = load_epoch(epoch_id)
     state = epoch_state(epoch_id)
     bad = drift(doc)
-    recomputed = corpus_hash([{"path": e["path"], "sha256": _sha256_file(e["path"])}
-                              for e in doc["files"] if os.path.exists(e["path"])])
+    recomputed = corpus_hash(
+        [
+            {"path": e["path"], "sha256": _sha256_file(e["path"])}
+            for e in doc["files"]
+            if os.path.exists(e["path"])
+        ]
+    )
     if state is not None:
-        print(f"epoch-{epoch_id} CLOSED {state['closed_at']} "
-              f"(rev {state['closed_at_rev'][:12]}): {state['reason']}")
-        print("  closed epochs are history -- nothing may compare against "
-              "them.")
+        print(
+            f"epoch-{epoch_id} CLOSED {state['closed_at']} "
+            f"(rev {state['closed_at_rev'][:12]}): {state['reason']}"
+        )
+        print("  closed epochs are history -- nothing may compare against them.")
         if bad:
             print(_format_drift(epoch_id, bad))
         return 1
@@ -352,17 +366,20 @@ def verify(epoch_id):
     if recomputed != doc["corpus_hash"]:
         print(f"epoch-{epoch_id} hash mismatch: {recomputed} != {doc['corpus_hash']}")
         return 1
-    print(f"epoch-{epoch_id} verified: {doc['file_count']} files reproduce "
-          f"{doc['corpus_hash']}")
+    print(
+        f"epoch-{epoch_id} verified: {doc['file_count']} files reproduce "
+        f"{doc['corpus_hash']}"
+    )
     return 0
 
 
 def status_report():
     """Which epochs exist, which are live, which are closed history."""
-    ids = sorted(int(n.split("-")[1].split(".")[0])
-                 for n in os.listdir(HERE)
-                 if n.startswith("epoch-") and n.endswith(".json")
-                 and n != "epoch-status.json")
+    ids = sorted(
+        int(n.split("-")[1].split(".")[0])
+        for n in os.listdir(HERE)
+        if n.startswith("epoch-") and n.endswith(".json") and n != "epoch-status.json"
+    )
     status = load_status()
     for eid in ids:
         doc = load_epoch(eid)
@@ -373,11 +390,13 @@ def status_report():
             extra = ""
         else:
             mark = "CLOSED"
-            extra = (f"  {state['closed_at']}  {state['reason']}"
-                     + (f"  [{len(state['drifted_files'])} drifted]"
-                        if state["drifted"] else ""))
-        print(f"epoch-{eid:<3d} {mark:22s} {doc['file_count']:>4d} files"
-              f"  {doc['corpus_root']}{extra}")
+            extra = f"  {state['closed_at']}  {state['reason']}" + (
+                f"  [{len(state['drifted_files'])} drifted]" if state["drifted"] else ""
+            )
+        print(
+            f"epoch-{eid:<3d} {mark:22s} {doc['file_count']:>4d} files"
+            f"  {doc['corpus_root']}{extra}"
+        )
     return 0
 
 
@@ -404,16 +423,20 @@ def split(epoch_id, held_out_frac, seed):
 
     train_path = os.path.join(HERE, f"epoch-{epoch_id}.train.txt")
     held_path = os.path.join(HERE, f"epoch-{epoch_id}.heldout.txt")
-    header = (f"# epoch-{epoch_id} {{}} slice -- seed={seed} "
-              f"held_out_frac={held_out_frac}\n# {doc['corpus_hash']}\n")
+    header = (
+        f"# epoch-{epoch_id} {{}} slice -- seed={seed} "
+        f"held_out_frac={held_out_frac}\n# {doc['corpus_hash']}\n"
+    )
     with open(train_path, "w") as f:
         f.write(header.format("TRAIN"))
         f.write("\n".join(train) + "\n")
     with open(held_path, "w") as f:
         f.write(header.format("HELD-OUT"))
         f.write("\n".join(held) + "\n")
-    print(f"split epoch-{epoch_id}: {len(train)} train, {len(held)} held-out "
-          f"(seed={seed})")
+    print(
+        f"split epoch-{epoch_id}: {len(train)} train, {len(held)} held-out "
+        f"(seed={seed})"
+    )
     print(f"  {train_path}")
     print(f"  {held_path}")
     return train_path, held_path
@@ -441,26 +464,34 @@ def ledger_append(epoch_id, rev, metrics_path, note="", timestamp=None):
         metrics = json.load(f)
     ledger = load_ledger()
     key = str(epoch_id)
-    ep = ledger["epochs"].setdefault(key, {
-        "corpus_root": doc["corpus_root"],
-        "corpus_hash": doc["corpus_hash"],
-        "revisions": [],
-    })
+    ep = ledger["epochs"].setdefault(
+        key,
+        {
+            "corpus_root": doc["corpus_root"],
+            "corpus_hash": doc["corpus_hash"],
+            "revisions": [],
+        },
+    )
     if ep["corpus_hash"] != doc["corpus_hash"]:
         raise SystemExit(
             f"epoch-{epoch_id} hash changed since the ledger was opened -- "
-            "that is a NEW epoch; do not append across epochs.")
+            "that is a NEW epoch; do not append across epochs."
+        )
     ts = timestamp or datetime.datetime.now().isoformat(timespec="seconds")
-    ep["revisions"].append({
-        "emitter_rev": rev,
-        "timestamp": ts,
-        "metrics": metrics,
-        "note": note,
-    })
+    ep["revisions"].append(
+        {
+            "emitter_rev": rev,
+            "timestamp": ts,
+            "metrics": metrics,
+            "note": note,
+        }
+    )
     save_ledger(ledger)
     total = metrics.get("total_warnings", "?")
-    print(f"ledger: epoch-{epoch_id} += rev {rev[:12]} "
-          f"(total_warnings={total})  n={len(ep['revisions'])}")
+    print(
+        f"ledger: epoch-{epoch_id} += rev {rev[:12]} "
+        f"(total_warnings={total})  n={len(ep['revisions'])}"
+    )
     return 0
 
 
@@ -476,20 +507,26 @@ def ledger_show(epoch_id):
     # numbers be read as current evidence (FR-144).
     state = epoch_state(epoch_id)
     if state is not None:
-        print(f"  CLOSED {state['closed_at']} "
-              f"(rev {state['closed_at_rev'][:12]}): {state['reason']}")
+        print(
+            f"  CLOSED {state['closed_at']} "
+            f"(rev {state['closed_at_rev'][:12]}): {state['reason']}"
+        )
         if state["drifted"]:
-            print(f"  {len(state['drifted_files'])} pinned files had drifted "
-                  "when it was closed -- these numbers were measured over a "
-                  "MOVING population and are not comparable to any other "
-                  "epoch's:")
+            print(
+                f"  {len(state['drifted_files'])} pinned files had drifted "
+                "when it was closed -- these numbers were measured over a "
+                "MOVING population and are not comparable to any other "
+                "epoch's:"
+            )
             for d in state["drifted_files"]:
                 print(f"    {d['state']:16s} {d['path']}  [{d['last_changed']}]")
     elif os.path.exists(epoch_path(epoch_id)):
         bad = drift(load_epoch(epoch_id))
         if bad:
-            print(f"  WARNING: {len(bad)} pinned files have DRIFTED since the "
-                  "freeze -- `close` this epoch and freeze a new one.")
+            print(
+                f"  WARNING: {len(bad)} pinned files have DRIFTED since the "
+                "freeze -- `close` this epoch and freeze a new one."
+            )
     print(f"{'rev':14s} {'total':>7s} {'delta':>7s}  {'held_out':>8s}  when")
     prev = None
     for r in ep["revisions"]:
@@ -497,16 +534,22 @@ def ledger_show(epoch_id):
         total = m.get("total_warnings")
         held = m.get("held_out_total", "-")
         delta = "" if prev is None else f"{total - prev:+d}"
-        print(f"{r['emitter_rev'][:14]:14s} {total:>7} {delta:>7}  "
-              f"{str(held):>8}  {r['timestamp']}  {r['note']}")
+        print(
+            f"{r['emitter_rev'][:14]:14s} {total:>7} {delta:>7}  "
+            f"{str(held):>8}  {r['timestamp']}  {r['note']}"
+        )
         prev = total
     if len(ep["revisions"]) >= 2:
         first = ep["revisions"][0]["metrics"]["total_warnings"]
         last = ep["revisions"][-1]["metrics"]["total_warnings"]
-        mono = all(a["metrics"]["total_warnings"] >= b["metrics"]["total_warnings"]
-                   for a, b in zip(ep["revisions"], ep["revisions"][1:]))
-        print(f"\ndescent: {first} -> {last} ({last - first:+d})  "
-              f"monotone={'yes' if mono else 'NO -- a revision regressed'}")
+        mono = all(
+            a["metrics"]["total_warnings"] >= b["metrics"]["total_warnings"]
+            for a, b in zip(ep["revisions"], ep["revisions"][1:])
+        )
+        print(
+            f"\ndescent: {first} -> {last} ({last - first:+d})  "
+            f"monotone={'yes' if mono else 'NO -- a revision regressed'}"
+        )
     return 0
 
 
@@ -515,15 +558,26 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("freeze")
-    p.add_argument("--corpus", required=True, action="append",
-                   help="corpus root; repeat for a union corpus")
-    p.add_argument("--ext", action="append", default=None,
-                   help="source extension to pin (default .c); repeatable")
-    p.add_argument("--recursive", action="store_true",
-                   help="walk subdirectories of each root")
-    p.add_argument("--exclude", default=None,
-                   help="file of paths to omit (unmeasurable files); "
-                        "'#' comments ignored")
+    p.add_argument(
+        "--corpus",
+        required=True,
+        action="append",
+        help="corpus root; repeat for a union corpus",
+    )
+    p.add_argument(
+        "--ext",
+        action="append",
+        default=None,
+        help="source extension to pin (default .c); repeatable",
+    )
+    p.add_argument(
+        "--recursive", action="store_true", help="walk subdirectories of each root"
+    )
+    p.add_argument(
+        "--exclude",
+        default=None,
+        help="file of paths to omit (unmeasurable files); '#' comments ignored",
+    )
     p.add_argument("--id", type=int, required=True)
     p.add_argument("--out", default=None)
 
@@ -554,8 +608,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "freeze":
         excl = read_path_list(args.exclude) if args.exclude else ()
-        freeze(args.corpus, args.id, args.out, exts=args.ext,
-               recursive=args.recursive, exclude=excl)
+        freeze(
+            args.corpus,
+            args.id,
+            args.out,
+            exts=args.ext,
+            recursive=args.recursive,
+            exclude=excl,
+        )
         return 0
     if args.cmd == "verify":
         return verify(args.id)

@@ -29,6 +29,7 @@ Exit codes are Result-style: 0 = green/accept, non-zero = gate/score failed
 (the caller reverts). `iterate` reverts internally and still exits non-zero so
 a `/loop` wrapper sees the failure.
 """
+
 import argparse
 import json
 import os
@@ -38,8 +39,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)  # sibling harness modules resolve when imported too
-import epoch as epoch_mod          # noqa: E402
-import signals as signals_mod      # noqa: E402
+import epoch as epoch_mod  # noqa: E402
+import signals as signals_mod  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 CLIPPY_EVAL = os.path.join(REPO, "nix", "clippy-eval", "clippy_eval.py")
@@ -48,13 +49,15 @@ CLIPPY_EVAL = os.path.join(REPO, "nix", "clippy-eval", "clippy_eval.py")
 # signals.DEFAULT_CLIPPY; otherwise the loop commits a document the ratchet
 # never reads (which is how the ratchet came to compare 170 crates against a
 # 164-crate baseline).
-CLIPPY_BASELINE = os.path.join(REPO, "nix", "clippy-eval",
-                               "clippy-baseline-epoch7.json")
+CLIPPY_BASELINE = os.path.join(
+    REPO, "nix", "clippy-eval", "clippy-baseline-epoch7.json"
+)
 CHAMPION = os.path.join(HERE, "champion.json")
+
+
 def _default_emitrust_cc():
     # CMake trees put tools in build/bin/, meson trees in build/tools/.
-    for rel in (("build", "bin", "emitrust-cc"),
-                ("build", "tools", "emitrust-cc")):
+    for rel in (("build", "bin", "emitrust-cc"), ("build", "tools", "emitrust-cc")):
         p = os.path.join(REPO, *rel)
         if os.path.exists(p):
             return p
@@ -77,6 +80,7 @@ def sh(cmd, **kw):
 
 # ---------------------------------------------------------------- scan (gate 2)
 
+
 def scan_emitted(files):
     """Transpile each epoch file (cheap, transpile-only) and inspect the
     emitted Rust for contract violations: any `unsafe` token, and the set of
@@ -86,8 +90,9 @@ def scan_emitted(files):
     allow_lines = set()
     ok = failed = 0
     for f in files:
-        p = subprocess.run([EMITRUST_CC, "--emit=rust", f, "-o", "-"],
-                           capture_output=True, text=True)
+        p = subprocess.run(
+            [EMITRUST_CC, "--emit=rust", f, "-o", "-"], capture_output=True, text=True
+        )
         if p.returncode != 0:
             failed += 1
             continue
@@ -121,25 +126,29 @@ def epoch_files(epoch_id):
 
 # ------------------------------------------------------------------- collect
 
+
 def cmd_collect(args):
     result = signals_mod.build_queue(
-        args.clippy, args.explore, args.realworld,
-        args.min_clippy, args.min_demand)
+        args.clippy, args.explore, args.realworld, args.min_clippy, args.min_demand
+    )
     out = args.out or os.path.join(HERE, "queue.json")
     with open(out, "w") as f:
         json.dump(result, f, indent=2)
         f.write("\n")
     q = result["queue"]
     print(f"collected {len(q)} ranked items -> {out}")
-    for i, c in enumerate(q[:args.top], 1):
-        print(f"  {i:>2}. [{c['priority']:>8.1f}] {c['signal']:11s} "
-              f"{c['kind']:11s} x{c['leverage']:<4} {c['id']}")
+    for i, c in enumerate(q[: args.top], 1):
+        print(
+            f"  {i:>2}. [{c['priority']:>8.1f}] {c['signal']:11s} "
+            f"{c['kind']:11s} x{c['leverage']:<4} {c['id']}"
+        )
     if not q:
         print("  (empty queue -- plateau signal)")
     return 0
 
 
 # -------------------------------------------------------------------- freeze
+
 
 def cmd_freeze(args):
     epoch_mod.freeze(args.corpus, args.id)
@@ -150,14 +159,21 @@ def cmd_freeze(args):
 
 # ------------------------------------------------------ measure helpers
 
+
 def _measure_slice(corpus_root, file_list, tag):
     """Run clippy_eval over a file list, return its JSON report."""
     out = os.path.join(HERE, f".score-{tag}.json")
     env = dict(os.environ, EMITRUST_CC=EMITRUST_CC)
-    cmd = [sys.executable, CLIPPY_EVAL, corpus_root,
-           "--file-list", file_list, "--json", out]
-    r = subprocess.run(cmd, cwd=REPO, env=env,
-                       capture_output=True, text=True)
+    cmd = [
+        sys.executable,
+        CLIPPY_EVAL,
+        corpus_root,
+        "--file-list",
+        file_list,
+        "--json",
+        out,
+    ]
+    r = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True)
     if r.returncode not in (0, 1) or not os.path.exists(out):
         # An explicit --file-list is a slice MEASUREMENT: clippy_eval reports
         # and exits 0 without ratcheting (a slice is not the pinned
@@ -173,12 +189,15 @@ def _slice_paths(epoch_id):
     train = os.path.join(HERE, f"epoch-{epoch_id}.train.txt")
     held = os.path.join(HERE, f"epoch-{epoch_id}.heldout.txt")
     if not (os.path.exists(train) and os.path.exists(held)):
-        raise SystemExit(f"no train/held-out split for epoch-{epoch_id}; run "
-                         "`freeze --split` or `epoch.py split` first")
+        raise SystemExit(
+            f"no train/held-out split for epoch-{epoch_id}; run "
+            "`freeze --split` or `epoch.py split` first"
+        )
     return train, held
 
 
 # ------------------------------------------------------------------ establish
+
 
 def cmd_establish(args):
     """Measure the CURRENT (champion) emitter on train + held-out and record
@@ -193,30 +212,39 @@ def cmd_establish(args):
     held = _measure_slice(doc["corpus_root"], held_fl, "heldout")
     unsafe, allow_lines, ok, failed = scan_emitted(epoch_files(args.id))
     if unsafe:
-        raise SystemExit(f"champion already emits {unsafe} unsafe tokens -- "
-                         "the invariant is 0; refusing to establish")
+        raise SystemExit(
+            f"champion already emits {unsafe} unsafe tokens -- "
+            "the invariant is 0; refusing to establish"
+        )
     champ = {
         "epoch_id": args.id,
         "corpus_root": doc["corpus_root"],
         "corpus_hash": doc["corpus_hash"],
         "emitter_rev": epoch_mod._git_rev(),
-        "train": {"total_warnings": train["total_warnings"],
-                  "by_lint": train["by_lint"]},
-        "held_out": {"total_warnings": held["total_warnings"],
-                     "by_lint": held["by_lint"]},
+        "train": {
+            "total_warnings": train["total_warnings"],
+            "by_lint": train["by_lint"],
+        },
+        "held_out": {
+            "total_warnings": held["total_warnings"],
+            "by_lint": held["by_lint"],
+        },
         "allow_lines": allow_lines,
         "unsafe_count": unsafe,
     }
     with open(CHAMPION, "w") as f:
         json.dump(champ, f, indent=2)
         f.write("\n")
-    print(f"champion established: train={train['total_warnings']} "
-          f"held_out={held['total_warnings']}  allow_lines={len(allow_lines)}  "
-          f"unsafe=0  ({ok} crates emitted, {failed} skipped)")
+    print(
+        f"champion established: train={train['total_warnings']} "
+        f"held_out={held['total_warnings']}  allow_lines={len(allow_lines)}  "
+        f"unsafe=0  ({ok} crates emitted, {failed} skipped)"
+    )
     return 0
 
 
 # ----------------------------------------------------------------------- gate
+
 
 def cmd_gate(args):
     """Contract clauses 1+2: build + byte-diff oracle at 100% + no new
@@ -237,8 +265,7 @@ def cmd_gate(args):
         if os.path.isdir(os.path.join(REPO, "build", "meson-info")):
             oracle = ["nix", "develop", "-c", "meson", "test", "-C", "build"]
         else:
-            oracle = ["nix", "develop", "-c", "ninja", "-C", "build",
-                      "check-emitrust"]
+            oracle = ["nix", "develop", "-c", "ninja", "-C", "build", "check-emitrust"]
         r = sh(oracle)
         if r.returncode != 0:
             print("GATE: check-emitrust FAILED (byte-diff oracle is supreme)")
@@ -251,8 +278,10 @@ def cmd_gate(args):
     permitted = set(champ.get("allow_lines", [])) if champ else None
     files = epoch_files(args.id) if args.id else _default_scan_files()
     unsafe, allow_lines, ok, _ = scan_emitted(files)
-    print(f"  scan: {ok} crates emitted, unsafe_tokens={unsafe}, "
-          f"allow_lines={len(allow_lines)}")
+    print(
+        f"  scan: {ok} crates emitted, unsafe_tokens={unsafe}, "
+        f"allow_lines={len(allow_lines)}"
+    )
     if unsafe:
         print(f"GATE: {unsafe} `unsafe` tokens in emitted Rust (invariant 0)")
         return 6
@@ -269,8 +298,7 @@ def cmd_gate(args):
 
 def _default_scan_files():
     e2e = os.path.join(REPO, "test", "EndToEnd")
-    return sorted(os.path.join(e2e, x) for x in os.listdir(e2e)
-                  if x.endswith(".c"))
+    return sorted(os.path.join(e2e, x) for x in os.listdir(e2e) if x.endswith(".c"))
 
 
 def _load_champion_optional():
@@ -281,6 +309,7 @@ def _load_champion_optional():
 
 
 # ---------------------------------------------------------------------- score
+
 
 def cmd_score(args):
     """Contract clause 3: the candidate must lower train warnings AND not
@@ -296,7 +325,8 @@ def cmd_score(args):
             f"champion/epoch hash mismatch -- champion.json was established "
             f"on epoch-{champ.get('epoch_id')}, not epoch-{args.id}. Metrics "
             "are never compared across epochs: run `establish --id "
-            f"{args.id}` first.")
+            f"{args.id}` first."
+        )
     train_fl, held_fl = _slice_paths(args.id)
     train = _measure_slice(doc["corpus_root"], train_fl, "train")
     held = _measure_slice(doc["corpus_root"], held_fl, "heldout")
@@ -311,8 +341,7 @@ def cmd_score(args):
 
     # persist the candidate measurement so accept can ratchet without re-running.
     with open(os.path.join(HERE, ".candidate.json"), "w") as f:
-        json.dump({"epoch_id": args.id, "train": train, "held_out": held}, f,
-                  indent=2)
+        json.dump({"epoch_id": args.id, "train": train, "held_out": held}, f, indent=2)
 
     if nt >= ct:
         print("SCORE: train did not improve -- REJECT")
@@ -325,6 +354,7 @@ def cmd_score(args):
 
 
 # --------------------------------------------------------------------- accept
+
 
 def cmd_accept(args):
     """Ratchet the baselines and commit the emitter + baselines atomically.
@@ -339,9 +369,13 @@ def cmd_accept(args):
     # population comes from the epoch the baseline is pinned to, so the
     # committed number is a paired comparison against the previous one.
     env = dict(os.environ, EMITRUST_CC=EMITRUST_CC)
-    r = subprocess.run([sys.executable, CLIPPY_EVAL,
-                        "--baseline", CLIPPY_BASELINE, "--update"],
-                       cwd=REPO, env=env, capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, CLIPPY_EVAL, "--baseline", CLIPPY_BASELINE, "--update"],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     sys.stdout.write(r.stdout[-400:])
     if r.returncode != 0:
         raise SystemExit("clippy_eval --update failed; not committing")
@@ -349,16 +383,22 @@ def cmd_accept(args):
     # 2. advance champion.json (train + held-out + refreshed allow-line set).
     champ = _load_champion_optional() or {}
     _, allow_lines, _, _ = scan_emitted(epoch_files(args.id))
-    champ.update({
-        "epoch_id": args.id,
-        "emitter_rev": epoch_mod._git_rev(),  # pre-commit; refreshed post-commit
-        "train": {"total_warnings": cand["train"]["total_warnings"],
-                  "by_lint": cand["train"]["by_lint"]},
-        "held_out": {"total_warnings": cand["held_out"]["total_warnings"],
-                     "by_lint": cand["held_out"]["by_lint"]},
-        "allow_lines": allow_lines,
-        "unsafe_count": 0,
-    })
+    champ.update(
+        {
+            "epoch_id": args.id,
+            "emitter_rev": epoch_mod._git_rev(),  # pre-commit; refreshed post-commit
+            "train": {
+                "total_warnings": cand["train"]["total_warnings"],
+                "by_lint": cand["train"]["by_lint"],
+            },
+            "held_out": {
+                "total_warnings": cand["held_out"]["total_warnings"],
+                "by_lint": cand["held_out"]["by_lint"],
+            },
+            "allow_lines": allow_lines,
+            "unsafe_count": 0,
+        }
+    )
     with open(CHAMPION, "w") as f:
         json.dump(champ, f, indent=2)
         f.write("\n")
@@ -369,13 +409,34 @@ def cmd_accept(args):
     # Emitter sources AND the goldens the optimizer shifted (a golden left
     # uncommitted would leave the committed tree failing check-emitrust) AND
     # the ratchet baselines -- one atomic revision.
-    sh(["git", "add", "-A", "lib", "tools", "include", "test",
-        os.path.relpath(CLIPPY_BASELINE, REPO), "nix/harness/champion.json"])
-    msg = (args.message or
-           f"feat(quality): harness iteration -- clippy total -> {total} "
-           f"(FR-63)\n\n{args.note}").strip()
-    r = sh(["git", "commit", "-m", msg,
-            "-m", "Claude-Session: https://claude.ai/code/session_01BkJc4yNyeFb2XWGshwUe15"])
+    sh(
+        [
+            "git",
+            "add",
+            "-A",
+            "lib",
+            "tools",
+            "include",
+            "test",
+            os.path.relpath(CLIPPY_BASELINE, REPO),
+            "nix/harness/champion.json",
+        ]
+    )
+    msg = (
+        args.message
+        or f"feat(quality): harness iteration -- clippy total -> {total} "
+        f"(FR-63)\n\n{args.note}"
+    ).strip()
+    r = sh(
+        [
+            "git",
+            "commit",
+            "-m",
+            msg,
+            "-m",
+            "Claude-Session: https://claude.ai/code/session_01BkJc4yNyeFb2XWGshwUe15",
+        ]
+    )
     if r.returncode != 0:
         print("accept: nothing committed (no staged emitter change?)")
         return 8
@@ -394,19 +455,27 @@ def cmd_accept(args):
     # The ledger records the rev just committed, so it is a follow-up commit
     # (it cannot be inside the commit whose hash it names).
     sh(["git", "add", os.path.relpath(epoch_mod.LEDGER, REPO)])
-    sh(["git", "commit", "-m", f"chore(harness): ledger += {rev[:12]} (FR-63)",
-        "-m", "Claude-Session: https://claude.ai/code/session_01BkJc4yNyeFb2XWGshwUe15"])
+    sh(
+        [
+            "git",
+            "commit",
+            "-m",
+            f"chore(harness): ledger += {rev[:12]} (FR-63)",
+            "-m",
+            "Claude-Session: https://claude.ai/code/session_01BkJc4yNyeFb2XWGshwUe15",
+        ]
+    )
     print(f"ACCEPT: committed {rev[:12]}; clippy total -> {total}")
     return 0
 
 
 # --------------------------------------------------------------------- revert
 
+
 def cmd_revert(args):
     """Discard the candidate edit; the loop never ships red."""
     sh(["git", "checkout", "--", "lib", "tools", "include"])
-    for scratch in (".candidate.json", ".score-train.json",
-                    ".score-heldout.json"):
+    for scratch in (".candidate.json", ".score-train.json", ".score-heldout.json"):
         p = os.path.join(HERE, scratch)
         if os.path.exists(p):
             os.remove(p)
@@ -415,6 +484,7 @@ def cmd_revert(args):
 
 
 # -------------------------------------------------------------------- iterate
+
 
 def cmd_iterate(args):
     """One headless iteration assuming the optimizer edit is already applied:
@@ -484,9 +554,14 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     dispatch = {
-        "collect": cmd_collect, "freeze": cmd_freeze, "establish": cmd_establish,
-        "gate": cmd_gate, "score": cmd_score, "accept": cmd_accept,
-        "revert": cmd_revert, "iterate": cmd_iterate,
+        "collect": cmd_collect,
+        "freeze": cmd_freeze,
+        "establish": cmd_establish,
+        "gate": cmd_gate,
+        "score": cmd_score,
+        "accept": cmd_accept,
+        "revert": cmd_revert,
+        "iterate": cmd_iterate,
     }
     # iterate/score/accept need --id; iterate reuses gate flags which default id
     if args.cmd == "iterate" and args.id is None:

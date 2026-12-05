@@ -190,7 +190,11 @@ def cmd_stats(items, _args):
     print("by status:", dict(Counter(it["status"] for it in items)))
     print(
         "by kind:  ",
-        dict(Counter(it.get("kind", "?") for it in items if it["status"] in OPEN_STATUSES)),
+        dict(
+            Counter(
+                it.get("kind", "?") for it in items if it["status"] in OPEN_STATUSES
+            )
+        ),
     )
     return 0
 
@@ -245,7 +249,9 @@ def check_manifest(items):
         else:
             for line in text.split("\n"):
                 if ENTRY_ID_RE.match(line):
-                    errs.append(f"{m}: entry box line outside {ENTRIES_REL}/: {line[:60]!r}")
+                    errs.append(
+                        f"{m}: entry box line outside {ENTRIES_REL}/: {line[:60]!r}"
+                    )
 
     # Per-file anchor resolution.
     for it in items:
@@ -328,16 +334,22 @@ def cmd_check(items, _args):
     open_boxes = set(re.findall(r"^- \[ \] (FR-\d+)\b", design, re.M))
     done_boxes = set(re.findall(r"^- \[x\] (FR-\d+)\b", design, re.M))
     indexed_open = {
-        it["id"] for it in items if it["id"].startswith("FR-") and it["status"] in OPEN_STATUSES
+        it["id"]
+        for it in items
+        if it["id"].startswith("FR-") and it["status"] in OPEN_STATUSES
     }
     indexed_landed = {
-        it["id"] for it in items if it["id"].startswith("FR-") and it["status"] == "landed"
+        it["id"]
+        for it in items
+        if it["id"].startswith("FR-") and it["status"] == "landed"
     }
     for fr in sorted(open_boxes - indexed_open):
         # Pre-index FRs (< FR-82) are grandfathered; everything the index
         # era touches must be present.
         if int(fr.split("-")[1]) >= 82:
-            errs.append(f"design.md has open box {fr} but backlog.toml has no open entry")
+            errs.append(
+                f"design.md has open box {fr} but backlog.toml has no open entry"
+            )
     for fr in sorted(indexed_open & done_boxes):
         errs.append(f"backlog.toml says {fr} is open but design.md's box is checked")
     for fr in sorted(indexed_landed - done_boxes):
@@ -349,7 +361,9 @@ def cmd_check(items, _args):
         print(f"error: {e}", file=sys.stderr)
     if not errs:
         n_open = sum(1 for it in items if it["status"] in OPEN_STATUSES)
-        print(f"backlog check OK: {len(items)} items, {n_open} open, in sync with design.md")
+        print(
+            f"backlog check OK: {len(items)} items, {n_open} open, in sync with design.md"
+        )
     return 1 if errs else 0
 
 

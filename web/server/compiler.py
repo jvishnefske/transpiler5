@@ -83,9 +83,7 @@ class CompileOptions:
 
         emit = str(raw.get("emit", "rust"))
         if emit not in EMIT_KINDS:
-            raise OptionError(
-                f"emit must be one of {', '.join(sorted(EMIT_KINDS))}"
-            )
+            raise OptionError(f"emit must be one of {', '.join(sorted(EMIT_KINDS))}")
         language = str(raw.get("language", "c"))
         if language not in LANGUAGES:
             raise OptionError("language must be 'c' or 'cpp'")
@@ -207,9 +205,7 @@ def _get_semaphore() -> asyncio.Semaphore:
 async def compile_source(source: str, options: CompileOptions) -> CompileResult:
     """Transpile `source` in a scratch directory. Never raises on user error."""
     if len(source.encode()) > config.MAX_SOURCE_BYTES:
-        raise OptionError(
-            f"source exceeds {config.MAX_SOURCE_BYTES // 1024} KiB"
-        )
+        raise OptionError(f"source exceeds {config.MAX_SOURCE_BYTES // 1024} KiB")
 
     async with _get_semaphore():
         return await asyncio.get_running_loop().run_in_executor(

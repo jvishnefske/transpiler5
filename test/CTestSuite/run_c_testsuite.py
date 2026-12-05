@@ -16,7 +16,9 @@ model are documented in the shared module and in c-testsuite.c.
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "harness"))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "harness")
+)
 
 from ledger_runner import (  # noqa: E402,F401 -- re-exports: test/Fuzz imports these from here
     MISCOMPILE,

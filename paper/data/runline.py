@@ -20,6 +20,7 @@ drift away from the tests.
 A test whose RUN line cannot be parsed is reported in `skipped`, never silently
 downgraded to single-TU.
 """
+
 import re
 import shlex
 from pathlib import Path
@@ -28,8 +29,17 @@ SRC_SUFFIXES = (".c", ".cpp", ".cc", ".cxx", ".C")
 
 # flags of emitrust-cc that take a separate value argument; the value must not
 # be mistaken for an input file.
-VALUE_FLAGS = {"-o", "-I", "-D", "-include", "--crate-name", "--search-trace",
-               "--max-search-nodes", "-x", "-isystem"}
+VALUE_FLAGS = {
+    "-o",
+    "-I",
+    "-D",
+    "-include",
+    "--crate-name",
+    "--search-trace",
+    "--max-search-nodes",
+    "-x",
+    "-isystem",
+}
 
 RUN_RE = re.compile(r"^\s*(?://|/\*|#)\s*RUN:\s?(.*?)\s*$")
 
@@ -74,8 +84,7 @@ def parse_inputs(test_path, s_dir):
         # stop at the first pipeline stage that is emitrust-cc
         for stage in line.split("|"):
             toks_probe = stage.split()
-            if any(t.endswith("emitrust-cc") or t == "emitrust-cc"
-                   for t in toks_probe):
+            if any(t.endswith("emitrust-cc") or t == "emitrust-cc" for t in toks_probe):
                 cmd = stage
                 break
         if cmd:
@@ -90,11 +99,14 @@ def parse_inputs(test_path, s_dir):
         return None, "unlexable RUN line: %s" % exc
     # drop everything up to and including the emitrust-cc token
     try:
-        i = next(k for k, t in enumerate(toks)
-                 if t == "emitrust-cc" or t.endswith("/emitrust-cc"))
+        i = next(
+            k
+            for k, t in enumerate(toks)
+            if t == "emitrust-cc" or t.endswith("/emitrust-cc")
+        )
     except StopIteration:
         return None, "emitrust-cc token not found after lexing"
-    toks = toks[i + 1:]
+    toks = toks[i + 1 :]
 
     inputs, k = [], 0
     while k < len(toks):
@@ -108,10 +120,10 @@ def parse_inputs(test_path, s_dir):
         if t == "%s":
             inputs.append(str(test_path))
         elif t.startswith("%S/"):
-            p = Path(s_dir) / t[len("%S/"):]
+            p = Path(s_dir) / t[len("%S/") :]
             if p.suffix not in SRC_SUFFIXES:
                 k += 1
-                continue          # e.g. a .rs consumer handed to rustc, not us
+                continue  # e.g. a .rs consumer handed to rustc, not us
             if not p.exists():
                 return None, "RUN line names a missing file: %s" % p
             inputs.append(str(p))
@@ -143,20 +155,32 @@ def endtoend_projects(root):
         if inputs is None:
             skipped.append((p.name, err))
             continue
-        ps.append(dict(corpus="endtoend", name=p.name, cwd=str(e2e),
-                       inputs=inputs, tus=len(inputs)))
+        ps.append(
+            dict(
+                corpus="endtoend",
+                name=p.name,
+                cwd=str(e2e),
+                inputs=inputs,
+                tus=len(inputs),
+            )
+        )
     return ps, skipped
 
 
 if __name__ == "__main__":
     import sys
+
     root = sys.argv[1]
     ps, sk = endtoend_projects(root)
     multi = [p for p in ps if p["tus"] > 1]
-    print("%d EndToEnd cases, %d skipped, %d with >1 input"
-          % (len(ps), len(sk), len(multi)))
+    print(
+        "%d EndToEnd cases, %d skipped, %d with >1 input"
+        % (len(ps), len(sk), len(multi))
+    )
     for p in multi:
-        print("  %-46s tus=%d  %s" % (p["name"], p["tus"],
-                                      " ".join(Path(i).name for i in p["inputs"])))
+        print(
+            "  %-46s tus=%d  %s"
+            % (p["name"], p["tus"], " ".join(Path(i).name for i in p["inputs"]))
+        )
     for n, r in sk:
         print("  SKIP %s: %s" % (n, r))

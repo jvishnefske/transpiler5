@@ -166,8 +166,10 @@ class Svc:
         between main.py and google-auth is not entirely mocked away.
         """
         identity = auth.Identity(
-            subject=subject, email=email or f"{subject}@example.com",
-            name="Test User", picture=None,
+            subject=subject,
+            email=email or f"{subject}@example.com",
+            name="Test User",
+            picture=None,
         )
 
         def _verify(token):

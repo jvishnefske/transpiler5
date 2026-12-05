@@ -34,6 +34,7 @@ Usage:
 `--flags` is appended verbatim to every emitrust-cc invocation (e.g. the
 include/target args a project needs: `--flags "-Iinc --extra-arg=--target=..."`).
 """
+
 import argparse
 import hashlib
 import math
@@ -46,8 +47,13 @@ import time
 
 EMITRUST_CC = os.environ.get("EMITRUST_CC", "./build/tools/emitrust-cc")
 CLANG = os.environ.get("CLANG", "clang")
-CRASH_MARKERS = ("PLEASE submit a bug report", "Stack dump", "UNREACHABLE",
-                 "Assertion `", "LLVM ERROR")
+CRASH_MARKERS = (
+    "PLEASE submit a bug report",
+    "Stack dump",
+    "UNREACHABLE",
+    "Assertion `",
+    "LLVM ERROR",
+)
 
 
 def blocker_tag(stderr):
@@ -64,13 +70,13 @@ class Explorer:
         self.lock = threading.Lock()
         self.flags = shlex.split(args.flags)
         self.tmp = os.environ.get("TMPDIR", "/tmp")
-        self.signatures = {}      # signature -> {count, file, repro, detail}
+        self.signatures = {}  # signature -> {count, file, repro, detail}
         self.new_sig_times = []
         self.seen = set()
         self.runs = 0
-        self.last_new_run = 0     # self.runs at the most recent new signature
+        self.last_new_run = 0  # self.runs at the most recent new signature
         self.start = 0.0
-        self.native = {}          # file -> (has_main, stdout) cache
+        self.native = {}  # file -> (has_main, stdout) cache
 
         files = self._enumerate(args.corpus, args.recursive)
         if not files:
@@ -87,8 +93,7 @@ class Explorer:
             self.clusters.setdefault((top, bucket), []).append(f)
         for fs in self.clusters.values():
             self.rng.shuffle(fs)
-        self.cstat = {k: {"i": 0, "samples": 0, "novel": 0}
-                      for k in self.clusters}
+        self.cstat = {k: {"i": 0, "samples": 0, "novel": 0} for k in self.clusters}
         self.total_files = len(files)
 
     @staticmethod
@@ -96,18 +101,24 @@ class Explorer:
         out = []
         if recursive:
             for root, _, fs in os.walk(corpus):
-                out += [os.path.join(root, f) for f in fs
-                        if f.endswith((".c", ".cpp"))]
+                out += [os.path.join(root, f) for f in fs if f.endswith((".c", ".cpp"))]
         else:
-            out = [os.path.join(corpus, f) for f in os.listdir(corpus)
-                   if f.endswith((".c", ".cpp"))]
+            out = [
+                os.path.join(corpus, f)
+                for f in os.listdir(corpus)
+                if f.endswith((".c", ".cpp"))
+            ]
         return sorted(out)
 
     def record(self, sig, f, repro, detail):
         with self.lock:
             if sig not in self.signatures:
-                self.signatures[sig] = {"count": 0, "file": f, "repro": repro,
-                                        "detail": detail}
+                self.signatures[sig] = {
+                    "count": 0,
+                    "file": f,
+                    "repro": repro,
+                    "detail": detail,
+                }
                 self.new_sig_times.append(time.time() - self.start)
                 self.last_new_run = self.runs
                 return True
@@ -122,15 +133,19 @@ class Explorer:
         std = "-std=c++17" if cc == "clang++" else "-std=c11"
         exe = os.path.join(self.tmp, "nat_" + hashlib.sha1(f.encode()).hexdigest()[:10])
         try:
-            b = subprocess.run([cc, std, "-w", f, "-o", exe],
-                               capture_output=True, timeout=60)
+            b = subprocess.run(
+                [cc, std, "-w", f, "-o", exe], capture_output=True, timeout=60
+            )
             if b.returncode != 0:
-                self.native[f] = (False, None); return None
+                self.native[f] = (False, None)
+                return None
             r = subprocess.run([exe], capture_output=True, timeout=20, cwd=self.tmp)
             so = r.stdout if r.returncode == 0 else None
-            self.native[f] = (True, so); return so
+            self.native[f] = (True, so)
+            return so
         except (subprocess.TimeoutExpired, OSError):
-            self.native[f] = (False, None); return None
+            self.native[f] = (False, None)
+            return None
 
     def probe(self, f):
         """Transpile-only signature for one file."""
@@ -138,17 +153,32 @@ class Explorer:
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired:
-            return self.record("HANG:" + os.path.basename(f), f,
-                               " ".join(cmd[1:]), "transpile timed out")
+            return self.record(
+                "HANG:" + os.path.basename(f),
+                f,
+                " ".join(cmd[1:]),
+                "transpile timed out",
+            )
         repro = "--emit=rust " + " ".join(self.flags + [os.path.relpath(f)])
         if p.returncode < 0 or any(m in p.stderr for m in CRASH_MARKERS):
-            line = next((l for l in p.stderr.splitlines()
-                         if any(m in l for m in CRASH_MARKERS)), p.stderr[:80])
-            return self.record("CRASH:" + hashlib.sha1(line.encode()).hexdigest()[:8],
-                               f, repro, line.strip()[:200])
+            line = next(
+                (
+                    line
+                    for line in p.stderr.splitlines()
+                    if any(m in line for m in CRASH_MARKERS)
+                ),
+                p.stderr[:80],
+            )
+            return self.record(
+                "CRASH:" + hashlib.sha1(line.encode()).hexdigest()[:8],
+                f,
+                repro,
+                line.strip()[:200],
+            )
         if p.returncode != 0:
-            return self.record("REJECT:" + blocker_tag(p.stderr), f, repro,
-                               blocker_tag(p.stderr))
+            return self.record(
+                "REJECT:" + blocker_tag(p.stderr), f, repro, blocker_tag(p.stderr)
+            )
         novel = self.record("TRANSPILED", f, repro, "")
         if self.args.byte_diff:
             novel = self.byte_diff(f) or novel
@@ -158,12 +188,17 @@ class Explorer:
         native = self.native_stdout(f)
         if native is None:
             return False  # no main / native UB / non-zero exit: not an oracle
-        out = os.path.join(self.tmp, "crate_" + hashlib.sha1(f.encode()).hexdigest()[:10])
+        out = os.path.join(
+            self.tmp, "crate_" + hashlib.sha1(f.encode()).hexdigest()[:10]
+        )
         base = os.path.basename(f)
         try:
-            b = subprocess.run([EMITRUST_CC, "--emit=crate", "--build", f,
-                                "-o", out] + self.flags,
-                               capture_output=True, text=True, timeout=180)
+            b = subprocess.run(
+                [EMITRUST_CC, "--emit=crate", "--build", f, "-o", out] + self.flags,
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
         except subprocess.TimeoutExpired:
             return False
         if b.returncode != 0:
@@ -174,7 +209,8 @@ class Explorer:
             for x in sorted(os.listdir(rel)):
                 p = os.path.join(rel, x)
                 if os.path.isfile(p) and "." not in x and os.access(p, os.X_OK):
-                    exe = p; break
+                    exe = p
+                    break
         if not exe:
             return False
         try:
@@ -184,26 +220,34 @@ class Explorer:
         # Oracle valid only on a clean exit; a panic (rc 101) on C UB is the
         # intended safe-failure direction, not a miscompile.
         if r.returncode == 101:
-            return self.record("PANIC:" + base, f, base,
-                               "crate panics (rc 101) where native exits 0")
+            return self.record(
+                "PANIC:" + base, f, base, "crate panics (rc 101) where native exits 0"
+            )
         if r.returncode != 0:
-            return self.record("CRATE-EXIT:%s:%d" % (base, r.returncode), f, base,
-                               "crate exits %d, native 0" % r.returncode)
+            return self.record(
+                "CRATE-EXIT:%s:%d" % (base, r.returncode),
+                f,
+                base,
+                "crate exits %d, native 0" % r.returncode,
+            )
         if r.stdout != native:
-            return self.record("MISCOMPILE:" + base, f, base,
-                               "stdout != clang-native (both exit 0)")
+            return self.record(
+                "MISCOMPILE:" + base, f, base, "stdout != clang-native (both exit 0)"
+            )
         return False
 
     def pick(self):
         """A novelty-weighted cluster with an unsampled file left, then the next
         file in it. None when every file has been sampled."""
         with self.lock:
-            live = [(k, self.cstat[k]) for k in self.clusters
-                    if self.cstat[k]["i"] < len(self.clusters[k])]
+            live = [
+                (k, self.cstat[k])
+                for k in self.clusters
+                if self.cstat[k]["i"] < len(self.clusters[k])
+            ]
             if not live:
                 return None
-            weights = [(1.0 + 3.0 * s["novel"]) / (1.0 + s["samples"])
-                       for _, s in live]
+            weights = [(1.0 + 3.0 * s["novel"]) / (1.0 + s["samples"]) for _, s in live]
             k = self.rng.choices([k for k, _ in live], weights=weights)[0]
             s = self.cstat[k]
             f = self.clusters[k][s["i"]]
@@ -225,8 +269,12 @@ class Explorer:
             try:
                 novel = self.probe(f)
             except Exception as exc:
-                novel = self.record("HARNESS-ERROR:" + type(exc).__name__, f,
-                                    os.path.basename(f), str(exc)[:120])
+                novel = self.record(
+                    "HARNESS-ERROR:" + type(exc).__name__,
+                    f,
+                    os.path.basename(f),
+                    str(exc)[:120],
+                )
             with self.lock:
                 self.cstat[k]["samples"] += 1
                 if novel:
@@ -235,63 +283,84 @@ class Explorer:
                 # per-file cost is high, e.g. --byte-diff) OR a run of samples
                 # with no new signature (matters on a big cheap redundant corpus
                 # where the whole tree runs faster than the time window).
-                idle_t = (time.time() - self.start) - self.new_sig_times[-1] \
-                    if self.new_sig_times else 0
+                idle_t = (
+                    (time.time() - self.start) - self.new_sig_times[-1]
+                    if self.new_sig_times
+                    else 0
+                )
                 idle_n = self.runs - self.last_new_run
-                if (self.runs >= self.args.min_files
-                        and (idle_t > self.args.plateau
-                             or idle_n > self.args.plateau_files)):
+                if self.runs >= self.args.min_files and (
+                    idle_t > self.args.plateau or idle_n > self.args.plateau_files
+                ):
                     return
 
     def run(self):
         self.start = time.time()
         deadline = self.start + self.args.seconds
-        ts = [threading.Thread(target=self.worker, args=(deadline, self.args.files))
-              for _ in range(self.args.workers)]
-        for t in ts: t.start()
-        for t in ts: t.join()
+        ts = [
+            threading.Thread(target=self.worker, args=(deadline, self.args.files))
+            for _ in range(self.args.workers)
+        ]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
         self.report()
 
     def report(self):
         elapsed = time.time() - self.start
         sigs = self.signatures
         order = {"CRASH": 0, "HANG": 0, "MISCOMPILE": 1}
-        actionable = sorted((s for s in sigs if s.split(":")[0] in order),
-                            key=lambda s: order[s.split(":")[0]])
+        actionable = sorted(
+            (s for s in sigs if s.split(":")[0] in order),
+            key=lambda s: order[s.split(":")[0]],
+        )
         print("=" * 70)
-        print(f"sampled {self.runs} of {self.total_files} files in "
-              f"{elapsed:.1f}s ({self.runs / elapsed:.0f}/s) across "
-              f"{len(self.clusters)} strata; {len(sigs)} distinct signatures")
+        print(
+            f"sampled {self.runs} of {self.total_files} files in "
+            f"{elapsed:.1f}s ({self.runs / elapsed:.0f}/s) across "
+            f"{len(self.clusters)} strata; {len(sigs)} distinct signatures"
+        )
         if actionable:
             print("\n*** ACTIONABLE (crashes / hangs / miscompiles) ***")
             for s in actionable:
-                print(f"  [{s}] x{sigs[s]['count'] + 1}  e.g. "
-                      f"{os.path.relpath(sigs[s]['file'], self.args.corpus)}")
+                print(
+                    f"  [{s}] x{sigs[s]['count'] + 1}  e.g. "
+                    f"{os.path.relpath(sigs[s]['file'], self.args.corpus)}"
+                )
                 print(f"    {sigs[s]['detail']}")
                 print(f"    repro: {EMITRUST_CC} {sigs[s]['repro']}")
         runtime = sorted(s for s in sigs if s.split(":")[0] in ("PANIC", "CRATE-EXIT"))
         for s in runtime:
             print(f"  [{s}] (informational -- crate defended vs C UB)")
-        rej = sorted((s for s in sigs if s.startswith("REJECT")),
-                     key=lambda s: -sigs[s]["count"])
+        rej = sorted(
+            (s for s in sigs if s.startswith("REJECT")), key=lambda s: -sigs[s]["count"]
+        )
         tr = sigs.get("TRANSPILED", {}).get("count", 0)
-        print(f"\ntranspiled clean: {tr + (1 if 'TRANSPILED' in sigs else 0)} "
-              f"samples;  distinct diagnostics (coverage): {len(rej)}")
+        print(
+            f"\ntranspiled clean: {tr + (1 if 'TRANSPILED' in sigs else 0)} "
+            f"samples;  distinct diagnostics (coverage): {len(rej)}"
+        )
         for s in rej:
-            print(f"  x{sigs[s]['count'] + 1:<4} e.g. "
-                  f"{os.path.basename(sigs[s]['file']):<28} {s[7:]}")
+            print(
+                f"  x{sigs[s]['count'] + 1:<4} e.g. "
+                f"{os.path.basename(sigs[s]['file']):<28} {s[7:]}"
+            )
         remaining = self.total_files - self.runs
         idle_t = elapsed - self.new_sig_times[-1] if self.new_sig_times else 0
         idle_n = self.runs - self.last_new_run
         if idle_t > self.args.plateau or idle_n > self.args.plateau_files:
-            print(f"\nPLATEAUED after {idle_n} samples / {idle_t:.0f}s with no "
-                  f"new outcome. Found all {len(sigs)} distinct outcomes from "
-                  f"{self.runs} samples; stopped {remaining} files early.")
+            print(
+                f"\nPLATEAUED after {idle_n} samples / {idle_t:.0f}s with no "
+                f"new outcome. Found all {len(sigs)} distinct outcomes from "
+                f"{self.runs} samples; stopped {remaining} files early."
+            )
         else:
-            print(f"\nbudget exhausted with {remaining} files unsampled "
-                  f"(new signatures still arriving -- raise --seconds/--files).")
-        print("new-signature times (s): "
-              f"{[round(t, 1) for t in self.new_sig_times]}")
+            print(
+                f"\nbudget exhausted with {remaining} files unsampled "
+                f"(new signatures still arriving -- raise --seconds/--files)."
+            )
+        print(f"new-signature times (s): {[round(t, 1) for t in self.new_sig_times]}")
         if self.args.json:
             self.dump_json(self.args.json)
 
@@ -301,14 +370,27 @@ class Explorer:
         convention the text report uses (+1 for the exemplar); the merger
         adds one back. Paths are corpus-relative for stability."""
         import json
-        sigs = {s: {"count": d["count"],
-                    "file": os.path.relpath(d["file"], self.args.corpus),
-                    "repro": d["repro"], "detail": d["detail"]}
-                for s, d in self.signatures.items()}
+
+        sigs = {
+            s: {
+                "count": d["count"],
+                "file": os.path.relpath(d["file"], self.args.corpus),
+                "repro": d["repro"],
+                "detail": d["detail"],
+            }
+            for s, d in self.signatures.items()
+        }
         with open(path, "w") as f:
-            json.dump({"corpus": self.args.corpus, "runs": self.runs,
-                       "total_files": self.total_files, "signatures": sigs},
-                      f, indent=2)
+            json.dump(
+                {
+                    "corpus": self.args.corpus,
+                    "runs": self.runs,
+                    "total_files": self.total_files,
+                    "signatures": sigs,
+                },
+                f,
+                indent=2,
+            )
             f.write("\n")
         print(f"signatures written: {path}")
 
@@ -323,14 +405,25 @@ def main():
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     ap.add_argument("--byte-diff", action="store_true")
     ap.add_argument("--recursive", action="store_true")
-    ap.add_argument("--json", default=None,
-                    help="dump distinct signatures as JSON (for the FR-63 "
-                         "signal merger, nix/harness/signals.py)")
+    ap.add_argument(
+        "--json",
+        default=None,
+        help="dump distinct signatures as JSON (for the FR-63 "
+        "signal merger, nix/harness/signals.py)",
+    )
     ap.add_argument("--min-files", type=int, default=30)
-    ap.add_argument("--plateau", type=float, default=15.0,
-                    help="stop after this many idle SECONDS with no new outcome")
-    ap.add_argument("--plateau-files", type=int, default=120,
-                    help="stop after this many idle SAMPLES with no new outcome")
+    ap.add_argument(
+        "--plateau",
+        type=float,
+        default=15.0,
+        help="stop after this many idle SECONDS with no new outcome",
+    )
+    ap.add_argument(
+        "--plateau-files",
+        type=int,
+        default=120,
+        help="stop after this many idle SAMPLES with no new outcome",
+    )
     Explorer(ap.parse_args()).run()
 
 

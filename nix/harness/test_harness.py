@@ -36,6 +36,7 @@ epoch-5 (244 files) took over. The assertions below are therefore written
 against "the epoch the authoritative baseline names" rather than a hard-coded
 number, so rolling an epoch does not require rewriting them.
 """
+
 import io
 import json
 import os
@@ -52,10 +53,10 @@ for p in (HERE, CLIPPY_EVAL_DIR):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import epoch as epoch_mod          # noqa: E402
-import signals as signals_mod      # noqa: E402
+import epoch as epoch_mod  # noqa: E402
+import signals as signals_mod  # noqa: E402
 import controller as controller_mod  # noqa: E402
-import clippy_eval as clippy_mod   # noqa: E402
+import clippy_eval as clippy_mod  # noqa: E402
 
 
 class SyntheticEpoch(unittest.TestCase):
@@ -186,8 +187,9 @@ class TestClose(SyntheticEpoch):
         self.assertTrue(st["drifted"])
         self.assertIn("closed_at", st)
         self.assertIn("closed_at_rev", st)
-        self.assertEqual([d["path"] for d in st["drifted_files"]],
-                         [os.path.join(self.corpus, "a.c")])
+        self.assertEqual(
+            [d["path"] for d in st["drifted_files"]], [os.path.join(self.corpus, "a.c")]
+        )
         self.assertEqual(st["drifted_files"][0]["state"], "CONTENT-CHANGED")
 
     def test_reclose_is_refused(self):
@@ -222,23 +224,28 @@ class TestRatchetPinGuard(SyntheticEpoch):
 
     def pinned_baseline(self, epoch_id=9, **over):
         doc = epoch_mod.load_epoch(epoch_id)
-        base = {"epoch_id": epoch_id, "corpus_hash": doc["corpus_hash"],
-                "crates_linted": 3, "crates_skipped": 0,
-                "total_warnings": 5, "by_lint": {}}
+        base = {
+            "epoch_id": epoch_id,
+            "corpus_hash": doc["corpus_hash"],
+            "crates_linted": 3,
+            "crates_skipped": 0,
+            "total_warnings": 5,
+            "by_lint": {},
+        }
         base.update(over)
         return base
 
     def test_unpinned_baseline_is_not_pinned(self):
-        self.assertFalse(clippy_mod.is_pinned(
-            {"corpus": "test/EndToEnd", "total_warnings": 68}))
+        self.assertFalse(
+            clippy_mod.is_pinned({"corpus": "test/EndToEnd", "total_warnings": 68})
+        )
         self.freeze()
         self.assertTrue(clippy_mod.is_pinned(self.pinned_baseline()))
 
     def test_pinned_population_is_the_epoch_file_list(self):
         self.freeze()
         _, files = clippy_mod.pinned_population(self.pinned_baseline())
-        self.assertEqual([os.path.basename(f) for f in files],
-                         ["a.c", "b.c", "c.c"])
+        self.assertEqual([os.path.basename(f) for f in files], ["a.c", "b.c", "c.c"])
 
     def test_drifted_corpus_is_refused(self):
         self.freeze()
@@ -260,7 +267,8 @@ class TestRatchetPinGuard(SyntheticEpoch):
         self.freeze()
         with self.assertRaises(clippy_mod.PinError) as cm:
             clippy_mod.pinned_population(
-                self.pinned_baseline(corpus_hash="sha256:" + "0" * 64))
+                self.pinned_baseline(corpus_hash="sha256:" + "0" * 64)
+            )
         self.assertIn("corpus_hash", str(cm.exception))
 
 
@@ -270,14 +278,17 @@ class TestCrateDirCollision(unittest.TestCase):
     other, and one file's warnings would vanish from the tally silently."""
 
     def test_c_and_cpp_of_the_same_stem_get_distinct_crate_dirs(self):
-        self.assertNotEqual(clippy_mod.crate_dir_name("test/EndToEnd/foo.c"),
-                            clippy_mod.crate_dir_name("test/EndToEnd/foo.cpp"))
+        self.assertNotEqual(
+            clippy_mod.crate_dir_name("test/EndToEnd/foo.c"),
+            clippy_mod.crate_dir_name("test/EndToEnd/foo.cpp"),
+        )
 
     def test_crate_name_is_unchanged_by_the_dir_fix(self):
         """The crate NAME still comes from the stem, so emitted Rust (and the
         goldens over it) do not move."""
-        self.assertEqual(clippy_mod.crate_name("test/EndToEnd/range-for.cpp"),
-                         "range_for")
+        self.assertEqual(
+            clippy_mod.crate_name("test/EndToEnd/range-for.cpp"), "range_for"
+        )
 
 
 # Epochs retired to history, each closed BECAUSE its pinned population had
@@ -314,7 +325,8 @@ class TestCommittedState(unittest.TestCase):
         for eid in range(1, live):
             self.assertIsNotNone(
                 epoch_mod.epoch_state(eid),
-                f"epoch-{eid} predates the live epoch-{live} but is not closed")
+                f"epoch-{eid} predates the live epoch-{live} but is not closed",
+            )
 
     def test_closed_epochs_are_refused_for_comparison(self):
         for eid in DRIFTED_CLOSED_EPOCHS:
@@ -341,8 +353,10 @@ class TestCommittedState(unittest.TestCase):
         self.assertTrue(clippy_mod.is_pinned(base))
         doc = epoch_mod.load_epoch(base["epoch_id"])
         self.assertEqual(doc["corpus_hash"], base["corpus_hash"])
-        self.assertIsNone(epoch_mod.epoch_state(base["epoch_id"]),
-                          "the ratchet must not be pinned to a CLOSED epoch")
+        self.assertIsNone(
+            epoch_mod.epoch_state(base["epoch_id"]),
+            "the ratchet must not be pinned to a CLOSED epoch",
+        )
         self.assertIn("by_lint", base)  # signals.py ranks this
         self.assertEqual(base["crates_linted"], doc["file_count"])
 
@@ -353,8 +367,11 @@ class TestCommittedState(unittest.TestCase):
         for eid in DRIFTED_CLOSED_EPOCHS:
             st = epoch_mod.epoch_state(eid)
             doc = epoch_mod.load_epoch(eid)
-            self.assertEqual(st["corpus_hash"], doc["corpus_hash"],
-                             f"epoch-{eid}.json was re-frozen after closure")
+            self.assertEqual(
+                st["corpus_hash"],
+                doc["corpus_hash"],
+                f"epoch-{eid}.json was re-frozen after closure",
+            )
 
 
 if __name__ == "__main__":

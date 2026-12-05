@@ -47,18 +47,31 @@ def ported_count(tool, sources, include_flags, crate_dir, search):
     """
     if os.path.isdir(crate_dir):
         shutil.rmtree(crate_dir)
-    argv = [tool, "--emit=crate", "--incremental", *sources, *include_flags,
-            "-o", crate_dir]
+    argv = [
+        tool,
+        "--emit=crate",
+        "--incremental",
+        *sources,
+        *include_flags,
+        "-o",
+        crate_dir,
+    ]
     if search:
         argv.append("--search")
     try:
-        subprocess.run(argv, timeout=TIMEOUT_SECONDS, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, check=False)
+        subprocess.run(
+            argv,
+            timeout=TIMEOUT_SECONDS,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
     except subprocess.TimeoutExpired:
         return None
     try:
-        with open(os.path.join(crate_dir, "emitrust-progress.json"),
-                  "r", encoding="utf-8") as handle:
+        with open(
+            os.path.join(crate_dir, "emitrust-progress.json"), "r", encoding="utf-8"
+        ) as handle:
             totals = json.load(handle)["totals"]
     except (OSError, ValueError, KeyError):
         return None
@@ -74,9 +87,10 @@ def main():
 
     os.makedirs(args.workdir, exist_ok=True)
     projects = sorted(
-        name for name in os.listdir(args.corpus)
-        if os.path.isfile(os.path.join(args.corpus, name,
-                                       "compile_commands.json")))
+        name
+        for name in os.listdir(args.corpus)
+        if os.path.isfile(os.path.join(args.corpus, name, "compile_commands.json"))
+    )
     if not projects:
         print("FAIL: no corpus project found under %s" % args.corpus)
         return 1
@@ -86,27 +100,40 @@ def main():
         project_dir = os.path.join(args.corpus, name)
         sources, include_dirs = read_compile_commands(project_dir)
         include_flags = ["-I" + d for d in include_dirs]
-        plain = ported_count(args.emitrust_cc, sources, include_flags,
-                             os.path.join(args.workdir, name + ".plain"),
-                             search=False)
-        searched = ported_count(args.emitrust_cc, sources, include_flags,
-                                os.path.join(args.workdir, name + ".searched"),
-                                search=True)
+        plain = ported_count(
+            args.emitrust_cc,
+            sources,
+            include_flags,
+            os.path.join(args.workdir, name + ".plain"),
+            search=False,
+        )
+        searched = ported_count(
+            args.emitrust_cc,
+            sources,
+            include_flags,
+            os.path.join(args.workdir, name + ".searched"),
+            search=True,
+        )
         if plain is None or searched is None:
-            failures.append("%s: a configuration produced no readable "
-                            "emitrust-progress.json (plain=%s searched=%s)"
-                            % (name, plain, searched))
+            failures.append(
+                "%s: a configuration produced no readable "
+                "emitrust-progress.json (plain=%s searched=%s)"
+                % (name, plain, searched)
+            )
             continue
         verdict = "ok" if searched[0] >= plain[0] else "REGRESSION"
-        print("%-14s no-search %d/%d   --search %d/%d   %s"
-              % (name, plain[0], plain[1], searched[0], searched[1], verdict))
+        print(
+            "%-14s no-search %d/%d   --search %d/%d   %s"
+            % (name, plain[0], plain[1], searched[0], searched[1], verdict)
+        )
         if searched[0] < plain[0]:
             failures.append(
                 "%s: --search ported %d items, plain --incremental ported %d. "
                 "The search can only ever REMOVE items from FR-41's root "
                 "state, so this is an item the coloring called Red and the "
                 "importer accepts -- a false Red, and it is unrecoverable."
-                % (name, searched[0], plain[0]))
+                % (name, searched[0], plain[0])
+            )
 
     if failures:
         print("")

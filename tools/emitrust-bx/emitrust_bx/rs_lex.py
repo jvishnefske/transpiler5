@@ -29,14 +29,73 @@ class Tok:
 
 
 PUNCT = [
-    "<<=", ">>=", "...", "..=",
-    "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>",
-    "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "..",
-    "{", "}", "(", ")", "[", "]", ",", ";", ":", "=", "<", ">", "+", "-",
-    "*", "/", "%", "&", "|", "^", "!", ".", "#", "?", "@", "'", "$", "~",
+    "<<=",
+    ">>=",
+    "...",
+    "..=",
+    "::",
+    "->",
+    "=>",
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "&&",
+    "||",
+    "<<",
+    ">>",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "&=",
+    "|=",
+    "^=",
+    "..",
+    "{",
+    "}",
+    "(",
+    ")",
+    "[",
+    "]",
+    ",",
+    ";",
+    ":",
+    "=",
+    "<",
+    ">",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "&",
+    "|",
+    "^",
+    "!",
+    ".",
+    "#",
+    "?",
+    "@",
+    "'",
+    "$",
+    "~",
 ]
-INT_SUFFIXES = ("i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "i128", "u128",
-                "isize", "usize")
+INT_SUFFIXES = (
+    "i8",
+    "u8",
+    "i16",
+    "u16",
+    "i32",
+    "u32",
+    "i64",
+    "u64",
+    "i128",
+    "u128",
+    "isize",
+    "usize",
+)
 
 
 def unescape_rust_str(body, loc):
@@ -53,21 +112,33 @@ def unescape_rust_str(body, loc):
         if i >= n:
             raise LexError(loc, "unterminated escape")
         e = body[i]
-        simple = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "0": "\0"}
+        simple = {
+            "n": "\n",
+            "t": "\t",
+            "r": "\r",
+            "\\": "\\",
+            '"': '"',
+            "'": "'",
+            "0": "\0",
+        }
         if e in simple:
             out.append(simple[e])
             i += 1
         elif e == "x":
-            h = body[i + 1:i + 3]
-            if len(h) != 2 or any(ch not in "0123456789abcdefABCDEF" for ch in h) or int(h, 16) > 0x7F:
+            h = body[i + 1 : i + 3]
+            if (
+                len(h) != 2
+                or any(ch not in "0123456789abcdefABCDEF" for ch in h)
+                or int(h, 16) > 0x7F
+            ):
                 raise LexError(loc, "bad \\x escape")
             out.append(chr(int(h, 16)))
             i += 3
         elif e == "u":
             j = body.find("}", i)
-            if body[i + 1:i + 2] != "{" or j < 0:
+            if body[i + 1 : i + 2] != "{" or j < 0:
                 raise LexError(loc, "bad \\u escape")
-            out.append(chr(int(body[i + 2:j].replace("_", ""), 16)))
+            out.append(chr(int(body[i + 2 : j].replace("_", ""), 16)))
             i = j + 1
         elif e == "\n":
             # line continuation: skip the newline and leading whitespace
@@ -156,12 +227,18 @@ def lex(src):
                 k += 1
             suffix = src[j:k]
             text = src[i:k]
-            if src.startswith("0x", i) or src.startswith("0o", i) or src.startswith("0b", i):
+            if (
+                src.startswith("0x", i)
+                or src.startswith("0o", i)
+                or src.startswith("0b", i)
+            ):
                 raise LexError(loc, "unsupported: non-decimal integer literal")
             if is_float or suffix in ("f64", "f32"):
                 if suffix not in ("", "f64"):
                     raise LexError(loc, "unsupported: f32 literal")
-                toks.append(Tok("float", text, loc, float(num.replace("_", "")), suffix))
+                toks.append(
+                    Tok("float", text, loc, float(num.replace("_", "")), suffix)
+                )
             else:
                 if suffix and suffix not in INT_SUFFIXES:
                     raise LexError(loc, "bad literal suffix '%s'" % suffix)
@@ -176,8 +253,8 @@ def lex(src):
                 j += 1
             if j >= n:
                 raise LexError(loc, "unterminated string literal")
-            body = src[i + 1:j]
-            toks.append(Tok("str", src[i:j + 1], loc, unescape_rust_str(body, loc)))
+            body = src[i + 1 : j]
+            toks.append(Tok("str", src[i : j + 1], loc, unescape_rust_str(body, loc)))
             adv(j + 1 - i)
             continue
         for p in PUNCT:
