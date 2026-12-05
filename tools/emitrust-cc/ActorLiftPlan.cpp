@@ -175,7 +175,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   }
 
   // -- Graph indices for rule 1 and the free-function cell check.
-  llvm::StringMap<std::string> addressTakenBy; // target -> first taker
+  llvm::StringMap<std::string> addressTakenBy;  // target -> first taker
   llvm::StringMap<std::string> globalAddressBy; // global -> first taker
   std::map<std::string, std::set<std::string>> callersOf;
   for (const mlir::emitrust::ItemEdge &edge : graph.edges) {
@@ -256,8 +256,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       targets.push_back(fn.actor);
     else
       targets.append(fn.crossActors.begin(), fn.crossActors.end());
-    if (auto it = addressTakenBy.find(fn.symbol);
-        it != addressTakenBy.end()) {
+    if (auto it = addressTakenBy.find(fn.symbol); it != addressTakenBy.end()) {
       for (unsigned target : targets)
         demote(target,
                "function '" + fn.symbol +
@@ -281,8 +280,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   // graph fact demotes at certification, with the remark at the taker.
   for (auto [i, actor] : llvm::enumerate(plan.actors))
     for (const std::string &global : actor.globals)
-      if (auto it = globalAddressBy.find(global);
-          it != globalAddressBy.end())
+      if (auto it = globalAddressBy.find(global); it != globalAddressBy.end())
         demote((unsigned)i,
                "global '" + global +
                    "' has its address taken (the address escapes the "
@@ -300,10 +298,9 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       if (auto it = globalOps.find(global);
           it != globalOps.end() &&
           it->second->hasAttr(mlir::emitrust::kExternDeclAttrName))
-        demote((unsigned)i,
-               "global '" + global +
-                   "' is a deferred external declaration (another "
-                   "translation unit defines it)");
+        demote((unsigned)i, "global '" + global +
+                                "' is a deferred external declaration (another "
+                                "translation unit defines it)");
 
   // Rule 1c, FR-70 arm: an external-REQUIREMENT global (FR-70
   // `emitrust.external_requirement`) is a declaration for the same reason —
@@ -337,12 +334,11 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   //    proven generic-compatible shape (lib-crate-externals-trait.c);
   //  - an arm named `new` would collide with the synthesized constructor
   //    inside the impl.
-  bool haveDriver =
-      llvm::any_of(plan.actorOfFunction,
-                   [](const ActorFunction &fn) {
-                     return fn.role == ActorRole::Driver;
-                   }) &&
-      funcOps.count("c_main");
+  bool haveDriver = llvm::any_of(plan.actorOfFunction,
+                                 [](const ActorFunction &fn) {
+                                   return fn.role == ActorRole::Driver;
+                                 }) &&
+                    funcOps.count("c_main");
   bool exportOwners = !haveDriver;
   if (exportOwners)
     for (const ActorFunction &fn : plan.actorOfFunction) {
@@ -442,8 +438,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
             return existing.second == field;
           }))
         continue; // Name collision: the cell keeps its thread-local form.
-      entry->fields.push_back(
-          {global.getSymName().str(), std::move(field)});
+      entry->fields.push_back({global.getSymName().str(), std::move(field)});
       continue;
     }
     if (ownerFn.role != ActorRole::Free)
@@ -493,10 +488,9 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
     llvm::StringSet<> seenTypeNames;
     llvm::SmallVector<LiftEntry> guarded;
     for (LiftEntry &entry : entries) {
-      bool collides =
-          mlir::SymbolTable::lookupSymbolIn(module, entry.typeName) !=
-              nullptr ||
-          !seenTypeNames.insert(entry.typeName).second;
+      bool collides = mlir::SymbolTable::lookupSymbolIn(
+                          module, entry.typeName) != nullptr ||
+                      !seenTypeNames.insert(entry.typeName).second;
       if (collides) {
         if (entry.planActor >= 0)
           demote(entry.planActor, "synthesized name '" + entry.typeName +
@@ -514,8 +508,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   std::set<unsigned> crossThreadedActors;
   for (const ActorFunction &fn : plan.actorOfFunction)
     if (fn.role == ActorRole::Cross && funcOps.count(fn.symbol))
-      crossThreadedActors.insert(fn.crossActors.begin(),
-                                 fn.crossActors.end());
+      crossThreadedActors.insert(fn.crossActors.begin(), fn.crossActors.end());
   mlir::emitrust::FuncOp driverFn =
       haveDriver ? funcOps["c_main"] : mlir::emitrust::FuncOp();
   llvm::SmallVector<std::pair<std::string, std::string>> localGlobals;
@@ -576,10 +569,8 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
         fields.push_back(builder.getStringAttr(field));
       }
       llvm::SmallVector<mlir::NamedAttribute> dict{
-          builder.getNamedAttr("name",
-                               builder.getStringAttr(entry.typeName)),
-          builder.getNamedAttr("var",
-                               builder.getStringAttr(entry.varName)),
+          builder.getNamedAttr("name", builder.getStringAttr(entry.typeName)),
+          builder.getNamedAttr("var", builder.getStringAttr(entry.varName)),
           builder.getNamedAttr("globals", builder.getArrayAttr(globals)),
           builder.getNamedAttr("fields", builder.getArrayAttr(fields))};
       // FR-62 F2: a library unit's certified actor exports as an owner
@@ -600,8 +591,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
     llvm::SmallVector<mlir::Attribute> localDicts;
     for (const auto &[globalSymbol, name] : localGlobals)
       localDicts.push_back(builder.getDictionaryAttr(
-          {builder.getNamedAttr("global",
-                                builder.getStringAttr(globalSymbol)),
+          {builder.getNamedAttr("global", builder.getStringAttr(globalSymbol)),
            builder.getNamedAttr("name", builder.getStringAttr(name))}));
     module->setAttr(mlir::emitrust::kActorLiftLocalsAttrName,
                     builder.getArrayAttr(localDicts));
@@ -622,8 +612,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       for (unsigned actorIndex : fn.crossActors)
         if (!typeNameOfActor[actorIndex].empty() &&
             liftedTypeNames.contains(typeNameOfActor[actorIndex]))
-          names.push_back(
-              builder.getStringAttr(typeNameOfActor[actorIndex]));
+          names.push_back(builder.getStringAttr(typeNameOfActor[actorIndex]));
       if (!names.empty())
         funcOps[fn.symbol]->setAttr(mlir::emitrust::kActorCrossAttrName,
                                     builder.getArrayAttr(names));

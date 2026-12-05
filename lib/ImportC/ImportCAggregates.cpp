@@ -65,7 +65,8 @@ void CImporter::collectOrdinaryNamesFrom(const clang::DeclContext *context) {
     // W2.0: mirror importDeclsIn's recursion into `namespace`/`extern "C"`
     // bodies so the pre-scanned name set matches what will actually be
     // emitted (namespace-flattened function/variable names included).
-    if (const auto *linkageSpec = llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
+    if (const auto *linkageSpec =
+            llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
       collectOrdinaryNamesFrom(linkageSpec);
       continue;
     }
@@ -162,10 +163,9 @@ void CImporter::claimOrdinaryFunctionName(const clang::FunctionDecl *func) {
   // name (the FR-73 guard skips empty claimants) while the FR-125
   // qualified-owner record below carries its honest `operator==` spelling
   // for the cross-spelling collision wording.
-  ordinaryTuNameOwners.try_emplace(funcName,
-                                   func->getDeclName().isIdentifier()
-                                       ? func->getName().str()
-                                       : std::string());
+  ordinaryTuNameOwners.try_emplace(funcName, func->getDeclName().isIdentifier()
+                                                 ? func->getName().str()
+                                                 : std::string());
   // FR-125: same first-claimant record, qualified spelling, for the
   // case-fold collision guard in importFunction.
   ordinaryTuQualifiedOwners.try_emplace(funcName,
@@ -178,8 +178,7 @@ void CImporter::claimOrdinaryFunctionName(const clang::FunctionDecl *func) {
 }
 
 FailureOr<std::string>
-CImporter::structSymbolName(const clang::RecordDecl *definition,
-                            Location loc) {
+CImporter::structSymbolName(const clang::RecordDecl *definition, Location loc) {
   auto cached = assignedStructNames.find(definition);
   if (cached != assignedStructNames.end())
     return cached->second;
@@ -449,10 +448,10 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
           (llvm::Twine(mlirFuncName(enclosing)) + "_" + structName).str());
       std::string mangled = mangledBase;
       for (unsigned suffix = 2; emittedStructNames.contains(mangled); ++suffix)
-        mangled = idiomaticRenameEnabled()
-                      ? (llvm::Twine(mangledBase) + llvm::Twine(suffix)).str()
-                      : (llvm::Twine(mangledBase) + "_" + llvm::Twine(suffix))
-                            .str();
+        mangled =
+            idiomaticRenameEnabled()
+                ? (llvm::Twine(mangledBase) + llvm::Twine(suffix)).str()
+                : (llvm::Twine(mangledBase) + "_" + llvm::Twine(suffix)).str();
       emittedStructNames.insert(mangled);
       localRecordNames.try_emplace(definition, std::move(mangled));
     }
@@ -474,8 +473,7 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
     // "destroy the members in reverse declaration order" has nothing to
     // reproduce -- this is the residual shape the GENERIC `user-declared
     // destructor` wording (and the `cxx-destructor` tag) is retained for.
-    if (const auto *cxxUnion =
-            llvm::dyn_cast<clang::CXXRecordDecl>(definition))
+    if (const auto *cxxUnion = llvm::dyn_cast<clang::CXXRecordDecl>(definition))
       for (const clang::CXXMethodDecl *method : cxxUnion->methods()) {
         if (method->isImplicit() || method->isDeleted())
           continue;
@@ -936,8 +934,7 @@ void CImporter::eraseImportedMethodFuncs(const clang::CXXRecordDecl *record) {
   resetPerFunctionState();
 }
 
-LogicalResult
-CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
+LogicalResult CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
   // Whether `method` is one this walk imports at all; the two passes below
   // must agree exactly, or the definition pass would emit a body for a
   // symbol the signature pass never registered (or leave a stub behind).
@@ -1028,8 +1025,9 @@ CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
             ctor->getNumParams() != 1)
           return emitError(translateLoc(ctor->getLocation()))
                  << "unsupported: copy/move/delegating constructor";
-        const auto *reference =
-            ctor->getParamDecl(0)->getType()->getAs<clang::LValueReferenceType>();
+        const auto *reference = ctor->getParamDecl(0)
+                                    ->getType()
+                                    ->getAs<clang::LValueReferenceType>();
         if (!reference || !reference->getPointeeType().isConstQualified() ||
             reference->getPointeeType().isVolatileQualified())
           return emitError(translateLoc(ctor->getLocation()))
@@ -1156,9 +1154,8 @@ CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
           continue;
         }
         omittedMethods.insert(method);
-        Location loc = captured.empty()
-                           ? translateLoc(method->getLocation())
-                           : captured.front().loc;
+        Location loc = captured.empty() ? translateLoc(method->getLocation())
+                                        : captured.front().loc;
         std::string reason = captured.empty()
                                  ? std::string("unsupported declaration")
                                  : captured.front().message;
@@ -1178,10 +1175,10 @@ CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
         // `method of an unimported class` cascade into rankable data
         // (design.md FR-112's honest payoff).
         if (rejectionLedger)
-          rejectionLedger->record(emitrust::RejectedItem{
-              method->getNameAsString(), loc, reason,
-              emitrust::classifyBlocker(reason, loc), /*stubbed=*/false,
-              ownerSymbol});
+          rejectionLedger->record(
+              emitrust::RejectedItem{method->getNameAsString(), loc, reason,
+                                     emitrust::classifyBlocker(reason, loc),
+                                     /*stubbed=*/false, ownerSymbol});
         eraseImportedMethodFuncs(record);
         omissionGrew = true;
         break;
@@ -1354,10 +1351,11 @@ peelDerivedToBaseCasts(const clang::Expr *expr,
   }
 }
 
-LogicalResult CImporter::collectRecordFields(
-    const clang::RecordDecl *record,
-    SmallVectorImpl<llvm::StringRef> &fieldNames,
-    SmallVectorImpl<Type> &fieldTypes, unsigned &bitFieldRuns) {
+LogicalResult
+CImporter::collectRecordFields(const clang::RecordDecl *record,
+                               SmallVectorImpl<llvm::StringRef> &fieldNames,
+                               SmallVectorImpl<Type> &fieldTypes,
+                               unsigned &bitFieldRuns) {
   // W2.0: a class/struct with base classes is rejected instead of
   // silently dropping them — importing only the derived class's own
   // fields would produce a struct with the wrong layout and no
@@ -1531,8 +1529,7 @@ LogicalResult CImporter::collectRecordFields(
                 fnRustName(cxxMethodSuffixedBaseName(ctorDecl));
             for (const clang::CXXMethodDecl *other : cxxRecord->methods()) {
               if (other->isImplicit() || other->isDeleted() ||
-                  other->isDefaulted() ||
-                  !other->getDeclName().isIdentifier())
+                  other->isDefaulted() || !other->getDeclName().isIdentifier())
                 continue;
               if (fnRustName(cxxMethodSuffixedBaseName(other)) != ctorSpelling)
                 continue;
@@ -1591,10 +1588,9 @@ LogicalResult CImporter::collectRecordFields(
   auto appendField = [&](llvm::StringRef finalName, Type type, Location loc,
                          llvm::StringRef original) -> LogicalResult {
     if (llvm::is_contained(fieldNames, finalName))
-      return emitError(loc)
-             << "unsupported: struct member '" << original
-             << "' maps to the Rust field name '" << finalName
-             << "', which collides with another member";
+      return emitError(loc) << "unsupported: struct member '" << original
+                            << "' maps to the Rust field name '" << finalName
+                            << "', which collides with another member";
     fieldNames.push_back(finalName);
     fieldTypes.push_back(type);
     return success();
@@ -1642,9 +1638,10 @@ LogicalResult CImporter::collectRecordFields(
       if (totalBits > 64)
         return emitError(fieldLoc)
                << "unsupported: bit-field run wider than 64 bits";
-      unsigned backingWidth =
-          totalBits <= 8 ? 8 : totalBits <= 16 ? 16 : totalBits <= 32 ? 32
-                                                                      : 64;
+      unsigned backingWidth = totalBits <= 8    ? 8
+                              : totalBits <= 16 ? 16
+                              : totalBits <= 32 ? 32
+                                                : 64;
       auto backingType = IntegerType::get(builder.getContext(), backingWidth,
                                           IntegerType::Unsigned);
       llvm::StringRef backingName =
@@ -1652,9 +1649,8 @@ LogicalResult CImporter::collectRecordFields(
       unsigned offset = 0;
       for (unsigned i = index; i != runEnd; ++i) {
         const clang::FieldDecl *bitField = fields[i];
-        bitFieldAccessInfo[bitField] =
-            BitFieldAccess{backingName, backingType, offset,
-                           bitField->getBitWidthValue()};
+        bitFieldAccessInfo[bitField] = BitFieldAccess{
+            backingName, backingType, offset, bitField->getBitWidthValue()};
         offset += bitField->getBitWidthValue();
       }
       if (failed(appendField(backingName, backingType, fieldLoc, backingName)))
@@ -2126,9 +2122,10 @@ void CImporter::appendOpaqueUnionBlob(
   // C sizeof of the union (largest arm rounded up to alignment, C99
   // 6.7.2.1), NOT the largest arm's bare size: keeps the existing
   // sizeof/alignof constant folds consistent with the blob.
-  uint64_t bytes = astContext()
-                       .getTypeSizeInChars(astContext().getRecordType(definition))
-                       .getQuantity();
+  uint64_t bytes =
+      astContext()
+          .getTypeSizeInChars(astContext().getRecordType(definition))
+          .getQuantity();
   fieldNames.push_back(memberNameArena.emplace_back("opaque"));
   fieldTypes.push_back(emitrust::ArrayType::get(
       builder.getContext(), bytes,
@@ -2160,10 +2157,10 @@ bool CImporter::opaqueUnionBlobEligible(
              .getQuantity() != 0;
 }
 
-LogicalResult CImporter::collectUnionSlot(
-    const clang::RecordDecl *definition,
-    SmallVectorImpl<llvm::StringRef> &fieldNames,
-    SmallVectorImpl<Type> &fieldTypes) {
+LogicalResult
+CImporter::collectUnionSlot(const clang::RecordDecl *definition,
+                            SmallVectorImpl<llvm::StringRef> &fieldNames,
+                            SmallVectorImpl<Type> &fieldTypes) {
   // FR-167 PHASE 2, the same trial/rollback phase 1 put in
   // `collectRecordFields`, one level down. A union the ONE-SLOT model
   // cannot take is not thereby unrepresentable: FR-78 already built the
@@ -2189,8 +2186,7 @@ LogicalResult CImporter::collectUnionSlot(
     // survive -- the fallback here always succeeds, so any replay would be
     // an error printed for an item that imported.
     ScopedDiagnosticHandler trialHandler(
-        builder.getContext(),
-        [](Diagnostic &diag) -> LogicalResult {
+        builder.getContext(), [](Diagnostic &diag) -> LogicalResult {
           return success(diag.getSeverity() == DiagnosticSeverity::Error);
         });
     oneSlot = collectUnionOneSlot(definition, fieldNames, fieldTypes);
@@ -2208,10 +2204,10 @@ LogicalResult CImporter::collectUnionSlot(
   return success();
 }
 
-LogicalResult CImporter::collectUnionOneSlot(
-    const clang::RecordDecl *definition,
-    SmallVectorImpl<llvm::StringRef> &fieldNames,
-    SmallVectorImpl<Type> &fieldTypes) {
+LogicalResult
+CImporter::collectUnionOneSlot(const clang::RecordDecl *definition,
+                               SmallVectorImpl<llvm::StringRef> &fieldNames,
+                               SmallVectorImpl<Type> &fieldTypes) {
   Location unionLoc = translateLoc(definition->getBeginLoc());
   // Structural arm checks, and slot selection: the slot is the first arm,
   // EXCEPT in the byte-array mix (CTS-F, 00210) — a union pairing a
@@ -2223,8 +2219,7 @@ LogicalResult CImporter::collectUnionOneSlot(
       [&](const clang::FieldDecl *arm) -> const clang::ConstantArrayType * {
     const clang::ConstantArrayType *array =
         astContext().getAsConstantArrayType(arm->getType());
-    return array && array->getElementType()->isIntegerType() ? array
-                                                             : nullptr;
+    return array && array->getElementType()->isIntegerType() ? array : nullptr;
   };
   const clang::FieldDecl *storage = nullptr;
   bool hasIntegerArrayArm = false;
@@ -2350,8 +2345,7 @@ CImporter::flattenedFieldStorage(const clang::FieldDecl *field) const {
   return storage == unionSlotStorage.end() ? field : storage->second;
 }
 
-std::string
-CImporter::flattenedFieldName(const clang::FieldDecl *field) const {
+std::string CImporter::flattenedFieldName(const clang::FieldDecl *field) const {
   // FR-167: a non-flattening anonymous union member has no storage arm to
   // name -- it IS a field, under its synthesized spelling.
   auto blob = anonymousUnionBlobNames.find(field);
@@ -2360,24 +2354,20 @@ CImporter::flattenedFieldName(const clang::FieldDecl *field) const {
   return mangleMemberName(flattenedFieldStorage(field)->getName());
 }
 
-Value CImporter::reinterpretScalarBits(Location loc, Value value,
-                                       Type target) {
+Value CImporter::reinterpretScalarBits(Location loc, Value value, Type target) {
   if (value.getType() == target)
     return value;
   if (llvm::isa<FloatType>(value.getType()) || llvm::isa<FloatType>(target))
-    return builder.create<emitrust::BitcastOp>(loc, target, value)
-        .getResult();
+    return builder.create<emitrust::BitcastOp>(loc, target, value).getResult();
   return builder.create<emitrust::CastOp>(loc, target, value).getResult();
 }
 
 FailureOr<Value> CImporter::reinterpretUnionArmRead(const clang::Expr *expr,
-                                                    Value value,
-                                                    Location loc) {
+                                                    Value value, Location loc) {
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(stripTrivia(expr));
   if (!member)
     return value;
-  const auto *field =
-      llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+  const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
   if (!field || flattenedFieldStorage(field) == field)
     return value;
   FailureOr<Type> armType = mapType(field->getType(), loc);
@@ -2392,8 +2382,7 @@ FailureOr<Value> CImporter::reinterpretUnionArmWrite(const clang::Expr *expr,
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(stripTrivia(expr));
   if (!member)
     return value;
-  const auto *field =
-      llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+  const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
   if (!field)
     return value;
   const clang::FieldDecl *storage = flattenedFieldStorage(field);
@@ -2457,8 +2446,7 @@ LogicalResult CImporter::importEnum(const clang::EnumDecl *enumDecl,
   return imported;
 }
 
-LogicalResult
-CImporter::importEnumUncached(const clang::EnumDecl *definition) {
+LogicalResult CImporter::importEnumUncached(const clang::EnumDecl *definition) {
   Location defLoc = translateLoc(definition->getBeginLoc());
   // A SCOPED enumeration (`enum class`/`enum struct`) is deliberately NOT
   // rejected here (FR-113): scoping is compile-time namespacing that clang
@@ -2466,8 +2454,7 @@ CImporter::importEnumUncached(const clang::EnumDecl *definition) {
   // imports as the same underlying-typed open enum an unscoped enum gets.
   if (isRustKeyword(definition->getName()))
     return emitError(defLoc) << "unsupported: enum name '"
-                             << definition->getName()
-                             << "' is a Rust keyword";
+                             << definition->getName() << "' is a Rust keyword";
 
   // FR-166: the emitted open enum's storage follows clang's underlying-type
   // choice in BOTH signedness and width, so an enum that clang widened to 64
@@ -2582,11 +2569,9 @@ CImporter::importEnumUncached(const clang::EnumDecl *definition) {
                                                variantNames.end());
   OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
   moduleBuilder.create<emitrust::EnumDefOp>(
-      defLoc,
-      moduleBuilder.getStringAttr(enumSymbol),
+      defLoc, moduleBuilder.getStringAttr(enumSymbol),
       moduleBuilder.getStrArrayAttr(variantNameRefs),
       moduleBuilder.getDenseI64ArrayAttr(variantValues), unsignedUnderlying,
       wideUnderlying);
   return success();
 }
-

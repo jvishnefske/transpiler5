@@ -81,8 +81,8 @@
 
 #include "EmitRust/Project/ItemColoring.h"
 
-#include "EmitRust/ClangProjectParser.h"
 #include "EmitRust/CSymbolNaming.h"
+#include "EmitRust/ClangProjectParser.h"
 #include "EmitRust/Project/ItemGraph.h"
 
 #include "clang/AST/ASTContext.h"
@@ -194,8 +194,7 @@ std::string ItemColoring::print() const {
 //===----------------------------------------------------------------------===//
 
 void ItemAdmissibility::reject(llvm::StringRef symbol,
-                               llvm::StringRef construct,
-                               bool signatureLevel) {
+                               llvm::StringRef construct, bool signatureLevel) {
   if (symbol.empty() || construct.empty())
     return;
   AdmissibilityVerdict &verdict = verdicts[symbol.str()];
@@ -451,7 +450,8 @@ void noteBodyConstructs(
 /// declarations.
 bool isSystemHeaderDecl(const clang::SourceManager &sourceManager,
                         const clang::Decl *decl) {
-  clang::SourceLocation loc = sourceManager.getExpansionLoc(decl->getLocation());
+  clang::SourceLocation loc =
+      sourceManager.getExpansionLoc(decl->getLocation());
   return loc.isValid() && sourceManager.isInSystemHeader(loc);
 }
 
@@ -623,7 +623,8 @@ static bool typeHasTransitiveDestructor(clang::ASTContext &context,
 /// admitted shape would mint a false Red on every copy-ctor class, the
 /// probe's forbidden direction
 /// (test/Project/coloring-cpp-class-gates.cpp pins both halves).
-static bool admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
+static bool
+admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
   if (!ctor->isCopyConstructor() || !ctor->isUserProvided() ||
       !ctor->isDefined() || ctor->getNumParams() != 1)
     return false;
@@ -1302,9 +1303,8 @@ mlir::emitrust::colorItems(llvm::ArrayRef<std::string> paths,
   // printed the diagnostic itself; only the importer entry points relocate
   // it onto the offending TU.
   ProjectParseError firstClangError;
-  int status =
-      buildProjectASTs(paths, extraClangArgs, compilationDatabasePath, owned,
-                       sources, error, firstClangError);
+  int status = buildProjectASTs(paths, extraClangArgs, compilationDatabasePath,
+                                owned, sources, error, firstClangError);
   if (!error.empty())
     return failure();
   if (owned.size() != sources.size() || status != 0)

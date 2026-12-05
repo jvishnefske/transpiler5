@@ -94,7 +94,8 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
   // the callee derefs afresh — which is exactly why parameters land this
   // wave and locals do not.
   if (canonical->isReferenceType())
-    return emitError(loc) << "unsupported: reference types are not yet supported";
+    return emitError(loc)
+           << "unsupported: reference types are not yet supported";
 
   // C99-37: va_list is a PERMANENT rejection — Rust has no stable
   // variadic-argument access, so the target's `__builtin_va_list` (and
@@ -133,8 +134,7 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
     // spells it `unsigned int`), so the hardcoded width would leak ui64
     // into every sizeof fold there. 64-bit targets are unchanged.
     case clang::BuiltinType::Long:
-      return Type(
-          builder.getIntegerType(astContext().getTypeSize(canonical)));
+      return Type(builder.getIntegerType(astContext().getTypeSize(canonical)));
     case clang::BuiltinType::LongLong:
       return Type(builder.getIntegerType(64));
     case clang::BuiltinType::Float:
@@ -157,21 +157,21 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
     // operands, so all arithmetic on these goes through emitrust ops.
     case clang::BuiltinType::Char_U:
     case clang::BuiltinType::UChar:
-      return Type(IntegerType::get(builder.getContext(), 8,
-                                   IntegerType::Unsigned));
+      return Type(
+          IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned));
     case clang::BuiltinType::UShort:
-      return Type(IntegerType::get(builder.getContext(), 16,
-                                   IntegerType::Unsigned));
+      return Type(
+          IntegerType::get(builder.getContext(), 16, IntegerType::Unsigned));
     case clang::BuiltinType::UInt:
-      return Type(IntegerType::get(builder.getContext(), 32,
-                                   IntegerType::Unsigned));
+      return Type(
+          IntegerType::get(builder.getContext(), 32, IntegerType::Unsigned));
     case clang::BuiltinType::ULong:
       return Type(IntegerType::get(builder.getContext(),
                                    astContext().getTypeSize(canonical),
                                    IntegerType::Unsigned));
     case clang::BuiltinType::ULongLong:
-      return Type(IntegerType::get(builder.getContext(), 64,
-                                   IntegerType::Unsigned));
+      return Type(
+          IntegerType::get(builder.getContext(), 64, IntegerType::Unsigned));
     default:
       break;
     }
@@ -202,8 +202,7 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
     // where N == sizeof (a flexible array member contributes zero) — and
     // NO struct_def is ever emitted for the record.
     if (isByteRegionRecord(definition)) {
-      uint64_t bytes =
-          astContext().getTypeSizeInChars(canonical).getQuantity();
+      uint64_t bytes = astContext().getTypeSizeInChars(canonical).getQuantity();
       return Type(emitrust::ArrayType::get(
           builder.getContext(), bytes,
           IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned)));
@@ -227,13 +226,11 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
     // region of n*sizeof bytes — elements are consecutive padding-free
     // byte runs, so the flat region preserves every offset.
     if (isByteRegionAggregate(canonical)) {
-      uint64_t bytes =
-          astContext().getTypeSizeInChars(canonical).getQuantity();
+      uint64_t bytes = astContext().getTypeSizeInChars(canonical).getQuantity();
       if (bytes > 0)
         return Type(emitrust::ArrayType::get(
             builder.getContext(), bytes,
-            IntegerType::get(builder.getContext(), 8,
-                             IntegerType::Unsigned)));
+            IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned)));
     }
     FailureOr<Type> element = mapType(array->getElementType(), loc);
     if (failed(element))
@@ -316,8 +313,7 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
         bool sliceComponent = false;
         bool structRefComponent = false;
         if (classifyComponents && isDataPointer(param)) {
-          clang::QualType pointee =
-              param.getCanonicalType()->getPointeeType();
+          clang::QualType pointee = param.getCanonicalType()->getPointeeType();
           sliceComponent = pointee.getCanonicalType()->isArithmeticType();
           // FR-102: a COMPLETE record pointee takes the ordinary
           // struct-pointer parameter mapping. The completeness test is the
@@ -331,7 +327,7 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
                   recordType->getDecl()->getDefinition() != nullptr;
         }
         FailureOr<Type> mapped =
-            sliceComponent  ? mapParamType(param, loc, ParamKind::Slice)
+            sliceComponent ? mapParamType(param, loc, ParamKind::Slice)
             : structRefComponent
                 ? mapParamType(param, loc, ParamKind::ScalarRef)
                 : mapType(param, loc);
@@ -364,8 +360,7 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
         if (failed(mapped))
           return failure();
         if (!emitrust::FnPtrType::isValidComponentType(*mapped))
-          return emitError(loc)
-                 << "unsupported: function pointer result type";
+          return emitError(loc) << "unsupported: function pointer result type";
         results.push_back(*mapped);
       }
     }
@@ -393,8 +388,7 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
 // W2.3: STL recognition (std::vector<T>, std::string)
 //===----------------------------------------------------------------------===//
 
-std::optional<std::string>
-CImporter::rustSpellingForElementType(Type type) {
+std::optional<std::string> CImporter::rustSpellingForElementType(Type type) {
   if (auto opaque = llvm::dyn_cast<emitrust::OpaqueType>(type)) {
     // W2.21: a `Box<T>` (std::unique_ptr) NEVER composes into another
     // recognized container. This is the wave's mandatory CONTAINER SCREEN
@@ -620,8 +614,7 @@ bool CImporter::stlMapKeyValueTypes(emitrust::OpaqueType mapType, Type &key,
   llvm::StringRef spelling = mapType.getValue();
   if (!spelling.starts_with("BTreeMap<") || !spelling.ends_with(">"))
     return false;
-  llvm::StringRef inner =
-      spelling.substr(9, spelling.size() - 10);
+  llvm::StringRef inner = spelling.substr(9, spelling.size() - 10);
   llvm::StringRef keySpelling;
   llvm::StringRef valueSpelling;
   if (!splitStlMapArgs(inner, keySpelling, valueSpelling))
@@ -650,9 +643,7 @@ Type CImporter::stlSetElementType(emitrust::OpaqueType setType) {
 /// `char_traits` compares unsigned), but `BTreeMap::entry(&mut m, k)`
 /// MOVES the key, so admitting them needs an inserted clone; out this
 /// wave.
-static bool isOrdKeyType(Type type) {
-  return llvm::isa<IntegerType>(type);
-}
+static bool isOrdKeyType(Type type) { return llvm::isa<IntegerType>(type); }
 
 /// W2.20: the DEFAULT screen. The `operator[]` lowering is
 /// `*m.entry(k).or_default()`, which needs the value type to implement
@@ -692,8 +683,7 @@ void CImporter::requireModuleUse(llvm::StringRef path) {
                                         moduleBuilder.getStringAttr(path));
 }
 
-bool CImporter::isStdLessComparator(clang::QualType comp,
-                                    clang::QualType key) {
+bool CImporter::isStdLessComparator(clang::QualType comp, clang::QualType key) {
   const auto *record = comp.getCanonicalType()->getAs<clang::RecordType>();
   if (!record)
     return false;
@@ -764,8 +754,7 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
   // `size()` member call (a compile-time constant N).
   if (name == "array" && spec) {
     const clang::TemplateArgumentList &args = spec->getTemplateArgs();
-    if (args.size() < 2 ||
-        args[0].getKind() != clang::TemplateArgument::Type ||
+    if (args.size() < 2 || args[0].getKind() != clang::TemplateArgument::Type ||
         args[1].getKind() != clang::TemplateArgument::Integral)
       return emitError(loc)
              << "unsupported: std::array shape could not be determined";
@@ -800,8 +789,7 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
   // (emitPairConstructInit), since no libc++ method is ever imported.
   if (name == "pair" && spec) {
     const clang::TemplateArgumentList &args = spec->getTemplateArgs();
-    if (args.size() < 2 ||
-        args[0].getKind() != clang::TemplateArgument::Type ||
+    if (args.size() < 2 || args[0].getKind() != clang::TemplateArgument::Type ||
         args[1].getKind() != clang::TemplateArgument::Type)
       return emitError(loc)
              << "unsupported: std::pair shape could not be determined";
@@ -924,8 +912,8 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
     if (mapped[0] == mapped[1])
       return emitError(loc)
              << "unsupported: std::variant with duplicate alternatives";
-    std::string enumName = typeRustName(
-        ("Variant_" + spellings[0] + "_" + spellings[1]));
+    std::string enumName =
+        typeRustName(("Variant_" + spellings[0] + "_" + spellings[1]));
     auto [it, inserted] = variantEnumAlternatives.try_emplace(
         enumName, llvm::SmallVector<Type, 2>(mapped));
     if (inserted) {
@@ -980,10 +968,9 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
     std::optional<std::string> keySpelling =
         rustSpellingForElementType(*mappedKey);
     if (!keySpelling || !isOrdKeyType(*mappedKey))
-      return emitError(loc)
-             << "unsupported: std::" << name.str() << " key type '"
-             << keyType.getAsString()
-             << "' is not in the supported ordered key set";
+      return emitError(loc) << "unsupported: std::" << name.str()
+                            << " key type '" << keyType.getAsString()
+                            << "' is not in the supported ordered key set";
     if (!isMap) {
       requireModuleUse("std::collections::BTreeSet");
       return Type(emitrust::OpaqueType::get(builder.getContext(),
@@ -997,13 +984,12 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
         rustSpellingForElementType(*mappedValue);
     if (!valueSpelling || !isDefaultableValueType(*mappedValue))
       return emitError(loc)
-             << "unsupported: std::map value type '"
-             << valueType.getAsString()
+             << "unsupported: std::map value type '" << valueType.getAsString()
              << "' is not in the supported value set";
     requireModuleUse("std::collections::BTreeMap");
-    return Type(emitrust::OpaqueType::get(
-        builder.getContext(),
-        "BTreeMap<" + *keySpelling + ", " + *valueSpelling + ">"));
+    return Type(emitrust::OpaqueType::get(builder.getContext(),
+                                          "BTreeMap<" + *keySpelling + ", " +
+                                              *valueSpelling + ">"));
   }
   if (name == "basic_string") {
     if (spec) {
@@ -1057,22 +1043,20 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
       return emitError(loc) << "unsupported: std::unique_ptr with a deleter "
                                "other than std::default_delete";
     if (payload.isConstQualified())
-      return emitError(loc)
-             << "unsupported: std::unique_ptr payload type '"
-             << payload.getAsString()
-             << "' is not in the supported payload set";
+      return emitError(loc) << "unsupported: std::unique_ptr payload type '"
+                            << payload.getAsString()
+                            << "' is not in the supported payload set";
     FailureOr<Type> mappedPayload = mapType(payload, loc);
     if (failed(mappedPayload))
       return failure();
     std::optional<std::string> spelling =
         rustSpellingForElementType(*mappedPayload);
-    bool admissible = llvm::isa<IntegerType, FloatType, emitrust::StructType>(
-        *mappedPayload);
+    bool admissible =
+        llvm::isa<IntegerType, FloatType, emitrust::StructType>(*mappedPayload);
     if (!spelling || !admissible)
-      return emitError(loc)
-             << "unsupported: std::unique_ptr payload type '"
-             << payload.getAsString()
-             << "' is not in the supported payload set";
+      return emitError(loc) << "unsupported: std::unique_ptr payload type '"
+                            << payload.getAsString()
+                            << "' is not in the supported payload set";
     return Type(emitrust::OpaqueType::get(builder.getContext(),
                                           "Box<" + *spelling + ">"));
   }
@@ -1212,8 +1196,8 @@ FailureOr<Type> CImporter::mapParamType(clang::QualType type, Location loc,
     // always the shared `&[u8]` — Copy, so per-use-site unwraps never
     // move the parameter value.
     if (kind == ParamKind::Nullable)
-      return Type(emitrust::OpaqueType::get(builder.getContext(),
-                                            "Option<&[u8]>"));
+      return Type(
+          emitrust::OpaqueType::get(builder.getContext(), "Option<&[u8]>"));
     // A `void *` parameter has no element type to classify against and no
     // region to join at the call boundary (CTS-P9) — EXCEPT the FR-71
     // byte-cursor admission: when the body scan proved every use converts
@@ -1250,8 +1234,8 @@ FailureOr<Type> CImporter::mapParamType(clang::QualType type, Location loc,
     // member reads through it are region reads at constant byte offsets
     // over the slice base. A const pointee borrows shared.
     if (kind != ParamKind::CellSlice && isByteRegionAggregate(pointee)) {
-      auto slice = emitrust::SliceType::get(IntegerType::get(
-          builder.getContext(), 8, IntegerType::Unsigned));
+      auto slice = emitrust::SliceType::get(
+          IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned));
       if (pointee.isConstQualified())
         return Type(emitrust::RefType::get(slice));
       return Type(emitrust::MutRefType::get(slice));
@@ -1265,8 +1249,7 @@ FailureOr<Type> CImporter::mapParamType(clang::QualType type, Location loc,
       if (!emitrust::CellSliceType::isValidElementType(*inner))
         return emitError(loc)
                << "unsupported: cell-slice parameter element type " << *inner;
-      return Type(
-          emitrust::RefType::get(emitrust::CellSliceType::get(*inner)));
+      return Type(emitrust::RefType::get(emitrust::CellSliceType::get(*inner)));
     }
     if (kind == ParamKind::Slice) {
       // A slice element must be sized and scalar/struct; a pointer to an
@@ -1278,10 +1261,8 @@ FailureOr<Type> CImporter::mapParamType(clang::QualType type, Location loc,
       // byte slice (`&[u8]`), the borrow shape the byte-region walkers
       // pass region views through.
       if (pointee.isConstQualified() && isU8ScalarType(pointee))
-        return Type(
-            emitrust::RefType::get(emitrust::SliceType::get(*inner)));
-      return Type(
-          emitrust::MutRefType::get(emitrust::SliceType::get(*inner)));
+        return Type(emitrust::RefType::get(emitrust::SliceType::get(*inner)));
+      return Type(emitrust::MutRefType::get(emitrust::SliceType::get(*inner)));
     }
     // FR-55: the SAME CTS-BR const rule, in the scalar-reference position.
     // A `const unsigned char *` that is only dereferenced borrows shared
@@ -1467,8 +1448,8 @@ CImporter::classifyPointerParams(const clang::FunctionDecl *func) {
           const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
           if (!fn || !fn->doesThisDeclarationHaveABody())
             continue;
-          if (!voidParamCallSitesAllByteViews(fn->getBody(), func, index,
-                                              elem, sawCall)) {
+          if (!voidParamCallSitesAllByteViews(fn->getBody(), func, index, elem,
+                                              sawCall)) {
             allByteViews = false;
             break;
           }
@@ -1505,12 +1486,11 @@ CImporter::classifyPointerParams(const clang::FunctionDecl *func) {
       if (cellSliceParams.contains(param))
         kinds[index] = ParamKind::CellSlice;
       bool isVoidPointerParam =
-          isDataPointer(param->getType()) &&
-          param->getType()
-              .getCanonicalType()
-              ->getPointeeType()
-              .getCanonicalType()
-              ->isVoidType();
+          isDataPointer(param->getType()) && param->getType()
+                                                 .getCanonicalType()
+                                                 ->getPointeeType()
+                                                 .getCanonicalType()
+                                                 ->isVoidType();
       // A `void *` parameter that the body only ever truth-tests is an
       // integer carrier (CTS-P3): it lowers as a plain i64 and call sites
       // pass carrier values.
@@ -1608,8 +1588,9 @@ CImporter::classifyPointerParams(const clang::FunctionDecl *func) {
   return entry->second;
 }
 
-FailureOr<Type> CImporter::classifyPointerReturn(
-    const clang::FunctionDecl *func, Location loc) {
+FailureOr<Type>
+CImporter::classifyPointerReturn(const clang::FunctionDecl *func,
+                                 Location loc) {
   const clang::FunctionDecl *canonical = func->getCanonicalDecl();
   auto it = pointerReturnKinds.find(canonical);
   if (it != pointerReturnKinds.end())
@@ -1707,9 +1688,8 @@ FailureOr<Type> CImporter::classifyPointerReturn(
              << "unsupported: returned address of a const global";
     // The erased routing stages and stores the base back at its own type,
     // so the returned pointee must be exactly the whole global's type.
-    clang::QualType pointee = definition->getReturnType()
-                                  .getCanonicalType()
-                                  ->getPointeeType();
+    clang::QualType pointee =
+        definition->getReturnType().getCanonicalType()->getPointeeType();
     if (!astContext().hasSameUnqualifiedType(pointee, commonBase->getType()))
       return emitError(loc) << "unsupported: returned pointer value (the "
                                "returned global does not match the "
@@ -1758,9 +1738,8 @@ unsigned CImporter::dataPtrReturnFnAddressTakenTuCount(
 FailureOr<const clang::VarDecl *>
 CImporter::classifyFnPtrPointerResult(const clang::FunctionType *fnType,
                                       Location loc) {
-  const clang::Type *key = astContext()
-                               .getCanonicalType(clang::QualType(fnType, 0))
-                               .getTypePtr();
+  const clang::Type *key =
+      astContext().getCanonicalType(clang::QualType(fnType, 0)).getTypePtr();
   if (const clang::VarDecl *cached = fnPtrReturnBases.lookup(key))
     return cached;
   // The candidate set must be whole-program: in a multi-TU project another

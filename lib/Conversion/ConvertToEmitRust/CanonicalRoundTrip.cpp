@@ -66,9 +66,9 @@ void reportFirstDifference(Operation *op, StringRef before, StringRef after) {
     auto [bLine, bRest] = b.split('\n');
     auto [aLine, aRest] = a.split('\n');
     if (bLine != aLine) {
-      op->emitError()
-          << "canonical round-trip diverged at generic-form line " << line
-          << "\n  before: " << bLine << "\n   after: " << aLine;
+      op->emitError() << "canonical round-trip diverged at generic-form line "
+                      << line << "\n  before: " << bLine
+                      << "\n   after: " << aLine;
       return;
     }
     if (b.empty() && a.empty())

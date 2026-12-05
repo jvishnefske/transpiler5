@@ -87,9 +87,9 @@ struct ActorInfo {
   SmallVector<emitrust::GlobalOp> globals;
   SmallVector<StringAttr> fieldNames;
   emitrust::StructType structType;
-  emitrust::ImplOp impl;   ///< The synthesized impl (once created).
-  Value driverLocal;       ///< The driver's actor variable (lvalue).
-  bool vetoed = false;     ///< Safety-net demotion: leave untouched.
+  emitrust::ImplOp impl; ///< The synthesized impl (once created).
+  Value driverLocal;     ///< The driver's actor variable (lvalue).
+  bool vetoed = false;   ///< Safety-net demotion: leave untouched.
   /// FR-62 F2: exported owner handle (library unit, no driver) — the
   /// struct_def gets `emitrust.private_fields` and the impl a synthesized
   /// `fn new()` carrying the field initializers.
@@ -216,8 +216,7 @@ struct ActorLift
           emitrust::StructType::get(&getContext(), info.name.getValue());
       unsigned actorIndex = actors.size();
       for (auto [fieldIndex, global] : llvm::enumerate(info.globals))
-        fieldOfGlobal[global.getSymName()] = {actorIndex,
-                                              (unsigned)fieldIndex};
+        fieldOfGlobal[global.getSymName()] = {actorIndex, (unsigned)fieldIndex};
       actors.push_back(std::move(info));
     }
     return success();
@@ -331,8 +330,7 @@ struct ActorLift
   static bool onActorSurface(emitrust::FuncOp fn, StringAttr name) {
     if (fn->hasAttr(emitrust::kActorDriverAttrName))
       return true;
-    if (auto arm =
-            fn->getAttrOfType<StringAttr>(emitrust::kActorArmAttrName))
+    if (auto arm = fn->getAttrOfType<StringAttr>(emitrust::kActorArmAttrName))
       if (arm == name)
         return true;
     if (auto cross =
@@ -406,8 +404,7 @@ struct ActorLift
         module.walk([&](emitrust::FuncOp fn) {
           if (actor.vetoed)
             return;
-          auto arm =
-              fn->getAttrOfType<StringAttr>(emitrust::kActorArmAttrName);
+          auto arm = fn->getAttrOfType<StringAttr>(emitrust::kActorArmAttrName);
           if (arm != actor.name)
             return;
           fn.walk([&](Operation *op) {
@@ -492,8 +489,7 @@ struct ActorLift
       if (!bad)
         continue;
       local.global.emitWarning("actor lift: demoted ")
-          << local.name.getValue() << ": global '"
-          << local.global.getSymName()
+          << local.name.getValue() << ": global '" << local.global.getSymName()
           << "' has a use outside the driver";
       local.vetoed = true;
       localOfGlobal.erase(local.global.getSymName());
@@ -584,8 +580,8 @@ struct ActorLift
       if (global.getInitAttr())
         materializeFieldInit(body, loc, owner.getResult(),
                              actor.fieldNames[fieldIndex], global);
-    auto value = body.create<emitrust::LoadOp>(loc, actor.structType,
-                                               owner.getResult());
+    auto value =
+        body.create<emitrust::LoadOp>(loc, actor.structType, owner.getResult());
     body.create<emitrust::ReturnOp>(loc, value.getResult());
   }
 
@@ -645,8 +641,8 @@ struct ActorLift
   /// signature input.
   void prependParamNames(emitrust::FuncOp fn, ArrayRef<StringAttr> names,
                          unsigned oldInputCount) {
-    auto existing = fn->getAttrOfType<ArrayAttr>(
-        mlir::emitrust::kParamNamesAttrName);
+    auto existing =
+        fn->getAttrOfType<ArrayAttr>(mlir::emitrust::kParamNamesAttrName);
     bool anyNamed = llvm::any_of(
         names, [](StringAttr name) { return !name.getValue().empty(); });
     if (!existing && !anyNamed)
@@ -655,8 +651,7 @@ struct ActorLift
     if (existing)
       slots.append(existing.begin(), existing.end());
     else
-      slots.append(oldInputCount,
-                   StringAttr::get(&getContext(), ""));
+      slots.append(oldInputCount, StringAttr::get(&getContext(), ""));
     fn->setAttr(mlir::emitrust::kParamNamesAttrName,
                 ArrayAttr::get(&getContext(), slots));
   }
@@ -676,14 +671,13 @@ struct ActorLift
         &getContext(), inputs, fn.getFunctionType().getResults())));
     Block &entry = fn.getBody().front();
     for (auto [position, actorIndex] : llvm::enumerate(actorIndices)) {
-      entry.insertArgument((unsigned)position,
-                           inputs[position], fn.getLoc());
+      entry.insertArgument((unsigned)position, inputs[position], fn.getLoc());
       context.argRef[actorIndex] = entry.getArgument(position);
     }
     // Keep an existing per-argument attr array in sync with the new arity.
     if (ArrayAttr argAttrs = fn.getArgAttrsAttr()) {
-      SmallVector<Attribute> updated(
-          actorIndices.size(), DictionaryAttr::get(&getContext(), {}));
+      SmallVector<Attribute> updated(actorIndices.size(),
+                                     DictionaryAttr::get(&getContext(), {}));
       updated.append(argAttrs.begin(), argAttrs.end());
       fn.setArgAttrsAttr(ArrayAttr::get(&getContext(), updated));
     }
@@ -711,8 +705,8 @@ struct ActorLift
             return load.emitError(
                 "actor lift: global '" + symbol +
                 "' is accessed outside its actor's planned surface");
-          auto value = builder.create<emitrust::LoadOp>(
-              load.getLoc(), load.getType(), member);
+          auto value = builder.create<emitrust::LoadOp>(load.getLoc(),
+                                                        load.getType(), member);
           load.getResult().replaceAllUsesWith(value.getResult());
           load.erase();
           continue;
@@ -720,8 +714,7 @@ struct ActorLift
         if (auto it = localOfGlobal.find(symbol);
             it != localOfGlobal.end() && context.isDriver) {
           auto value = builder.create<emitrust::LoadOp>(
-              load.getLoc(), load.getType(),
-              locals[it->second].driverLocal);
+              load.getLoc(), load.getType(), locals[it->second].driverLocal);
           load.getResult().replaceAllUsesWith(value.getResult());
           load.erase();
           continue;
@@ -759,8 +752,7 @@ struct ActorLift
         if (auto it = localOfGlobal.find(symbol);
             it != localOfGlobal.end() && context.isDriver) {
           builder.create<emitrust::AssignOp>(
-              store.getLoc(), locals[it->second].driverLocal,
-              store.getValue());
+              store.getLoc(), locals[it->second].driverLocal, store.getValue());
           store.erase();
           continue;
         }
@@ -783,9 +775,9 @@ struct ActorLift
         // FR-231: the arm's FuncOp keeps its full symbol when it moves into
         // the impl, and `emitFunc` prints it through `itemLeafName` -- so a
         // namespaced arm renders as `fn pick`, and the CALL must spell `.pick`
-        // to match. Passing the symbol through wrote `self.crate::ns::pick(..)`,
-        // which is not Rust: an exit-0 unbuildable crate, the one failure
-        // direction this project does not accept.
+        // to match. Passing the symbol through wrote
+        // `self.crate::ns::pick(..)`, which is not Rust: an exit-0 unbuildable
+        // crate, the one failure direction this project does not accept.
         StringRef method_name = callee;
         if (size_t leafSep = method_name.rfind("::");
             leafSep != StringRef::npos)
@@ -823,11 +815,10 @@ struct ActorLift
           }
           operands.push_back(ref);
         }
-        operands.append(call.getOperands().begin(),
-                        call.getOperands().end());
+        operands.append(call.getOperands().begin(), call.getOperands().end());
         auto rewritten = builder.create<emitrust::CallOpaqueOp>(
-            call.getLoc(), call.getResultTypes(),
-            builder.getStringAttr(callee), /*args=*/ArrayAttr(), operands);
+            call.getLoc(), call.getResultTypes(), builder.getStringAttr(callee),
+            /*args=*/ArrayAttr(), operands);
         call.replaceAllUsesWith(rewritten.getResults());
         call.erase();
         continue;
@@ -842,12 +833,10 @@ struct ActorLift
                             StringAttr fieldName, emitrust::GlobalOp global) {
     Attribute init = global.getInitAttr();
     auto member = builder.create<emitrust::MemberOp>(
-        loc, emitrust::LValueType::get(global.getType()), actorVar,
-        fieldName);
+        loc, emitrust::LValueType::get(global.getType()), actorVar, fieldName);
     Value value;
     if (isa<IntegerType, FloatType, IndexType>(global.getType())) {
-      value = builder
-                  .create<emitrust::ConstantOp>(loc, global.getType(), init)
+      value = builder.create<emitrust::ConstantOp>(loc, global.getType(), init)
                   .getResult();
     } else {
       // Aggregate initializer: stage it in an initialized variable, load
@@ -894,9 +883,8 @@ struct ActorLift
         SmallVector<StringAttr> names;
         for (unsigned actorIndex : it->second)
           names.push_back(actors[actorIndex].var);
-        prependParamNames(fn, names,
-                          fn.getFunctionType().getNumInputs() -
-                              it->second.size());
+        prependParamNames(
+            fn, names, fn.getFunctionType().getNumInputs() - it->second.size());
         if (failed(rewriteBody(context, /*insideImpl=*/false)))
           return failure();
         continue;
@@ -915,15 +903,13 @@ struct ActorLift
             continue;
           auto variable = builder.create<emitrust::VariableOp>(
               fn.getLoc(), emitrust::LValueType::get(actor.structType),
-              /*init=*/Attribute(), /*isConst=*/false,
-              actor.var.getValue());
+              /*init=*/Attribute(), /*isConst=*/false, actor.var.getValue());
           actor.driverLocal = variable.getResult();
           context.receiver[actorIndex] = variable.getResult();
           for (unsigned fieldIndex = 0; fieldIndex < actor.globals.size();
                ++fieldIndex)
             if (actor.globals[fieldIndex].getInitAttr())
-              materializeFieldInit(builder, fn.getLoc(),
-                                   variable.getResult(),
+              materializeFieldInit(builder, fn.getLoc(), variable.getResult(),
                                    actor.fieldNames[fieldIndex],
                                    actor.globals[fieldIndex]);
         }
@@ -931,18 +917,16 @@ struct ActorLift
           if (local.vetoed)
             continue;
           auto variable = builder.create<emitrust::VariableOp>(
-              fn.getLoc(),
-              emitrust::LValueType::get(local.global.getType()),
+              fn.getLoc(), emitrust::LValueType::get(local.global.getType()),
               local.global.getInitAttr(), /*isConst=*/false,
               local.name.getValue());
           local.driverLocal = variable.getResult();
         }
         // Lazily created member caches insert after the construction ops
         // (at the block start when nothing was constructed).
-        context.placeAnchor =
-            builder.getInsertionPoint() == entry.begin()
-                ? nullptr
-                : &*std::prev(builder.getInsertionPoint());
+        context.placeAnchor = builder.getInsertionPoint() == entry.begin()
+                                  ? nullptr
+                                  : &*std::prev(builder.getInsertionPoint());
         if (failed(rewriteBody(context, /*insideImpl=*/false)))
           return failure();
         continue;
@@ -1033,8 +1017,7 @@ struct ActorLift
         doomed.push_back(local.global);
     for (emitrust::GlobalOp global : doomed) {
       bool used = false;
-      forEachGlobalUse(global.getSymName(),
-                       [&](Operation *) { used = true; });
+      forEachGlobalUse(global.getSymName(), [&](Operation *) { used = true; });
       if (used)
         return global.emitError("actor lift: internal: lifted global '")
                << global.getSymName() << "' still has uses";

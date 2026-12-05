@@ -18,10 +18,10 @@
 
 #include "EmitRust/Conversion/LoweringPipeline.h"
 
+#include "EmitRust/Conversion/CanonicalRoundTrip.h"
 #include "EmitRust/Conversion/ConvertToEmitRust.h"
 #include "EmitRust/Conversion/LowerContainers.h"
 #include "EmitRust/Conversion/LowerExternalRequirements.h"
-#include "EmitRust/Conversion/CanonicalRoundTrip.h"
 #include "EmitRust/Conversion/RangeRefinementCheck.h"
 
 #include "EmitRust/EmitRustDialect.h"
@@ -348,7 +348,8 @@ void buildLoweringPipeline(OpPassManager &pm,
   // FR-152: strictly BETWEEN the lift and the canonicalizer. The lift is what
   // creates the `!emitrust.lvalue<T>`-typed loop-carried value, and the
   // canonicalizer is what removes it once this pass has made it invariant.
-  pm.addNestedPass<func::FuncOp>(std::make_unique<HoistEscapingLoopPlacesPass>());
+  pm.addNestedPass<func::FuncOp>(
+      std::make_unique<HoistEscapingLoopPlacesPass>());
   pm.addPass(mlir::createCanonicalizerPass());
   // Differential, and it clones internally -- so the main pipeline continues
   // unchanged after it; a violation fails the compile with the pass's located

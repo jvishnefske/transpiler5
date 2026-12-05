@@ -88,12 +88,12 @@
 #include "clang/Driver/ToolChain.h"
 
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
-#include "llvm/ObjCopy/ConfigManager.h"
-#include "llvm/ObjCopy/ObjCopy.h"
-#include "llvm/Object/Binary.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ObjCopy/ConfigManager.h"
+#include "llvm/ObjCopy/ObjCopy.h"
+#include "llvm/Object/Binary.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
@@ -301,9 +301,8 @@ classifyCompileJobs(llvm::ArrayRef<const char *> args, llvm::StringRef realCC,
     }
 
     llvm::MD5 md5;
-    for (const std::string &arg :
-         emitrust::canonicalizeCc1Args(llvm::ArrayRef<const char *>(
-             cc1.data(), cc1.size()))) {
+    for (const std::string &arg : emitrust::canonicalizeCc1Args(
+             llvm::ArrayRef<const char *>(cc1.data(), cc1.size()))) {
       md5.update(arg);
       md5.update(llvm::StringRef("\0", 1));
     }
@@ -340,8 +339,7 @@ classifyCompileJobs(llvm::ArrayRef<const char *> args, llvm::StringRef realCC,
 /// — its unresolved externals are the link step's input, so resolving them
 /// per-shard would resolve them too early.
 static mlir::LogicalResult runPipeline(mlir::ModuleOp module) {
-  mlir::PassManager pm(module.getContext(),
-                       mlir::ModuleOp::getOperationName());
+  mlir::PassManager pm(module.getContext(), mlir::ModuleOp::getOperationName());
   mlir::emitrust::buildLoweringPipeline(pm);
   return pm.run(module);
 }
@@ -383,8 +381,7 @@ static void embedArtifactSection(llvm::StringRef objectPath,
       llvm::MemoryBuffer::getFile(payloadPath);
   if (!payload) {
     llvm::errs() << "emitrust-clang: warning: cannot read '" << payloadPath
-                 << "' for embedding: " << payload.getError().message()
-                 << "\n";
+                 << "' for embedding: " << payload.getError().message() << "\n";
     return;
   }
 
@@ -392,8 +389,8 @@ static void embedArtifactSection(llvm::StringRef objectPath,
       llvm::object::createBinary(objectPath);
   if (!binary) {
     llvm::errs() << "emitrust-clang: warning: cannot open '" << objectPath
-                 << "' for embedding: "
-                 << llvm::toString(binary.takeError()) << "\n";
+                 << "' for embedding: " << llvm::toString(binary.takeError())
+                 << "\n";
     return;
   }
 
@@ -431,8 +428,7 @@ static void embedArtifactSection(llvm::StringRef objectPath,
     return;
   }
   if (log)
-    *log << "embedded: " << sectionSpec << " section in " << objectPath
-        << "\n";
+    *log << "embedded: " << sectionSpec << " section in " << objectPath << "\n";
 }
 
 /// Computes and logs the `src-hash` half of the FR-57 key for one compile
@@ -625,8 +621,8 @@ static void sideEmitArtifact(const CompileJob &job, llvm::raw_ostream *log) {
   // succeeded, something is genuinely wrong and the safe direction is no
   // artifact, never an artifact missing the facts FR-58 selects by.
   mlir::FailureOr<mlir::emitrust::ItemGraph> graph =
-      mlir::emitrust::buildItemGraph(
-          llvm::ArrayRef<std::string>(job.input), job.importArgs);
+      mlir::emitrust::buildItemGraph(llvm::ArrayRef<std::string>(job.input),
+                                     job.importArgs);
   if (mlir::failed(graph)) {
     llvm::errs() << "emitrust-clang: warning: item-graph construction "
                     "failed for '"
@@ -636,8 +632,8 @@ static void sideEmitArtifact(const CompileJob &job, llvm::raw_ostream *log) {
     return;
   }
   mlir::emitrust::attachShardMetadata(*module, graph->print(),
-                                      ledger.getItems(),
-                                      absoluteInputPath(job), job.importArgs);
+                                      ledger.getItems(), absoluteInputPath(job),
+                                      job.importArgs);
 
   writeAndEmbedArtifact(*module, job, log);
 }
@@ -660,8 +656,7 @@ static void sideEmitArtifact(const CompileJob &job, llvm::raw_ostream *log) {
 ///
 /// A fork failure (resource exhaustion) falls back to in-process emission:
 /// losing isolation is recoverable, silently losing every artifact is not.
-static void runIsolatedSideEmit(const CompileJob &job,
-                                llvm::raw_ostream *log) {
+static void runIsolatedSideEmit(const CompileJob &job, llvm::raw_ostream *log) {
   // Flush inherited buffers BEFORE forking, or the child's copy of the
   // buffered log/stderr bytes would be written twice.
   if (log)
@@ -788,8 +783,7 @@ int main(int argc, char **argv) {
       *realCC, delegatedArgs, /*Env=*/std::nullopt, /*Redirects=*/{},
       /*SecondsToWait=*/0, /*MemoryLimit=*/0, &execError, &executionFailed);
   if (executionFailed || exitCode < 0) {
-    llvm::errs() << "emitrust-clang: error: cannot execute '" << *realCC
-                 << "'";
+    llvm::errs() << "emitrust-clang: error: cannot execute '" << *realCC << "'";
     if (!execError.empty())
       llvm::errs() << ": " << execError;
     llvm::errs() << "\n";

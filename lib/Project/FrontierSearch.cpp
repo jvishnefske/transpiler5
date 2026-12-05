@@ -312,16 +312,16 @@ unsigned candidateDistance(const Candidate &candidate,
 
 void sortCandidates(std::vector<Candidate> &candidates,
                     const std::map<std::string, unsigned> &distance) {
-  llvm::stable_sort(candidates, [&](const Candidate &lhs,
-                                    const Candidate &rhs) {
-    if (lhs.rank != rhs.rank)
-      return lhs.rank < rhs.rank;
-    unsigned lhsDistance = candidateDistance(lhs, distance);
-    unsigned rhsDistance = candidateDistance(rhs, distance);
-    if (lhsDistance != rhsDistance)
-      return lhsDistance > rhsDistance;
-    return lhs.label < rhs.label;
-  });
+  llvm::stable_sort(candidates,
+                    [&](const Candidate &lhs, const Candidate &rhs) {
+                      if (lhs.rank != rhs.rank)
+                        return lhs.rank < rhs.rank;
+                      unsigned lhsDistance = candidateDistance(lhs, distance);
+                      unsigned rhsDistance = candidateDistance(rhs, distance);
+                      if (lhsDistance != rhsDistance)
+                        return lhsDistance > rhsDistance;
+                      return lhs.label < rhs.label;
+                    });
   // Deduplicate by the dropped set, keeping the first (best-ordered)
   // occurrence and therefore its `why` and rank.
   std::vector<Candidate> unique;
@@ -428,9 +428,9 @@ SearchState mlir::emitrust::baselineState(const ItemGraph &graph) {
   // search a local postcondition rather than an inherited one, exactly as
   // `stateFromColoring` does.
   llvm::sort(state.admitted);
-  state.admitted.erase(std::unique(state.admitted.begin(),
-                                   state.admitted.end()),
-                       state.admitted.end());
+  state.admitted.erase(
+      std::unique(state.admitted.begin(), state.admitted.end()),
+      state.admitted.end());
   state.representation.assign(state.admitted.size(), 0);
   return state;
 }
@@ -455,10 +455,9 @@ bool SearchScore::isBetterThan(const SearchScore &other) const {
 // The search
 //===----------------------------------------------------------------------===//
 
-SearchResult mlir::emitrust::frontierSearch(const ItemGraph &graph,
-                                            const ItemAdmissibility &admissibility,
-                                            const SearchOptions &options,
-                                            const ProbeFn &probe) {
+SearchResult mlir::emitrust::frontierSearch(
+    const ItemGraph &graph, const ItemAdmissibility &admissibility,
+    const SearchOptions &options, const ProbeFn &probe) {
   SearchResult result;
   std::string traceText;
   llvm::raw_string_ostream trace(traceText);
@@ -536,8 +535,8 @@ SearchResult mlir::emitrust::frontierSearch(const ItemGraph &graph,
 
     if (node.why == "baseline")
       trace << "baseline " << id << " admitted=" << node.state.admitted.size()
-            << " excluded="
-            << (graph.nodes.size() - node.state.admitted.size()) << "\n";
+            << " excluded=" << (graph.nodes.size() - node.state.admitted.size())
+            << "\n";
     else if (id != 0)
       trace << "child " << id << " from=" << node.parent
             << " drop=" << node.drop << " cascade="
@@ -644,11 +643,10 @@ SearchResult mlir::emitrust::frontierSearch(const ItemGraph &graph,
               << " drop=" << candidate.label << " why=memoized\n";
         continue;
       }
-      frontier.push_back(Pending{probed.score, id, candidate.label,
-                                 candidate.why, candidate.rank,
-                                 candidateDistance(candidate, distance),
-                                 std::move(drops), std::move(child),
-                                 std::move(signature)});
+      frontier.push_back(
+          Pending{probed.score, id, candidate.label, candidate.why,
+                  candidate.rank, candidateDistance(candidate, distance),
+                  std::move(drops), std::move(child), std::move(signature)});
     }
   }
   if (result.stopReason.empty())
@@ -683,9 +681,9 @@ SearchResult mlir::emitrust::frontierSearch(const ItemGraph &graph,
   //  - `cascade` nothing is wrong with it: it was Green or Yellow at the root
   //              and lost its color only because a `dropped` item it depends
   //              on took it down. The fix is somebody else's item.
-  std::set<std::string> searchDrops =
-      result.bestNode < nodeDrops.size() ? nodeDrops[result.bestNode]
-                                         : std::set<std::string>();
+  std::set<std::string> searchDrops = result.bestNode < nodeDrops.size()
+                                          ? nodeDrops[result.bestNode]
+                                          : std::set<std::string>();
   for (const ItemNode &node : graph.nodes) {
     if (result.best.admits(node.symbol))
       continue;
@@ -744,9 +742,8 @@ mlir::emitrust::buildSearchInputs(llvm::ArrayRef<std::string> paths,
   // printed the diagnostic itself; only the importer entry points relocate
   // it onto the offending TU.
   ProjectParseError firstClangError;
-  int status =
-      buildProjectASTs(paths, extraClangArgs, compilationDatabasePath, owned,
-                       sources, error, firstClangError);
+  int status = buildProjectASTs(paths, extraClangArgs, compilationDatabasePath,
+                                owned, sources, error, firstClangError);
   if (!error.empty())
     return failure();
   if (owned.size() != sources.size() || status != 0)

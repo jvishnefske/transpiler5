@@ -129,8 +129,7 @@ const ColoredItem *lookupColor(const ColorIndex &index,
 /// chain if one exists; only an item with neither a tag nor a color is left
 /// with everything empty.
 void attributeRoot(emitrustcc::ProgressItem &item, const ColoredItem *own,
-                   const ColoredItem *ownerColor,
-                   llvm::StringRef ownerSymbol) {
+                   const ColoredItem *ownerColor, llvm::StringRef ownerSymbol) {
   if (item.blockerTag.empty()) {
     // FR-115: a silent item (never in the ledger) still gets the coloring's
     // root when the coloring has one, instead of staying blank.
@@ -321,9 +320,9 @@ constexpr llvm::StringLiteral kItemTableHeader =
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n";
 
 /// Renders one ranked blocker table, or nothing when the ranking is empty.
-void renderRankingTable(llvm::raw_ostream &os, llvm::StringRef columnName,
-                        llvm::ArrayRef<std::pair<std::string, unsigned>>
-                            ranking) {
+void renderRankingTable(
+    llvm::raw_ostream &os, llvm::StringRef columnName,
+    llvm::ArrayRef<std::pair<std::string, unsigned>> ranking) {
   if (ranking.empty())
     return;
   os << "| " << columnName << " | items |\n| --- | ---: |\n";
@@ -365,9 +364,9 @@ void renderJsonItem(llvm::raw_ostream &os,
 /// Renders one `{ "tag": ..., "count": ... }` array, already ranked, as the
 /// value of `name`. Always followed by a comma: both call sites are followed
 /// by further keys.
-void renderRankingJson(llvm::raw_ostream &os, llvm::StringRef name,
-                       llvm::ArrayRef<std::pair<std::string, unsigned>>
-                           ranking) {
+void renderRankingJson(
+    llvm::raw_ostream &os, llvm::StringRef name,
+    llvm::ArrayRef<std::pair<std::string, unsigned>> ranking) {
   os << "  \"" << name << "\": [";
   if (ranking.empty()) {
     os << "],\n";
@@ -575,8 +574,8 @@ ProgressReport buildProgressReport(llvm::StringRef crateName,
     // so it borrows its enclosing class's chain. `ownerSymbol` is the only
     // available key: the symbol here is a bare member spelling that three
     // sibling classes may share.
-    attributeRoot(item, /*own=*/nullptr,
-                  lookupColor(colors, entry.ownerSymbol), entry.ownerSymbol);
+    attributeRoot(item, /*own=*/nullptr, lookupColor(colors, entry.ownerSymbol),
+                  entry.ownerSymbol);
     resolveCascadeRoot(item, &entry, primaryBySymbol, colors);
     report.offGraphItems.push_back(std::move(item));
   }
@@ -763,7 +762,8 @@ std::string renderPortingMarkdown(const ProgressReport &report) {
           "the blame chain below reads `<method> -> <class> -> ... -> "
           "<root>`,\n"
           "and its second entry is the class the attribution went through.\n"
-          "A method whose class the graph does not model keeps its own tag.\n\n";
+          "A method whose class the graph does not model keeps its own "
+          "tag.\n\n";
     os << kItemTableHeader;
     for (const ProgressItem &item : report.offGraphItems)
       renderMarkdownRow(os, item);

@@ -68,8 +68,8 @@
 
 #include "EmitRust/Project/ItemGraph.h"
 
-#include "EmitRust/ClangProjectParser.h"
 #include "EmitRust/CSymbolNaming.h"
+#include "EmitRust/ClangProjectParser.h"
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
@@ -194,10 +194,10 @@ std::optional<ItemKind> parseItemKind(llvm::StringRef spelling) {
 /// The inverse of `edgeKindName`; no match is std::nullopt.
 std::optional<EdgeKind> parseEdgeKind(llvm::StringRef spelling) {
   static constexpr EdgeKind kinds[] = {
-      EdgeKind::Calls,        EdgeKind::CallsIndirect,
-      EdgeKind::SigType,      EdgeKind::BodyType,
-      EdgeKind::Field,        EdgeKind::Base,
-      EdgeKind::ReadsGlobal,  EdgeKind::WritesGlobal,
+      EdgeKind::Calls,          EdgeKind::CallsIndirect,
+      EdgeKind::SigType,        EdgeKind::BodyType,
+      EdgeKind::Field,          EdgeKind::Base,
+      EdgeKind::ReadsGlobal,    EdgeKind::WritesGlobal,
       EdgeKind::TakesAddressOf, EdgeKind::FieldIndirect,
       EdgeKind::AddressOfGlobal};
   for (EdgeKind kind : kinds)
@@ -208,8 +208,8 @@ std::optional<EdgeKind> parseEdgeKind(llvm::StringRef spelling) {
 
 } // namespace
 
-FailureOr<ItemGraph>
-mlir::emitrust::parseItemGraphText(llvm::StringRef text, std::string &error) {
+FailureOr<ItemGraph> mlir::emitrust::parseItemGraphText(llvm::StringRef text,
+                                                        std::string &error) {
   auto fail = [&](llvm::StringRef line, llvm::StringRef reason) {
     error = ("malformed item-graph line '" + line + "': " + reason).str();
     return failure();
@@ -316,8 +316,7 @@ std::string mlir::emitrust::retagInternalSymbol(llvm::StringRef symbol,
     ++digits;
   if (digits == 0 || digits >= rest.size() || rest[digits] != '_')
     return symbol.str();
-  return (tag + llvm::Twine(ordinal) + "_" + rest.drop_front(digits + 1))
-      .str();
+  return (tag + llvm::Twine(ordinal) + "_" + rest.drop_front(digits + 1)).str();
 }
 
 namespace {
@@ -364,7 +363,8 @@ struct EdgeOrder {
 /// `<stdio.h>` would drown the project's own items.
 bool isSystemHeaderDecl(const clang::SourceManager &sourceManager,
                         const clang::Decl *decl) {
-  clang::SourceLocation loc = sourceManager.getExpansionLoc(decl->getLocation());
+  clang::SourceLocation loc =
+      sourceManager.getExpansionLoc(decl->getLocation());
   return loc.isValid() && sourceManager.isInSystemHeader(loc);
 }
 
@@ -694,8 +694,8 @@ void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
 }
 
 bool ItemGraphBuilder::ordinaryNameTaken(llvm::StringRef name) const {
-  for (unsigned i = 0, e = tuIndex + 1;
-       i < e && i < tuOrdinaryNames.size(); ++i)
+  for (unsigned i = 0, e = tuIndex + 1; i < e && i < tuOrdinaryNames.size();
+       ++i)
     if (tuOrdinaryNames[i].count(name.str()))
       return true;
   return false;
@@ -1004,8 +1004,7 @@ void ItemGraphBuilder::collectTypeEdges(clang::QualType type,
         worklist.push_back({param, behindPointer});
       continue;
     }
-    if (const auto *function =
-            llvm::dyn_cast<clang::FunctionType>(canonical)) {
+    if (const auto *function = llvm::dyn_cast<clang::FunctionType>(canonical)) {
       worklist.push_back({function->getReturnType(), behindPointer});
       continue;
     }
@@ -1125,8 +1124,8 @@ static const clang::ParmVarDecl *asPtrPtrParamDeref(const clang::Expr *expr) {
   return param;
 }
 
-bool ItemGraphBuilder::walkGlobalCursorWrite(const clang::BinaryOperator *assign,
-                                             llvm::StringRef from) {
+bool ItemGraphBuilder::walkGlobalCursorWrite(
+    const clang::BinaryOperator *assign, llvm::StringRef from) {
   const clang::ParmVarDecl *param = asPtrPtrParamDeref(assign->getLHS());
   if (!param)
     return false;
@@ -1144,8 +1143,7 @@ bool ItemGraphBuilder::walkGlobalCursorWrite(const clang::BinaryOperator *assign
     readGlobal(global);
     return true;
   }
-  if (const auto *conditional =
-          llvm::dyn_cast<clang::ConditionalOperator>(rhs);
+  if (const auto *conditional = llvm::dyn_cast<clang::ConditionalOperator>(rhs);
       conditional && !isNull(rhs)) {
     const clang::Expr *trueArm = conditional->getTrueExpr();
     const clang::Expr *falseArm = conditional->getFalseExpr();
@@ -1281,7 +1279,8 @@ void ItemGraphBuilder::collectStmtDependencies(const clang::Stmt *stmt,
   // recorded as `AddressOfGlobal` on top of the historical `ReadsGlobal`
   // (FR-62). A function-to-pointer decay is a different cast kind and keeps
   // its `TakesAddressOf` path through the DeclRefExpr arm below.
-  if (const auto *implicitCast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt)) {
+  if (const auto *implicitCast =
+          llvm::dyn_cast<clang::ImplicitCastExpr>(stmt)) {
     if (implicitCast->getCastKind() == clang::CK_ArrayToPointerDecay) {
       collectLValueDependencies(implicitCast->getSubExpr(), from,
                                 /*reads=*/true, /*writes=*/false,
@@ -1350,8 +1349,8 @@ void ItemGraphBuilder::collectFunctionDependencies(
     collectStmtDependencies(func->getBody(), from);
 }
 
-void ItemGraphBuilder::collectRecordDependencies(const clang::RecordDecl *record,
-                                                 llvm::StringRef from) {
+void ItemGraphBuilder::collectRecordDependencies(
+    const clang::RecordDecl *record, llvm::StringRef from) {
   for (const clang::FieldDecl *field : record->fields())
     collectTypeEdges(field->getType(), from, EdgeKind::Field);
   if (const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(record)) {
@@ -1539,9 +1538,8 @@ mlir::emitrust::buildItemGraph(llvm::ArrayRef<std::string> paths,
   // printed the diagnostic itself; only the importer entry points relocate
   // it onto the offending TU.
   ProjectParseError firstClangError;
-  int status =
-      buildProjectASTs(paths, extraClangArgs, compilationDatabasePath, owned,
-                       sources, error, firstClangError);
+  int status = buildProjectASTs(paths, extraClangArgs, compilationDatabasePath,
+                                owned, sources, error, firstClangError);
   if (!error.empty())
     return failure();
   if (owned.size() != sources.size() || status != 0)

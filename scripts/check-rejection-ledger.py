@@ -101,15 +101,15 @@ SCAN_DIR = "lib/ImportC"
 # a waived needle that later becomes literal gets flagged rather than
 # forgotten.
 LIVE_VIA = {
-    # LIVE-VIA: lib/ImportC/ImportCExpressions.cpp:540,557,613,720,976 --
+    # LIVE-VIA: lib/ImportC/ImportCExpressions.cpp:536,553,608,715,964 --
     # `"unsupported cast (" << cast->getCastKindName() << ")"`, so the
     # UserDefinedConversion spelling only ever exists at runtime.
     "unsupported cast (UserDefinedConversion)": [
-        ("lib/ImportC/ImportCExpressions.cpp", 540, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 557, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 613, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 720, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 976, "getCastKindName"),
+        ("lib/ImportC/ImportCExpressions.cpp", 536, "getCastKindName"),
+        ("lib/ImportC/ImportCExpressions.cpp", 553, "getCastKindName"),
+        ("lib/ImportC/ImportCExpressions.cpp", 608, "getCastKindName"),
+        ("lib/ImportC/ImportCExpressions.cpp", 715, "getCastKindName"),
+        ("lib/ImportC/ImportCExpressions.cpp", 964, "getCastKindName"),
     ],
 }
 
@@ -120,8 +120,17 @@ LIVE_VIA = {
 # ---------------------------------------------------------------------------
 
 _ESCAPES = {
-    "n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\",
-    '"': '"', "'": "'", "a": "\a", "b": "\b", "f": "\f", "v": "\v",
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "0": "\0",
+    "\\": "\\",
+    '"': '"',
+    "'": "'",
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "v": "\v",
     "?": "?",
 }
 
@@ -233,7 +242,9 @@ def cpp_table(source, name):
     marker = name + "[] = {"
     start = source.find(marker)
     if start < 0:
-        raise SystemExit("check-rejection-ledger: no table %s in %s" % (name, LEDGER_CPP))
+        raise SystemExit(
+            "check-rejection-ledger: no table %s in %s" % (name, LEDGER_CPP)
+        )
     start += len(marker)
     end = source.find("\n};", start)
     if end < 0:
@@ -241,7 +252,9 @@ def cpp_table(source, name):
     body = strip_comments(source[start:end])
     flat = []
     for run in _LITERAL_RUN.finditer(body):
-        flat.append("".join(_decode(piece) for piece in _ONE_LITERAL.findall(run.group(1))))
+        flat.append(
+            "".join(_decode(piece) for piece in _ONE_LITERAL.findall(run.group(1)))
+        )
     if len(flat) % 2:
         raise SystemExit("check-rejection-ledger: odd literal count in %s" % name)
     return [(flat[i], flat[i + 1]) for i in range(0, len(flat), 2)]
@@ -290,14 +303,15 @@ def check_liveness(repo, rows, corpus, failures):
                     "DEAD NEEDLE %r (tag %r): no string literal in %s contains it, "
                     "and it has no LIVE_VIA waiver. Either the rejection it keyed "
                     "on is gone (delete the row from BOTH mirrors) or the wording "
-                    "is interpolated (add a LIVE_VIA waiver)."
-                    % (needle, tag, SCAN_DIR))
+                    "is interpolated (add a LIVE_VIA waiver)." % (needle, tag, SCAN_DIR)
+                )
             continue
         if literal_live(needle):
             failures.append(
                 "STALE WAIVER %r: a LIVE_VIA waiver claims the wording is "
                 "interpolated, but a literal in %s now contains it. Delete the "
-                "waiver." % (needle, SCAN_DIR))
+                "waiver." % (needle, SCAN_DIR)
+            )
             continue
         for path, line_no, anchor in waiver:
             full = os.path.join(repo, path)
@@ -310,24 +324,33 @@ def check_liveness(repo, rows, corpus, failures):
                 failures.append(
                     "BROKEN WAIVER %r: %s:%d no longer mentions %r (the "
                     "interpolation the waiver cites moved; re-anchor it)."
-                    % (needle, path, line_no, anchor))
+                    % (needle, path, line_no, anchor)
+                )
 
     for index, (needle, tag) in enumerate(rows):
         # A needle with no literal at all is already reported by (a); saying
         # it is also unreachable is noise, not a second fact.
         if index in winners or needle in LIVE_VIA or not literal_live(needle):
             continue
-        claimants = sorted({rows[other][1] for other in winners
-                            for literal in corpus
-                            if needle in literal and rows[other][0] in literal
-                            and other < index})
+        claimants = sorted(
+            {
+                rows[other][1]
+                for other in winners
+                for literal in corpus
+                if needle in literal and rows[other][0] in literal and other < index
+            }
+        )
         failures.append(
             "UNREACHABLE ROW %r (tag %r): the needle occurs in a wording, but "
             "an EARLIER row claims every wording it occurs in%s. The row can "
             "never produce its tag. Hoist it above the row that shadows it, "
             "or delete it from BOTH mirrors."
-            % (needle, tag,
-               " (shadowed by " + ", ".join(claimants) + ")" if claimants else ""))
+            % (
+                needle,
+                tag,
+                " (shadowed by " + ", ".join(claimants) + ")" if claimants else "",
+            )
+        )
 
 
 def check_mirror(cpp_tables, py_tables, failures):
@@ -337,7 +360,8 @@ def check_mirror(cpp_tables, py_tables, failures):
             continue
         failures.append(
             "MIRROR DRIFT in %s: %s has %d rows, %s has %d"
-            % (name, LEDGER_CPP, len(cpp_rows), MIRROR_PY, len(py_rows)))
+            % (name, LEDGER_CPP, len(cpp_rows), MIRROR_PY, len(py_rows))
+        )
         # Report the SET difference first -- a single missing row shifts
         # every later index, and a positional dump of that is 90 lines of
         # noise around one fact.
@@ -352,7 +376,8 @@ def check_mirror(cpp_tables, py_tables, failures):
                 if left != right:
                     failures.append(
                         "  same rows, ORDER differs from row %d: cpp=%r py=%r"
-                        % (index, left, right))
+                        % (index, left, right)
+                    )
                     break
 
 
@@ -361,11 +386,13 @@ def check_shadowing(cpp_tables, failures):
     makes that later row unreachable no matter what any wording says."""
     # classify_blocker consults the tables in this order, and first match
     # wins ACROSS them, so the shadowing question spans the concatenation.
-    order = (cpp_tables["kBlockerSubstrings"]
-             + cpp_tables["kCxxBlockerSubstrings"]
-             + cpp_tables["kNodeNamedPrefixes"])
+    order = (
+        cpp_tables["kBlockerSubstrings"]
+        + cpp_tables["kCxxBlockerSubstrings"]
+        + cpp_tables["kNodeNamedPrefixes"]
+    )
     for i, (needle, tag) in enumerate(order):
-        for later_needle, later_tag in order[i + 1:]:
+        for later_needle, later_tag in order[i + 1 :]:
             if tag == later_tag:
                 continue
             if needle in later_needle:
@@ -373,7 +400,8 @@ def check_shadowing(cpp_tables, failures):
                     "SHADOWED ROW: needle %r (tag %r) is a substring of the "
                     "later needle %r (tag %r), so nothing can ever reach the "
                     "later row. Reorder or narrow."
-                    % (needle, tag, later_needle, later_tag))
+                    % (needle, tag, later_needle, later_tag)
+                )
 
 
 def report_ambiguity(rows, corpus):
@@ -383,25 +411,34 @@ def report_ambiguity(rows, corpus):
     live here; so would a regression of FR-241 defect 6's shape."""
     entries = []
     for literal in sorted(set(corpus)):
-        hits = [(index, needle, tag) for index, (needle, tag) in enumerate(rows)
-                if needle in literal]
+        hits = [
+            (index, needle, tag)
+            for index, (needle, tag) in enumerate(rows)
+            if needle in literal
+        ]
         if len({tag for _, _, tag in hits}) < 2:
             continue
         entries.append((literal, hits))
-    print("needle-ambiguity report: %d wording(s) matched by rows with "
-          "differing tags" % len(entries))
+    print(
+        "needle-ambiguity report: %d wording(s) matched by rows with "
+        "differing tags" % len(entries)
+    )
     for literal, hits in entries:
         print("  %s" % literal[:110])
         for rank, (index, needle, tag) in enumerate(hits):
-            print("    %-5s row %-3d %-52s -> %s"
-                  % ("WINS" if rank == 0 else "", index, repr(needle), tag))
+            print(
+                "    %-5s row %-3d %-52s -> %s"
+                % ("WINS" if rank == 0 else "", index, repr(needle), tag)
+            )
 
 
 def report_other(repo, classify):
     """A REPORT, never a gate: wordings from the newest census export that
     appear in a real case's blocker set and still classify `other`."""
-    exports = sorted(glob.glob("/home/j/.cache/clippy-tmp/census-export-*.json"),
-                     key=os.path.getmtime)
+    exports = sorted(
+        glob.glob("/home/j/.cache/clippy-tmp/census-export-*.json"),
+        key=os.path.getmtime,
+    )
     if not exports:
         print("other-bucket report: no census-export-*.json found; skipped.")
         return
@@ -417,8 +454,10 @@ def report_other(repo, classify):
         for wording in wordings:
             if classify(wording) == "other":
                 counts[wording] = counts.get(wording, 0) + 1
-    print("other-bucket report: %s, %d untagged wording(s) in real blocker sets"
-          % (os.path.basename(newest), len(counts)))
+    print(
+        "other-bucket report: %s, %d untagged wording(s) in real blocker sets"
+        % (os.path.basename(newest), len(counts))
+    )
     for wording, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
         print("  %3d case(s)  %s" % (count, wording))
 
@@ -442,24 +481,35 @@ def main():
 
     py_tables = {
         "kBlockerSubstrings": [tuple(row) for row in run_realworld._BLOCKER_SUBSTRINGS],
-        "kCxxBlockerSubstrings": [tuple(row) for row in run_realworld._CXX_BLOCKER_SUBSTRINGS],
-        "kNodeNamedPrefixes": [tuple(row) for row in run_realworld._NODE_NAMED_PREFIXES],
+        "kCxxBlockerSubstrings": [
+            tuple(row) for row in run_realworld._CXX_BLOCKER_SUBSTRINGS
+        ],
+        "kNodeNamedPrefixes": [
+            tuple(row) for row in run_realworld._NODE_NAMED_PREFIXES
+        ],
     }
 
     failures = []
-    all_rows = (cpp_tables["kBlockerSubstrings"]
-                + cpp_tables["kCxxBlockerSubstrings"]
-                + cpp_tables["kNodeNamedPrefixes"])
+    all_rows = (
+        cpp_tables["kBlockerSubstrings"]
+        + cpp_tables["kCxxBlockerSubstrings"]
+        + cpp_tables["kNodeNamedPrefixes"]
+    )
     corpus = literal_corpus(repo)
     check_liveness(repo, all_rows, corpus, failures)
     check_mirror(cpp_tables, py_tables, failures)
     check_shadowing(cpp_tables, failures)
 
-    print("rejection ledger: %d C rows, %d C++ rows, %d node-named prefixes, "
-          "%d LIVE_VIA waiver(s)"
-          % (len(cpp_tables["kBlockerSubstrings"]),
-             len(cpp_tables["kCxxBlockerSubstrings"]),
-             len(cpp_tables["kNodeNamedPrefixes"]), len(LIVE_VIA)))
+    print(
+        "rejection ledger: %d C rows, %d C++ rows, %d node-named prefixes, "
+        "%d LIVE_VIA waiver(s)"
+        % (
+            len(cpp_tables["kBlockerSubstrings"]),
+            len(cpp_tables["kCxxBlockerSubstrings"]),
+            len(cpp_tables["kNodeNamedPrefixes"]),
+            len(LIVE_VIA),
+        )
+    )
     report_ambiguity(all_rows, corpus)
     report_other(repo, run_realworld.classify_blocker)
 

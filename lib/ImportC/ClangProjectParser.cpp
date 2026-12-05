@@ -111,11 +111,12 @@ std::optional<std::string> darwinSysrootArg() {
 /// ...), needed for the same reason `darwinSysrootArg` is: the nix clang
 /// WRAPPER injects this path into every invocation of the `clang`/`clang++`
 /// shell script by default (independent of `NIX_CFLAGS_COMPILE` — it is
-/// part of the wrapper's own baked-in configuration), but `FixedCompilationDatabase`/
-/// `ClangTool` call into the frontend in-process and never run that wrapper
-/// script at all, so C++ imports otherwise fail on the very first standard
-/// header. Baked in at configure time (`EMITRUST_CLANG_LIBCXX_DIR`), same
-/// as the resource dir and sysroot probes next to this file.
+/// part of the wrapper's own baked-in configuration), but
+/// `FixedCompilationDatabase`/ `ClangTool` call into the frontend in-process
+/// and never run that wrapper script at all, so C++ imports otherwise fail on
+/// the very first standard header. Baked in at configure time
+/// (`EMITRUST_CLANG_LIBCXX_DIR`), same as the resource dir and sysroot probes
+/// next to this file.
 std::optional<std::string> darwinLibcxxArg() {
   std::string libcxxDir;
   if (const char *env = std::getenv("EMITRUST_LIBCXX_DIR"))
@@ -268,8 +269,7 @@ filterRecordedCommandLine(llvm::ArrayRef<std::string> recorded,
 
   // Driver-only flags that consume the following argument when spelled
   // separately, and that also accept it joined ("-ofoo.o", "-MFfoo.d").
-  static constexpr llvm::StringRef operandFlags[] = {"-o", "-MF", "-MT",
-                                                     "-MQ"};
+  static constexpr llvm::StringRef operandFlags[] = {"-o", "-MF", "-MT", "-MQ"};
   // Driver-only flags that stand alone.
   static constexpr llvm::StringRef standaloneFlags[] = {"-c", "-M", "-MD",
                                                         "-MMD"};
@@ -422,8 +422,9 @@ makeCompilationDatabase(llvm::StringRef compilationDatabasePath,
     // diagnostic this tool prints is one line, and the lit tests match
     // them line-wise.
     llvm::SmallVector<llvm::StringRef, 4> reasons;
-    llvm::StringRef(errorMessage).split(reasons, '\n', /*MaxSplit=*/-1,
-                                        /*KeepEmpty=*/false);
+    llvm::StringRef(errorMessage)
+        .split(reasons, '\n', /*MaxSplit=*/-1,
+               /*KeepEmpty=*/false);
     for (llvm::StringRef &reason : reasons)
       reason = reason.trim();
     error = llvm::join(reasons, "; ");
@@ -469,9 +470,8 @@ makeCompilationDatabase(llvm::StringRef compilationDatabasePath,
 /// with their parent.
 class ForwardingErrorCountingConsumer : public clang::DiagnosticConsumer {
 public:
-  ForwardingErrorCountingConsumer(
-      const std::string &currentFile,
-      mlir::emitrust::ProjectParseError &firstError)
+  ForwardingErrorCountingConsumer(const std::string &currentFile,
+                                  mlir::emitrust::ProjectParseError &firstError)
       : currentFile(currentFile), firstError(firstError),
         printer(llvm::errs(), diagOpts) {
     // Read by `printer` at diagnostic time; the member order keeps
@@ -551,8 +551,8 @@ int mlir::emitrust::buildProjectASTs(
   // diagnostic itself.
   ProjectParseError firstClangError;
   return buildProjectASTs(paths, extraClangArgs,
-                          /*compilationDatabasePath=*/"", asts,
-                          resolvedSources, error, firstClangError);
+                          /*compilationDatabasePath=*/"", asts, resolvedSources,
+                          error, firstClangError);
 }
 
 int mlir::emitrust::buildProjectASTs(

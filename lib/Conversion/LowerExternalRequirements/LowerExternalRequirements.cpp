@@ -260,15 +260,18 @@ struct LowerExternalRequirements
     // but it fires rather than emitting text that names nothing.
     for (emitrust::FuncOp funcOp : funcs) {
       LogicalResult refused = success();
-      funcOp.walk([&](Operation *op) {
-        StringRef target = fnPointerTargetOf(op);
-        if (!target.empty() && requirementNames.contains(target)) {
-          op->emitError() << "unsupported: the address of external requirement '"
-                          << target << "' is taken; a trait method is not a "
-                                       "function item";
-          refused = failure();
-        }
-      });
+      funcOp.walk(
+          [&](Operation *op) {
+            StringRef target = fnPointerTargetOf(op);
+            if (!target.empty() && requirementNames.contains(target)) {
+              op->emitError()
+                  << "unsupported: the address of external requirement '"
+                  << target
+                  << "' is taken; a trait method is not a "
+                     "function item";
+              refused = failure();
+            }
+          });
       if (failed(refused))
         return signalPassFailure();
     }
@@ -365,8 +368,9 @@ struct LowerExternalRequirements
       funcOp.walk([&](Operation *op) {
         if (StringRef callee = calleeOf(op); !callee.empty()) {
           if (requirementNames.contains(callee))
-            setCallee(op, (emitrust::kExternalsTypeParam + Twine("::") + callee)
-                              .str());
+            setCallee(
+                op,
+                (emitrust::kExternalsTypeParam + Twine("::") + callee).str());
           else if (generic.contains(callee))
             setCallee(op, (callee + Twine("::<") +
                            emitrust::kExternalsTypeParam + ">")
@@ -419,16 +423,15 @@ struct LowerExternalRequirements
         auto place = builder.create<emitrust::DerefOp>(
             load.getLoc(), emitrust::LValueType::get(valueType),
             call.getResult(0));
-        auto read = builder.create<emitrust::LoadOp>(load.getLoc(),
-                                                     valueType, place);
+        auto read =
+            builder.create<emitrust::LoadOp>(load.getLoc(), valueType, place);
         load.getResult().replaceAllUsesWith(read.getResult());
         load.erase();
         continue;
       }
       auto call = builder.create<emitrust::CallOpaqueOp>(
           load.getLoc(), TypeRange{load.getResult().getType()},
-          builder.getStringAttr((emitrust::kExternalsTypeParam +
-                                 Twine("::") +
+          builder.getStringAttr((emitrust::kExternalsTypeParam + Twine("::") +
                                  globalAccessors[load.getGlobal()].getter)
                                     .str()),
           /*args=*/ArrayAttr(), ValueRange());
@@ -442,8 +445,7 @@ struct LowerExternalRequirements
       OpBuilder builder(addr);
       auto call = builder.create<emitrust::CallOpaqueOp>(
           addr.getLoc(), TypeRange{addr.getResult().getType()},
-          builder.getStringAttr((emitrust::kExternalsTypeParam +
-                                 Twine("::") +
+          builder.getStringAttr((emitrust::kExternalsTypeParam + Twine("::") +
                                  globalAccessors[addr.getGlobal()].getter)
                                     .str()),
           /*args=*/ArrayAttr(), ValueRange());
@@ -454,8 +456,7 @@ struct LowerExternalRequirements
       OpBuilder builder(store);
       builder.create<emitrust::CallOpaqueOp>(
           store.getLoc(), TypeRange(),
-          builder.getStringAttr((emitrust::kExternalsTypeParam +
-                                 Twine("::") +
+          builder.getStringAttr((emitrust::kExternalsTypeParam + Twine("::") +
                                  globalAccessors[store.getGlobal()].setter)
                                     .str()),
           /*args=*/ArrayAttr(), ValueRange{store.getValue()});
@@ -490,11 +491,10 @@ struct LowerExternalRequirements
         names.push_back(StringAttr::get(&getContext(), info.getter));
         // FR-80: the address-carrying getter's item type returns the
         // reference; the emitter renders it `fn <getter>() -> &'static T`.
-        Type resultType = info.hasAddr
-                              ? Type(emitrust::RefType::get(valueType))
-                              : valueType;
-        types.push_back(TypeAttr::get(
-            FunctionType::get(&getContext(), {}, {resultType})));
+        Type resultType =
+            info.hasAddr ? Type(emitrust::RefType::get(valueType)) : valueType;
+        types.push_back(
+            TypeAttr::get(FunctionType::get(&getContext(), {}, {resultType})));
       }
       if (info.hasStore) {
         names.push_back(StringAttr::get(&getContext(), info.setter));

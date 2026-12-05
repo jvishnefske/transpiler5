@@ -61,10 +61,10 @@ static bool allRangesHaveWidth(ArrayRef<ConstantIntRanges> argRanges,
 /// applies `infer` when the common operand/result type is an integer whose
 /// operand ranges are well-formed and pins the result to the maximal range
 /// otherwise (non-integer types are skipped entirely).
-static void inferBinaryOp(Value result, ArrayRef<ConstantIntRanges> argRanges,
-                          SetIntRangeFn setResultRanges,
-                          function_ref<ConstantIntRanges(
-                              ArrayRef<ConstantIntRanges>)> infer) {
+static void inferBinaryOp(
+    Value result, ArrayRef<ConstantIntRanges> argRanges,
+    SetIntRangeFn setResultRanges,
+    function_ref<ConstantIntRanges(ArrayRef<ConstantIntRanges>)> infer) {
   unsigned width = rangeWidth(result.getType());
   if (width == 0)
     return;

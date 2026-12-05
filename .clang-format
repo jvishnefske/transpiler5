@@ -1,0 +1,10 @@
+# LLVM style, unmodified: this is an out-of-tree MLIR dialect whose headers,
+# patterns and tools are read side by side with upstream LLVM/MLIR sources,
+# and the tree was already written to that shape (80 columns, 2-space
+# indent). clang-format comes from the dev shell's clang 21.1.8, the same
+# pin as the compiler, so the CI check and a local run agree byte for byte.
+#
+# Scope: first-party C++ only -- lib/, include/, tools/. test/ holds ~900 C
+# and C++ *inputs* whose formatting is part of the test (unusual spacing,
+# split-file markers, deliberately malformed decls) and is never formatted.
+BasedOnStyle: LLVM

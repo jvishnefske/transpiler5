@@ -80,10 +80,10 @@ LogicalResult CImporter::emitFileLocal(const clang::VarDecl *var,
   // enum definition is needed as soon as a handle local exists.
   requestFileHelper("__EmitrustFile");
   // FR-61e: the FILE* handle local carries the local's final spelling.
-  Value place = createVariablePlace(
-      loc, fileHandleType(),
-      var->getName().empty() ? std::string()
-                             : mangleMemberName(var->getName()));
+  Value place = createVariablePlace(loc, fileHandleType(),
+                                    var->getName().empty()
+                                        ? std::string()
+                                        : mangleMemberName(var->getName()));
   fileLocals[var] = place;
   if (const clang::Expr *init = var->getInit())
     return emitFileOpenInto(place, init);
@@ -95,15 +95,13 @@ LogicalResult CImporter::emitFileOpenInto(Value place,
   const clang::Expr *e = init->IgnoreParenImpCasts();
   Location loc = translateLoc(e->getBeginLoc());
   const auto *call = llvm::dyn_cast<clang::CallExpr>(e);
-  const clang::FunctionDecl *callee =
-      call ? call->getDirectCallee() : nullptr;
+  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
   if (!callee || !callee->getDeclName().isIdentifier() ||
       callee->getName() != "fopen" || callee->getDefinition())
     return emitError(loc) << "unsupported: a FILE* local may only be "
                              "initialized or assigned by fopen";
   if (call->getNumArgs() != 2)
-    return emitError(loc)
-           << "unsupported: fopen requires a path and a mode";
+    return emitError(loc) << "unsupported: fopen requires a path and a mode";
   // The mode selects the helper. Exactly "r" and "w" are in the slice:
   // append/update modes and the (POSIX no-op) binary suffix stay out.
   const auto *modeLiteral = llvm::dyn_cast<clang::StringLiteral>(
@@ -137,8 +135,7 @@ LogicalResult CImporter::emitFileOpenInto(Value place,
       builder
           .create<emitrust::CallOpaqueOp>(
               loc, TypeRange{fileHandleType()}, builder.getStringAttr(helper),
-              builder.getArrayAttr({builder.getStringAttr(path)}),
-              ValueRange{})
+              builder.getArrayAttr({builder.getStringAttr(path)}), ValueRange{})
           .getResult(0);
   builder.create<emitrust::AssignOp>(loc, place, handle);
   return success();
@@ -194,13 +191,12 @@ FailureOr<Value> CImporter::emitStdinHandle(Location loc, bool isMut) {
   // temporaries naming standard input are indistinguishable, and the
   // borrow below is the only reference that ever exists to either.
   Value place = createVariablePlace(loc, fileHandleType(), std::string());
-  Value handle =
-      builder
-          .create<emitrust::CallOpaqueOp>(
-              loc, TypeRange{fileHandleType()},
-              builder.getStringAttr("__emitrust_stdin"), /*args=*/ArrayAttr(),
-              ValueRange{})
-          .getResult(0);
+  Value handle = builder
+                     .create<emitrust::CallOpaqueOp>(
+                         loc, TypeRange{fileHandleType()},
+                         builder.getStringAttr("__emitrust_stdin"),
+                         /*args=*/ArrayAttr(), ValueRange{})
+                     .getResult(0);
   builder.create<emitrust::AssignOp>(loc, place, handle);
   Type refType = isMut ? Type(emitrust::MutRefType::get(fileHandleType()))
                        : Type(emitrust::RefType::get(fileHandleType()));
@@ -211,18 +207,16 @@ FailureOr<Value> CImporter::emitStdinHandle(Location loc, bool isMut) {
 FailureOr<Value> CImporter::emitFileGetc(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 1)
-    return emitError(loc)
-           << "unsupported: fgetc requires exactly one argument";
+    return emitError(loc) << "unsupported: fgetc requires exactly one argument";
   FailureOr<Value> handle = emitFileHandleArg(call->getArg(0), /*isMut=*/true,
                                               /*allowStdin=*/true);
   if (failed(handle))
     return failure();
   requestFileHelper("__emitrust_fgetc");
   return builder
-      .create<emitrust::CallOpaqueOp>(
-          loc, TypeRange{builder.getI32Type()},
-          builder.getStringAttr("__emitrust_fgetc"), /*args=*/ArrayAttr(),
-          ValueRange{*handle})
+      .create<emitrust::CallOpaqueOp>(loc, TypeRange{builder.getI32Type()},
+                                      builder.getStringAttr("__emitrust_fgetc"),
+                                      /*args=*/ArrayAttr(), ValueRange{*handle})
       .getResult(0);
 }
 
@@ -265,8 +259,7 @@ FailureOr<Value> CImporter::emitFileReadWrite(const clang::CallExpr *call,
                                               /*allowStdin=*/!isWrite);
   if (failed(handle))
     return failure();
-  llvm::StringRef helper =
-      isWrite ? "__emitrust_fwrite" : "__emitrust_fread";
+  llvm::StringRef helper = isWrite ? "__emitrust_fwrite" : "__emitrust_fread";
   requestFileHelper(helper);
   Value bytes = builder
                     .create<emitrust::CallOpaqueOp>(
@@ -296,8 +289,7 @@ FailureOr<Value> CImporter::emitFileGetsIndex(const clang::CallExpr *call) {
     return failure();
   if (!llvm::isa<IntegerType>((*sizeValue).getType()))
     return emitError(loc) << "unsupported: fgets size type";
-  Value sizeI64 =
-      castToIntType(loc, *sizeValue, builder.getIntegerType(64));
+  Value sizeI64 = castToIntType(loc, *sizeValue, builder.getIntegerType(64));
   FailureOr<PtrExprValue> region = emitCharRegionArg(call->getArg(0));
   if (failed(region))
     return failure();
@@ -321,8 +313,7 @@ const clang::CallExpr *
 CImporter::asHostedFgetsCall(const clang::Expr *expr) const {
   const auto *call =
       llvm::dyn_cast<clang::CallExpr>(expr->IgnoreParenImpCasts());
-  const clang::FunctionDecl *callee =
-      call ? call->getDirectCallee() : nullptr;
+  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
   if (!callee || !callee->getDeclName().isIdentifier() ||
       callee->getName() != "fgets" || callee->getDefinition())
     return nullptr;
@@ -354,11 +345,9 @@ FailureOr<Value> CImporter::emitFileTruth(const clang::Expr *expr) {
     FailureOr<Value> index = emitFileGetsIndex(gets);
     if (failed(index))
       return failure();
-    Value nullIndex =
-        createIntConstant(loc, builder.getIntegerType(64), -1);
+    Value nullIndex = createIntConstant(loc, builder.getIntegerType(64), -1);
     return builder
-        .create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, *index,
-                               nullIndex)
+        .create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne, *index, nullIndex)
         .getResult();
   }
   // A handle's truth is its NULL check, read through a shared borrow.
@@ -467,8 +456,7 @@ FailureOr<Value> CImporter::emitScanArg(const clang::Expr *expr, ScanKind kind,
     // `char` is signed on some targets and unsigned on others; the helper
     // pair keeps the out-reference's type EXACT either way rather than
     // making `%c` a platform-dependent rejection.
-    helper = intType.isUnsigned() ? "__emitrust_scan_c_u"
-                                  : "__emitrust_scan_c";
+    helper = intType.isUnsigned() ? "__emitrust_scan_c_u" : "__emitrust_scan_c";
     break;
   case ScanKind::Float:
     helper = "__emitrust_scan_f";
@@ -498,8 +486,7 @@ FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
   llvm::StringRef name = formatIndex == 0 ? "scanf" : "fscanf";
   if (formatIndex > 0) {
     if (call->getNumArgs() < 1)
-      return emitError(loc)
-             << "unsupported: fscanf without a stream argument";
+      return emitError(loc) << "unsupported: fscanf without a stream argument";
     // Only the literal `stdin` (canonicalized through Darwin's `__stdinp`
     // spelling). A real FILE* stream would need the whole scanner over an
     // owned handle, which no measured corpus case asks for.
@@ -553,8 +540,7 @@ FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
                             << format[i] << "' in a scanf format";
     size_t start = i++;
     if (i >= format.size())
-      return emitError(loc)
-             << "unsupported: trailing '%' in a scanf format";
+      return emitError(loc) << "unsupported: trailing '%' in a scanf format";
     // The directive's spelling for the diagnostic: '%' through the first
     // character that is not a flag, width digit or length modifier.
     size_t end = i;
@@ -626,9 +612,9 @@ FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
     }
     requestScanHelper(helper);
     state = builder
-                .create<emitrust::CallOpaqueOp>(
-                    loc, TypeRange{stateType}, builder.getStringAttr(helper),
-                    /*args=*/ArrayAttr(), operands)
+                .create<emitrust::CallOpaqueOp>(loc, TypeRange{stateType},
+                                                builder.getStringAttr(helper),
+                                                /*args=*/ArrayAttr(), operands)
                 .getResult(0);
   }
   requestScanHelper("__emitrust_scan_done");
@@ -660,8 +646,7 @@ FailureOr<Value> CImporter::emitGetchar(const clang::CallExpr *call) {
       .getResult(0);
 }
 
-FailureOr<PtrExprValue>
-CImporter::emitCharRegionArg(const clang::Expr *expr) {
+FailureOr<PtrExprValue> CImporter::emitCharRegionArg(const clang::Expr *expr) {
   const clang::Expr *e = stripTrivia(expr);
   Location loc = translateLoc(e->getBeginLoc());
   // The void* parameters of memset/memcpy/memcmp wrap their arguments in
@@ -707,9 +692,9 @@ CImporter::emitCharRegionArg(const clang::Expr *expr) {
             .create<emitrust::DerefOp>(
                 loc, emitrust::LValueType::get(sliceType), unwrapped)
             .getResult();
-    PtrExprValue value{
-        nullptr, createIntConstant(loc, builder.getIntegerType(64), 0),
-        Value()};
+    PtrExprValue value{nullptr,
+                       createIntConstant(loc, builder.getIntegerType(64), 0),
+                       Value()};
     value.slicePlace = slicePlace;
     return value;
   }
@@ -936,14 +921,13 @@ FailureOr<Value> CImporter::emitCharRegionSlice(Location loc,
   Type refType = isMut ? Type(emitrust::MutRefType::get(sliceType))
                        : Type(emitrust::RefType::get(sliceType));
   return builder
-      .create<emitrust::SliceOfOp>(loc, refType, place, pointer.cursor,
-                                   isMut)
+      .create<emitrust::SliceOfOp>(loc, refType, place, pointer.cursor, isMut)
       .getResult();
 }
 
-FailureOr<CharRegionArg>
-CImporter::emitByteRegionArg(const clang::Expr *expr, bool isMut,
-                             bool interceptMember) {
+FailureOr<CharRegionArg> CImporter::emitByteRegionArg(const clang::Expr *expr,
+                                                      bool isMut,
+                                                      bool interceptMember) {
   // FR-87: the member-array shapes FR-74/86 admit as slice ARGUMENTS
   // resolve as byte-family REGIONS too, through the same interception
   // core, BEFORE the pointer decomposition (which has no member-rooted
@@ -974,9 +958,9 @@ CImporter::emitByteRegionArg(const clang::Expr *expr, bool isMut,
     // FR-97 typed-integer widths are memset-destination-only) helper
     // image take the member channel; every other element declines so
     // the historical located rejection stays verbatim.
-    if (*matched && (arg.memberElement == i8Type ||
-                     arg.memberElement == ui8Type ||
-                     typedSplatWidthBytes(arg.memberElement)))
+    if (*matched &&
+        (arg.memberElement == i8Type || arg.memberElement == ui8Type ||
+         typedSplatWidthBytes(arg.memberElement)))
       return arg;
   }
   FailureOr<PtrExprValue> pointer = emitCharRegionArg(expr);
@@ -1084,8 +1068,7 @@ LogicalResult CImporter::emitStringCopyCall(const clang::CallExpr *call,
   FailureOr<Value> dstSlice = emitCharRegionSlice(loc, *dst, /*isMut=*/true);
   if (failed(dstSlice))
     return failure();
-  FailureOr<Value> srcSlice =
-      emitCharRegionSlice(loc, *src, /*isMut=*/false);
+  FailureOr<Value> srcSlice = emitCharRegionSlice(loc, *src, /*isMut=*/false);
   if (failed(srcSlice))
     return failure();
   SmallVector<Value> operands{*dstSlice, *srcSlice};
@@ -1093,8 +1076,7 @@ LogicalResult CImporter::emitStringCopyCall(const clang::CallExpr *call,
     operands.push_back(count);
   requestStringHelper(("__emitrust_" + name).str());
   builder.create<emitrust::CallOpaqueOp>(
-      loc, TypeRange(),
-      builder.getStringAttr(("__emitrust_" + name).str()),
+      loc, TypeRange(), builder.getStringAttr(("__emitrust_" + name).str()),
       /*args=*/ArrayAttr(), operands);
   return success();
 }
@@ -1102,8 +1084,7 @@ LogicalResult CImporter::emitStringCopyCall(const clang::CallExpr *call,
 LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 3)
-    return emitError(loc)
-           << "unsupported: memset requires exactly 3 arguments";
+    return emitError(loc) << "unsupported: memset requires exactly 3 arguments";
   FailureOr<CharRegionArg> dst = emitByteRegionArg(
       call->getArg(0), /*isMut=*/true, /*interceptMember=*/true);
   if (failed(dst))
@@ -1155,8 +1136,8 @@ LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
     if (it != symbols.end()) {
       if (auto lvalueType =
               llvm::dyn_cast<emitrust::LValueType>(it->second.getType()))
-        if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
-                lvalueType.getValueType()))
+        if (auto arrayType =
+                llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType()))
           if (typedSplatWidthBytes(arrayType.getElementType())) {
             splatElement = arrayType.getElementType();
             splatPlace = it->second;
@@ -1179,8 +1160,7 @@ LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
     if (!constFill)
       return emitError(loc) << "unsupported: memset over " << desc
                             << " requires a constant fill byte";
-    uint64_t fillByte =
-        static_cast<uint64_t>(constFill->getExtValue()) & 0xFFu;
+    uint64_t fillByte = static_cast<uint64_t>(constFill->getExtValue()) & 0xFFu;
     uint64_t pattern = elemBytes == 2   ? 0x0101u
                        : elemBytes == 4 ? 0x01010101u
                                         : 0x0101010101010101u;
@@ -1196,8 +1176,8 @@ LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
     auto sliceType = emitrust::SliceType::get(splatElement);
     Value slice = builder
                       .create<emitrust::SliceOfOp>(
-                          loc, emitrust::MutRefType::get(sliceType),
-                          splatPlace, splatCursor, /*is_mut=*/true)
+                          loc, emitrust::MutRefType::get(sliceType), splatPlace,
+                          splatCursor, /*is_mut=*/true)
                       .getResult();
     Value word = createScalarIntConstant(loc, splatElement, fillValue);
     llvm::StringRef helper = typedSplatHelper(splatElement);
@@ -1227,8 +1207,8 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
                                         llvm::StringRef name) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 3)
-    return emitError(loc)
-           << "unsupported: " << name << " requires exactly 3 arguments";
+    return emitError(loc) << "unsupported: " << name
+                          << " requires exactly 3 arguments";
   FailureOr<CharRegionArg> dst = emitByteRegionArg(
       call->getArg(0), /*isMut=*/true, /*interceptMember=*/true);
   if (failed(dst))
@@ -1307,15 +1287,14 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
              << dstRoot->getName() << "'";
     if (dst->isMember()) {
       if (dst->memberPath == src->memberPath) {
-        Type ui8Type = IntegerType::get(builder.getContext(), 8,
-                                        IntegerType::Unsigned);
+        Type ui8Type =
+            IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
         auto sliceType = emitrust::SliceType::get(dst->memberElement);
         // The WHOLE member array is borrowed (cursor 0): the helper's
         // dst/src cursors are absolute element offsets into the member,
         // so a slice starting at the dst cursor would shift the copy
         // window (the spike-mandated byte-diff caught exactly that).
-        Value zero =
-            createIntConstant(loc, builder.getIntegerType(64), 0);
+        Value zero = createIntConstant(loc, builder.getIntegerType(64), 0);
         Value slice = builder
                           .create<emitrust::SliceOfOp>(
                               loc, emitrust::MutRefType::get(sliceType),
@@ -1335,8 +1314,7 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
       // Distinct member paths of one root: disjoint fields, admitted
       // below. (Defensive: a proper prefix would be a matcher bug —
       // array leaves have no fields — but reject rather than emit.)
-      size_t common =
-          std::min(dst->memberPath.size(), src->memberPath.size());
+      size_t common = std::min(dst->memberPath.size(), src->memberPath.size());
       if (llvm::ArrayRef(dst->memberPath).take_front(common) ==
           llvm::ArrayRef(src->memberPath).take_front(common))
         return emitError(loc)
@@ -1360,20 +1338,17 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
       // mutably once and the helper receives both element cursors
       // (`copy_within`; its memmove semantics refine C's undefined
       // overlapping memcpy).
-      PtrExprValue whole{
-          dstRoot, createIntConstant(loc, builder.getIntegerType(64), 0),
-          Value()};
-      FailureOr<Value> slice =
-          emitCharRegionSlice(loc, whole, /*isMut=*/true);
+      PtrExprValue whole{dstRoot,
+                         createIntConstant(loc, builder.getIntegerType(64), 0),
+                         Value()};
+      FailureOr<Value> slice = emitCharRegionSlice(loc, whole, /*isMut=*/true);
       if (failed(slice))
         return failure();
       requestStringHelper("__emitrust_memcpy_within");
       builder.create<emitrust::CallOpaqueOp>(
-          loc, TypeRange(),
-          builder.getStringAttr("__emitrust_memcpy_within"),
+          loc, TypeRange(), builder.getStringAttr("__emitrust_memcpy_within"),
           /*args=*/ArrayAttr(),
-          ValueRange{*slice, dst->pointer.cursor, src->pointer.cursor,
-                     count});
+          ValueRange{*slice, dst->pointer.cursor, src->pointer.cursor, count});
       return success();
     }
   }
@@ -1405,9 +1380,9 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
       !dst->pointer.literalBacking && !src->pointer.literalBacking &&
       !dst->pointer.backing && !src->pointer.backing &&
       !dst->pointer.slicePlace && !src->pointer.slicePlace &&
-      !dst->pointer.member && !src->pointer.member &&
-      !dst->pointer.baseIndex && !src->pointer.baseIndex &&
-      dst->pointer.multiBases.empty() && src->pointer.multiBases.empty()) {
+      !dst->pointer.member && !src->pointer.member && !dst->pointer.baseIndex &&
+      !src->pointer.baseIndex && dst->pointer.multiBases.empty() &&
+      src->pointer.multiBases.empty()) {
     // Defensive: the shared region is only provable when both roots
     // really resolve to one place. Every owner-region parameter is bound
     // to `receiverDataPlace` in the method prologue, so this holds by
@@ -1456,17 +1431,16 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
                                                   /*allowUnsignedByte=*/true);
   if (failed(dstSlice))
     return failure();
-  FailureOr<Value> srcSlice = emitByteRegionSlice(
-      loc, *src, /*isMut=*/false, /*allowUnsignedByte=*/true);
+  FailureOr<Value> srcSlice = emitByteRegionSlice(loc, *src, /*isMut=*/false,
+                                                  /*allowUnsignedByte=*/true);
   if (failed(srcSlice))
     return failure();
   // FR-72 element agreement: no helper signature fits an i8/ui8 mix (a
   // string-literal backing is i8; a uint8_t parameter is ui8), so a
   // mixed call rejects here instead of E0308 in the emitted crate.
   if (charRegionElement(*dstSlice) != charRegionElement(*srcSlice))
-    return emitError(loc)
-           << "unsupported: " << name
-           << " arguments mix char and unsigned char regions";
+    return emitError(loc) << "unsupported: " << name
+                          << " arguments mix char and unsigned char regions";
   llvm::StringRef helper = isUnsignedByteRegion(*dstSlice)
                                ? "__emitrust_memcpy_u8"
                                : "__emitrust_memcpy";
@@ -1498,10 +1472,9 @@ LogicalResult CImporter::emitMultiBaseMemcpy(const clang::CallExpr *call,
   Value count = castToIntType(loc, *n, builder.getIntegerType(64));
   const PointerLocalInfo &info = pointerLocals.find(srcVar)->second;
   Value discriminant = loadPlace(loc, info.baseIndexCell);
-  Value srcCursor =
-      info.cursorCell
-          ? loadPlace(loc, info.cursorCell)
-          : createIntConstant(loc, builder.getIntegerType(64), 0);
+  Value srcCursor = info.cursorCell
+                        ? loadPlace(loc, info.cursorCell)
+                        : createIntConstant(loc, builder.getIntegerType(64), 0);
   auto sliceUi8 = emitrust::SliceType::get(ui8Type);
   return emitMultiBaseDispatch(
       loc, info.multiBases, discriminant,
@@ -1522,8 +1495,7 @@ LogicalResult CImporter::emitMultiBaseMemcpy(const clang::CallExpr *call,
                    << " source and destination point into the same "
                       "object '"
                    << dst.memberRoot->getName() << "'";
-          Value zero =
-              createIntConstant(loc, builder.getIntegerType(64), 0);
+          Value zero = createIntConstant(loc, builder.getIntegerType(64), 0);
           Value slice = builder
                             .create<emitrust::SliceOfOp>(
                                 loc, emitrust::MutRefType::get(sliceUi8),
@@ -1541,9 +1513,9 @@ LogicalResult CImporter::emitMultiBaseMemcpy(const clang::CallExpr *call,
         // Cross-root arm: two disjoint regions, two slices.
         auto it = symbols.find(armBase.var);
         if (it == symbols.end())
-          return emitError(loc) << "unsupported: pointer target '"
-                                << armBase.var->getName()
-                                << "' is not an importable place";
+          return emitError(loc)
+                 << "unsupported: pointer target '" << armBase.var->getName()
+                 << "' is not an importable place";
         auto lvalueType =
             llvm::dyn_cast<emitrust::LValueType>(it->second.getType());
         Type elementType;
@@ -1573,16 +1545,15 @@ LogicalResult CImporter::emitMultiBaseMemcpy(const clang::CallExpr *call,
                              .getResult();
         requestStringHelper("__emitrust_memcpy_u8");
         builder.create<emitrust::CallOpaqueOp>(
-            loc, TypeRange(),
-            builder.getStringAttr("__emitrust_memcpy_u8"),
+            loc, TypeRange(), builder.getStringAttr("__emitrust_memcpy_u8"),
             /*args=*/ArrayAttr(), ValueRange{dstSlice, srcSlice, count});
         return success();
       });
 }
 
-FailureOr<Value>
-CImporter::emitStringCompareCall(const clang::CallExpr *call,
-                                 llvm::StringRef name, bool hasCount) {
+FailureOr<Value> CImporter::emitStringCompareCall(const clang::CallExpr *call,
+                                                  llvm::StringRef name,
+                                                  bool hasCount) {
   Location loc = translateLoc(call->getBeginLoc());
   unsigned expected = hasCount ? 3 : 2;
   if (call->getNumArgs() != expected)
@@ -1622,9 +1593,8 @@ CImporter::emitStringCompareCall(const clang::CallExpr *call,
   // FR-72 element agreement: an i8/ui8 mix has no helper signature that
   // fits both regions, so it rejects here instead of E0308 at rustc.
   if (charRegionElement(*lhsSlice) != charRegionElement(*rhsSlice))
-    return emitError(loc)
-           << "unsupported: " << name
-           << " arguments mix char and unsigned char regions";
+    return emitError(loc) << "unsupported: " << name
+                          << " arguments mix char and unsigned char regions";
   std::string helper = ("__emitrust_" + name).str();
   if (isByteFamily && isUnsignedByteRegion(*lhsSlice))
     helper += "_u8";
@@ -1632,12 +1602,12 @@ CImporter::emitStringCompareCall(const clang::CallExpr *call,
   if (count)
     operands.push_back(count);
   requestStringHelper(helper);
-  Value result = builder
-                     .create<emitrust::CallOpaqueOp>(
-                         loc, TypeRange{builder.getI32Type()},
-                         builder.getStringAttr(helper),
-                         /*args=*/ArrayAttr(), operands)
-                     .getResult(0);
+  Value result =
+      builder
+          .create<emitrust::CallOpaqueOp>(loc, TypeRange{builder.getI32Type()},
+                                          builder.getStringAttr(helper),
+                                          /*args=*/ArrayAttr(), operands)
+          .getResult(0);
   // The declared result type is C's int (i32) for the standard
   // prototypes; convert defensively for K&R-style declarations.
   FailureOr<Type> resultType = mapType(call->getType(), loc);
@@ -1670,12 +1640,12 @@ FailureOr<Value> CImporter::emitStrSpanCall(const clang::CallExpr *call,
       call->getArg(1), /*isMut=*/false, /*interceptMember=*/false);
   if (failed(rhs))
     return failure();
-  FailureOr<Value> lhsSlice = emitByteRegionSlice(
-      loc, *lhs, /*isMut=*/false, /*allowUnsignedByte=*/false);
+  FailureOr<Value> lhsSlice = emitByteRegionSlice(loc, *lhs, /*isMut=*/false,
+                                                  /*allowUnsignedByte=*/false);
   if (failed(lhsSlice))
     return failure();
-  FailureOr<Value> rhsSlice = emitByteRegionSlice(
-      loc, *rhs, /*isMut=*/false, /*allowUnsignedByte=*/false);
+  FailureOr<Value> rhsSlice = emitByteRegionSlice(loc, *rhs, /*isMut=*/false,
+                                                  /*allowUnsignedByte=*/false);
   if (failed(rhsSlice))
     return failure();
   std::string helper = ("__emitrust_" + name).str();
@@ -1684,8 +1654,7 @@ FailureOr<Value> CImporter::emitStrSpanCall(const clang::CallExpr *call,
                     .create<emitrust::CallOpaqueOp>(
                         loc, TypeRange{builder.getIntegerType(64)},
                         builder.getStringAttr(helper),
-                        /*args=*/ArrayAttr(),
-                        ValueRange{*lhsSlice, *rhsSlice})
+                        /*args=*/ArrayAttr(), ValueRange{*lhsSlice, *rhsSlice})
                     .getResult(0);
   // Convert the i64 count to the call's declared result type (size_t for
   // the standard prototype), matching emitStrlenCall.
@@ -1701,13 +1670,11 @@ FailureOr<Value> CImporter::emitStrSpanCall(const clang::CallExpr *call,
 FailureOr<Value> CImporter::emitAtofCall(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 1)
-    return emitError(loc)
-           << "unsupported: atof requires exactly one argument";
+    return emitError(loc) << "unsupported: atof requires exactly one argument";
   FailureOr<PtrExprValue> pointer = emitCharRegionArg(call->getArg(0));
   if (failed(pointer))
     return failure();
-  FailureOr<Value> slice =
-      emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
+  FailureOr<Value> slice = emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
   if (failed(slice))
     return failure();
   // FR-234 rung 2: `__emitrust_atof` is a PROJECTION of
@@ -1716,13 +1683,12 @@ FailureOr<Value> CImporter::emitAtofCall(const clang::CallExpr *call) {
   // scan would not compile (the loud direction).
   requestStringHelper("__emitrust_atof");
   requestStringHelper("__emitrust_atof_end");
-  Value parsed =
-      builder
-          .create<emitrust::CallOpaqueOp>(
-              loc, TypeRange{builder.getF64Type()},
-              builder.getStringAttr("__emitrust_atof"),
-              /*args=*/ArrayAttr(), ValueRange{*slice})
-          .getResult(0);
+  Value parsed = builder
+                     .create<emitrust::CallOpaqueOp>(
+                         loc, TypeRange{builder.getF64Type()},
+                         builder.getStringAttr("__emitrust_atof"),
+                         /*args=*/ArrayAttr(), ValueRange{*slice})
+                     .getResult(0);
   // atof returns double; the standard prototype's result type IS double,
   // but convert defensively for a K&R-style declaration (matching
   // emitAtoiCall / emitStrlenCall).
@@ -1796,8 +1762,7 @@ LogicalResult CImporter::emitStrtoEndptrWrite(Location loc,
     if (info.nonNullCell)
       builder.create<memref::StoreOp>(loc, createBoolConstant(loc, true),
                                       info.nonNullCell);
-    builder.create<memref::StoreOp>(loc, region.argvIndex,
-                                    info.argvIndexCell);
+    builder.create<memref::StoreOp>(loc, region.argvIndex, info.argvIndexCell);
     builder.create<memref::StoreOp>(loc, argvAbsolute, info.cursorCell);
     return success();
   }
@@ -1833,8 +1798,8 @@ FailureOr<Value> CImporter::emitStrtoIntCall(const clang::CallExpr *call,
                                              bool isUnsigned) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 3)
-    return emitError(loc)
-           << "unsupported: " << name << " requires exactly 3 arguments";
+    return emitError(loc) << "unsupported: " << name
+                          << " requires exactly 3 arguments";
   // Classified BEFORE the region is emitted so the frontier reads off the
   // endptr rather than off whatever the region lowering happens to say
   // about `&end`.
@@ -1845,8 +1810,7 @@ FailureOr<Value> CImporter::emitStrtoIntCall(const clang::CallExpr *call,
   FailureOr<PtrExprValue> pointer = emitCharRegionArg(call->getArg(0));
   if (failed(pointer))
     return failure();
-  FailureOr<Value> slice =
-      emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
+  FailureOr<Value> slice = emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
   if (failed(slice))
     return failure();
   FailureOr<Value> base = emitRValue(call->getArg(2));
@@ -1869,12 +1833,12 @@ FailureOr<Value> CImporter::emitStrtoIntCall(const clang::CallExpr *call,
       isUnsigned ? llvm::cast<Type>(IntegerType::get(builder.getContext(), 64,
                                                      IntegerType::Unsigned))
                  : llvm::cast<Type>(builder.getIntegerType(64));
-  Value parsed = builder
-                     .create<emitrust::CallOpaqueOp>(
-                         loc, TypeRange{helperResult},
-                         builder.getStringAttr(helper),
-                         /*args=*/ArrayAttr(), ValueRange{*slice, radix})
-                     .getResult(0);
+  Value parsed =
+      builder
+          .create<emitrust::CallOpaqueOp>(
+              loc, TypeRange{helperResult}, builder.getStringAttr(helper),
+              /*args=*/ArrayAttr(), ValueRange{*slice, radix})
+          .getResult(0);
   // FR-234 rung 2: C's second answer. ONE SCAN, TWO ENTRY POINTS -- the
   // cursor does not depend on the saturation limit (the subject sequence
   // is the whole run of digits however the accumulator overflows), so
@@ -1907,8 +1871,7 @@ FailureOr<Value> CImporter::emitStrtoIntCall(const clang::CallExpr *call,
 FailureOr<Value> CImporter::emitStrtodCall(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 2)
-    return emitError(loc)
-           << "unsupported: strtod requires exactly 2 arguments";
+    return emitError(loc) << "unsupported: strtod requires exactly 2 arguments";
   FailureOr<const clang::VarDecl *> endptr =
       classifyStrtoEndptr(call, "strtod", /*index=*/1);
   if (failed(endptr))
@@ -1921,8 +1884,7 @@ FailureOr<Value> CImporter::emitStrtodCall(const clang::CallExpr *call) {
   FailureOr<PtrExprValue> pointer = emitCharRegionArg(call->getArg(0));
   if (failed(pointer))
     return failure();
-  FailureOr<Value> slice =
-      emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
+  FailureOr<Value> slice = emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
   if (failed(slice))
     return failure();
   Value parsed;
@@ -2055,8 +2017,7 @@ FailureOr<Value> CImporter::emitDivCall(const clang::CallExpr *call,
   Value remainder = builder.create<arith::RemSIOp>(loc, n, d).getResult();
   assignField("quot", quotient);
   assignField("rem", remainder);
-  return builder.create<emitrust::LoadOp>(loc, *resultType, place)
-      .getResult();
+  return builder.create<emitrust::LoadOp>(loc, *resultType, place).getResult();
 }
 
 LogicalResult CImporter::emitAbortCall(const clang::CallExpr *call) {
@@ -2087,8 +2048,8 @@ LogicalResult CImporter::emitAbortCall(const clang::CallExpr *call) {
   return success();
 }
 
-const clang::CallExpr *
-CImporter::asHostedStrchrCall(const clang::Expr *expr, bool &reverse) const {
+const clang::CallExpr *CImporter::asHostedStrchrCall(const clang::Expr *expr,
+                                                     bool &reverse) const {
   const auto *call =
       llvm::dyn_cast<clang::CallExpr>(expr->IgnoreParenImpCasts());
   if (!call)
@@ -2126,12 +2087,10 @@ FailureOr<Value> CImporter::emitStrchrIndex(const clang::CallExpr *call,
   if (!llvm::isa<IntegerType>((*needle).getType()))
     return emitError(loc) << "unsupported: " << name << " character type";
   Value byte = castToIntType(loc, *needle, builder.getI32Type());
-  FailureOr<Value> slice =
-      emitCharRegionSlice(loc, region, /*isMut=*/false);
+  FailureOr<Value> slice = emitCharRegionSlice(loc, region, /*isMut=*/false);
   if (failed(slice))
     return failure();
-  llvm::StringRef helper =
-      reverse ? "__emitrust_strrchr" : "__emitrust_strchr";
+  llvm::StringRef helper = reverse ? "__emitrust_strrchr" : "__emitrust_strchr";
   requestStringHelper(helper);
   return builder
       .create<emitrust::CallOpaqueOp>(
@@ -2171,8 +2130,8 @@ LogicalResult CImporter::emitPutchar(const clang::CallExpr *call) {
   return success();
 }
 
-std::optional<llvm::StringRef>
-CImporter::hostedMathCallee(llvm::StringRef name, bool isFloat) {
+std::optional<llvm::StringRef> CImporter::hostedMathCallee(llvm::StringRef name,
+                                                           bool isFloat) {
   // fabs/sqrt/floor/ceil are IEEE-754-exact (fabs/floor/ceil are exact
   // operations, sqrt is correctly rounded), so every conforming
   // implementation — glibc, Rust's f64 methods, LLVM's constant folder —
@@ -2225,10 +2184,9 @@ FailureOr<Value> CImporter::emitHostedMathCall(const clang::CallExpr *call,
                           << " argument is not a "
                           << (isFloat ? "float" : "double");
   return builder
-      .create<emitrust::CallOpaqueOp>(loc, TypeRange{floatType},
-                                      builder.getStringAttr(rustCallee),
-                                      /*args=*/ArrayAttr(),
-                                      ValueRange{*argument})
+      .create<emitrust::CallOpaqueOp>(
+          loc, TypeRange{floatType}, builder.getStringAttr(rustCallee),
+          /*args=*/ArrayAttr(), ValueRange{*argument})
       .getResult(0);
 }
 
@@ -2237,14 +2195,14 @@ FailureOr<Value> CImporter::emitAbsCall(const clang::CallExpr *call,
   Location loc = translateLoc(call->getBeginLoc());
   llvm::StringRef name = isLong ? "labs" : "abs";
   if (call->getNumArgs() != 1)
-    return emitError(loc)
-           << "unsupported: " << name << " requires exactly one argument";
+    return emitError(loc) << "unsupported: " << name
+                          << " requires exactly one argument";
   FailureOr<Value> value = emitRValue(call->getArg(0));
   if (failed(value))
     return failure();
   if (!llvm::isa<IntegerType>((*value).getType()))
-    return emitError(loc)
-           << "unsupported: " << name << " argument must be an integer";
+    return emitError(loc) << "unsupported: " << name
+                          << " argument must be an integer";
   // The prototype has already converted the argument to int/long;
   // normalize the width anyway (a K&R-style declaration may differ).
   IntegerType intType = builder.getIntegerType(isLong ? 64 : 32);
@@ -2265,23 +2223,20 @@ FailureOr<Value> CImporter::emitAbsCall(const clang::CallExpr *call,
 FailureOr<Value> CImporter::emitAtoiCall(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 1)
-    return emitError(loc)
-           << "unsupported: atoi requires exactly one argument";
+    return emitError(loc) << "unsupported: atoi requires exactly one argument";
   FailureOr<PtrExprValue> pointer = emitCharRegionArg(call->getArg(0));
   if (failed(pointer))
     return failure();
-  FailureOr<Value> slice =
-      emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
+  FailureOr<Value> slice = emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
   if (failed(slice))
     return failure();
   requestStringHelper("__emitrust_atoi");
-  Value parsed =
-      builder
-          .create<emitrust::CallOpaqueOp>(
-              loc, TypeRange{builder.getI32Type()},
-              builder.getStringAttr("__emitrust_atoi"),
-              /*args=*/ArrayAttr(), ValueRange{*slice})
-          .getResult(0);
+  Value parsed = builder
+                     .create<emitrust::CallOpaqueOp>(
+                         loc, TypeRange{builder.getI32Type()},
+                         builder.getStringAttr("__emitrust_atoi"),
+                         /*args=*/ArrayAttr(), ValueRange{*slice})
+                     .getResult(0);
   // atoi returns int; convert to the call's declared result type in case
   // a K&R-style declaration says otherwise (matching emitStrlenCall).
   FailureOr<Type> resultType = mapType(call->getType(), loc);
@@ -2296,14 +2251,12 @@ FailureOr<Value> CImporter::emitAtoiCall(const clang::CallExpr *call) {
 LogicalResult CImporter::emitExitCall(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   if (call->getNumArgs() != 1)
-    return emitError(loc)
-           << "unsupported: exit requires exactly one argument";
+    return emitError(loc) << "unsupported: exit requires exactly one argument";
   FailureOr<Value> status = emitRValue(call->getArg(0));
   if (failed(status))
     return failure();
   if (!llvm::isa<IntegerType>((*status).getType()))
-    return emitError(loc)
-           << "unsupported: exit status must be an integer";
+    return emitError(loc) << "unsupported: exit status must be an integer";
   Value code = castToIntType(loc, *status, builder.getI32Type());
   // `std::process::exit` terminates with the given status like C's exit;
   // both report the low byte to the OS on this target. Its `!` result

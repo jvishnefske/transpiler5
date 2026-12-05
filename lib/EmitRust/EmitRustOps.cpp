@@ -164,17 +164,15 @@ LogicalResult ImplOp::verify() {
     if (dropType.getNumResults() != 0)
       return dropFn.emitOpError(
           "'Drop' impl member 'drop' must have no results");
-    if (dropType.getNumInputs() != 1 ||
-        dropFn->hasAttr(kStaticMethodAttrName))
+    if (dropType.getNumInputs() != 1 || dropFn->hasAttr(kStaticMethodAttrName))
       return dropFn.emitOpError("'Drop' impl member 'drop' must take exactly "
                                 "one argument, the &mut self receiver");
     auto mutRef = dyn_cast<MutRefType>(dropType.getInput(0));
     auto dropStruct =
         mutRef ? dyn_cast<StructType>(mutRef.getPointee()) : StructType();
     if (!dropStruct || dropStruct.getName() != getStructName())
-      return dropFn.emitOpError(
-                 "'Drop' impl member 'drop' receiver must be a "
-                 "!emitrust.mut_ref of !emitrust.struct<\"")
+      return dropFn.emitOpError("'Drop' impl member 'drop' receiver must be a "
+                                "!emitrust.mut_ref of !emitrust.struct<\"")
              << getStructName() << "\">, but got " << dropType.getInput(0);
     return success();
   }
@@ -250,8 +248,7 @@ LogicalResult ReturnOp::verify() {
                          << " operands, but enclosing function (@"
                          << function.getName() << ") returns " << numResults;
 
-  if (numResults == 1 &&
-      getOperand().getType() != function.getResultTypes()[0])
+  if (numResults == 1 && getOperand().getType() != function.getResultTypes()[0])
     return emitError() << "type of the return operand ("
                        << getOperand().getType()
                        << ") doesn't match function result type ("
@@ -358,7 +355,8 @@ LogicalResult VecFillOp::verify() {
   // The result must be a `Vec<...>` — the op only ever constructs one.
   auto opaque = dyn_cast<OpaqueType>(getResult().getType());
   if (!opaque || !opaque.getValue().starts_with("Vec<"))
-    return emitOpError() << "result type must be !emitrust.opaque<\"Vec<...>\">";
+    return emitOpError()
+           << "result type must be !emitrust.opaque<\"Vec<...>\">";
   // The fill is the suffixed Rust zero literal for the element type
   // (`0i32`, `0.0f64`, ...); it must be non-empty so the rendered
   // `vec![<fill>; n]` names an element value.
@@ -443,8 +441,8 @@ static bool isValidStructFieldType(Type type) {
   // guarantees these are `Default`. A non-Copy opaque (`Vec<T>`/`String`)
   // is admitted since FR-94: the translator detects it and drops `Copy`
   // from the struct's derive.
-  return isa<IntegerType, IndexType, FloatType, ArrayType, StructType,
-             EnumType, FnPtrType, mlir::emitrust::OpaqueType>(type);
+  return isa<IntegerType, IndexType, FloatType, ArrayType, StructType, EnumType,
+             FnPtrType, mlir::emitrust::OpaqueType>(type);
 }
 
 StructDefOp StructDefOp::lookupFrom(Operation *from, llvm::StringRef name) {
@@ -474,9 +472,8 @@ LogicalResult TraitDefOp::verify() {
   ArrayAttr names = getFnNames();
   ArrayAttr types = getFnTypes();
   if (names.size() != types.size())
-    return emitOpError("has ")
-           << names.size() << " method names but " << types.size()
-           << " method types";
+    return emitOpError("has ") << names.size() << " method names but "
+                               << types.size() << " method types";
   if (names.empty())
     return emitOpError("must declare at least one method");
 
@@ -487,11 +484,9 @@ LogicalResult TraitDefOp::verify() {
       return emitOpError("method names must not be empty");
     if (!seen.insert(name).second)
       return emitOpError("duplicate method name \"") << name << "\"";
-    auto fnType =
-        dyn_cast<FunctionType>(cast<TypeAttr>(typeAttr).getValue());
+    auto fnType = dyn_cast<FunctionType>(cast<TypeAttr>(typeAttr).getValue());
     if (!fnType)
-      return emitOpError("method \"")
-             << name << "\" must have a function type";
+      return emitOpError("method \"") << name << "\" must have a function type";
     if (fnType.getNumResults() > 1)
       return emitOpError("method \"")
              << name << "\" cannot have more than one result";
@@ -511,9 +506,8 @@ LogicalResult StructDefOp::verify() {
   ArrayAttr names = getFieldNames();
   ArrayAttr types = getFieldTypes();
   if (names.size() != types.size())
-    return emitOpError("has ")
-           << names.size() << " field names but " << types.size()
-           << " field types";
+    return emitOpError("has ") << names.size() << " field names but "
+                               << types.size() << " field types";
 
   llvm::StringSet<> seen;
   for (auto [nameAttr, typeAttr] : llvm::zip_equal(names, types)) {
@@ -564,9 +558,8 @@ LogicalResult EnumDefOp::verify() {
   ArrayAttr names = getVariantNames();
   ArrayRef<int64_t> values = getVariantValues();
   if (names.size() != values.size())
-    return emitOpError("has ")
-           << names.size() << " variant names but " << values.size()
-           << " variant values";
+    return emitOpError("has ") << names.size() << " variant names but "
+                               << values.size() << " variant values";
   if (names.empty())
     return emitOpError("must have at least one variant");
 
@@ -668,9 +661,8 @@ LogicalResult DataEnumDefOp::verify() {
       return emitOpError("variant \"")
              << name << "\" field names must be an array of strings";
     auto fieldTypes = dyn_cast<ArrayAttr>(fieldTypesAttr);
-    if (!fieldTypes || !llvm::all_of(fieldTypes, [](Attribute a) {
-          return isa<TypeAttr>(a);
-        }))
+    if (!fieldTypes ||
+        !llvm::all_of(fieldTypes, [](Attribute a) { return isa<TypeAttr>(a); }))
       return emitOpError("variant \"")
              << name << "\" field types must be an array of types";
     if (fieldNames.size() != fieldTypes.size())
@@ -733,9 +725,8 @@ LogicalResult EnumVariantOp::verify() {
     if (operand.getType() != fieldType)
       return emitOpError("operand #")
              << i << " has type " << operand.getType() << ", but field \""
-             << cast<StringAttr>(fieldNameAttr).getValue()
-             << "\" of variant \"" << getVariant() << "\" has type "
-             << fieldType;
+             << cast<StringAttr>(fieldNameAttr).getValue() << "\" of variant \""
+             << getVariant() << "\" has type " << fieldType;
   }
   return success();
 }
@@ -797,8 +788,7 @@ LogicalResult ActorRuntimeOp::verify() {
       if (!isValidStructFieldType(type.getInput(i)))
         return emitOpError("method '")
                << fn.getSymName() << "' parameter #" << i << " type "
-               << type.getInput(i)
-               << " cannot cross the actor thread boundary";
+               << type.getInput(i) << " cannot cross the actor thread boundary";
       StringRef name;
       if (paramNames && i < paramNames.size())
         if (auto slot = dyn_cast<StringAttr>(paramNames[i]))
@@ -809,8 +799,7 @@ LogicalResult ActorRuntimeOp::verify() {
                << " has no emitrust.param_names entry to name its "
                   "message field";
     }
-    if (type.getNumResults() == 1 &&
-        !isValidStructFieldType(type.getResult(0)))
+    if (type.getNumResults() == 1 && !isValidStructFieldType(type.getResult(0)))
       return emitOpError("method '")
              << fn.getSymName() << "' result type " << type.getResult(0)
              << " cannot cross the actor thread boundary";
@@ -879,8 +868,8 @@ static LogicalResult verifyAggregateInit(Operation *op, Attribute init,
     auto typedInit = dyn_cast<TypedAttr>(init);
     if (!typedInit)
       return op->emitOpError(
-          "aggregate init element must be a typed attribute or a nested "
-          "list, but got ")
+                 "aggregate init element must be a typed attribute or a nested "
+                 "list, but got ")
              << init;
     if (typedInit.getType() != type)
       return op->emitOpError("aggregate init element type ")
@@ -913,8 +902,8 @@ static LogicalResult verifyAggregateInit(Operation *op, Attribute init,
              << structType.getName() << "' has " << fieldTypes.size()
              << " fields";
     for (auto [element, fieldType] : llvm::zip_equal(elements, fieldTypes))
-      if (failed(verifyAggregateInit(
-              op, element, cast<TypeAttr>(fieldType).getValue())))
+      if (failed(verifyAggregateInit(op, element,
+                                     cast<TypeAttr>(fieldType).getValue())))
         return failure();
     return success();
   }
@@ -937,8 +926,7 @@ static LogicalResult verifyAggregateInit(Operation *op, Attribute init,
 /// array or struct global.
 LogicalResult GlobalOp::verify() {
   Type type = getType();
-  if (!isScalarValueType(type) &&
-      !isa<ArrayType, StructType, FnPtrType>(type))
+  if (!isScalarValueType(type) && !isa<ArrayType, StructType, FnPtrType>(type))
     return emitOpError("invalid global value type ") << type;
   bool declarationOnlyMarked =
       !getInitAttr() && (getOperation()->hasAttr(kExternDeclAttrName) ||
@@ -1013,8 +1001,7 @@ static FailureOr<GlobalOp> resolveGlobal(Operation *op,
 /// equals the result type.
 LogicalResult
 GlobalLoadOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
-  FailureOr<GlobalOp> global =
-      resolveGlobal(getOperation(), getGlobalAttr());
+  FailureOr<GlobalOp> global = resolveGlobal(getOperation(), getGlobalAttr());
   if (failed(global))
     return failure();
   if (getResult().getType() != global->getType())
@@ -1028,8 +1015,7 @@ GlobalLoadOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
 /// value type equals the stored value's type.
 LogicalResult
 GlobalStoreOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
-  FailureOr<GlobalOp> global =
-      resolveGlobal(getOperation(), getGlobalAttr());
+  FailureOr<GlobalOp> global = resolveGlobal(getOperation(), getGlobalAttr());
   if (failed(global))
     return failure();
   if (global->getIsConst())
@@ -1052,8 +1038,7 @@ GlobalStoreOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
 /// so a non-const target could never be given a faithful meaning.
 LogicalResult
 GlobalAddrOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
-  FailureOr<GlobalOp> global =
-      resolveGlobal(getOperation(), getGlobalAttr());
+  FailureOr<GlobalOp> global = resolveGlobal(getOperation(), getGlobalAttr());
   if (failed(global))
     return failure();
   if (!global->getIsConst())
@@ -1066,8 +1051,8 @@ GlobalAddrOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
   Type pointee = refType.getPointee();
   if (pointee != global->getType())
     return emitOpError("result pointee type ")
-           << pointee << " does not match the value type "
-           << global->getType() << " of the global @" << getGlobal();
+           << pointee << " does not match the value type " << global->getType()
+           << " of the global @" << getGlobal();
   return success();
 }
 
@@ -1138,8 +1123,7 @@ LogicalResult GlobalCellsOp::verify() {
 /// element type.
 LogicalResult
 GlobalCellsOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
-  FailureOr<GlobalOp> global =
-      resolveGlobal(getOperation(), getGlobalAttr());
+  FailureOr<GlobalOp> global = resolveGlobal(getOperation(), getGlobalAttr());
   if (failed(global))
     return failure();
   if (global->getIsConst())
@@ -1180,10 +1164,10 @@ LogicalResult VariableOp::verify() {
   // it, so anything else here is a producer bug, rejected loudly.
   if (std::optional<llvm::StringRef> cName = getCName()) {
     llvm::StringRef n = *cName;
-    auto isIdentStart = [](char c) {
-      return llvm::isAlpha(c) || c == '_';
+    auto isIdentStart = [](char c) { return llvm::isAlpha(c) || c == '_'; };
+    auto isIdentChar = [&](char c) {
+      return isIdentStart(c) || llvm::isDigit(c);
     };
-    auto isIdentChar = [&](char c) { return isIdentStart(c) || llvm::isDigit(c); };
     if (n.empty() || !isIdentStart(n.front()) ||
         !llvm::all_of(n.drop_front(), isIdentChar))
       return emitOpError("variable name must be a non-empty Rust identifier, "
@@ -1331,8 +1315,8 @@ LogicalResult LoadOp::verify() {
   Type valueType = cast<LValueType>(getOperand().getType()).getValueType();
   if (getResult().getType() != valueType)
     return emitOpError("result type ")
-           << getResult().getType()
-           << " does not match the operand value type " << valueType;
+           << getResult().getType() << " does not match the operand value type "
+           << valueType;
   return success();
 }
 
@@ -1352,8 +1336,7 @@ LogicalResult AddrOfOp::verify() {
     pointee = mutRefType.getPointee();
   } else {
     if (getIsMut())
-      return emitOpError(
-          "mut marker requires a !emitrust.mut_ref result type");
+      return emitOpError("mut marker requires a !emitrust.mut_ref result type");
     pointee = cast<RefType>(getResult().getType()).getPointee();
   }
   Type valueType = cast<LValueType>(getOperand().getType()).getValueType();
@@ -1395,8 +1378,7 @@ LogicalResult SliceOfOp::verify() {
     pointee = mutRefType.getPointee();
   } else {
     if (getIsMut())
-      return emitOpError(
-          "mut marker requires a !emitrust.mut_ref result type");
+      return emitOpError("mut marker requires a !emitrust.mut_ref result type");
     pointee = cast<RefType>(getResult().getType()).getPointee();
   }
   auto resultSlice = dyn_cast<SliceType>(pointee);
@@ -1419,7 +1401,8 @@ LogicalResult SliceOfOp::verify() {
 /// per command-line argument, borrowed whole as `&[i8]`).
 LogicalResult ArgvArgOp::verify() {
   auto refType = dyn_cast<RefType>(getResult().getType());
-  auto slice = refType ? dyn_cast<SliceType>(refType.getPointee()) : SliceType();
+  auto slice =
+      refType ? dyn_cast<SliceType>(refType.getPointee()) : SliceType();
   if (!slice || !slice.getElementType().isSignlessInteger(8))
     return emitOpError("result must be a !emitrust.ref of "
                        "!emitrust.slice<i8>, but got ")
@@ -1449,8 +1432,7 @@ LogicalResult CmpOp::verify() {
     if (isa<FnPtrType>(operandType))
       return emitOpError(
           "fn_ptr operands only support the eq and ne predicates");
-    return emitOpError(
-        "enum operands only support the eq and ne predicates");
+    return emitOpError("enum operands only support the eq and ne predicates");
   }
   return success();
 }
@@ -1790,8 +1772,7 @@ void MatchOp::print(OpAsmPrinter &p) {
   bool hasResult = getResult() != Value();
   if (hasResult)
     p << " -> " << getResult().getType();
-  for (auto [variant, region] :
-       llvm::zip(getVariants(), getCaseRegions())) {
+  for (auto [variant, region] : llvm::zip(getVariants(), getCaseRegions())) {
     p.printNewline();
     p << "case " << variant << ' ';
     Block &block = region.front();
@@ -1828,8 +1809,8 @@ LogicalResult MatchOp::verify() {
   ArrayAttr variants = getVariants();
   if (getCaseRegions().size() != variants.size())
     return emitOpError("has ")
-           << getCaseRegions().size() << " case regions but "
-           << variants.size() << " case variants";
+           << getCaseRegions().size() << " case regions but " << variants.size()
+           << " case variants";
   ArrayAttr declared = def.getVariantNames();
   if (variants.size() != declared.size())
     return emitOpError("has ")
@@ -1850,8 +1831,7 @@ LogicalResult MatchOp::verify() {
 
   bool hasResult = getResult() != Value();
   for (auto [index, region] : llvm::enumerate(getCaseRegions())) {
-    StringRef caseName =
-        cast<StringAttr>(variants[index]).getValue();
+    StringRef caseName = cast<StringAttr>(variants[index]).getValue();
     ArrayAttr fieldNames = def.variantFieldNames(index);
     ArrayAttr fieldTypes = def.variantFieldTypes(index);
     Block &block = region.front();
@@ -1865,10 +1845,10 @@ LogicalResult MatchOp::verify() {
       Type fieldType = cast<TypeAttr>(fieldTypeAttr).getValue();
       if (arg.getType() != fieldType)
         return emitOpError("case \"")
-               << caseName << "\" block argument #" << argIndex
-               << " has type " << arg.getType() << ", but field \""
-               << cast<StringAttr>(fieldNameAttr).getValue()
-               << "\" has type " << fieldType;
+               << caseName << "\" block argument #" << argIndex << " has type "
+               << arg.getType() << ", but field \""
+               << cast<StringAttr>(fieldNameAttr).getValue() << "\" has type "
+               << fieldType;
     }
     auto yield = dyn_cast<YieldOp>(block.getTerminator());
     if (!yield)
@@ -1887,8 +1867,7 @@ LogicalResult MatchOp::verify() {
              << "\" must yield exactly one value of the match result type";
     if (yield.getResults().front().getType() != getResult().getType())
       return emitOpError("case \"")
-             << caseName << "\" yields "
-             << yield.getResults().front().getType()
+             << caseName << "\" yields " << yield.getResults().front().getType()
              << " but the match result type is " << getResult().getType();
   }
   return success();

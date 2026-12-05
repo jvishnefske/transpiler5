@@ -161,9 +161,9 @@ void CImporter::rollbackTo(const RecoveryCheckpoint &checkpoint) {
   // (nothing has been emitted yet that calls into the failed item, and the
   // item's own recursive self-call lives inside the body being erased).
   SmallVector<func::FuncOp> appended;
-  Operation *first =
-      checkpoint.anchor ? checkpoint.anchor->getNextNode()
-                        : (body->empty() ? nullptr : &body->front());
+  Operation *first = checkpoint.anchor
+                         ? checkpoint.anchor->getNextNode()
+                         : (body->empty() ? nullptr : &body->front());
   for (Operation *op = first; op; op = op->getNextNode())
     if (auto funcOp = llvm::dyn_cast<func::FuncOp>(op))
       appended.push_back(funcOp);
@@ -381,9 +381,8 @@ CImporter::recoverPlannerRejection(const clang::Decl *attribution,
   // import rejection produce the same ledger entry for the same construct.
   Location loc = captured.empty() ? translateLoc(credited->getBeginLoc())
                                   : captured.front().loc;
-  std::string reason = captured.empty()
-                           ? std::string("unsupported declaration")
-                           : captured.front().message;
+  std::string reason = captured.empty() ? std::string("unsupported declaration")
+                                        : captured.front().message;
   plannerRejections.try_emplace(credited, PlannerRejection{loc, reason});
   return PlannerRecovery::Recorded;
 }
@@ -448,8 +447,7 @@ std::string CImporter::frontierExcludedSymbol(const clang::Decl *decl) const {
   return symbol;
 }
 
-LogicalResult
-CImporter::importTopLevelDeclRecovering(const clang::Decl *decl) {
+LogicalResult CImporter::importTopLevelDeclRecovering(const clang::Decl *decl) {
   // The insertion point is importer-wide state that a failed body import may
   // have left inside the region about to be erased. `importFunction` guards
   // it too, but guarding here as well makes the property hold for every
@@ -528,9 +526,8 @@ CImporter::importTopLevelDeclRecovering(const clang::Decl *decl) {
   // location), but the fallback keeps the ledger total.
   Location loc = captured.empty() ? translateLoc(decl->getBeginLoc())
                                   : captured.front().loc;
-  std::string reason = captured.empty()
-                           ? std::string("unsupported declaration")
-                           : captured.front().message;
+  std::string reason = captured.empty() ? std::string("unsupported declaration")
+                                        : captured.front().message;
 
   // Stub attempt: only a function can be stubbed, and only if its SIGNATURE
   // maps. The retry re-enters `importFunction` with `recoveryStubOnly`, which
@@ -568,8 +565,8 @@ CImporter::importTopLevelDeclRecovering(const clang::Decl *decl) {
       // second attempt at an item that has ALREADY been reported, and its
       // rejections are a strictly less informative restatement of the one
       // the ledger records.
-      ScopedDiagnosticHandler silence(
-          builder.getContext(), [](Diagnostic &) { return success(); });
+      ScopedDiagnosticHandler silence(builder.getContext(),
+                                      [](Diagnostic &) { return success(); });
       stub = importFunction(func);
     }
     recoveryStubOnly = false;
@@ -593,10 +590,9 @@ CImporter::importTopLevelDeclRecovering(const clang::Decl *decl) {
     if (const clang::RecordDecl *definition = record->getDefinition())
       alreadyLedgered = ledgerRecordedRecords.contains(definition);
   if (rejectionLedger && !alreadyLedgered)
-    rejectionLedger->record(RejectedItem{symbol, loc, reason,
-                                         classifyBlocker(reason, loc), stubbed,
-                                         declOwnerSymbol(decl),
-                                         cascadeSourceForReason(reason)});
+    rejectionLedger->record(
+        RejectedItem{symbol, loc, reason, classifyBlocker(reason, loc), stubbed,
+                     declOwnerSymbol(decl), cascadeSourceForReason(reason)});
   // The rejection is re-reported as a WARNING: the item is gone from the
   // module, but the compile as a whole succeeded, and a driver that exits 0
   // with a partial module must not have printed an error on the way.

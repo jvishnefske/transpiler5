@@ -140,11 +140,11 @@ struct CollectionAtLowering : OpRewritePattern<CollectionAtOp> {
     if (it == state.end())
       return failure(); // collection not lowered yet; retry.
     const CollectionState &st = it->second;
-    Value element = rewriter
-                        .create<SubscriptOp>(op.getLoc(),
-                                             op.getResult().getType(), st.place,
-                                             op.getIndex())
-                        .getResult();
+    Value element =
+        rewriter
+            .create<SubscriptOp>(op.getLoc(), op.getResult().getType(),
+                                 st.place, op.getIndex())
+            .getResult();
     rewriter.replaceOp(op, element);
     return success();
   }
@@ -153,8 +153,7 @@ struct CollectionAtLowering : OpRewritePattern<CollectionAtOp> {
 };
 
 struct EmitRustLowerContainersPass
-    : emitrust::impl::EmitRustLowerContainersBase<
-          EmitRustLowerContainersPass> {
+    : emitrust::impl::EmitRustLowerContainersBase<EmitRustLowerContainersPass> {
   using EmitRustLowerContainersBase::EmitRustLowerContainersBase;
 
   void runOnOperation() override {
@@ -166,8 +165,8 @@ struct EmitRustLowerContainersPass
 
     GreedyRewriteConfig config;
     config.setRegionSimplificationLevel(GreedySimplifyRegionLevel::Disabled);
-    if (failed(applyPatternsGreedily(getOperation(), std::move(patterns),
-                                     config)))
+    if (failed(
+            applyPatternsGreedily(getOperation(), std::move(patterns), config)))
       signalPassFailure();
   }
 };

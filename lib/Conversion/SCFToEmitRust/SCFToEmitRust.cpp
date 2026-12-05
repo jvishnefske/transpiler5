@@ -116,8 +116,7 @@ createDefaultInitializedLets(OpTy op, const TypeConverter *typeConverter,
           op, "no default value for the result type");
     Value init =
         rewriter.create<emitrust::ConstantOp>(loc, resultType, defaultValue);
-    resultLets.push_back(rewriter.create<emitrust::LetOp>(loc, resultType,
-                                                          init,
+    resultLets.push_back(rewriter.create<emitrust::LetOp>(loc, resultType, init,
                                                           /*is_mut=*/true));
   }
   return success();
@@ -262,8 +261,7 @@ struct ForLowering : public OpConversionPattern<scf::ForOp> {
       if (!resultType)
         return rewriter.notifyMatchFailure(forOp,
                                            "result type conversion failed");
-      iterLets.push_back(rewriter.create<emitrust::LetOp>(loc, resultType,
-                                                          init,
+      iterLets.push_back(rewriter.create<emitrust::LetOp>(loc, resultType, init,
                                                           /*is_mut=*/true));
     }
 
@@ -312,18 +310,18 @@ static bool isLiftableConditionOp(Operation *op) {
           arith::MulIOp, arith::DivSIOp, arith::DivUIOp, arith::RemSIOp,
           arith::RemUIOp, arith::AndIOp, arith::OrIOp, arith::XOrIOp,
           arith::ShLIOp, arith::ShRSIOp, arith::ShRUIOp, arith::ConstantOp,
-          arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp,
-          arith::IndexCastOp, arith::AddFOp, arith::SubFOp, arith::MulFOp,
-          arith::DivFOp, arith::NegFOp, arith::SIToFPOp, arith::FPToSIOp>(op))
+          arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp, arith::IndexCastOp,
+          arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
+          arith::NegFOp, arith::SIToFPOp, arith::FPToSIOp>(op))
     return true;
   // `emitrust.neg` (C unary minus on a float) joins the set for the same
   // reason its `0.0 - x` predecessor was in it as an `emitrust.sub`: the
   // lowering change must not silently stop lifting a `while` condition.
   return isa<emitrust::ConstantOp, emitrust::AddOp, emitrust::SubOp,
-             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp,
-             emitrust::NegOp, emitrust::AndOp, emitrust::OrOp,
-             emitrust::XorOp, emitrust::ShlOp, emitrust::ShrOp,
-             emitrust::CmpOp, emitrust::CastOp, emitrust::BitcastOp>(op);
+             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp, emitrust::NegOp,
+             emitrust::AndOp, emitrust::OrOp, emitrust::XorOp, emitrust::ShlOp,
+             emitrust::ShrOp, emitrust::CmpOp, emitrust::CastOp,
+             emitrust::BitcastOp>(op);
 }
 
 /// Converts `scf.while`. A loop whose before-region is a pure single-use
@@ -385,8 +383,8 @@ struct WhileLowering : public OpConversionPattern<scf::WhileOp> {
         Block &elseBlock = bodyIf.getElseRegion().front();
         if (!llvm::hasSingleElement(elseBlock))
           return std::nullopt; // real else ops would have to run at exit
-        for (Value v : cast<scf::YieldOp>(elseBlock.getTerminator())
-                           .getOperands()) {
+        for (Value v :
+             cast<scf::YieldOp>(elseBlock.getTerminator()).getOperands()) {
           if (auto blockArg = dyn_cast<BlockArgument>(v)) {
             if (blockArg.getOwner() != beforeBlock)
               return std::nullopt;
@@ -489,8 +487,7 @@ struct WhileLowering : public OpConversionPattern<scf::WhileOp> {
                                            "failed to remap then yields");
       if (bodyIf.getNumResults() != 0 &&
           failed(rewriter.getRemappedValues(
-              cast<scf::YieldOp>(
-                  bodyIf.getElseRegion().front().getTerminator())
+              cast<scf::YieldOp>(bodyIf.getElseRegion().front().getTerminator())
                   .getOperands(),
               elseYields)))
         return rewriter.notifyMatchFailure(whileOp,
@@ -569,15 +566,14 @@ struct WhileLowering : public OpConversionPattern<scf::WhileOp> {
                   ConversionPatternRewriter &rewriter) const override {
     Location loc = whileOp.getLoc();
 
-    if (!whileOp.getBefore().hasOneBlock() ||
-        !whileOp.getAfter().hasOneBlock())
+    if (!whileOp.getBefore().hasOneBlock() || !whileOp.getAfter().hasOneBlock())
       return rewriter.notifyMatchFailure(
           whileOp, "expected single-block before and after regions");
 
     // Mutable lets for the carried values, initialized from the operands.
     SmallVector<Value> carriedLets;
-    for (auto [init, argType] :
-         llvm::zip(adaptor.getInits(), whileOp.getBefore().getArgumentTypes())) {
+    for (auto [init, argType] : llvm::zip(
+             adaptor.getInits(), whileOp.getBefore().getArgumentTypes())) {
       Type carriedType = getTypeConverter()->convertType(argType);
       if (!carriedType)
         return rewriter.notifyMatchFailure(whileOp,
@@ -621,8 +617,8 @@ struct WhileLowering : public OpConversionPattern<scf::WhileOp> {
 
     auto conditionOp = cast<scf::ConditionOp>(entryBlock->getTerminator());
     SmallVector<Value> conditionArgs;
-    if (failed(rewriter.getRemappedValues(conditionOp.getArgs(),
-                                          conditionArgs)))
+    if (failed(
+            rewriter.getRemappedValues(conditionOp.getArgs(), conditionArgs)))
       return rewriter.notifyMatchFailure(whileOp,
                                          "failed to remap condition args");
     Value condition = rewriter.getRemappedValue(conditionOp.getCondition());

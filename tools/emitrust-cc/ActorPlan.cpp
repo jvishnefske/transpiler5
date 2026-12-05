@@ -146,9 +146,8 @@ AccessIndex buildAccessIndex(llvm::ArrayRef<ActorUnit> units) {
         bool fromFunction =
             fromKind != kindOf.end() &&
             fromKind->second == mlir::emitrust::ItemKind::Function;
-        bool fromGlobal =
-            fromKind != kindOf.end() &&
-            fromKind->second == mlir::emitrust::ItemKind::Global;
+        bool fromGlobal = fromKind != kindOf.end() &&
+                          fromKind->second == mlir::emitrust::ItemKind::Global;
         if (edge.kind == mlir::emitrust::EdgeKind::CallsIndirect) {
           if (fromFunction)
             index.indirect.insert(mapped(edge.from));
@@ -169,8 +168,7 @@ AccessIndex buildAccessIndex(llvm::ArrayRef<ActorUnit> units) {
           index.writes[mapped(edge.from)].insert(mapped(edge.to));
         else if (edge.kind == mlir::emitrust::EdgeKind::AddressOfGlobal &&
                  fromGlobal)
-          index.globalAddressPairs.emplace(mapped(edge.from),
-                                           mapped(edge.to));
+          index.globalAddressPairs.emplace(mapped(edge.from), mapped(edge.to));
       }
       ++ordinal;
     }
@@ -303,8 +301,7 @@ ActorPlan emitrustcc::planActors(
   // member symbol (the sorted index space makes the UF root exactly that).
   std::map<std::string, std::string> actorOf;
   for (const std::string &element : unpinned)
-    actorOf.emplace(element,
-                    unpinned[seeding.find(unpinnedIndex.at(element))]);
+    actorOf.emplace(element, unpinned[seeding.find(unpinnedIndex.at(element))]);
   for (const auto &[element, name] : pinned)
     actorOf[element] = name;
 
@@ -341,8 +338,10 @@ ActorPlan emitrustcc::planActors(
     llvm::SmallVector<std::string> roots = actorsOf({from, to});
     if (roots.size() < 2)
       continue;
-    plan.notes.push_back(("global '" + from + "' takes the address of "
-                          "global '" + to + "'; actors " + braceJoin(roots) +
+    plan.notes.push_back(("global '" + from +
+                          "' takes the address of "
+                          "global '" +
+                          to + "'; actors " + braceJoin(roots) +
                           " merged into '" + roots.front() + "'"));
     mergeInto(roots);
   }
@@ -459,9 +458,9 @@ ActorPlan emitrustcc::planActors(
       llvm::SmallVector<std::string> roots = actorsOf(footprint);
       if (roots.size() < 2)
         continue;
-      plan.notes.push_back(
-          ("call cycle " + braceJoin(component) + " spans actors " +
-           braceJoin(roots) + "; merged into '" + roots.front() + "'"));
+      plan.notes.push_back(("call cycle " + braceJoin(component) +
+                            " spans actors " + braceJoin(roots) +
+                            "; merged into '" + roots.front() + "'"));
       mergeInto(roots);
       if (viaPoison)
         poisonedRoots.insert(merged.find(nameIndex.at(roots.front())));

@@ -308,8 +308,7 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
   // silent Phase-1b fallback.
   for (const auto &entry : classes) {
     const ClassInfo &info = entry.second;
-    if (info.poisoned || info.params.empty() ||
-        info.storageBases.size() != 1)
+    if (info.poisoned || info.params.empty() || info.storageBases.size() != 1)
       continue;
     const clang::VarDecl *base = info.storageBases.front();
     const auto *owner = llvm::dyn_cast_if_present<clang::FunctionDecl>(
@@ -335,8 +334,7 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
           llvm::dyn_cast<clang::FunctionDecl>(param->getDeclContext());
       if (!fn || !fn->doesThisDeclarationHaveABody() ||
           !astContext().hasSameUnqualifiedType(
-              element,
-              param->getType().getCanonicalType()->getPointeeType())) {
+              element, param->getType().getCanonicalType()->getPointeeType())) {
         qualifies = false;
         break;
       }
@@ -405,8 +403,7 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
           (fn->isExternallyVisible() && !soleTranslationUnit &&
            !externalFnFullyVisible(fn)) ||
           (!astContext().getLangOpts().CPlusPlus &&
-           llvm::is_contained(addressTakenFunctions,
-                              fn->getCanonicalDecl())) ||
+           llvm::is_contained(addressTakenFunctions, fn->getCanonicalDecl())) ||
           disqualifyingReturn) {
         qualifies = false;
         break;
@@ -433,8 +430,8 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
     // function symbol does — this is the one composition site outside
     // `cFunctionSymbolName`/`cGlobalSymbolName`, kept on the same rule.
     std::string taggedOwner = emitrust::joinSymbolPrefix(
-        owner->isExternallyVisible() ? llvm::StringRef() :
-                                       llvm::StringRef(currentTuTag),
+        owner->isExternallyVisible() ? llvm::StringRef()
+                                     : llvm::StringRef(currentTuTag),
         owner->getName());
     std::string structName =
         (llvm::Twine("Owner_") + taggedOwner + "_" + base->getName()).str();
@@ -609,9 +606,9 @@ namespace {
 
 /// Collects every `MemberExpr` below `stmt` that designates `field`
 /// (compared by canonical declaration), in source order.
-void collectFieldMemberExprs(
-    const clang::Stmt *stmt, const clang::FieldDecl *field,
-    SmallVectorImpl<const clang::MemberExpr *> &out) {
+void collectFieldMemberExprs(const clang::Stmt *stmt,
+                             const clang::FieldDecl *field,
+                             SmallVectorImpl<const clang::MemberExpr *> &out) {
   if (!stmt)
     return;
   if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt)) {
@@ -717,8 +714,7 @@ void CImporter::planArrayMemberPointers(
       collectFieldMemberExprs(func->getBody(), field, sites);
       if (sites.empty())
         continue;
-      llvm::DenseMap<const clang::MemberExpr *, const clang::Expr *>
-          assignRhs;
+      llvm::DenseMap<const clang::MemberExpr *, const clang::Expr *> assignRhs;
       collectFieldAssignRhs(func->getBody(), field, assignRhs);
 
       PointerRegionAnalysis regions;
@@ -746,10 +742,9 @@ void CImporter::planArrayMemberPointers(
       // consulted. `planOwners` (which fully populates `ownerIndexReturns`)
       // always runs before `planArrayMemberPointers`, so the set is
       // complete by this point.
-      regions.ownerIndexReturnQuery =
-          [&](const clang::FunctionDecl *callee) {
-            return ownerIndexReturns.contains(callee->getCanonicalDecl());
-          };
+      regions.ownerIndexReturnQuery = [&](const clang::FunctionDecl *callee) {
+        return ownerIndexReturns.contains(callee->getCanonicalDecl());
+      };
       regions.analyze(astContext(), func->getBody());
 
       for (const clang::MemberExpr *member : sites) {
@@ -759,8 +754,7 @@ void CImporter::planArrayMemberPointers(
           usable = false;
           break;
         }
-        const clang::VarDecl *root =
-            resolveArgRoot(regions, member->getBase());
+        const clang::VarDecl *root = resolveArgRoot(regions, member->getBase());
         if (!isArrayMemberOwnerRoot(root, ownerArray)) {
           usable = false;
           break;
@@ -778,8 +772,7 @@ void CImporter::planArrayMemberPointers(
         // shape is recognized directly here instead: it is exactly as
         // legal a source as the cursor value itself, by the read-side
         // proof this very pass runs for every site of a candidate field.
-        const clang::VarDecl *rhsRoot =
-            resolveArgRoot(regions, rhsIt->second);
+        const clang::VarDecl *rhsRoot = resolveArgRoot(regions, rhsIt->second);
         if (isArrayMemberOwnerRoot(rhsRoot, ownerArray))
           continue;
         bool rhsIsFieldRead = false;
@@ -787,13 +780,13 @@ void CImporter::planArrayMemberPointers(
         if (const auto *rhsCast =
                 llvm::dyn_cast<clang::ImplicitCastExpr>(rhsStripped);
             rhsCast && (rhsCast->getCastKind() == clang::CK_LValueToRValue ||
-                       rhsCast->getCastKind() == clang::CK_NoOp))
+                        rhsCast->getCastKind() == clang::CK_NoOp))
           rhsStripped = stripTrivia(rhsCast->getSubExpr());
         if (const auto *rhsMember =
                 llvm::dyn_cast<clang::MemberExpr>(rhsStripped);
             rhsMember && rhsMember->isArrow()) {
-          if (const auto *rhsField = llvm::dyn_cast<clang::FieldDecl>(
-                  rhsMember->getMemberDecl());
+          if (const auto *rhsField =
+                  llvm::dyn_cast<clang::FieldDecl>(rhsMember->getMemberDecl());
               rhsField && candidateOwner.lookup(rhsField) == ownerArray) {
             const clang::VarDecl *rhsBaseRoot =
                 resolveArgRoot(regions, rhsMember->getBase());
@@ -835,8 +828,9 @@ bool stmtContains(const clang::Stmt *parent, const clang::Stmt *target) {
 
 /// The single self-referential data-pointer field of `record` (a pointer to
 /// `record` itself), or null when there is not exactly one.
-const clang::FieldDecl *soleSelfRefPointerField(clang::ASTContext &ctx,
-                                                const clang::RecordDecl *record) {
+const clang::FieldDecl *
+soleSelfRefPointerField(clang::ASTContext &ctx,
+                        const clang::RecordDecl *record) {
   const clang::FieldDecl *found = nullptr;
   for (const clang::FieldDecl *field : record->fields()) {
     if (!isDataPointer(field->getType()))
@@ -867,8 +861,7 @@ bool CImporter::foldLoopTripCount(PointerRegionAnalysis &regions,
       !forStmt->getInc())
     return false;
   // Increment must be a bare `++i`/`i++` on the induction variable.
-  const auto *inc =
-      llvm::dyn_cast<clang::UnaryOperator>(forStmt->getInc());
+  const auto *inc = llvm::dyn_cast<clang::UnaryOperator>(forStmt->getInc());
   if (!inc || !inc->isIncrementOp())
     return false;
   const clang::VarDecl *iv = asLocalVarRef(inc->getSubExpr());
@@ -895,8 +888,7 @@ bool CImporter::foldLoopTripCount(PointerRegionAnalysis &regions,
   if (!haveStart)
     return false;
   // Cond: `i < B` or `i <= B` against the induction variable.
-  const auto *cond =
-      llvm::dyn_cast<clang::BinaryOperator>(forStmt->getCond());
+  const auto *cond = llvm::dyn_cast<clang::BinaryOperator>(forStmt->getCond());
   if (!cond)
     return false;
   clang::BinaryOperatorKind op = cond->getOpcode();
@@ -916,7 +908,8 @@ bool CImporter::foldLoopTripCount(PointerRegionAnalysis &regions,
 }
 
 void CImporter::planMallocPool(const clang::TranslationUnitDecl *unit) {
-  for (const clang::FunctionDecl *func : collectPassAFunctionDefinitions(unit)) {
+  for (const clang::FunctionDecl *func :
+       collectPassAFunctionDefinitions(unit)) {
     const clang::Stmt *body = func->getBody();
     if (!body)
       continue;
@@ -1048,8 +1041,7 @@ void CImporter::planMallocPool(const clang::TranslationUnitDecl *unit) {
         return false;
       const auto *field =
           llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-      if (!field ||
-          field->getCanonicalDecl() != nextField->getCanonicalDecl())
+      if (!field || field->getCanonicalDecl() != nextField->getCanonicalDecl())
         return false;
       return isHandleRef(member->getBase()) != nullptr;
     };
@@ -1091,8 +1083,8 @@ void CImporter::planMallocPool(const clang::TranslationUnitDecl *unit) {
             } else if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(
                            bin->getLHS()->IgnoreParens());
                        member && member->isArrow()) {
-              const auto *field = llvm::dyn_cast<clang::FieldDecl>(
-                  member->getMemberDecl());
+              const auto *field =
+                  llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
               bool isNextWrite =
                   field &&
                   field->getCanonicalDecl() == nextField->getCanonicalDecl() &&
@@ -1145,14 +1137,14 @@ void CImporter::planMallocPool(const clang::TranslationUnitDecl *unit) {
               const clang::Expr *l = cmp->getLHS(), *r = cmp->getRHS();
               bool lHandle = handleNonNull(l), rHandle = handleNonNull(r);
               bool otherNull =
-                  (lHandle && r->isNullPointerConstant(
-                                  astContext(),
-                                  clang::Expr::NPC_NeverValueDependent) !=
-                                  clang::Expr::NPCK_NotNull) ||
-                  (rHandle && l->isNullPointerConstant(
-                                  astContext(),
-                                  clang::Expr::NPC_NeverValueDependent) !=
-                                  clang::Expr::NPCK_NotNull);
+                  (lHandle &&
+                   r->isNullPointerConstant(
+                       astContext(), clang::Expr::NPC_NeverValueDependent) !=
+                       clang::Expr::NPCK_NotNull) ||
+                  (rHandle &&
+                   l->isNullPointerConstant(
+                       astContext(), clang::Expr::NPC_NeverValueDependent) !=
+                       clang::Expr::NPCK_NotNull);
               if ((lHandle || rHandle) &&
                   !(isCmp && (op == clang::BO_EQ || op == clang::BO_NE) &&
                     otherNull))
@@ -1249,8 +1241,8 @@ private:
 
   /// Returns whether `expr` is a null pointer constant.
   bool isNullConstant(const clang::Expr *expr) const {
-    return expr->isNullPointerConstant(
-               context, clang::Expr::NPC_NeverValueDependent) !=
+    return expr->isNullPointerConstant(context,
+                                       clang::Expr::NPC_NeverValueDependent) !=
            clang::Expr::NPCK_NotNull;
   }
 
@@ -1367,8 +1359,8 @@ CImporter::asDecayedGlobalArrayArg(const clang::Expr *expr) const {
     return nullptr;
   const auto *ref =
       llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(decay->getSubExpr()));
-  const auto *var = ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl())
-                        : nullptr;
+  const auto *var =
+      ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
   if (!var || var->hasLocalStorage() ||
       !astContext().getAsConstantArrayType(var->getType()))
     return nullptr;
@@ -1542,7 +1534,8 @@ bool matchConstFillLoop(clang::ASTContext &ctx, const clang::ForStmt *f,
       f->getCond()->IgnoreParenImpCasts());
   if (!cmp || cmp->getOpcode() != clang::BO_LT)
     return false;
-  const auto *lhs = llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(cmp->getLHS()));
+  const auto *lhs =
+      llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(cmp->getLHS()));
   if (!lhs || lhs->getDecl()->getCanonicalDecl() != iv->getCanonicalDecl())
     return false;
   const clang::Expr *hi = cmp->getRHS();
@@ -1552,7 +1545,8 @@ bool matchConstFillLoop(clang::ASTContext &ctx, const clang::ForStmt *f,
     return false;
   const auto *incRef =
       llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(inc->getSubExpr()));
-  if (!incRef || incRef->getDecl()->getCanonicalDecl() != iv->getCanonicalDecl())
+  if (!incRef ||
+      incRef->getDecl()->getCanonicalDecl() != iv->getCanonicalDecl())
     return false;
   // body: exactly `buf[i] = C;`.
   const clang::Stmt *body = f->getBody();
@@ -1575,7 +1569,8 @@ bool matchConstFillLoop(clang::ASTContext &ctx, const clang::ForStmt *f,
     return false;
   const auto *idxRef =
       llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(sub->getIdx()));
-  if (!idxRef || idxRef->getDecl()->getCanonicalDecl() != iv->getCanonicalDecl())
+  if (!idxRef ||
+      idxRef->getDecl()->getCanonicalDecl() != iv->getCanonicalDecl())
     return false;
   // The fill must be a compile-time constant ASCII byte 0x01..0x7F: a valid,
   // non-NUL, single-byte UTF-8 scalar, so the `String`'s bytes == the C bytes.
@@ -1622,7 +1617,8 @@ bool provesCapacity(clang::ASTContext &ctx, const clang::Expr *sizeExpr,
 
 void CImporter::planStringFill(const clang::TranslationUnitDecl *unit) {
   clang::ASTContext &ctx = astContext();
-  for (const clang::FunctionDecl *func : collectPassAFunctionDefinitions(unit)) {
+  for (const clang::FunctionDecl *func :
+       collectPassAFunctionDefinitions(unit)) {
     const clang::Stmt *body = func->getBody();
     if (!body)
       continue;
@@ -1640,9 +1636,8 @@ void CImporter::planStringFill(const clang::TranslationUnitDecl *unit) {
                     !llvm::isa<clang::ParmVarDecl>(var) &&
                     isDataPointer(var->getType()) && var->getInit() &&
                     asAllocCall(var->getInit()) &&
-                    isByteCharPointee(var->getType()
-                                          .getCanonicalType()
-                                          ->getPointeeType()))
+                    isByteCharPointee(
+                        var->getType().getCanonicalType()->getPointeeType()))
                   candidates.push_back(var);
           for (const clang::Stmt *child : s->children())
             collect(child);
@@ -1738,8 +1733,8 @@ void CImporter::planStringFill(const clang::TranslationUnitDecl *unit) {
       for (const clang::BinaryOperator *store : stores) {
         if (stmtContains(fillLoop, store))
           continue; // the fill store, already validated
-        const auto *sub = llvm::cast<clang::ArraySubscriptExpr>(
-            peelToCore(store->getLHS()));
+        const auto *sub =
+            llvm::cast<clang::ArraySubscriptExpr>(peelToCore(store->getLHS()));
         std::optional<llvm::APSInt> rhs = constInt(ctx, store->getRHS());
         if (!rhs || *rhs != 0 || !exprEquiv(ctx, sub->getIdx(), countExpr) ||
             nulStore) {
@@ -1784,8 +1779,8 @@ void CImporter::planStringFill(const clang::TranslationUnitDecl *unit) {
         const clang::FunctionDecl *fn = call->getDirectCallee();
         llvm::StringRef name = fn ? fn->getName() : llvm::StringRef();
         auto isPercentS = [&](const clang::Expr *fmt) {
-          const clang::StringLiteral *lit = underlyingStringLiteral(
-              fmt->IgnoreParenImpCasts());
+          const clang::StringLiteral *lit =
+              underlyingStringLiteral(fmt->IgnoreParenImpCasts());
           return lit && lit->isOrdinary() && lit->getString() == "%s";
         };
         if (name == "free" && call->getNumArgs() == 1) {
@@ -1794,7 +1789,8 @@ void CImporter::planStringFill(const clang::TranslationUnitDecl *unit) {
           allowed.insert(argRef);
           ++printConsumers;
         } else if (name == "printf" && call->getNumArgs() == 2 &&
-                   isPercentS(call->getArg(0)) && argRef == peelToCore(call->getArg(1))) {
+                   isPercentS(call->getArg(0)) &&
+                   argRef == peelToCore(call->getArg(1))) {
           allowed.insert(argRef);
           ++printConsumers;
         } else {
@@ -1925,7 +1921,8 @@ void collectSubscriptBaseRefs(
 
 void CImporter::planVecLift(const clang::TranslationUnitDecl *unit) {
   clang::ASTContext &ctx = astContext();
-  for (const clang::FunctionDecl *func : collectPassAFunctionDefinitions(unit)) {
+  for (const clang::FunctionDecl *func :
+       collectPassAFunctionDefinitions(unit)) {
     const clang::Stmt *body = func->getBody();
     if (!body)
       continue;
@@ -1945,9 +1942,8 @@ void CImporter::planVecLift(const clang::TranslationUnitDecl *unit) {
                     !llvm::isa<clang::ParmVarDecl>(var) &&
                     isDataPointer(var->getType()) && var->getInit() &&
                     asAllocCall(var->getInit()) &&
-                    isVecScalarPointee(var->getType()
-                                           .getCanonicalType()
-                                           ->getPointeeType()))
+                    isVecScalarPointee(
+                        var->getType().getCanonicalType()->getPointeeType()))
                   candidates.push_back(var);
           for (const clang::Stmt *child : s->children())
             collect(child);
@@ -2021,9 +2017,9 @@ void CImporter::planVecLift(const clang::TranslationUnitDecl *unit) {
       //    match C: a signed, possibly-negative count would produce a huge
       //    `size_t` (a null/failed malloc in C) but a panicking `vec![]` in
       //    Rust. A non-foldable count is provably non-negative only via an
-      //    unsigned type — checked on the PEELED core, since `count * sizeof(T)`
-      //    promotes the operand to `size_t` (an implicit unsigned cast that
-      //    would otherwise mask a signed `int` count).
+      //    unsigned type — checked on the PEELED core, since `count *
+      //    sizeof(T)` promotes the operand to `size_t` (an implicit unsigned
+      //    cast that would otherwise mask a signed `int` count).
       if (!peelToCore(countExpr)->getType()->isUnsignedIntegerType())
         continue;
 
@@ -2059,8 +2055,8 @@ void CImporter::planVecLift(const clang::TranslationUnitDecl *unit) {
         const clang::FunctionDecl *fn = call->getDirectCallee();
         if (!fn || fn->getName() != "free" || call->getNumArgs() != 1)
           continue;
-        if (const auto *r = llvm::dyn_cast<clang::DeclRefExpr>(
-                peelToCore(call->getArg(0))))
+        if (const auto *r =
+                llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(call->getArg(0))))
           if (r->getDecl()->getCanonicalDecl() == a->getCanonicalDecl())
             allowed.insert(r);
       }
@@ -2116,8 +2112,7 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
       collectPassAFunctionDefinitions(unit);
 
   // The admitted FAM record behind a data-pointer type, or null.
-  auto famPointee =
-      [&](clang::QualType type) -> const clang::RecordDecl * {
+  auto famPointee = [&](clang::QualType type) -> const clang::RecordDecl * {
     if (!isDataPointer(type))
       return nullptr;
     const clang::RecordDecl *record =
@@ -2148,8 +2143,7 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
   };
 
   // A malloc-failure null test of `var`: `!var`, `var == NULL`, `NULL == var`.
-  auto isNullTestOf = [&](const clang::Expr *cond,
-                          const clang::VarDecl *var) {
+  auto isNullTestOf = [&](const clang::Expr *cond, const clang::VarDecl *var) {
     const clang::Expr *e = stripTrivia(cond);
     if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e);
         unary && unary->getOpcode() == clang::UO_LNot)
@@ -2220,8 +2214,7 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
                 }
                 // Owned-return call form.
                 const clang::Expr *init = stripTrivia(var->getInit());
-                while (const clang::Expr *sub =
-                           peelPointerCast(ctx, init))
+                while (const clang::Expr *sub = peelPointerCast(ctx, init))
                   init = stripTrivia(sub);
                 const auto *call = llvm::dyn_cast<clang::CallExpr>(init);
                 const clang::FunctionDecl *callee =
@@ -2402,8 +2395,7 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
             [&](const clang::Stmt *s) {
               if (!s)
                 return;
-              if (const auto *memberExpr =
-                      llvm::dyn_cast<clang::MemberExpr>(s);
+              if (const auto *memberExpr = llvm::dyn_cast<clang::MemberExpr>(s);
                   memberExpr && memberExpr->isArrow())
                 if (const clang::DeclRefExpr *ref =
                         refOf(memberExpr->getBase()))
@@ -2430,17 +2422,15 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
               if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(s);
                   bo && bo->isAssignmentOp())
                 writeChild = bo->getLHS();
-              else if (const auto *uo =
-                           llvm::dyn_cast<clang::UnaryOperator>(s);
+              else if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(s);
                        uo && uo->isIncrementDecrementOp())
                 writeChild = uo->getSubExpr();
               for (const clang::Stmt *child : s->children())
-                dropWriteRefs(child,
-                              inWriteTarget || child == writeChild);
+                dropWriteRefs(child, inWriteTarget || child == writeChild);
             };
         dropWriteRefs(body, false);
-        bool onlyFreedOrRead = llvm::all_of(
-            refs, [&](const clang::DeclRefExpr *ref) {
+        bool onlyFreedOrRead =
+            llvm::all_of(refs, [&](const clang::DeclRefExpr *ref) {
               return allowed.contains(ref);
             });
         if (sawFree && onlyFreedOrRead) {
@@ -2536,68 +2526,65 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
     const clang::Stmt *body = func->getBody();
     if (!body)
       continue;
-    std::function<void(const clang::Stmt *)> scanMembers =
-        [&](const clang::Stmt *s) {
-          if (!s)
-            return;
-          // Alloc-into-member: `base->field = malloc(count + sizeof(S))`
-          // (heatshrink's encoder.c:92-98 shape, size-local and FR-95
-          // multiply peels included).
-          if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(s);
-              binary && binary->getOpcode() == clang::BO_Assign)
-            if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(
-                    stripTrivia(binary->getLHS())))
-              if (const auto *field = llvm::dyn_cast<clang::FieldDecl>(
-                      member->getMemberDecl()))
-                if (const clang::RecordDecl *pointee =
-                        famMemberFieldShape(field))
-                  if (const clang::CallExpr *alloc =
-                          asAllocCall(binary->getRHS()))
-                    if (const clang::Expr *countExpr =
-                            famMemberAllocCountExpr(body, pointee, alloc))
-                      famMemberAllocAssigns[binary->getRHS()] = countExpr;
-          // Member-read locals: `struct hs_index *hsi = base->field;`
-          // (encoder.c:420/463). The base must be a stable named variable
-          // (never rewritten — each use re-emits the member expression)
-          // and the local itself never reassigned.
-          if (const auto *ds = llvm::dyn_cast<clang::DeclStmt>(s))
-            for (const clang::Decl *decl : ds->decls()) {
-              const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
-              if (!var || !var->hasLocalStorage() ||
-                  llvm::isa<clang::ParmVarDecl>(var) || !var->getInit() ||
-                  !isDataPointer(var->getType()))
-                continue;
-              const auto *member = llvm::dyn_cast<clang::MemberExpr>(
-                  peelValueCasts(var->getInit()));
-              if (!member)
-                continue;
-              const auto *field = llvm::dyn_cast<clang::FieldDecl>(
-                  member->getMemberDecl());
-              if (!field)
-                continue;
-              const clang::RecordDecl *pointee = famMemberFieldShape(field);
-              if (!pointee)
-                continue;
-              const clang::RecordDecl *varPointee = var->getType()
-                                                        .getCanonicalType()
-                                                        ->getPointeeType()
-                                                        ->getAsRecordDecl();
-              if (!varPointee ||
-                  varPointee->getDefinition() != pointee->getDefinition())
-                continue;
-              const auto *baseRef = llvm::dyn_cast<clang::DeclRefExpr>(
-                  peelValueCasts(member->getBase()));
-              const auto *baseVar =
-                  baseRef ? llvm::dyn_cast<clang::VarDecl>(baseRef->getDecl())
-                          : nullptr;
-              if (!baseVar || mutatesVar(body, baseVar) ||
-                  mutatesVar(body, var))
-                continue;
-              famMemberLocals[var] = member;
-            }
-          for (const clang::Stmt *child : s->children())
-            scanMembers(child);
-        };
+    std::function<void(const clang::Stmt *)> scanMembers = [&](const clang::Stmt
+                                                                   *s) {
+      if (!s)
+        return;
+      // Alloc-into-member: `base->field = malloc(count + sizeof(S))`
+      // (heatshrink's encoder.c:92-98 shape, size-local and FR-95
+      // multiply peels included).
+      if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(s);
+          binary && binary->getOpcode() == clang::BO_Assign)
+        if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(
+                stripTrivia(binary->getLHS())))
+          if (const auto *field =
+                  llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl()))
+            if (const clang::RecordDecl *pointee = famMemberFieldShape(field))
+              if (const clang::CallExpr *alloc = asAllocCall(binary->getRHS()))
+                if (const clang::Expr *countExpr =
+                        famMemberAllocCountExpr(body, pointee, alloc))
+                  famMemberAllocAssigns[binary->getRHS()] = countExpr;
+      // Member-read locals: `struct hs_index *hsi = base->field;`
+      // (encoder.c:420/463). The base must be a stable named variable
+      // (never rewritten — each use re-emits the member expression)
+      // and the local itself never reassigned.
+      if (const auto *ds = llvm::dyn_cast<clang::DeclStmt>(s))
+        for (const clang::Decl *decl : ds->decls()) {
+          const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+          if (!var || !var->hasLocalStorage() ||
+              llvm::isa<clang::ParmVarDecl>(var) || !var->getInit() ||
+              !isDataPointer(var->getType()))
+            continue;
+          const auto *member =
+              llvm::dyn_cast<clang::MemberExpr>(peelValueCasts(var->getInit()));
+          if (!member)
+            continue;
+          const auto *field =
+              llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+          if (!field)
+            continue;
+          const clang::RecordDecl *pointee = famMemberFieldShape(field);
+          if (!pointee)
+            continue;
+          const clang::RecordDecl *varPointee = var->getType()
+                                                    .getCanonicalType()
+                                                    ->getPointeeType()
+                                                    ->getAsRecordDecl();
+          if (!varPointee ||
+              varPointee->getDefinition() != pointee->getDefinition())
+            continue;
+          const auto *baseRef = llvm::dyn_cast<clang::DeclRefExpr>(
+              peelValueCasts(member->getBase()));
+          const auto *baseVar =
+              baseRef ? llvm::dyn_cast<clang::VarDecl>(baseRef->getDecl())
+                      : nullptr;
+          if (!baseVar || mutatesVar(body, baseVar) || mutatesVar(body, var))
+            continue;
+          famMemberLocals[var] = member;
+        }
+      for (const clang::Stmt *child : s->children())
+        scanMembers(child);
+    };
     scanMembers(body);
   }
 }
@@ -2619,8 +2606,7 @@ CImporter::famMemberAllocCountExpr(const clang::Stmt *body,
   // resolve it to its initializer.
   const clang::Expr *sizeExpr = peelToCore(alloc->getArg(0));
   if (const auto *szRef = llvm::dyn_cast<clang::DeclRefExpr>(sizeExpr))
-    if (const auto *szVar =
-            llvm::dyn_cast<clang::VarDecl>(szRef->getDecl());
+    if (const auto *szVar = llvm::dyn_cast<clang::VarDecl>(szRef->getDecl());
         szVar && szVar->hasLocalStorage() &&
         !llvm::isa<clang::ParmVarDecl>(szVar) && szVar->getInit() &&
         !mutatesVar(body, szVar))
@@ -2654,8 +2640,7 @@ CImporter::famMemberAllocCountExpr(const clang::Stmt *body,
       ctx.getAsArrayType(tailField->getType())->getElementType();
   if (!isU8ScalarType(tailElement)) {
     const clang::Expr *countSide = peelToCore(countExpr);
-    if (const auto *countRef =
-            llvm::dyn_cast<clang::DeclRefExpr>(countSide))
+    if (const auto *countRef = llvm::dyn_cast<clang::DeclRefExpr>(countSide))
       if (const auto *countVar =
               llvm::dyn_cast<clang::VarDecl>(countRef->getDecl());
           countVar && countVar->hasLocalStorage() &&
@@ -2717,7 +2702,8 @@ void CImporter::collectCellSliceCallFacts(clang::ASTContext &context) {
         if (!isPointerType(param->getType()) ||
             isFunctionPointer(param->getType()))
           continue;
-        std::string key = (mlirFuncName(callee) + "#" + llvm::Twine(index)).str();
+        std::string key =
+            (mlirFuncName(callee) + "#" + llvm::Twine(index)).str();
         // Ensure the key exists even if its only bindings are internal
         // globals (so a never-externally-based parameter is still a known,
         // eligible key).
@@ -2766,8 +2752,8 @@ void CImporter::finalizeCellSliceWholeProgram() {
   for (const auto &entry : wholeProgram.cellSliceParamExtGlobals) {
     llvm::StringRef key = entry.first();
     const llvm::StringSet<> &globals = entry.second;
-    bool clean =
-        !wholeProgram.cellSliceParamPoisoned.contains(key) && globals.size() <= 1;
+    bool clean = !wholeProgram.cellSliceParamPoisoned.contains(key) &&
+                 globals.size() <= 1;
     if (clean)
       wholeProgram.cellSliceEligibleParamKeys.insert(key);
     for (const auto &g : globals) {
@@ -2784,8 +2770,7 @@ void CImporter::finalizeCellSliceWholeProgram() {
 
 bool CImporter::cellSliceParamEligibleWholeProgram(
     const clang::FunctionDecl *fn, unsigned paramIndex) const {
-  std::string key =
-      (mlirFuncName(fn) + "#" + llvm::Twine(paramIndex)).str();
+  std::string key = (mlirFuncName(fn) + "#" + llvm::Twine(paramIndex)).str();
   return wholeProgram.cellSliceEligibleParamKeys.contains(key);
 }
 
@@ -2955,10 +2940,9 @@ void CImporter::planCellSlices(const clang::TranslationUnitDecl *unit,
         break;
       }
       clang::QualType elem = arrayType->getElementType();
-      bool scalarElem =
-          elem->isRealFloatingType() ||
-          (elem->isIntegerType() && !elem->isEnumeralType() &&
-           !elem->isBooleanType());
+      bool scalarElem = elem->isRealFloatingType() ||
+                        (elem->isIntegerType() && !elem->isEnumeralType() &&
+                         !elem->isBooleanType());
       if (elem.isConstQualified() || astContext().getAsArrayType(elem) ||
           !scalarElem) {
         qualifies = false;
@@ -2984,8 +2968,7 @@ void CImporter::planCellSlices(const clang::TranslationUnitDecl *unit,
            !cellSliceParamEligibleWholeProgram(
                fn, param->getFunctionScopeIndex())) ||
           !astContext().hasSameUnqualifiedType(
-              element,
-              param->getType().getCanonicalType()->getPointeeType()))
+              element, param->getType().getCanonicalType()->getPointeeType()))
         qualifies = false;
     }
     if (!qualifies)
@@ -3021,9 +3004,8 @@ void CImporter::collectAddressTaken(const clang::Stmt *stmt) {
   // use it.
   if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
     if (const clang::FunctionDecl *callee = calleeParamSource(call))
-      for (unsigned index = 0,
-                    count = std::min<unsigned>(call->getNumArgs(),
-                                               callee->getNumParams());
+      for (unsigned index = 0, count = std::min<unsigned>(
+                                   call->getNumArgs(), callee->getNumParams());
            index < count; ++index)
         if (isCxxReferenceDecl(callee->getParamDecl(index)))
           if (const clang::VarDecl *root = placeExprRoot(call->getArg(index)))
@@ -3118,8 +3100,7 @@ void CImporter::planFnPtrAliases(const clang::TranslationUnitDecl *unit) {
       continue;
     if (!var->getType().getCanonicalType()->isFunctionPointerType())
       continue;
-    const auto *canonical =
-        llvm::cast<clang::VarDecl>(var->getCanonicalDecl());
+    const auto *canonical = llvm::cast<clang::VarDecl>(var->getCanonicalDecl());
     if (fnPtrAliases.contains(canonical) ||
         fnPtrGlobalsWritten.contains(canonical))
       continue;
@@ -3157,9 +3138,9 @@ CImporter::planCursorParams(const clang::TranslationUnitDecl *unit) {
     // the failure propagates and the whole translation unit is rejected,
     // instruction for instruction as before.
     if (recoverFromRejections) {
-      if (recoverPlannerRejection(decl,
-                                  [&] { return planCursorParamsFor(func); }) ==
-          PlannerRecovery::Unattributable)
+      if (recoverPlannerRejection(decl, [&] {
+            return planCursorParamsFor(func);
+          }) == PlannerRecovery::Unattributable)
         return failure();
       continue;
     }
@@ -3330,9 +3311,9 @@ static void buildStmtParentMap(const clang::Stmt *stmt,
 }
 
 /// Collects every reference to `param` below `stmt`, in source order.
-static void
-collectParamRefs(const clang::Stmt *stmt, const clang::ParmVarDecl *param,
-                 SmallVectorImpl<const clang::DeclRefExpr *> &out) {
+static void collectParamRefs(const clang::Stmt *stmt,
+                             const clang::ParmVarDecl *param,
+                             SmallVectorImpl<const clang::DeclRefExpr *> &out) {
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl() == param)
       out.push_back(ref);
@@ -3380,9 +3361,8 @@ static bool scanPrintfArgDirectives(llvm::StringRef format,
       return false;
     if (format[i] == '%')
       continue;
-    while (i < n && (format[i] == '-' || format[i] == '0' ||
-                     format[i] == '+' || format[i] == ' ' ||
-                     format[i] == '#'))
+    while (i < n && (format[i] == '-' || format[i] == '0' || format[i] == '+' ||
+                     format[i] == ' ' || format[i] == '#'))
       ++i;
     if (i < n && format[i] == '*')
       return false;
@@ -3398,9 +3378,8 @@ static bool scanPrintfArgDirectives(llvm::StringRef format,
       while (i < n && format[i] >= '0' && format[i] <= '9')
         ++i;
     }
-    while (i < n && (format[i] == 'h' || format[i] == 'l' ||
-                     format[i] == 'j' || format[i] == 'z' ||
-                     format[i] == 't' || format[i] == 'L'))
+    while (i < n && (format[i] == 'h' || format[i] == 'l' || format[i] == 'j' ||
+                     format[i] == 'z' || format[i] == 't' || format[i] == 'L'))
       ++i;
     if (i >= n)
       return false;
@@ -3636,8 +3615,8 @@ LogicalResult CImporter::planCursorParamsFor(const clang::FunctionDecl *func) {
   llvm::SmallPtrSet<const clang::ParmVarDecl *, 4> sliceParams;
   collectSliceParams(func->getBody(), sliceParams);
   SmallVector<const clang::ParmVarDecl *, 2> selfWalking;
-  SmallVector<
-      std::pair<const clang::ParmVarDecl *, const clang::ParmVarDecl *>, 2>
+  SmallVector<std::pair<const clang::ParmVarDecl *, const clang::ParmVarDecl *>,
+              2>
       paired;
   SmallVector<std::pair<const clang::ParmVarDecl *, GlobalCursorPlan>, 2>
       globalTargets;
@@ -3679,8 +3658,7 @@ LogicalResult CImporter::planCursorParamsFor(const clang::FunctionDecl *func) {
     // contains no goto/label at all (a jump could skip the write).
     bool topLevel = false;
     bool cleanPrefix = true;
-    if (const auto *body =
-            llvm::dyn_cast<clang::CompoundStmt>(func->getBody()))
+    if (const auto *body = llvm::dyn_cast<clang::CompoundStmt>(func->getBody()))
       for (const clang::Stmt *stmt : body->body()) {
         if (stmt == write) {
           topLevel = true;
@@ -3759,8 +3737,7 @@ CImporter::classifyGlobalCursorWrite(const clang::ParmVarDecl *param,
     if (const clang::ConstantArrayType *array =
             astContext().getAsConstantArrayType(global->getType())) {
       for (const clang::ConstantArrayType *level = array; level;
-           level = astContext().getAsConstantArrayType(
-               level->getElementType()))
+           level = astContext().getAsConstantArrayType(level->getElementType()))
         if (astContext().hasSameUnqualifiedType(element,
                                                 level->getElementType()))
           return true;
@@ -3774,8 +3751,9 @@ CImporter::classifyGlobalCursorWrite(const clang::ParmVarDecl *param,
            << "unsupported: cursor parameter written with a global address "
               "outside the single-global-or-NULL shape";
   };
-  auto admitted = [&](const clang::VarDecl *global, bool writesNull)
-      -> FailureOr<std::optional<GlobalCursorPlan>> {
+  auto admitted =
+      [&](const clang::VarDecl *global,
+          bool writesNull) -> FailureOr<std::optional<GlobalCursorPlan>> {
     if (global && !elementMatches(global))
       return outsideGrammar();
     // Canonical decl: the caller-side region binding (`addBase`) and the
@@ -3785,8 +3763,8 @@ CImporter::classifyGlobalCursorWrite(const clang::ParmVarDecl *param,
   };
   if (isNullPointerConstantExpr(rhs))
     return admitted(nullptr, /*writesNull=*/true);
-  if (const auto *conditional = llvm::dyn_cast<clang::ConditionalOperator>(
-          stripTrivia(rhs))) {
+  if (const auto *conditional =
+          llvm::dyn_cast<clang::ConditionalOperator>(stripTrivia(rhs))) {
     const clang::Expr *trueArm = conditional->getTrueExpr();
     const clang::Expr *falseArm = conditional->getFalseExpr();
     const clang::VarDecl *trueGlobal = asWholeGlobalAddress(trueArm);
@@ -4026,8 +4004,7 @@ CImporter::planVaMonomorphOnce(const clang::TranslationUnitDecl *unit) {
   for (const clang::FunctionDecl *func : targets)
     (void)vaMonomorphPlans[func->getCanonicalDecl()];
   for (const SiteRecord &site : sites) {
-    VaMonomorphPlan &plan =
-        vaMonomorphPlans[site.target->getCanonicalDecl()];
+    VaMonomorphPlan &plan = vaMonomorphPlans[site.target->getCanonicalDecl()];
     unsigned named = site.target->getNumParams();
     if (site.call->getNumArgs() < named) {
       pendingPlannerAttribution = site.owner;
@@ -4171,8 +4148,7 @@ void CImporter::collectDeclTypeRecords(const clang::TranslationUnitDecl *unit) {
 
 void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   clang::ASTContext &context = astContext();
-  llvm::DenseMap<const clang::FieldDecl *, const clang::FunctionDecl *>
-      targets;
+  llvm::DenseMap<const clang::FieldDecl *, const clang::FunctionDecl *> targets;
   llvm::DenseSet<const clang::FieldDecl *> disqualified;
   llvm::SmallVector<std::pair<const clang::FieldDecl *, clang::QualType>, 4>
       readerCasts;
@@ -4272,8 +4248,8 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
       if (isFunctionPointer(cast->getType())) {
         const clang::Expr *sub = cast->getSubExpr()->IgnoreParenImpCasts();
         if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(sub)) {
-          if (const auto *field = llvm::dyn_cast<clang::FieldDecl>(
-                  member->getMemberDecl());
+          if (const auto *field =
+                  llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
               field && isCandidateField(field)) {
             readerCasts.push_back({field, cast->getType()});
             self(self, member->getBase());
@@ -4318,8 +4294,7 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
     for (auto &[readField, castType] : readerCasts)
       if (readField == field &&
           !context.typesAreCompatible(
-              castType.getCanonicalType()->getPointeeType(),
-              target->getType()))
+              castType.getCanonicalType()->getPointeeType(), target->getType()))
         compatible = false;
     if (!compatible)
       continue;
@@ -4446,9 +4421,8 @@ CImporter::planThrowsOnce(const clang::TranslationUnitDecl *unit) {
       if (protectedDepth == 0)
         f.directThrow = true;
       if (const clang::Expr *sub = throwExpr->getSubExpr()) {
-        clang::QualType payload = astContext()
-                                      .getCanonicalType(sub->getType())
-                                      .getUnqualifiedType();
+        clang::QualType payload =
+            astContext().getCanonicalType(sub->getType()).getUnqualifiedType();
         // Scalars only: the payload must ride the W2.14 data-enum machinery
         // (and a class payload could not be READ in a match arm anyway —
         // emitrust.member needs an lvalue, an arm binds an SSA value).
@@ -4485,8 +4459,7 @@ CImporter::planThrowsOnce(const clang::TranslationUnitDecl *unit) {
       }
     }
     if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
-      if (const auto *fn =
-              llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()))
+      if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()))
         fnAddressUses.try_emplace(fn->getCanonicalDecl(), ref->getLocation());
     for (const clang::Stmt *child : stmt->children())
       if (failed(scan(child, f, protectedDepth)))
@@ -4527,11 +4500,10 @@ CImporter::planThrowsOnce(const clang::TranslationUnitDecl *unit) {
         continue;
       const ThrowFacts &f = facts[canonical];
       bool canThrowOut =
-          f.directThrow ||
-          llvm::any_of(f.unprotectedCallees,
-                       [&](const clang::FunctionDecl *callee) {
-                         return closure.contains(callee);
-                       });
+          f.directThrow || llvm::any_of(f.unprotectedCallees,
+                                        [&](const clang::FunctionDecl *callee) {
+                                          return closure.contains(callee);
+                                        });
       if (canThrowOut) {
         closure.insert(canonical);
         changed = true;

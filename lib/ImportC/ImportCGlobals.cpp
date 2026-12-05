@@ -151,7 +151,8 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
   bool wholeProgramReconstructible = false;
   {
     auto basesIt = wholeProgram.pointerGlobalBases.find(symbolName);
-    auto baseDeclIt = wholeProgram.pointerGlobalSoleFileScopeBase.find(symbolName);
+    auto baseDeclIt =
+        wholeProgram.pointerGlobalSoleFileScopeBase.find(symbolName);
     wholeProgramReconstructible =
         basesIt != wholeProgram.pointerGlobalBases.end() &&
         basesIt->second.size() == 1 &&
@@ -163,8 +164,8 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
     return emitError(loc) << "unsupported: pointer-typed global variable "
                              "with external linkage in a multi-file project";
   if (isRustKeyword(symbolName))
-    return emitError(loc) << "unsupported: global variable name '"
-                          << symbolName << "' is a Rust keyword";
+    return emitError(loc) << "unsupported: global variable name '" << symbolName
+                          << "' is a Rust keyword";
   if (symbolName == "__emitrust_tl")
     return emitError(loc) << "unsupported: global variable name "
                              "'__emitrust_tl' is reserved for the "
@@ -215,19 +216,17 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
             lvalueBase.dyn_cast<const clang::ValueDecl *>()) {
       const auto *baseVar = llvm::dyn_cast<clang::VarDecl>(baseDecl);
       if (!baseVar || baseVar->hasLocalStorage())
-        return emitError(initLoc)
-               << "unsupported: global pointer initializer";
+        return emitError(initLoc) << "unsupported: global pointer initializer";
       PointerRegion initBinding;
-      initBinding.bases.push_back(PointerBaseBinding{
-          baseVar->getCanonicalDecl(), init->getBeginLoc()});
+      initBinding.bases.push_back(
+          PointerBaseBinding{baseVar->getCanonicalDecl(), init->getBeginLoc()});
       mergeRegionFacts(facts, initBinding);
     } else if (const auto *baseExpr =
                    lvalueBase.dyn_cast<const clang::Expr *>()) {
       literalInit = llvm::dyn_cast<clang::CompoundLiteralExpr>(baseExpr);
       stringInit = llvm::dyn_cast<clang::StringLiteral>(baseExpr);
       if (!literalInit && !stringInit)
-        return emitError(initLoc)
-               << "unsupported: global pointer initializer";
+        return emitError(initLoc) << "unsupported: global pointer initializer";
     } else {
       return emitError(initLoc) << "unsupported: global pointer initializer";
     }
@@ -289,8 +288,8 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
     FailureOr<Type> elementType = mapType(pointee, allocLoc);
     if (failed(elementType))
       return failure();
-    Type backingType = emitrust::ArrayType::get(
-        builder.getContext(), facts.allocCount, *elementType);
+    Type backingType = emitrust::ArrayType::get(builder.getContext(),
+                                                facts.allocCount, *elementType);
     std::string backingName = globalRustName((symbolName + "_backing").str());
     if (failed(checkFreshSymbol(backingName)))
       return failure();
@@ -319,9 +318,8 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
         literalValue.HasSideEffects)
       return emitError(initLoc)
              << "unsupported: non-constant global initializer";
-    FailureOr<Attribute> init =
-        convertAPValueInit(literalValue.Val, *backingType, literalType,
-                           initLoc);
+    FailureOr<Attribute> init = convertAPValueInit(
+        literalValue.Val, *backingType, literalType, initLoc);
     if (failed(init))
       return failure();
     // Data-pointer members of the backing bind through the pointer
@@ -338,12 +336,11 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
     if (astContext().getAsConstantArrayType(literalType)) {
       std::optional<int64_t> start = flatCursorOffset(literalType);
       if (!start)
-        return emitError(initLoc)
-               << "unsupported: global pointer initializer";
+        return emitError(initLoc) << "unsupported: global pointer initializer";
       if (failed(createCursorGlobal(symbolName, *start)))
         return failure();
-      pointerGlobals[key] = PointerGlobalInfo{key, backingName, *backingType,
-                                              symbolName.str()};
+      pointerGlobals[key] =
+          PointerGlobalInfo{key, backingName, *backingType, symbolName.str()};
       return success();
     }
     if (facts.hasArithmetic)
@@ -399,8 +396,7 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
       if (byte > 127)
         return emitError(bindLoc) << "unsupported: non-ASCII byte in "
                                      "string literal bound to a pointer";
-      bytes.push_back(
-          IntegerAttr::get(byteType, static_cast<int64_t>(byte)));
+      bytes.push_back(IntegerAttr::get(byteType, static_cast<int64_t>(byte)));
     }
     bytes.push_back(IntegerAttr::get(byteType, 0));
     // The initializer's byte offset is the flat cursor directly (i8
@@ -409,8 +405,8 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
     if (initByteOffset < 0 ||
         static_cast<uint64_t>(initByteOffset) > length + 1)
       return emitError(initLoc) << "unsupported: global pointer initializer";
-    auto backingType = emitrust::ArrayType::get(builder.getContext(),
-                                                length + 1, byteType);
+    auto backingType =
+        emitrust::ArrayType::get(builder.getContext(), length + 1, byteType);
     std::string backingName = globalRustName((symbolName + "_backing").str());
     if (failed(checkFreshSymbol(backingName)))
       return failure();
@@ -440,8 +436,7 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
           astContext().getAsConstantArrayType(base->getType())) {
     bool matchesLevel = false;
     for (const clang::ConstantArrayType *level = array; level;
-         level = astContext().getAsConstantArrayType(
-             level->getElementType())) {
+         level = astContext().getAsConstantArrayType(level->getElementType())) {
       if (astContext().hasSameUnqualifiedType(pointee,
                                               level->getElementType())) {
         matchesLevel = true;
@@ -490,8 +485,8 @@ LogicalResult CImporter::deferExternPointerGlobal(const clang::VarDecl *key,
   // strict subset test against facts `collectWholeProgramInfo` already
   // computed with the whole project visible.
   if (isRustKeyword(symbolName))
-    return emitError(loc) << "unsupported: global variable name '"
-                          << symbolName << "' is a Rust keyword";
+    return emitError(loc) << "unsupported: global variable name '" << symbolName
+                          << "' is a Rust keyword";
   auto basesIt = wholeProgram.pointerGlobalBases.find(symbolName);
   auto baseDeclIt =
       wholeProgram.pointerGlobalSoleFileScopeBase.find(symbolName);
@@ -502,7 +497,8 @@ LogicalResult CImporter::deferExternPointerGlobal(const clang::VarDecl *key,
     return emitError(loc) << "unsupported: pointer-typed global variable";
 
   const clang::VarDecl *base = baseDeclIt->second;
-  int64_t cursorStart = wholeProgram.pointerGlobalCursorStart.lookup(symbolName);
+  int64_t cursorStart =
+      wholeProgram.pointerGlobalCursorStart.lookup(symbolName);
   clang::QualType pointee = qualType->getPointeeType();
 
   // Import the base object now, from its OWN TU's AST context, so
@@ -674,10 +670,9 @@ FailureOr<uint64_t> CImporter::classifyStringTable(const clang::VarDecl *var,
     // feature. Sentinel-terminated tables and designated-initializer
     // holes both land here, and both must refuse.
     bool isHole = !element || llvm::isa<clang::ImplicitValueInitExpr>(element);
-    if (!isHole &&
-        element->isNullPointerConstant(astContext(),
-                                       clang::Expr::NPC_NeverValueDependent) !=
-            clang::Expr::NPCK_NotNull)
+    if (!isHole && element->isNullPointerConstant(
+                       astContext(), clang::Expr::NPC_NeverValueDependent) !=
+                       clang::Expr::NPCK_NotNull)
       isHole = true;
     // A designated-initializer hole is an `ImplicitValueInitExpr` with NO
     // source location at all; the declaration's own location keeps the
@@ -713,8 +708,8 @@ FailureOr<uint64_t> CImporter::classifyStringTable(const clang::VarDecl *var,
   constexpr uint64_t kMaxPaddedBytes = 1u << 20;
   if (count > kMaxPaddedBytes / width)
     return emitError(loc) << "unsupported: string table '" << name
-                          << "' pads to " << (count * width)
-                          << " bytes (limit " << kMaxPaddedBytes << ")";
+                          << "' pads to " << (count * width) << " bytes (limit "
+                          << kMaxPaddedBytes << ")";
   return width;
 }
 
@@ -726,7 +721,8 @@ LogicalResult CImporter::createStringTableGlobal(const clang::VarDecl *key,
       astContext().getAsConstantArrayType(decl->getType().getCanonicalType());
   uint64_t count = array->getSize().getZExtValue();
   auto byteType = IntegerType::get(builder.getContext(), 8);
-  auto rowType = emitrust::ArrayType::get(builder.getContext(), width, byteType);
+  auto rowType =
+      emitrust::ArrayType::get(builder.getContext(), width, byteType);
   auto tableType =
       emitrust::ArrayType::get(builder.getContext(), count, rowType);
   const auto *initList = llvm::cast<clang::InitListExpr>(
@@ -769,7 +765,8 @@ CImporter::stringTableRow(const clang::Expr *e) {
 const clang::VarDecl *CImporter::referencedStringTable(const clang::Expr *e) {
   if (!e || stringTables.empty())
     return nullptr;
-  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e->IgnoreParenImpCasts());
+  const auto *ref =
+      llvm::dyn_cast<clang::DeclRefExpr>(e->IgnoreParenImpCasts());
   if (!ref)
     return nullptr;
   const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
@@ -786,8 +783,8 @@ LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
   if (symbolName.empty())
     return emitError(loc) << "unsupported: unnamed global variable";
   if (isRustKeyword(symbolName))
-    return emitError(loc) << "unsupported: global variable name '"
-                          << symbolName << "' is a Rust keyword";
+    return emitError(loc) << "unsupported: global variable name '" << symbolName
+                          << "' is a Rust keyword";
   // FR-94: a GLOBAL of an admitted owned-tail FAM record has no
   // representation this wave: the record's struct_def carries a non-Copy
   // `Vec<u8>` field, and both the staged-copy global model and the actor
@@ -825,8 +822,7 @@ LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
     if (existingGlobal.getInitAttr())
       return emitError(loc)
              << "unsupported: conflicting definition of global variable '"
-             << symbolName
-             << "' (already defined in another translation unit)";
+             << symbolName << "' (already defined in another translation unit)";
     // Upgrade the tentative definition to this one. Routed through
     // `eraseTopLevelOp` because this is a MODULE-BODY operation: a live
     // recoverable-import checkpoint (FR-42) anchors on the last such
@@ -909,8 +905,8 @@ FailureOr<Attribute> CImporter::convertGlobalInit(const clang::VarDecl *decl,
   // byte-string helpers, so they carry no ASCII limit (matching the
   // block-scope `emitStringArrayInit` policy).
   if (init) {
-    if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
-            init->IgnoreParenImpCasts())) {
+    if (const auto *literal =
+            llvm::dyn_cast<clang::StringLiteral>(init->IgnoreParenImpCasts())) {
       if (!literal->isWide())
         for (unsigned i = 0, n = literal->getLength(); i != n; ++i)
           if (literal->getCodeUnit(i) > 127)
@@ -927,8 +923,7 @@ FailureOr<Attribute> CImporter::convertGlobalInit(const clang::VarDecl *decl,
     if (e->isNullPointerConstant(astContext(),
                                  clang::Expr::NPC_NeverValueDependent) !=
         clang::Expr::NPCK_NotNull)
-      return Attribute(
-          emitrust::OpaqueAttr::get(builder.getContext(), "None"));
+      return Attribute(emitrust::OpaqueAttr::get(builder.getContext(), "None"));
     // A fn-ptr-to-fn-ptr conversion (prototype-less pointer bound to a
     // prototyped function) is transparent here; the signature check below
     // runs against the global's own fn_ptr type.
@@ -1070,8 +1065,7 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
     auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
         SymbolTable::lookupSymbolIn(module, structType.getName()));
     if (!structDef)
-      return emitError(loc)
-             << "unsupported: global initializer for this type";
+      return emitError(loc) << "unsupported: global initializer for this type";
     // A union global carries a Union APValue, not a Struct one; it
     // initializes its single storage slot (the union imports as a
     // one-field struct, see `collectUnionSlot`) exactly like an
@@ -1095,13 +1089,12 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
       if (opaqueUnions.contains(unionRecord)) {
         auto blobType = llvm::cast<emitrust::ArrayType>(slotType);
         if (!isZeroAPValue(value))
-          return emitError(loc)
-                 << "unsupported: opaque union arm initializer";
+          return emitError(loc) << "unsupported: opaque union arm initializer";
         SmallVector<Attribute> zeros(
             blobType.getSize(),
             builder.getIntegerAttr(blobType.getElementType(), 0));
-        return Attribute(builder.getArrayAttr(
-            {Attribute(builder.getArrayAttr(zeros))}));
+        return Attribute(
+            builder.getArrayAttr({Attribute(builder.getArrayAttr(zeros))}));
       }
       FailureOr<Attribute> slot =
           convertAnonymousSlotInit(value, unionRecord, slotType, loc);
@@ -1142,8 +1135,7 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
              << "unsupported: global initializer does not match its type";
     for (auto [i, fieldType] : llvm::enumerate(fieldTypes)) {
       FailureOr<Attribute> field = convertAPValueInit(
-          value.getStructField(i),
-          llvm::cast<TypeAttr>(fieldType).getValue(),
+          value.getStructField(i), llvm::cast<TypeAttr>(fieldType).getValue(),
           i < cFields.size() ? cFields[i] : clang::QualType(), loc);
       if (failed(field))
         return failure();
@@ -1160,8 +1152,7 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
       return emitError(loc)
              << "unsupported: global initializer does not match its type";
     if (value.isNullPointer())
-      return Attribute(
-          emitrust::OpaqueAttr::get(builder.getContext(), "None"));
+      return Attribute(emitrust::OpaqueAttr::get(builder.getContext(), "None"));
     const auto *callee = llvm::dyn_cast_or_null<clang::FunctionDecl>(
         value.getLValueBase().dyn_cast<const clang::ValueDecl *>());
     if (!callee || !value.getLValueOffset().isZero())
@@ -1226,8 +1217,8 @@ LogicalResult CImporter::convertRecordAPValue(
         fields.push_back(*slot);
         continue;
       }
-      if (failed(convertRecordAPValue(fieldValue, member, fieldTypes,
-                                      typeIndex, fields, loc)))
+      if (failed(convertRecordAPValue(fieldValue, member, fieldTypes, typeIndex,
+                                      fields, loc)))
         return failure();
       continue;
     }
@@ -1265,8 +1256,7 @@ CImporter::convertAnonymousSlotInit(const clang::APValue &value,
     if (active->isAnonymousStructOrUnion())
       return convertAnonymousSlotInit(
           value.getUnionValue(),
-          active->getType()->getAsRecordDecl()->getDefinition(), slotType,
-          loc);
+          active->getType()->getAsRecordDecl()->getDefinition(), slotType, loc);
     // A float-pun arm's constant crosses the domain at compile time: the
     // active arm's value lands on the slot as its exact bit pattern (the
     // constant counterpart of the `emitrust.bitcast` at access sites).
@@ -1286,9 +1276,9 @@ CImporter::convertAnonymousSlotInit(const clang::APValue &value,
       if (armValue.getInt().getBitWidth() != slotFloat.getWidth())
         return emitError(loc)
                << "unsupported: global initializer does not match its type";
-      return Attribute(FloatAttr::get(
-          slotFloat, llvm::APFloat(slotFloat.getFloatSemantics(),
-                                   armValue.getInt())));
+      return Attribute(
+          FloatAttr::get(slotFloat, llvm::APFloat(slotFloat.getFloatSemantics(),
+                                                  armValue.getInt())));
     }
     return convertAPValueInit(armValue, slotType, active->getType(), loc);
   }
@@ -1337,10 +1327,9 @@ bool CImporter::rootsAtGlobal(const clang::Expr *expr) const {
   return false;
 }
 
-const clang::VarDecl *
-CImporter::addressPathRoot(const clang::Expr *expr,
-                           SmallVectorImpl<const clang::FieldDecl *> &path)
-    const {
+const clang::VarDecl *CImporter::addressPathRoot(
+    const clang::Expr *expr,
+    SmallVectorImpl<const clang::FieldDecl *> &path) const {
   const clang::Expr *e = expr->IgnoreParenImpCasts();
   if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e)) {
     const auto *field =
@@ -1451,8 +1440,8 @@ FailureOr<Value> CImporter::emitRequirementGlobalAddress(
     leafType = *fieldType;
   }
   return builder
-      .create<emitrust::AddrOfOp>(loc, emitrust::RefType::get(leafType),
-                                  place, /*is_mut=*/false)
+      .create<emitrust::AddrOfOp>(loc, emitrust::RefType::get(leafType), place,
+                                  /*is_mut=*/false)
       .getResult();
 }
 
@@ -1473,8 +1462,7 @@ CImporter::flushGlobalWriteback(Location loc,
         [&](const PointerBaseKey &base) -> LogicalResult {
           if (base.var->hasLocalStorage()) {
             FailureOr<Value> element = materializeLocalElementPlace(
-                loc, base, writeback.multiCursor,
-                writeback.multiPointeeType);
+                loc, base, writeback.multiCursor, writeback.multiPointeeType);
             if (failed(element))
               return failure();
             return storeToPlace(loc, *element, value);
@@ -1503,13 +1491,12 @@ CImporter::flushGlobalWriteback(Location loc,
                            .create<emitrust::LoadOp>(
                                loc, lvalueType.getValueType(), staged->first)
                            .getResult();
-          builder.create<emitrust::GlobalStoreOp>(
-              loc, full, globalSymbol(staged->second));
+          builder.create<emitrust::GlobalStoreOp>(loc, full,
+                                                  globalSymbol(staged->second));
           return success();
         });
   }
-  auto lvalueType =
-      llvm::cast<emitrust::LValueType>(writeback.place.getType());
+  auto lvalueType = llvm::cast<emitrust::LValueType>(writeback.place.getType());
   Value full = builder
                    .create<emitrust::LoadOp>(loc, lvalueType.getValueType(),
                                              writeback.place)
@@ -1519,9 +1506,10 @@ CImporter::flushGlobalWriteback(Location loc,
   return success();
 }
 
-LogicalResult CImporter::commitGlobalWriteback(
-    Location loc, const GlobalWriteback &writeback, bool refreshStaged,
-    llvm::function_ref<LogicalResult()> mutate) {
+LogicalResult
+CImporter::commitGlobalWriteback(Location loc, const GlobalWriteback &writeback,
+                                 bool refreshStaged,
+                                 llvm::function_ref<LogicalResult()> mutate) {
   // Refresh a stale single-base staged copy: the staging load ran when
   // the LHS place was formed, and any global write emitted since (an RHS
   // call mutating another subobject of the same global) would be
@@ -1535,11 +1523,11 @@ LogicalResult CImporter::commitGlobalWriteback(
       !writeback.symbol.empty()) {
     auto lvalueType =
         llvm::cast<emitrust::LValueType>(writeback.place.getType());
-    Value fresh = builder
-                      .create<emitrust::GlobalLoadOp>(
-                          loc, lvalueType.getValueType(),
-                          globalSymbol(writeback.symbol))
-                      .getResult();
+    Value fresh =
+        builder
+            .create<emitrust::GlobalLoadOp>(loc, lvalueType.getValueType(),
+                                            globalSymbol(writeback.symbol))
+            .getResult();
     builder.create<emitrust::AssignOp>(loc, writeback.place, fresh);
   }
   if (failed(mutate()))

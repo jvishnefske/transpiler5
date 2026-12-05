@@ -265,10 +265,10 @@ struct UnsignedBinaryOpConversion : public OpConversionPattern<ArithOp> {
         emitrust::CastOp::create(rewriter, loc, unsignedType, adaptor.getLhs());
     Value rhs =
         emitrust::CastOp::create(rewriter, loc, unsignedType, adaptor.getRhs());
-    Value unsignedResult = EmitRustOp::create(rewriter, loc, unsignedType, lhs,
-                                              rhs);
+    Value unsignedResult =
+        EmitRustOp::create(rewriter, loc, unsignedType, lhs, rhs);
     rewriter.replaceOpWithNewOp<emitrust::CastOp>(op, resultType,
-                                                 unsignedResult);
+                                                  unsignedResult);
     return success();
   }
 };
@@ -294,9 +294,8 @@ struct ShRSIOpConversion : public OpConversionPattern<arith::ShRSIOp> {
     Type resultType = getTypeConverter()->convertType(op.getType());
     if (!resultType)
       return rewriter.notifyMatchFailure(op, "result type conversion failed");
-    rewriter.replaceOpWithNewOp<emitrust::ShrOp>(op, resultType,
-                                                 adaptor.getLhs(),
-                                                 adaptor.getRhs());
+    rewriter.replaceOpWithNewOp<emitrust::ShrOp>(
+        op, resultType, adaptor.getLhs(), adaptor.getRhs());
     return success();
   }
 };
@@ -382,8 +381,8 @@ struct TruncIToBoolOpConversion : public OpConversionPattern<arith::TruncIOp> {
     Type sourceType = adaptor.getIn().getType();
     Value two = emitrust::ConstantOp::create(
         rewriter, loc, sourceType, rewriter.getIntegerAttr(sourceType, 2));
-    Value lowBit =
-        emitrust::RemOp::create(rewriter, loc, sourceType, adaptor.getIn(), two);
+    Value lowBit = emitrust::RemOp::create(rewriter, loc, sourceType,
+                                           adaptor.getIn(), two);
     Value zero = emitrust::ConstantOp::create(
         rewriter, loc, sourceType, rewriter.getIntegerAttr(sourceType, 0));
     rewriter.replaceOpWithNewOp<emitrust::CmpOp>(
@@ -444,10 +443,10 @@ struct IndexCastUIOpConversion
       if (width != 8 && width != 16 && width != 32 && width != 64)
         return rewriter.notifyMatchFailure(
             op, "source width has no Rust integer type");
-      Type unsignedType = IntegerType::get(rewriter.getContext(), width,
-                                           IntegerType::Unsigned);
-      source = emitrust::CastOp::create(rewriter, op.getLoc(), unsignedType,
-                                        source);
+      Type unsignedType =
+          IntegerType::get(rewriter.getContext(), width, IntegerType::Unsigned);
+      source =
+          emitrust::CastOp::create(rewriter, op.getLoc(), unsignedType, source);
     }
     rewriter.replaceOpWithNewOp<emitrust::CastOp>(op, resultType, source);
     return success();
@@ -519,35 +518,31 @@ struct NegFOpConversion : public OpConversionPattern<arith::NegFOp> {
 void mlir::emitrust::populateArithToEmitRustPatterns(
     TypeConverter &typeConverter, RewritePatternSet &patterns) {
   MLIRContext *context = patterns.getContext();
-  patterns.add<ArithConstantOpConversion,
-               BinaryOpConversion<arith::AddIOp, emitrust::AddOp>,
-               BinaryOpConversion<arith::SubIOp, emitrust::SubOp>,
-               BinaryOpConversion<arith::MulIOp, emitrust::MulOp>,
-               BinaryOpConversion<arith::DivSIOp, emitrust::DivOp>,
-               BinaryOpConversion<arith::RemSIOp, emitrust::RemOp>,
-               BinaryOpConversion<arith::AddFOp, emitrust::AddOp>,
-               BinaryOpConversion<arith::SubFOp, emitrust::SubOp>,
-               BinaryOpConversion<arith::MulFOp, emitrust::MulOp>,
-               BinaryOpConversion<arith::DivFOp, emitrust::DivOp>,
-               NegFOpConversion,
-               BinaryOpConversion<arith::AndIOp, emitrust::AndOp>,
-               BinaryOpConversion<arith::OrIOp, emitrust::OrOp>,
-               BinaryOpConversion<arith::XOrIOp, emitrust::XorOp>,
-               BinaryOpConversion<arith::ShLIOp, emitrust::ShlOp>,
-               ShRSIOpConversion,
-               UnsignedBinaryOpConversion<arith::ShRUIOp, emitrust::ShrOp>,
-               UnsignedBinaryOpConversion<arith::DivUIOp, emitrust::DivOp>,
-               UnsignedBinaryOpConversion<arith::RemUIOp, emitrust::RemOp>,
-               CmpIOpConversion, CmpFOpConversion, ExtUIOpConversion,
-               TruncIToBoolOpConversion, SelectOpConversion,
-               CastOpConversion<arith::ExtSIOp>,
-               CastOpConversion<arith::TruncIOp>,
-               CastOpConversion<arith::SIToFPOp>,
-               CastOpConversion<arith::FPToSIOp>,
-               CastOpConversion<arith::ExtFOp>,
-               CastOpConversion<arith::TruncFOp>,
-               CastOpConversion<arith::IndexCastOp>,
-               IndexCastUIOpConversion>(typeConverter, context);
+  patterns.add<
+      ArithConstantOpConversion,
+      BinaryOpConversion<arith::AddIOp, emitrust::AddOp>,
+      BinaryOpConversion<arith::SubIOp, emitrust::SubOp>,
+      BinaryOpConversion<arith::MulIOp, emitrust::MulOp>,
+      BinaryOpConversion<arith::DivSIOp, emitrust::DivOp>,
+      BinaryOpConversion<arith::RemSIOp, emitrust::RemOp>,
+      BinaryOpConversion<arith::AddFOp, emitrust::AddOp>,
+      BinaryOpConversion<arith::SubFOp, emitrust::SubOp>,
+      BinaryOpConversion<arith::MulFOp, emitrust::MulOp>,
+      BinaryOpConversion<arith::DivFOp, emitrust::DivOp>, NegFOpConversion,
+      BinaryOpConversion<arith::AndIOp, emitrust::AndOp>,
+      BinaryOpConversion<arith::OrIOp, emitrust::OrOp>,
+      BinaryOpConversion<arith::XOrIOp, emitrust::XorOp>,
+      BinaryOpConversion<arith::ShLIOp, emitrust::ShlOp>, ShRSIOpConversion,
+      UnsignedBinaryOpConversion<arith::ShRUIOp, emitrust::ShrOp>,
+      UnsignedBinaryOpConversion<arith::DivUIOp, emitrust::DivOp>,
+      UnsignedBinaryOpConversion<arith::RemUIOp, emitrust::RemOp>,
+      CmpIOpConversion, CmpFOpConversion, ExtUIOpConversion,
+      TruncIToBoolOpConversion, SelectOpConversion,
+      CastOpConversion<arith::ExtSIOp>, CastOpConversion<arith::TruncIOp>,
+      CastOpConversion<arith::SIToFPOp>, CastOpConversion<arith::FPToSIOp>,
+      CastOpConversion<arith::ExtFOp>, CastOpConversion<arith::TruncFOp>,
+      CastOpConversion<arith::IndexCastOp>, IndexCastUIOpConversion>(
+      typeConverter, context);
 }
 
 //===----------------------------------------------------------------------===//
