@@ -14,8 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # partition the suite because every index has exactly one residue. Without
 # the option the full suite runs.
 def pytest_addoption(parser):
-    parser.addoption("--bx-shard", default=None, metavar="K/N",
-                     help="run only items whose collection index % N == K")
+    parser.addoption(
+        "--bx-shard",
+        default=None,
+        metavar="K/N",
+        help="run only items whose collection index % N == K",
+    )
 
 
 def pytest_collection_modifyitems(config, items):
