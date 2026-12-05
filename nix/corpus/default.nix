@@ -13,9 +13,10 @@
 #   nix build .#corpus-freertos    # host target, POSIX port
 #   nix build .#corpus-all         # all three, one $out with each summary
 # Each result has $out/summary.txt (the tally) and $out/report.jsonl (per TU).
-{ pkgs
-, emitrust # the emitrust package: provides bin/emitrust-cc
-, gccArmEmbedded ? pkgs.gcc-arm-embedded # ARM newlib sysroot for CMSIS
+{
+  pkgs,
+  emitrust, # the emitrust package: provides bin/emitrust-cc
+  gccArmEmbedded ? pkgs.gcc-arm-embedded, # ARM newlib sysroot for CMSIS
 }:
 
 let
@@ -28,22 +29,26 @@ let
 
   # --- upstream sources, pinned (hashes from `nix-prefetch-url --unpack`) ---
   cmsisDsp = fetch {
-    owner = "ARM-software"; repo = "CMSIS-DSP";
+    owner = "ARM-software";
+    repo = "CMSIS-DSP";
     rev = "dd265b0f63938091a2a9cddd536d95ca582a6408"; # v1.17.1
     hash = "sha256-etzBaNz5t/vnj1pvtELqTWA7y7r01liHIT3aID7vM6w=";
   };
   cmsisCore = fetch {
-    owner = "ARM-software"; repo = "CMSIS_6";
+    owner = "ARM-software";
+    repo = "CMSIS_6";
     rev = "960b9c3e22ab12bac4634b3ec39552fd6c89cb20"; # v6.1.0
     hash = "sha256-Nu7Pxs7/npC3/zBgDcY3zvL14SrQPoU8tIybIr60rUs=";
   };
   lwip = fetch {
-    owner = "lwip-tcpip"; repo = "lwip";
+    owner = "lwip-tcpip";
+    repo = "lwip";
     rev = "07a0dec3d4fa08ec332e5c297c40899ae6c727c6"; # STABLE-2_2_0_RELEASE
     hash = "sha256-ZUnFmvzC4Pg4v+oGm3mb1GdPX0s2ycJg4kXnN6a9a/w=";
   };
   freertos = fetch {
-    owner = "FreeRTOS"; repo = "FreeRTOS-Kernel";
+    owner = "FreeRTOS";
+    repo = "FreeRTOS-Kernel";
     rev = "f388a5c8078e152913e4eb3c5d75bf89561392df"; # V11.1.0
     hash = "sha256-wcayA4YCfHGD6pwzG40IW2L0RhZ6KwumtbwNZpxUk7s=";
   };
@@ -52,14 +57,22 @@ let
   # list of clang args (targets, -I, -isystem, -D, -std) the project compiles
   # with. Each TU is driven through emitrust-cc by the shim (REAL_CC=none, so
   # emitrust-cc is the only signal); the report and its summary land in $out.
-  mkTranspileCorpus = { name, sources, flags }:
+  mkTranspileCorpus =
+    {
+      name,
+      sources,
+      flags,
+    }:
     pkgs.stdenv.mkDerivation {
       pname = "transpile-corpus-${name}";
       version = "1.0";
       dontUnpack = true;
       dontConfigure = true;
       dontFixup = true;
-      nativeBuildInputs = [ emitrust pkgs.python3 ];
+      nativeBuildInputs = [
+        emitrust
+        pkgs.python3
+      ];
       buildPhase = ''
         runHook preBuild
         export EMITRUST_SHIM_EMITRUST_CC="${emitrust}/bin/emitrust-cc"
@@ -91,11 +104,16 @@ let
     name = "cmsis-dsp";
     sources = "${cmsisDsp}/Source/**/*.c";
     flags = [
-      "--target=arm-none-eabi" "-mcpu=cortex-m4"
-      "-mfloat-abi=hard" "-mfpu=fpv4-sp-d16" "-DARM_MATH_CM4"
-      "-I${cmsisDsp}/Include" "-I${cmsisDsp}/PrivateInclude"
+      "--target=arm-none-eabi"
+      "-mcpu=cortex-m4"
+      "-mfloat-abi=hard"
+      "-mfpu=fpv4-sp-d16"
+      "-DARM_MATH_CM4"
+      "-I${cmsisDsp}/Include"
+      "-I${cmsisDsp}/PrivateInclude"
       "-I${cmsisCore}/CMSIS/Core/Include"
-      "-isystem" "${gccArmEmbedded}/arm-none-eabi/include"
+      "-isystem"
+      "${gccArmEmbedded}/arm-none-eabi/include"
     ];
   };
 
@@ -107,24 +125,33 @@ let
       "-std=gnu11"
       "-I${lwip}/src/include"
       "-I${./config/lwip}"
-      "-isystem" libcInclude
+      "-isystem"
+      libcInclude
     ];
   };
 
   # FreeRTOS-Kernel with the POSIX port; parsed host-native.
   freertos-corpus = mkTranspileCorpus {
     name = "freertos";
-    sources = lib.concatStringsSep " " (map (f: "${freertos}/${f}") [
-      "tasks.c" "queue.c" "list.c" "timers.c" "event_groups.c"
-      "stream_buffer.c" "portable/ThirdParty/GCC/Posix/port.c"
-      "portable/MemMang/heap_4.c"
-    ]);
+    sources = lib.concatStringsSep " " (
+      map (f: "${freertos}/${f}") [
+        "tasks.c"
+        "queue.c"
+        "list.c"
+        "timers.c"
+        "event_groups.c"
+        "stream_buffer.c"
+        "portable/ThirdParty/GCC/Posix/port.c"
+        "portable/MemMang/heap_4.c"
+      ]
+    );
     flags = [
       "-std=gnu11"
       "-I${freertos}/include"
       "-I${freertos}/portable/ThirdParty/GCC/Posix"
       "-I${./config/freertos}"
-      "-isystem" libcInclude
+      "-isystem"
+      libcInclude
     ];
   };
 
@@ -141,5 +168,5 @@ in
   corpus-cmsis-dsp = cmsis-dsp;
   corpus-lwip = lwip-corpus;
   corpus-freertos = freertos-corpus;
-  corpus-all = corpus-all;
+  inherit corpus-all;
 }

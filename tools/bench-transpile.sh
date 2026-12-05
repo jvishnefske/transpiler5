@@ -82,6 +82,10 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENDTOEND_DIR="$REPO_ROOT/test/EndToEnd"
 
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/bench-transpile.XXXXXX")"
+# cleanup IS invoked -- by the trap on the line after it. shellcheck reads a
+# trap handler as an opaque string and cannot see the call, so SC2329 ("never
+# invoked") is a false positive here and nowhere else in this script.
+# shellcheck disable=SC2329
 cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT INT TERM
 
