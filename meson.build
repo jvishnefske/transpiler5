@@ -34,10 +34,13 @@ mlir_cmake_dir = run_command('sh', '-c', 'printf %s "$MLIR_DIR"',
   check: true).stdout()
 clang_cmake_dir = run_command('sh', '-c', 'printf %s "$Clang_DIR"',
   check: true).stdout()
+llvm_cmake_dir = run_command('sh', '-c', 'printf %s "$LLVM_DIR"',
+  check: true).stdout()
 libclang_dir = run_command('sh', '-c', 'printf %s "$LIBCLANG_PATH"',
   check: true).stdout()
-if mlir_cmake_dir == '' or clang_cmake_dir == '' or libclang_dir == ''
-  error('MLIR_DIR, Clang_DIR and LIBCLANG_PATH must be set; ' +
+if mlir_cmake_dir == '' or clang_cmake_dir == '' or llvm_cmake_dir == '' \
+    or libclang_dir == ''
+  error('MLIR_DIR, Clang_DIR, LLVM_DIR and LIBCLANG_PATH must be set; ' +
         'run meson inside `nix develop`.')
 endif
 
@@ -68,8 +71,42 @@ if libmlir_path == ''
   error('no ' + libmlir_glob + ' under ' + mlir_prefix + '/lib')
 endif
 
-llvm_dep = dependency('llvm', version: '>=21', method: 'config-tool',
-  modules: ['core', 'support', 'object', 'binaryformat', 'targetparser'])
+# LLVM is resolved from $LLVM_DIR's own llvm-config, NOT by
+# `dependency('llvm', method: 'config-tool')`: meson's config-tool search
+# scans PATH for every versioned llvm-config name and keeps the HIGHEST
+# version that satisfies the constraint, so a host llvm-config outranks the
+# dev shell's. ubuntu-latest started shipping LLVM 22 in November 2026 and
+# CI began compiling nix clang-21.1.8 headers against
+# /usr/lib/llvm-22/include -- `llvm::detail::ConstantLog2` moved, and
+# ImportC failed to compile while every nix path in the command line looked
+# correct. Deriving the one include/lib pair from $LLVM_DIR, the way
+# MLIR_DIR and Clang_DIR already are, makes the toolchain independent of
+# what else is installed on the machine.
+llvm_dev_prefix = fs.parent(fs.parent(fs.parent(llvm_cmake_dir)))
+llvm_config = find_program(llvm_dev_prefix / 'bin' / 'llvm-config')
+
+llvm_version = run_command(llvm_config, '--version', check: true).stdout().strip()
+if not llvm_version.version_compare('>=21')
+  error('LLVM_DIR points at LLVM ' + llvm_version + '; >=21 is required')
+endif
+
+llvm_inc_dir = run_command(llvm_config, '--includedir',
+  check: true).stdout().strip()
+llvm_bin_dir = run_command(llvm_config, '--bindir',
+  check: true).stdout().strip()
+llvm_lib_dir = run_command(llvm_config, '--libdir',
+  check: true).stdout().strip()
+llvm_link_args = run_command(llvm_config, '--ldflags', '--libs', 'core',
+  'support', 'object', 'binaryformat', 'targetparser', '--system-libs',
+  check: true).stdout().split()
+
+llvm_dep = declare_dependency(
+  include_directories: include_directories(llvm_inc_dir),
+  link_args: llvm_link_args,
+  # test/meson.build reads these to point lit at FileCheck and the dylibs;
+  # they were `llvm_dep.get_variable(configtool: ...)` while this was a
+  # config-tool dependency.
+  variables: {'bindir': llvm_bin_dir, 'libdir': llvm_lib_dir})
 
 mlir_dep = declare_dependency(
   include_directories: include_directories(mlir_inc_dir),
