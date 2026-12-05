@@ -149,8 +149,8 @@ jobs:
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
-    # The instrumented build is -O0 and every tool invocation writes .gcda,
-    # so this tier runs slower than the Tests job it mirrors.
+    # Every tool invocation writes .gcda, so this tier runs slower than the
+    # Tests job it mirrors.
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -169,19 +169,23 @@ jobs:
       # Coverage needs its own build tree, and three options that are not
       # the Tests job's:
       #   b_coverage      --coverage (gcov instrumentation)
-      #   buildtype=       -O2. -O0 would map a line to exactly one line and
-      #     debugoptimized was the first choice, but it FAILS THE SUITE in
-      #                   two ways that are artifacts of the build, not
-      #                   defects: the emitter's recursion (RustEmitter::
-      #                   capturedPrec over a deep expression) overflows the
-      #                   8M stack on four tests -- SIGSEGV with a stack dump
-      #                   ~20 frames into TypeSwitch, where -O3 passes -- and
-      #                   the BX property suite (>= 500 generated functions
-      #                   through real clang) runs past lit's 600s per-test
-      #                   cap. -O2 keeps frames and wall time near the gate
-      #                   build's. The cost is gcov's usual one: inlined code
-      #                   is attributed to the inline site, so the number is
-      #                   slightly less precise than an -O0 run would be.
+      #   buildtype=      -O3, the SAME optimization the gate build uses, so
+      #     release       the instrumented tree differs from it by
+      #                   instrumentation and nothing else. -O0 (a counter
+      #                   per source line, which is what you want) and -O2
+      #                   were both tried first and both FAIL THE SUITE in
+      #                   ways the -O3 build does not: four tests die in the
+      #                   emitter, `std::length_error: basic_string::append`
+      #                   out of RustEmitter::claimName at -O2 and a stack
+      #                   overflow through TypeSwitch at -O0, and at -O0 the
+      #                   BX property suite runs past lit's 600s cap. A
+      #                   layout-sensitive abort in the emitter is worth its
+      #                   own investigation; measuring coverage is not the
+      #                   place to do it. The cost here is gcov's usual one,
+      #                   larger at -O3: inlined code is attributed to the
+      #                   inline site, so this number is a floor under a
+      #                   slightly fuzzy measurement. It still only moves
+      #                   when the suite's reach moves.
       #   b_ndebug=true   NDEBUG stays defined even off a release
       #                   buildtype. meson.build's default is
       #                   b_ndebug=if-release, and with assertions LIVE the
@@ -196,7 +200,7 @@ jobs:
       - name: Configure (instrumented)
         run: >
           nix develop -c meson setup build-cov
-          -Db_coverage=true -Dbuildtype=debugoptimized -Db_ndebug=true
+          -Db_coverage=true -Dbuildtype=release -Db_ndebug=true
           -Dcpp_args=-fprofile-update=atomic
 
       - name: Build (instrumented)
