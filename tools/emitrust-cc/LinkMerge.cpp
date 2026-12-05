@@ -22,16 +22,16 @@
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/OperationSupport.h"
 #include "mlir/IR/SymbolTable.h"
-#include "mlir/Interfaces/FunctionInterfaces.h"
 #include "mlir/IR/Verifier.h"
+#include "mlir/Interfaces/FunctionInterfaces.h"
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
-#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
-#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/Magic.h"
 #include "llvm/Object/Archive.h"
@@ -99,8 +99,7 @@ emitrustcc::findShardPayload(const llvm::MemoryBuffer &buffer,
 }
 
 bool emitrustcc::isStaticArchive(const llvm::MemoryBuffer &buffer) {
-  return llvm::identify_magic(buffer.getBuffer()) ==
-         llvm::file_magic::archive;
+  return llvm::identify_magic(buffer.getBuffer()) == llvm::file_magic::archive;
 }
 
 FailureOr<emitrustcc::ArchivePayloads>
@@ -126,9 +125,9 @@ emitrustcc::findArchivePayloads(const llvm::MemoryBuffer &buffer,
     }
     llvm::Expected<llvm::MemoryBufferRef> member = child.getMemoryBufferRef();
     if (!member) {
-      errorMessage = ("member '" + *name +
-                      "': " + llvm::toString(member.takeError()))
-                         .str();
+      errorMessage =
+          ("member '" + *name + "': " + llvm::toString(member.takeError()))
+              .str();
       llvm::consumeError(std::move(err));
       return failure();
     }
@@ -377,11 +376,10 @@ static std::string printOpToString(Operation *op) {
 /// names denote well-typed functions of the same signature, so a table
 /// entry retargeted at the wrong one still compiles and just returns the
 /// wrong number.
-static std::string renameIdentifiersInText(
-    llvm::StringRef text, const llvm::StringMap<std::string> &renames) {
-  auto isIdentChar = [](char c) {
-    return llvm::isAlnum(c) || c == '_';
-  };
+static std::string
+renameIdentifiersInText(llvm::StringRef text,
+                        const llvm::StringMap<std::string> &renames) {
+  auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
   std::string out;
   out.reserve(text.size());
   size_t index = 0;
@@ -456,14 +454,14 @@ static LogicalResult renameShardTags(ModuleOp shard,
     if (tag->ordinal >= ordinalMap.size())
       return op.emitError()
              << "shard symbol '" << name << "' carries per-TU tag ordinal "
-             << tag->ordinal << "; this shard covers only "
-             << ordinalMap.size() << " translation unit(s)";
+             << tag->ordinal << "; this shard covers only " << ordinalMap.size()
+             << " translation unit(s)";
     unsigned target = ordinalMap[tag->ordinal];
     if (target == tag->ordinal)
       continue; // tu<k>_ -> tu<k>_ is a no-op.
-    std::string newName = ((tag->upper ? "TU" : "tu") + llvm::Twine(target) +
-                           "_" + tag->rest)
-                              .str();
+    std::string newName =
+        ((tag->upper ? "TU" : "tu") + llvm::Twine(target) + "_" + tag->rest)
+            .str();
     textRenames[name] = newName;
     renames.push_back({&op, tag->ordinal, std::move(newName)});
   }
@@ -476,9 +474,8 @@ static LogicalResult renameShardTags(ModuleOp shard,
     auto symbol = cast<SymbolOpInterface>(rename.op);
     StringAttr newName = StringAttr::get(shard.getContext(), rename.newName);
     if (failed(SymbolTable::replaceAllSymbolUses(rename.op, newName, shard)))
-      return rename.op->emitError()
-             << "cannot rewrite uses of shard symbol '" << symbol.getName()
-             << "' at link";
+      return rename.op->emitError() << "cannot rewrite uses of shard symbol '"
+                                    << symbol.getName() << "' at link";
     SymbolTable::setSymbolName(rename.op, newName);
   }
   shard.walk([&](emitrust::CallOpaqueOp call) {
@@ -764,13 +761,11 @@ private:
 /// Everything else keeps a LOCATED rejection: an argument the fence cannot
 /// clear, and a call whose arguments are remapped positionally by the
 /// `args` attribute (where operand index is not argument position).
-static LogicalResult adaptSliceRefinedCalls(ModuleOp shard,
-                                            Operation *definition,
-                                            llvm::StringRef name,
-                                            llvm::ArrayRef<unsigned> slots,
-                                            FunctionType declType,
-                                            FunctionType defType,
-                                            ElementZeroFence &fence) {
+static LogicalResult
+adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
+                       llvm::StringRef name, llvm::ArrayRef<unsigned> slots,
+                       FunctionType declType, FunctionType defType,
+                       ElementZeroFence &fence) {
   if (Operation *escape = findSliceRefinedSymbolEscape(shard, name))
     return escape->emitError()
            << "unsupported: '" << name
@@ -793,12 +788,12 @@ static LogicalResult adaptSliceRefinedCalls(ModuleOp shard,
       return;
     }
     for (unsigned slot : slots) {
-      Value arg = slot < call->getNumOperands() ? call->getOperand(slot)
-                                                : Value();
+      Value arg =
+          slot < call->getNumOperands() ? call->getOperand(slot) : Value();
       if (arg && arg.getType() == defType.getInput(slot))
         continue; // Already the definition's model.
-      auto addrOf = arg ? arg.getDefiningOp<emitrust::AddrOfOp>()
-                        : emitrust::AddrOfOp();
+      auto addrOf =
+          arg ? arg.getDefiningOp<emitrust::AddrOfOp>() : emitrust::AddrOfOp();
       auto subscript =
           addrOf ? addrOf.getOperand().getDefiningOp<emitrust::SubscriptOp>()
                  : emitrust::SubscriptOp();
@@ -918,12 +913,11 @@ static bool isOrdinalShapedName(llvm::StringRef name) {
 /// component. Climbing is what distinguishes `src/basic/mkdir.c` from
 /// `src/shared/mkdir.c` -- in systemd's 501 objects, four stems repeat and
 /// every one of them is separated by exactly ONE directory component.
-static llvm::SmallVector<std::string> buildModuleNameLadder(
-    llvm::StringRef path) {
+static llvm::SmallVector<std::string>
+buildModuleNameLadder(llvm::StringRef path) {
   llvm::SmallVector<llvm::StringRef> components;
-  for (llvm::StringRef component :
-       llvm::make_range(llvm::sys::path::begin(path),
-                        llvm::sys::path::end(path))) {
+  for (llvm::StringRef component : llvm::make_range(
+           llvm::sys::path::begin(path), llvm::sys::path::end(path))) {
     // The root ("/") and the no-op components carry no name.
     if (component == "/" || component == "\\" || component == "." ||
         component == "..")
@@ -969,9 +963,10 @@ static llvm::SmallVector<std::string> buildModuleNameLadder(
 /// The result depends only on (`sourcePaths`, `ordinals`, `reserved`) -- never
 /// on iteration order of a hash container -- so two links of the same objects
 /// emit the same crate.
-static llvm::SmallVector<std::string> computeShardModuleNames(
-    llvm::ArrayRef<std::string> sourcePaths, llvm::ArrayRef<unsigned> ordinals,
-    const llvm::StringSet<> &reserved) {
+static llvm::SmallVector<std::string>
+computeShardModuleNames(llvm::ArrayRef<std::string> sourcePaths,
+                        llvm::ArrayRef<unsigned> ordinals,
+                        const llvm::StringSet<> &reserved) {
   size_t count = sourcePaths.size();
   llvm::SmallVector<std::string> names(count);
   llvm::SmallVector<llvm::SmallVector<std::string>> ladders(count);
@@ -1131,9 +1126,8 @@ FailureOr<OwningOpRef<ModuleOp>> emitrustcc::mergeLinkShards(
   llvm::SmallVector<unsigned> shardOrdinals;
   shardOrdinals.reserve(shards.size());
   for (size_t index = 0; index < shards.size(); ++index)
-    shardOrdinals.push_back(ordinalMaps.empty()
-                                ? static_cast<unsigned>(index)
-                                : ordinalMaps[index].front());
+    shardOrdinals.push_back(ordinalMaps.empty() ? static_cast<unsigned>(index)
+                                                : ordinalMaps[index].front());
   llvm::SmallVector<std::string> moduleNames = computeShardModuleNames(
       sourcePaths, shardOrdinals, collectReservedModuleNames(shards));
 
@@ -1194,11 +1188,10 @@ FailureOr<OwningOpRef<ModuleOp>> emitrustcc::mergeLinkShards(
           isa<emitrust::StructDefOp, emitrust::EnumDefOp, emitrust::GlobalOp>(
               op) &&
           first->getName() == op.getName();
-      if (dedupable &&
-          OperationEquivalence::isEquivalentTo(
-              first, &op, OperationEquivalence::exactValueMatch,
-              /*markEquivalent=*/nullptr,
-              OperationEquivalence::Flags::IgnoreLocations)) {
+      if (dedupable && OperationEquivalence::isEquivalentTo(
+                           first, &op, OperationEquivalence::exactValueMatch,
+                           /*markEquivalent=*/nullptr,
+                           OperationEquivalence::Flags::IgnoreLocations)) {
         toErase.push_back(&op);
         continue;
       }
@@ -1315,8 +1308,8 @@ FailureOr<OwningOpRef<ModuleOp>> emitrustcc::mergeLinkShards(
           continue;
         }
         auto shard = op->getParentOfType<ModuleOp>();
-        if (mlir::failed(adaptSliceRefinedCalls(shard, it->second, name,
-                                                *slots, declType, defType,
+        if (mlir::failed(adaptSliceRefinedCalls(shard, it->second, name, *slots,
+                                                declType, defType,
                                                 elementZeroFence))) {
           linkFailed = true;
           continue;
@@ -1341,8 +1334,8 @@ FailureOr<OwningOpRef<ModuleOp>> emitrustcc::mergeLinkShards(
   // module, then verify the whole.
   ModuleOp merged = *shards.front();
   for (OwningOpRef<ModuleOp> &shard : shards.drop_front())
-    merged.getBody()->getOperations().splice(
-        merged.getBody()->end(), shard->getBody()->getOperations());
+    merged.getBody()->getOperations().splice(merged.getBody()->end(),
+                                             shard->getBody()->getOperations());
   if (failed(verify(merged)))
     return failure();
   return std::move(shards.front());
@@ -1403,9 +1396,9 @@ emitrustcc::findSignatureStarvedDecls(llvm::ArrayRef<ModuleOp> shards) {
       auto func = dyn_cast<FunctionOpInterface>(&op);
       if (!symbol || !func)
         continue;
-      definitions.try_emplace(symbol.getName(),
-                              std::make_pair(static_cast<unsigned>(index),
-                                             func.getFunctionType()));
+      definitions.try_emplace(
+          symbol.getName(),
+          std::make_pair(static_cast<unsigned>(index), func.getFunctionType()));
     }
   }
   llvm::SmallVector<SignatureStarvation> starved;
@@ -1425,8 +1418,8 @@ emitrustcc::findSignatureStarvedDecls(llvm::ArrayRef<ModuleOp> shards) {
       auto [defShard, defType] = it->second;
       if (defType == func.getFunctionType())
         continue;
-      starved.push_back({static_cast<unsigned>(index), defShard,
-                         symbol.getName().str()});
+      starved.push_back(
+          {static_cast<unsigned>(index), defShard, symbol.getName().str()});
     }
   }
   return starved;

@@ -287,8 +287,7 @@ std::string sanitizeCrateName(llvm::StringRef stem) {
 }
 
 bool hasCMain(mlir::ModuleOp module) {
-  mlir::Operation *symbol =
-      mlir::SymbolTable::lookupSymbolIn(module, "c_main");
+  mlir::Operation *symbol = mlir::SymbolTable::lookupSymbolIn(module, "c_main");
   return symbol != nullptr && llvm::isa<mlir::emitrust::FuncOp>(symbol);
 }
 
@@ -393,8 +392,7 @@ std::string renderCargoToml(llvm::StringRef crateName, CrateType type,
 }
 
 mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp module,
-                                             CrateType type,
-                                             bool cAbiExports) {
+                                             CrateType type, bool cAbiExports) {
   return renderCrateRoot(module, type, /*depCrates=*/{}, cAbiExports);
 }
 

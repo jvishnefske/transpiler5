@@ -223,8 +223,8 @@ static bool isSameTUOverloadSet(const clang::FunctionDecl *func) {
   return emitrust::overloadSetSize(func) > 1;
 }
 
-std::string CImporter::cxxMethodSuffixedBaseName(
-    const clang::CXXMethodDecl *method) const {
+std::string
+CImporter::cxxMethodSuffixedBaseName(const clang::CXXMethodDecl *method) const {
   const clang::CXXRecordDecl *record = method->getParent();
   std::string baseName = cxxMethodBaseName(method);
   // The overload suffix is present only when the class declares MORE THAN
@@ -357,8 +357,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   // `unsupported: overloaded operator` instead of the STL-type tail's
   // vaguer fence). See the FR-119 guard below.
   const auto *cxxMethod = llvm::dyn_cast<clang::CXXMethodDecl>(func);
-  bool cxxIsCtor =
-      cxxMethod && llvm::isa<clang::CXXConstructorDecl>(cxxMethod);
+  bool cxxIsCtor = cxxMethod && llvm::isa<clang::CXXConstructorDecl>(cxxMethod);
   const bool cxxIsDtor =
       cxxMethod && llvm::isa<clang::CXXDestructorDecl>(cxxMethod);
   const bool namedByIdentifier = func->getDeclName().isIdentifier();
@@ -369,10 +368,9 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   // operator kinds keep FR-117's located refusal.
   if (cxxMethod && !namedByIdentifier && !cxxIsCtor && !cxxIsDtor &&
       cxxMethodBaseName(cxxMethod).empty())
-    return emitError(loc)
-           << (llvm::isa<clang::CXXConversionDecl>(func)
-                   ? "unsupported: conversion function"
-                   : "unsupported: overloaded operator");
+    return emitError(loc) << (llvm::isa<clang::CXXConversionDecl>(func)
+                                  ? "unsupported: conversion function"
+                                  : "unsupported: overloaded operator");
   llvm::StringRef cName =
       namedByIdentifier ? func->getName() : llvm::StringRef();
 
@@ -398,8 +396,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       if (bodyUsesVaList(astContext(), definition->getBody())) {
         auto planIt = vaMonomorphPlans.find(definition->getCanonicalDecl());
         if (planIt == vaMonomorphPlans.end())
-          return emitError(loc)
-                 << "unsupported: variadic function definition";
+          return emitError(loc) << "unsupported: variadic function definition";
         if (!func->isThisDeclarationADefinition())
           return success(); // Clones are emitted at the definition.
         return emitVaClones(definition, planIt->second);
@@ -509,9 +506,9 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
         collisionStubName.clear();
     }
     if (collisionStubName.empty())
-      return emitError(loc) << "unsupported: function name '" << cName
-                            << "' mangles to '" << cName
-                            << "_', which collides with an existing symbol";
+      return emitError(loc)
+             << "unsupported: function name '" << cName << "' mangles to '"
+             << cName << "_', which collides with an existing symbol";
   }
   // W2.2: a genuine C++ method or constructor takes its own naming path
   // (`cxxMethodMangledName`), decoupled from `mlirFuncName`'s per-TU
@@ -620,7 +617,8 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   if (cxxMethod) {
     bool thisIsOperator = func->getDeclName().getNameKind() ==
                           clang::DeclarationName::CXXOperatorName;
-    for (const clang::CXXMethodDecl *sibling : cxxMethod->getParent()->methods()) {
+    for (const clang::CXXMethodDecl *sibling :
+         cxxMethod->getParent()->methods()) {
       if (sibling->isImplicit() || sibling->isDeleted())
         continue;
       if (sibling->getCanonicalDecl() == cxxMethod->getCanonicalDecl())
@@ -715,8 +713,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   if (cxxMethod) {
     // By-value lookup: a StringRef binding would dangle (see
     // cxxMethodMangledName).
-    std::string ownerName =
-        assignedStructNames.lookup(cxxMethod->getParent());
+    std::string ownerName = assignedStructNames.lookup(cxxMethod->getParent());
     // LOAD-BEARING since FR-118, no longer merely defensive: when a class
     // fails a class-level gate the undo in `importRecordUncached` ERASES its
     // `assignedStructNames` entry, so an OUT-OF-LINE definition of one of its
@@ -729,10 +726,10 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
     cxxOwnerStructType =
         emitrust::StructType::get(builder.getContext(), ownerName);
     if (cxxHasReceiver)
-      inputTypes.push_back(cxxMethod->isConst()
-                                ? Type(emitrust::RefType::get(cxxOwnerStructType))
-                                : Type(emitrust::MutRefType::get(
-                                      cxxOwnerStructType)));
+      inputTypes.push_back(
+          cxxMethod->isConst()
+              ? Type(emitrust::RefType::get(cxxOwnerStructType))
+              : Type(emitrust::MutRefType::get(cxxOwnerStructType)));
   }
   if (name == "c_main" && func->getNumParams() != 0) {
     // C `main`'s standard two-parameter form (C99 5.1.2.2.1): `argc`
@@ -750,12 +747,12 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
     const clang::ParmVarDecl *argvParam = func->getParamDecl(1);
     clang::QualType argvType = argvParam->getType().getCanonicalType();
     const auto *outer = argvType->getAs<clang::PointerType>();
-    const auto *inner =
-        outer ? outer->getPointeeType().getCanonicalType()
-                    ->getAs<clang::PointerType>()
-              : nullptr;
-    if (!inner || !astContext().hasSameUnqualifiedType(
-                      inner->getPointeeType(), astContext().CharTy))
+    const auto *inner = outer ? outer->getPointeeType()
+                                    .getCanonicalType()
+                                    ->getAs<clang::PointerType>()
+                              : nullptr;
+    if (!inner || !astContext().hasSameUnqualifiedType(inner->getPointeeType(),
+                                                       astContext().CharTy))
       return emitError(loc) << "unsupported: main must take zero or two "
                                "(int, char **) parameters";
     // C99-43 C3: when planning admitted EVERY argv use (whole-value
@@ -777,8 +774,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
                 "argument values are not modeled)";
     inputTypes.push_back(builder.getIntegerType(32));
     if (argvAdmitted)
-      inputTypes.push_back(
-          emitrust::ArgvTableType::get(builder.getContext()));
+      inputTypes.push_back(emitrust::ArgvTableType::get(builder.getContext()));
   } else {
     for (auto [index, param] : llvm::enumerate(func->parameters())) {
       if (methodOwner && isPointerType(param->getType()) &&
@@ -816,9 +812,9 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
         bool needsMut =
             definition && definition->getBody() &&
             cursorRegionNeedsMutBorrow(definition->getBody(), defParam);
-        inputTypes.push_back(
-            needsMut ? Type(emitrust::MutRefType::get(*sliceType))
-                     : Type(emitrust::RefType::get(*sliceType)));
+        inputTypes.push_back(needsMut
+                                 ? Type(emitrust::MutRefType::get(*sliceType))
+                                 : Type(emitrust::RefType::get(*sliceType)));
         inputTypes.push_back(
             emitrust::MutRefType::get(builder.getIntegerType(64)));
         continue;
@@ -884,8 +880,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // representation for a pointer into a parameter/callee-local region
       // (its own historical rejection for exactly this shape).
       resultTypes.push_back(builder.getIntegerType(64));
-    } else if (auto planIt =
-                   paramCursorReturns.find(func->getCanonicalDecl());
+    } else if (auto planIt = paramCursorReturns.find(func->getCanonicalDecl());
                isDataPointer(returnType) && !methodOwner &&
                planIt != paramCursorReturns.end()) {
       // FR-104 parameter-cursor return: `planParamCursorReturns` proved
@@ -1012,8 +1007,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // call was imported against the scalar shape.
       if (!isSliceRefinementOf(existing.getFunctionType(), functionType))
         return emitError(loc)
-               << "unsupported: conflicting redeclaration of '" << name
-               << "'";
+               << "unsupported: conflicting redeclaration of '" << name << "'";
       if (!SymbolTable::symbolKnownUseEmpty(existing.getOperation(),
                                             module.getOperation()))
         return emitError(loc)
@@ -1080,10 +1074,9 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
     // legitimately holds both `counter_actor_get` and `get`, measured), so
     // a name-prefix strip anywhere downstream would be unsound.
     else
-      funcOp->setAttr(
-          emitrust::kMethodRustNameAttrName,
-          builder.getStringAttr(fnRustName(cxxMethodSuffixedBaseName(
-              cxxMethod))));
+      funcOp->setAttr(emitrust::kMethodRustNameAttrName,
+                      builder.getStringAttr(
+                          fnRustName(cxxMethodSuffixedBaseName(cxxMethod))));
   }
   // FR-208: carry the ORIGINAL C LINKAGE SPELLING when the FR-53 idiomatic
   // rename moved it. `--c-abi-exports` writes `#[no_mangle]`/`#[export_name]`
@@ -1258,8 +1251,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
     auto planIt = paramCursorReturns.find(func->getCanonicalDecl());
     if (planIt != paramCursorReturns.end() &&
         planIt->second.paramIndex < func->getNumParams()) {
-      currentParamCursorReturn =
-          func->getParamDecl(planIt->second.paramIndex);
+      currentParamCursorReturn = func->getParamDecl(planIt->second.paramIndex);
       currentParamCursorReturnNullable = planIt->second.nullable;
     }
   }
@@ -1277,8 +1269,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   famOptionTemps.clear();
   // An erased single-global-base pointer return (CTS-S, 00089): return
   // sites emit a bare `return` instead of the classified `&global`.
-  currentErasedReturnBase =
-      globalReturnBases.lookup(func->getCanonicalDecl());
+  currentErasedReturnBase = globalReturnBases.lookup(func->getCanonicalDecl());
   currentFuncName = name;
   currentIsMain = name == "c_main";
   mainArgvTableValue = Value();
@@ -1318,12 +1309,11 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   // emission time every field's `arrayMemberPtrBindings` entry (if any)
   // is fully proven, so the query is exact membership, not the structural
   // candidacy Pass A itself used while still proving it.
-  pointerRegions.arrayMemberFieldQuery =
-      [this](const clang::FieldDecl *field) {
-        auto it = arrayMemberPtrBindings.find(field);
-        return it != arrayMemberPtrBindings.end() &&
-               it->second.invalidReason.empty();
-      };
+  pointerRegions.arrayMemberFieldQuery = [this](const clang::FieldDecl *field) {
+    auto it = arrayMemberPtrBindings.find(field);
+    return it != arrayMemberPtrBindings.end() &&
+           it->second.invalidReason.empty();
+  };
   // Admitted local `void *` fn-ptr holders (CTS-F, 00210) import as
   // ordinary fn_ptr locals; the pointer decomposition never tracks them.
   collectVoidFnPtrHolders(func->getBody());
@@ -1342,12 +1332,11 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   pointerRegions.famValueLocalQuery = [this](const clang::VarDecl *var) {
     return famAllocLocals.contains(var);
   };
-  pointerRegions.famTailMemberQuery =
-      [this](const clang::MemberExpr *member) {
-        const auto *leaf =
-            llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-        return leaf && famTailField(leaf->getParent()) == leaf;
-      };
+  pointerRegions.famTailMemberQuery = [this](const clang::MemberExpr *member) {
+    const auto *leaf =
+        llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    return leaf && famTailField(leaf->getParent()) == leaf;
+  };
   // FR-96: member-read locals over lifted member-held FAM fields bypass
   // the region model (every use is a fresh Option projection), and a
   // recognized member write is owned by the Option-member machinery —
@@ -1392,8 +1381,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
         pairedCursorParams.lookup(definition->getParamDecl(index));
     if (!coParam)
       return -1;
-    for (unsigned coIndex = 0; coIndex < definition->getNumParams();
-         ++coIndex)
+    for (unsigned coIndex = 0; coIndex < definition->getNumParams(); ++coIndex)
       if (definition->getParamDecl(coIndex) == coParam)
         return static_cast<int>(coIndex);
     return -1;
@@ -1468,13 +1456,12 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
                            Type argType) -> std::string {
     if (param->getName().empty())
       return {};
-    bool isRef =
-        llvm::isa<emitrust::MutRefType, emitrust::RefType>(argType);
+    bool isRef = llvm::isa<emitrust::MutRefType, emitrust::RefType>(argType);
     bool shadowed =
-        !isRef && (llvm::isa<emitrust::StructType, emitrust::EnumType,
-                             emitrust::FnPtrType, emitrust::OpaqueType>(
-                       argType) ||
-                   isUnsignedInt(argType) || addressTaken.contains(param));
+        !isRef &&
+        (llvm::isa<emitrust::StructType, emitrust::EnumType,
+                   emitrust::FnPtrType, emitrust::OpaqueType>(argType) ||
+         isUnsignedInt(argType) || addressTaken.contains(param));
     if (shadowed)
       return {};
     return mangleMemberName(param->getName());
@@ -1521,13 +1508,13 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       if (!param->getName().empty())
         paramNameSlots[entryArgIndex - 1] =
             builder.getStringAttr(mangleMemberName(param->getName()));
-      Value place = builder
-                        .create<emitrust::DerefOp>(
-                            paramLoc,
-                            emitrust::LValueType::get(
-                                builder.getIntegerType(64)),
-                            cursorArg)
-                        .getResult();
+      Value place =
+          builder
+              .create<emitrust::DerefOp>(
+                  paramLoc,
+                  emitrust::LValueType::get(builder.getIntegerType(64)),
+                  cursorArg)
+              .getResult();
       pairedCursorPlaces[param] = place;
       continue;
     }
@@ -1621,7 +1608,8 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
                  << "unsupported: base constructor initializer";
         const clang::CXXRecordDecl *baseRecord =
             init->getBaseClass()->getAsCXXRecordDecl();
-        if (baseRecord && baseRecord->hasDefinition() && baseRecord->isEmpty()) {
+        if (baseRecord && baseRecord->hasDefinition() &&
+            baseRecord->isEmpty()) {
           // An EMPTY base has no `base` field to construct into (see
           // `collectRecordFields`). A TRIVIAL construction of it has no
           // observable effect, so there is nothing to emit; a user-provided
@@ -1668,21 +1656,20 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
           mapType(flattenedFieldStorage(field)->getType(), initLoc);
       if (failed(fieldType))
         return failure();
-      Value fieldPlace = builder
-                             .create<emitrust::MemberOp>(
-                                 initLoc, emitrust::LValueType::get(*fieldType),
-                                 selfPlace,
-                                 builder.getStringAttr(flattenedFieldName(field)))
-                             .getResult();
+      Value fieldPlace =
+          builder
+              .create<emitrust::MemberOp>(
+                  initLoc, emitrust::LValueType::get(*fieldType), selfPlace,
+                  builder.getStringAttr(flattenedFieldName(field)))
+              .getResult();
       const clang::Expr *initExpr = init->getInit()->IgnoreParenImpCasts();
       Value rawParamArg;
       if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(initExpr))
         if (const auto *param =
                 llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()))
           rawParamArg = rawCtorParamArgs.lookup(param);
-      FailureOr<Value> initValue =
-          rawParamArg ? FailureOr<Value>(rawParamArg)
-                      : emitRValue(init->getInit());
+      FailureOr<Value> initValue = rawParamArg ? FailureOr<Value>(rawParamArg)
+                                               : emitRValue(init->getInit());
       if (failed(initValue))
         return failure();
       if ((*initValue).getType() != *fieldType)
@@ -1707,12 +1694,12 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       return failure();
     Type collectionType = emitrust::OpaqueType::get(builder.getContext(),
                                                     "__emitrust_collection");
-    currentPoolPlace =
-        builder
-            .create<emitrust::CollectionOp>(
-                loc, emitrust::LValueType::get(collectionType),
-                TypeAttr::get(*elementType), builder.getI64IntegerAttr(facts.cap))
-            .getResult();
+    currentPoolPlace = builder
+                           .create<emitrust::CollectionOp>(
+                               loc, emitrust::LValueType::get(collectionType),
+                               TypeAttr::get(*elementType),
+                               builder.getI64IntegerAttr(facts.cap))
+                           .getResult();
   }
 
   if (failed(checkGotoLabelChain(func->getBody())))
@@ -1774,8 +1761,8 @@ LogicalResult CImporter::importLiftedLambda(
   // entity surfacing at module level, so it takes the enclosing
   // function's (already-mangled) name as its prefix. Deliberately NOT
   // modeled by the FR-40 item graph, like every block-scope mangle.
-  std::string name = fnRustName(
-      (llvm::Twine(currentFuncName) + "_" + var->getName()).str());
+  std::string name =
+      fnRustName((llvm::Twine(currentFuncName) + "_" + var->getName()).str());
   if (functions.lookup(name) || ordinaryNameTaken(name))
     return emitError(loc) << "unsupported: lambda '" << var->getName()
                           << "' lifts to '" << name
@@ -1786,8 +1773,7 @@ LogicalResult CImporter::importLiftedLambda(
   // a located rejection here.
   SmallVector<Type> inputTypes;
   for (const clang::VarDecl *capture : captures) {
-    FailureOr<Type> type =
-        mapType(capture->getType().getCanonicalType(), loc);
+    FailureOr<Type> type = mapType(capture->getType().getCanonicalType(), loc);
     if (failed(type))
       return failure();
     inputTypes.push_back(*type);
@@ -1926,8 +1912,7 @@ CImporter::importLiftedLambdaBody(const PendingLiftedLambda &pending) {
   auto slotName = [&](const clang::VarDecl *decl, Type argType) -> std::string {
     if (decl->getName().empty())
       return {};
-    bool isRef =
-        llvm::isa<emitrust::MutRefType, emitrust::RefType>(argType);
+    bool isRef = llvm::isa<emitrust::MutRefType, emitrust::RefType>(argType);
     bool shadowed =
         !isRef && (llvm::isa<emitrust::StructType, emitrust::EnumType,
                              emitrust::FnPtrType>(argType) ||
@@ -1981,14 +1966,14 @@ LogicalResult CImporter::bindLiftedCaptureValue(const clang::VarDecl *var,
   // `convert-to-emitrust` rejects the leftover alloca.
   if (isUnsignedInt(type) || addressTaken.contains(var) ||
       placeBackedScalars.contains(var)) {
-    Value place = builder
-                      .create<emitrust::VariableOp>(
-                          loc, emitrust::LValueType::get(type),
-                          /*init=*/Attribute(), /*isConst=*/false,
-                          var->getName().empty()
-                              ? std::string()
-                              : mangleMemberName(var->getName()))
-                      .getResult();
+    Value place =
+        builder
+            .create<emitrust::VariableOp>(
+                loc, emitrust::LValueType::get(type),
+                /*init=*/Attribute(), /*isConst=*/false,
+                var->getName().empty() ? std::string()
+                                       : mangleMemberName(var->getName()))
+            .getResult();
     builder.create<emitrust::AssignOp>(loc, place, blockArg);
     symbols[var] = place;
     return success();
@@ -2038,8 +2023,8 @@ LogicalResult CImporter::bindOrdinaryParam(const clang::ParmVarDecl *param,
     symbols[param] = blockArg;
     return success();
   }
-  if (llvm::isa<emitrust::StructType, emitrust::EnumType,
-                emitrust::FnPtrType, emitrust::OpaqueType>(type) ||
+  if (llvm::isa<emitrust::StructType, emitrust::EnumType, emitrust::FnPtrType,
+                emitrust::OpaqueType>(type) ||
       isUnsignedInt(type) || addressTaken.contains(param) ||
       placeBackedScalars.contains(param)) {
     // By-value struct, enum, function pointer, opaque (FR-88's
@@ -2051,14 +2036,14 @@ LogicalResult CImporter::bindOrdinaryParam(const clang::ParmVarDecl *param,
     // `arith.constant`, which requires a signless type). FR-61e: the
     // shadow carries the parameter's final spelling; an unnamed
     // parameter stays anonymous.
-    Value place = builder
-                      .create<emitrust::VariableOp>(
-                          paramLoc, emitrust::LValueType::get(type),
-                          /*init=*/Attribute(), /*isConst=*/false,
-                          param->getName().empty()
-                              ? std::string()
-                              : mangleMemberName(param->getName()))
-                      .getResult();
+    Value place =
+        builder
+            .create<emitrust::VariableOp>(
+                paramLoc, emitrust::LValueType::get(type),
+                /*init=*/Attribute(), /*isConst=*/false,
+                param->getName().empty() ? std::string()
+                                         : mangleMemberName(param->getName()))
+            .getResult();
     builder.create<emitrust::AssignOp>(paramLoc, place, blockArg);
     symbols[param] = place;
     // FR-88: the named lvalue place is the method-call receiver for the
@@ -2123,8 +2108,8 @@ bool CImporter::cursorRegionNeedsMutBorrow(const clang::Stmt *stmt,
   return false;
 }
 
-FailureOr<Type> CImporter::mapCursorParamSliceType(
-    const clang::ParmVarDecl *param) {
+FailureOr<Type>
+CImporter::mapCursorParamSliceType(const clang::ParmVarDecl *param) {
   // The element run a `T **` cursor parameter walks is a run of T; the
   // element maps exactly like any other value position (char keeps the
   // historical i8 byte slice), and an element the slice type cannot
@@ -2135,8 +2120,8 @@ FailureOr<Type> CImporter::mapCursorParamSliceType(
   if (failed(element))
     return failure();
   if (!emitrust::SliceType::isValidElementType(*element))
-    return emitError(loc)
-           << "unsupported: cursor parameter element type " << *element;
+    return emitError(loc) << "unsupported: cursor parameter element type "
+                          << *element;
   return Type(emitrust::SliceType::get(*element));
 }
 
@@ -2178,8 +2163,7 @@ LogicalResult CImporter::bindCursorParam(const clang::ParmVarDecl *param,
   return success();
 }
 
-void CImporter::bindArgvParam(const clang::ParmVarDecl *param,
-                              Value tableArg) {
+void CImporter::bindArgvParam(const clang::ParmVarDecl *param, Value tableArg) {
   // C99-43 C3: record the `!emitrust.argv_table` argument for the
   // translation-time argv intercepts (printf `%s`/`%c` holes,
   // `argv[i][j]` byte places). Deliberately NOT entered into `symbols`:
@@ -2353,12 +2337,11 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
   };
   // See the non-clone prologue above for why this mirrors
   // `ownerIndexReturnQuery`'s clone-path duplication (Stage 4, B3).
-  pointerRegions.arrayMemberFieldQuery =
-      [this](const clang::FieldDecl *field) {
-        auto it = arrayMemberPtrBindings.find(field);
-        return it != arrayMemberPtrBindings.end() &&
-               it->second.invalidReason.empty();
-      };
+  pointerRegions.arrayMemberFieldQuery = [this](const clang::FieldDecl *field) {
+    auto it = arrayMemberPtrBindings.find(field);
+    return it != arrayMemberPtrBindings.end() &&
+           it->second.invalidReason.empty();
+  };
   collectVoidFnPtrHolders(func->getBody());
   pointerRegions.fnHolderQuery = [this](const clang::VarDecl *var) {
     return voidFnPtrHolders.contains(var);
@@ -2374,12 +2357,11 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
   pointerRegions.famValueLocalQuery = [this](const clang::VarDecl *var) {
     return famAllocLocals.contains(var);
   };
-  pointerRegions.famTailMemberQuery =
-      [this](const clang::MemberExpr *member) {
-        const auto *leaf =
-            llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-        return leaf && famTailField(leaf->getParent()) == leaf;
-      };
+  pointerRegions.famTailMemberQuery = [this](const clang::MemberExpr *member) {
+    const auto *leaf =
+        llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    return leaf && famTailField(leaf->getParent()) == leaf;
+  };
   // FR-96: same member-read-local bypass and recognized-member-write
   // ownership as the non-clone prologue above.
   pointerRegions.famMemberLocalQuery = [this](const clang::VarDecl *var) {
@@ -2416,8 +2398,7 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
         pairedCursorParams.lookup(definition->getParamDecl(index));
     if (!coParam)
       return -1;
-    for (unsigned coIndex = 0; coIndex < definition->getNumParams();
-         ++coIndex)
+    for (unsigned coIndex = 0; coIndex < definition->getNumParams(); ++coIndex)
       if (definition->getParamDecl(coIndex) == coParam)
         return static_cast<int>(coIndex);
     return -1;
@@ -2455,13 +2436,13 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
     }
     if (pairedCursorParams.contains(param)) {
       Value cursorArg = entryBlock->getArgument(entryArgIndex++);
-      Value place = builder
-                        .create<emitrust::DerefOp>(
-                            paramLoc,
-                            emitrust::LValueType::get(
-                                builder.getIntegerType(64)),
-                            cursorArg)
-                        .getResult();
+      Value place =
+          builder
+              .create<emitrust::DerefOp>(
+                  paramLoc,
+                  emitrust::LValueType::get(builder.getIntegerType(64)),
+                  cursorArg)
+              .getResult();
       pairedCursorPlaces[param] = place;
       continue;
     }
@@ -2485,8 +2466,7 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
   }
   for (unsigned index = namedInputCount; index < inputTypes.size(); ++index)
     currentVaExtras.push_back(entryBlock->getArgument(index));
-  currentVaCursorCell =
-      createEntryAlloca(loc, builder.getIntegerType(64));
+  currentVaCursorCell = createEntryAlloca(loc, builder.getIntegerType(64));
 
   if (failed(checkGotoLabelChain(func->getBody())))
     return failure();
@@ -2547,8 +2527,7 @@ FailureOr<Value> CImporter::emitVaArg(const clang::VAArgExpr *expr) {
     builder.create<cf::CondBranchOp>(loc, matches, matchBlock, ValueRange(),
                                      nextBlock, ValueRange());
     builder.setInsertionPointToEnd(matchBlock);
-    builder.create<emitrust::AssignOp>(loc, result,
-                                       currentVaExtras[candidate]);
+    builder.create<emitrust::AssignOp>(loc, result, currentVaExtras[candidate]);
     builder.create<cf::BranchOp>(loc, contBlock);
     builder.setInsertionPointToEnd(nextBlock);
   }
@@ -2579,7 +2558,8 @@ LogicalResult CImporter::importDeclsIn(const clang::DeclContext *context) {
     // up the flattening prefix through `namespacePrefix`, driven off each
     // declaration's own `DeclContext` rather than off this recursion, so
     // it composes automatically for nested namespaces).
-    if (const auto *linkageSpec = llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
+    if (const auto *linkageSpec =
+            llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
       if (failed(importDeclsIn(linkageSpec)))
         return failure();
       continue;
@@ -2708,16 +2688,15 @@ LogicalResult CImporter::rejectOrphanOwnerMethods() {
     std::string symbol = funcOp.getSymName().str();
     const clang::FunctionDecl *method = methodBySymbol.lookup(symbol);
     const clang::VarDecl *base = method ? methodPlans.lookup(method) : nullptr;
-    const auto *owner =
-        base ? llvm::dyn_cast_if_present<clang::FunctionDecl>(
-                   base->getParentFunctionOrMethod())
-             : nullptr;
+    const auto *owner = base ? llvm::dyn_cast_if_present<clang::FunctionDecl>(
+                                   base->getParentFunctionOrMethod())
+                             : nullptr;
     // A C++ method reaching here would mean FR-118's eager guard was
     // bypassed; it has no owner plan, so the message states only the fact.
     // Locating at the method's own definition (not at the owner) is what
     // makes the row joinable to the method's item-graph node.
-    Location loc = method ? translateLoc(method->getLocation())
-                          : funcOp.getLoc();
+    Location loc =
+        method ? translateLoc(method->getLocation()) : funcOp.getLoc();
     std::string reason =
         owner ? (llvm::Twine("unsupported: method of an owner struct that was "
                              "never created: the owning function '") +
@@ -2743,8 +2722,7 @@ LogicalResult CImporter::rejectOrphanOwnerMethods() {
       continue;
     }
 
-    std::string ledgerSymbol =
-        method ? graphItemSymbol(method) : std::string();
+    std::string ledgerSymbol = method ? graphItemSymbol(method) : std::string();
     if (ledgerSymbol.empty())
       ledgerSymbol = symbol;
     // FR-126-style cascade source: the owning function's graph key, so the
@@ -2904,8 +2882,7 @@ LogicalResult CImporter::importTopLevelDecl(const clang::Decl *decl) {
       };
       LogicalResult specImported = failure();
       {
-        ScopedDiagnosticHandler specHandler(builder.getContext(),
-                                            specCapture);
+        ScopedDiagnosticHandler specHandler(builder.getContext(), specCapture);
         specImported = failed(checkTemplateArguments(spec, specLoc))
                            ? failure()
                            : importFunction(spec);
@@ -2932,12 +2909,11 @@ LogicalResult CImporter::importTopLevelDecl(const clang::Decl *decl) {
         // can attribute through it.
         std::string failedSym = graphItemSymbol(spec);
         if (rejectionLedger && !recoveryStubOnly && !failedSym.empty()) {
-          Location failLoc = specCaptured.empty()
-                                 ? specLoc
-                                 : specCaptured.front().loc;
-          std::string failReason =
-              specCaptured.empty() ? std::string("unsupported declaration")
-                                   : specCaptured.front().message;
+          Location failLoc =
+              specCaptured.empty() ? specLoc : specCaptured.front().loc;
+          std::string failReason = specCaptured.empty()
+                                       ? std::string("unsupported declaration")
+                                       : specCaptured.front().message;
           rejectionLedger->record(emitrust::RejectedItem{
               failedSym, failLoc, failReason,
               emitrust::classifyBlocker(failReason, failLoc),
@@ -3027,7 +3003,8 @@ LogicalResult CImporter::importTopLevelDecl(const clang::Decl *decl) {
   // A `_Static_assert`/`static_assert` is a compile-time-only check the C/C++
   // frontend already evaluated; it produces no runtime code and is discarded,
   // like a typedef or an empty declaration.
-  if (llvm::isa<clang::TypedefDecl>(decl) || llvm::isa<clang::EmptyDecl>(decl) ||
+  if (llvm::isa<clang::TypedefDecl>(decl) ||
+      llvm::isa<clang::EmptyDecl>(decl) ||
       llvm::isa<clang::StaticAssertDecl>(decl))
     return success();
   if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
@@ -3044,7 +3021,8 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
   currentTuTag = tuTag.str();
   deferExternGlobals = deferExtern;
   currentSoleTU = soleTranslationUnit;
-  const clang::TranslationUnitDecl *unit = astContext().getTranslationUnitDecl();
+  const clang::TranslationUnitDecl *unit =
+      astContext().getTranslationUnitDecl();
   // FR-53: the Pass-A planners' per-declaration rejections are keyed by this
   // TU's own `clang::Decl *`s and consulted only by this TU's declaration
   // walk, so the map starts empty for every unit.
@@ -3342,10 +3320,9 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
-        moduleBuilder.getStringAttr(
-            "fn __emitrust_byte_out(b: i8) {\n"
-            "    __emitrust_out_write(&[b as u8]);\n"
-            "}"));
+        moduleBuilder.getStringAttr("fn __emitrust_byte_out(b: i8) {\n"
+                                    "    __emitrust_out_write(&[b as u8]);\n"
+                                    "}"));
   }
   if (needsByteErrHelper && !byteErrHelperEmitted) {
     byteErrHelperEmitted = true;
@@ -3381,12 +3358,17 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
-        moduleBuilder.getStringAttr(
-            "fn __emitrust_chunk_" + rows + "x" + cols +
-            "(b: &mut [u8]) -> &mut [[u8; " + cols + "]; " + rows + "] {\n"
-            "    let (rows, _) = b.as_chunks_mut::<" + cols + ">();\n"
-            "    (&mut rows[.." + rows + "]).try_into().unwrap()\n"
-            "}"));
+        moduleBuilder.getStringAttr("fn __emitrust_chunk_" + rows + "x" + cols +
+                                    "(b: &mut [u8]) -> &mut [[u8; " + cols +
+                                    "]; " + rows +
+                                    "] {\n"
+                                    "    let (rows, _) = b.as_chunks_mut::<" +
+                                    cols +
+                                    ">();\n"
+                                    "    (&mut rows[.." +
+                                    rows +
+                                    "]).try_into().unwrap()\n"
+                                    "}"));
   }
   if ((needsIntFormatSignedHelper || needsIntFormatUnsignedHelper) &&
       !intFormatCoreHelperEmitted) {
@@ -3774,16 +3756,15 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    }\n"
        "    0\n"
        "}"},
-      {"__emitrust_strchr",
-       "fn __emitrust_strchr(s: &[i8], c: i32) -> i64 {\n"
-       "    let c = c as u8 as i8;\n"
-       "    let mut i = 0usize;\n"
-       "    loop {\n"
-       "        if s[i] == c { return i as i64; }\n"
-       "        if s[i] == 0 { return -1; }\n"
-       "        i += 1;\n"
-       "    }\n"
-       "}"},
+      {"__emitrust_strchr", "fn __emitrust_strchr(s: &[i8], c: i32) -> i64 {\n"
+                            "    let c = c as u8 as i8;\n"
+                            "    let mut i = 0usize;\n"
+                            "    loop {\n"
+                            "        if s[i] == c { return i as i64; }\n"
+                            "        if s[i] == 0 { return -1; }\n"
+                            "        i += 1;\n"
+                            "    }\n"
+                            "}"},
       {"__emitrust_strrchr",
        "fn __emitrust_strrchr(s: &[i8], c: i32) -> i64 {\n"
        "    let c = c as u8 as i8;\n"
@@ -3908,10 +3889,9 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
       // `start`. `inf`/`infinity`/`nan` consume 3 or 8 bytes past the
       // sign, and the exponent BACKTRACK (`1e` is just `1`) rewinds the
       // length with the value.
-      {"__emitrust_atof",
-       "fn __emitrust_atof(s: &[i8]) -> f64 {\n"
-       "    __emitrust_atof_end(s).0\n"
-       "}"},
+      {"__emitrust_atof", "fn __emitrust_atof(s: &[i8]) -> f64 {\n"
+                          "    __emitrust_atof_end(s).0\n"
+                          "}"},
       {"__emitrust_atof_end",
        "fn __emitrust_atof_end(s: &[i8]) -> (f64, i64) {\n"
        "    let mut i = 0usize;\n"
@@ -3931,13 +3911,15 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "        let mut j = i + 2;\n"
        "        if s[j] as u8 == b'.' { j += 1; }\n"
        "        if j < s.len() && (s[j] as u8).is_ascii_hexdigit() {\n"
-       "            panic!(\"atof: hexadecimal floating-point input is not supported\");\n"
+       "            panic!(\"atof: hexadecimal floating-point input is not "
+       "supported\");\n"
        "        }\n"
        "    }\n"
        "    let head = if i < s.len() { (s[i] as u8) | 32 } else { 0 };\n"
        "    if head == b'i' || head == b'n' {\n"
        "        let is_nan = head == b'n';\n"
-       "        let word: &[u8] = if is_nan { b\"nan\" } else { b\"infinity\" };\n"
+       "        let word: &[u8] = if is_nan { b\"nan\" } else { b\"infinity\" "
+       "};\n"
        "        let mut m = 0usize;\n"
        "        while m < word.len() && i + m < s.len()\n"
        "            && ((s[i + m] as u8) | 32) == word[m] {\n"
@@ -3945,13 +3927,15 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "        }\n"
        "        if is_nan && m == 3 {\n"
        "            if i + 3 < s.len() && s[i + 3] as u8 == b'(' {\n"
-       "                panic!(\"atof: a NaN payload, nan(...), is not supported\");\n"
+       "                panic!(\"atof: a NaN payload, nan(...), is not "
+       "supported\");\n"
        "            }\n"
        "            let v = if neg { -f64::NAN } else { f64::NAN };\n"
        "            return (v, (i + 3) as i64);\n"
        "        }\n"
        "        if !is_nan && m >= 3 {\n"
-       "            let v = if neg { f64::NEG_INFINITY } else { f64::INFINITY };\n"
+       "            let v = if neg { f64::NEG_INFINITY } else { f64::INFINITY "
+       "};\n"
        "            return (v, (i + if m >= 8 { 8 } else { 3 }) as i64);\n"
        "        }\n"
        "        return (0.0, 0);\n"
@@ -3962,19 +3946,23 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    if i < s.len() && s[i] as u8 == b'.' {\n"
        "        i += 1;\n"
        "        let frac_start = i;\n"
-       "        while i < s.len() && (s[i] as u8).is_ascii_digit() { i += 1; }\n"
+       "        while i < s.len() && (s[i] as u8).is_ascii_digit() { i += 1; "
+       "}\n"
        "        seen = seen || i > frac_start;\n"
        "    }\n"
        "    if !seen { return (0.0, 0); }\n"
        "    let mantissa_end = i;\n"
        "    if i < s.len() && (s[i] as u8 == b'e' || s[i] as u8 == b'E') {\n"
        "        let mut j = i + 1;\n"
-       "        if j < s.len() && (s[j] as u8 == b'+' || s[j] as u8 == b'-') { j += 1; }\n"
+       "        if j < s.len() && (s[j] as u8 == b'+' || s[j] as u8 == b'-') { "
+       "j += 1; }\n"
        "        let exp_start = j;\n"
-       "        while j < s.len() && (s[j] as u8).is_ascii_digit() { j += 1; }\n"
+       "        while j < s.len() && (s[j] as u8).is_ascii_digit() { j += 1; "
+       "}\n"
        "        if j > exp_start { i = j; } else { i = mantissa_end; }\n"
        "    }\n"
-       "    let bytes: Vec<u8> = s[start..i].iter().map(|&b| b as u8).collect();\n"
+       "    let bytes: Vec<u8> = s[start..i].iter().map(|&b| b as "
+       "u8).collect();\n"
        "    let v = match std::str::from_utf8(&bytes) {\n"
        "        Ok(t) => t.parse::<f64>().unwrap_or(0.0),\n"
        "        Err(_) => 0.0,\n"
@@ -4559,23 +4547,32 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
       {"__EMITRUST_STDIN_PUSHBACK",
        "/// C's single `ungetc` slot for standard input (FR-183).\n"
        "///\n"
-       "/// glibc's `scanf` is neither a line reader nor `strtol`: it is a greedy\n"
-       "/// byte scanner with EXACTLY ONE character of pushback, and every edge\n"
-       "/// that makes malformed input behave sanely follows from that one fact.\n"
+       "/// glibc's `scanf` is neither a line reader nor `strtol`: it is a "
+       "greedy\n"
+       "/// byte scanner with EXACTLY ONE character of pushback, and every "
+       "edge\n"
+       "/// that makes malformed input behave sanely follows from that one "
+       "fact.\n"
        "/// The slot is process-wide -- an `AtomicI32`, deliberately NOT a\n"
-       "/// `thread_local!`, which trips `clippy::missing_const_for_thread_local`\n"
+       "/// `thread_local!`, which trips "
+       "`clippy::missing_const_for_thread_local`\n"
        "/// (an already-pinned FR-63 golden). -1 means empty.\n"
        "static __EMITRUST_STDIN_PUSHBACK: std::sync::atomic::AtomicI32 =\n"
        "    std::sync::atomic::AtomicI32::new(-1);"},
       {"__emitrust_stdin_getc",
-       "/// One byte of standard input as 0..=255, or -1 at end of file, taking\n"
-       "/// the pushback slot first. This is C's `getchar()`, and it is also what\n"
-       "/// `fgetc(stdin)`/`fgets(.., stdin)` and every scan helper read through,\n"
-       "/// so `scanf` -> `fgets` -> `getchar` interleaved on the ONE stream stay\n"
+       "/// One byte of standard input as 0..=255, or -1 at end of file, "
+       "taking\n"
+       "/// the pushback slot first. This is C's `getchar()`, and it is also "
+       "what\n"
+       "/// `fgetc(stdin)`/`fgets(.., stdin)` and every scan helper read "
+       "through,\n"
+       "/// so `scanf` -> `fgets` -> `getchar` interleaved on the ONE stream "
+       "stay\n"
        "/// exactly in step.\n"
        "fn __emitrust_stdin_getc() -> i32 {\n"
        "    let pushed =\n"
-       "        __EMITRUST_STDIN_PUSHBACK.swap(-1, std::sync::atomic::Ordering::SeqCst);\n"
+       "        __EMITRUST_STDIN_PUSHBACK.swap(-1, "
+       "std::sync::atomic::Ordering::SeqCst);\n"
        "    if pushed >= 0 {\n"
        "        return pushed;\n"
        "    }\n"
@@ -4588,19 +4585,24 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    }\n"
        "}"},
       {"__emitrust_stdin_ungetc",
-       "/// Pushes one byte back onto standard input -- C's single `ungetc` slot,\n"
-       "/// and the reason a failed conversion leaves the stream where C leaves\n"
-       "/// it. A negative argument pushes NOTHING: EOF is not a character, which\n"
+       "/// Pushes one byte back onto standard input -- C's single `ungetc` "
+       "slot,\n"
+       "/// and the reason a failed conversion leaves the stream where C "
+       "leaves\n"
+       "/// it. A negative argument pushes NOTHING: EOF is not a character, "
+       "which\n"
        "/// is why `scanf(\"%d\")` on the single input byte `-` is a MATCHING\n"
        "/// failure returning 0 rather than an input failure returning -1.\n"
        "fn __emitrust_stdin_ungetc(c: i32) {\n"
        "    if c >= 0 {\n"
-       "        __EMITRUST_STDIN_PUSHBACK.store(c, std::sync::atomic::Ordering::SeqCst);\n"
+       "        __EMITRUST_STDIN_PUSHBACK.store(c, "
+       "std::sync::atomic::Ordering::SeqCst);\n"
        "    }\n"
        "}"},
       {"__emitrust_scan_skip_ws",
        "/// Consumes a whitespace run and returns the first byte that is not\n"
-       "/// whitespace, or -1 at end of file. C's \"C\"-locale whitespace set:\n"
+       "/// whitespace, or -1 at end of file. C's \"C\"-locale whitespace "
+       "set:\n"
        "/// space, and the five control characters 9..=13.\n"
        "fn __emitrust_scan_skip_ws() -> i32 {\n"
        "    loop {\n"
@@ -4611,8 +4613,10 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    }\n"
        "}"},
       {"__emitrust_scan_ws",
-       "/// A whitespace directive: skips a (possibly empty) whitespace run and\n"
-       "/// can never fail, so the threaded state passes straight through. Hitting\n"
+       "/// A whitespace directive: skips a (possibly empty) whitespace run "
+       "and\n"
+       "/// can never fail, so the threaded state passes straight through. "
+       "Hitting\n"
        "/// end of file while skipping is NOT itself a failure -- the next\n"
        "/// conversion is what reports the input failure.\n"
        "fn __emitrust_scan_ws(s: i32) -> i32 {\n"
@@ -4624,18 +4628,22 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    s\n"
        "}"},
       {"__emitrust_scan_d",
-       "/// `%d`: skip leading whitespace, then C's `strtol` grammar in base 10 on\n"
+       "/// `%d`: skip leading whitespace, then C's `strtol` grammar in base "
+       "10 on\n"
        "/// a 64-bit `long`, truncated to `int`.\n"
        "///\n"
        "/// State encoding (FR-183): `s >= 0` is \"running, s conversions\n"
-       "/// assigned\"; `s < 0` is \"stopped, and the answer is -s - 2\". That folds\n"
-       "/// C's entire return rule -- the count on a matching failure, EOF (-1)\n"
+       "/// assigned\"; `s < 0` is \"stopped, and the answer is -s - 2\". That "
+       "folds\n"
+       "/// C's entire return rule -- the count on a matching failure, EOF "
+       "(-1)\n"
        "/// only when an input failure precedes the FIRST conversion -- into\n"
        "/// arithmetic, so this helper never has to break out of anything.\n"
        "///\n"
        "/// The MEASURED glibc edges this reproduces, none of them guessable:\n"
        "///   `abc`   -> 0, variable untouched, `abc` still unread;\n"
-       "///   `-abc`  -> 0, and THE SIGN IS CONSUMED: only `abc` is left, because\n"
+       "///   `-abc`  -> 0, and THE SIGN IS CONSUMED: only `abc` is left, "
+       "because\n"
        "///              C affords exactly one character of pushback;\n"
        "///   `--5`   -> 0, leaving `-5`;\n"
        "///   `-`     -> 0, a MATCHING failure, NOT -1;\n"
@@ -4643,7 +4651,8 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "///   `0x10`  -> 1, value 0, leaving `x10` (base 10 only);\n"
        "///   `2147483647000`        -> 1, value -1000 (64-bit long, THEN\n"
        "///                            truncated to int);\n"
-       "///   `99999999999999999999` -> 1, value -1 (saturates at LONG_MAX, then\n"
+       "///   `99999999999999999999` -> 1, value -1 (saturates at LONG_MAX, "
+       "then\n"
        "///                            truncates).\n"
        "fn __emitrust_scan_d(s: i32, out: &mut i32) -> i32 {\n"
        "    if s < 0 {\n"
@@ -4666,7 +4675,8 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    let mut overflow = false;\n"
        "    while (48..=57).contains(&c) {\n"
        "        let digit = (c - 48) as i64;\n"
-       "        match acc.checked_mul(10).and_then(|v| v.checked_add(digit)) {\n"
+       "        match acc.checked_mul(10).and_then(|v| v.checked_add(digit)) "
+       "{\n"
        "            Some(v) => acc = v,\n"
        "            None => overflow = true,\n"
        "        }\n"
@@ -4684,12 +4694,16 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    s + 1\n"
        "}"},
       {"__emitrust_scan_u",
-       "/// `%u`: C's `strtoul` in base 10, then truncated to `unsigned int`. A\n"
-       "/// leading sign IS accepted and a negative result is the two's-complement\n"
+       "/// `%u`: C's `strtoul` in base 10, then truncated to `unsigned int`. "
+       "A\n"
+       "/// leading sign IS accepted and a negative result is the "
+       "two's-complement\n"
        "/// negation modulo 2^64 -- measured, `-42` yields 4294967254.\n"
        "///\n"
-       "/// AND OVERFLOW SATURATES TO `ULONG_MAX` REGARDLESS OF SIGN, so a huge\n"
-       "/// NEGATIVE literal yields 4294967295 rather than 1. That single edge was\n"
+       "/// AND OVERFLOW SATURATES TO `ULONG_MAX` REGARDLESS OF SIGN, so a "
+       "huge\n"
+       "/// NEGATIVE literal yields 4294967295 rather than 1. That single edge "
+       "was\n"
        "/// the only divergence in FR-183's 12427-case differential against\n"
        "/// clang/glibc, and it is encoded here deliberately.\n"
        "fn __emitrust_scan_u(s: i32, out: &mut u32) -> i32 {\n"
@@ -4713,7 +4727,8 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    let mut overflow = false;\n"
        "    while (48..=57).contains(&c) {\n"
        "        let digit = (c - 48) as u64;\n"
-       "        match acc.checked_mul(10).and_then(|v| v.checked_add(digit)) {\n"
+       "        match acc.checked_mul(10).and_then(|v| v.checked_add(digit)) "
+       "{\n"
        "            Some(v) => acc = v,\n"
        "            None => overflow = true,\n"
        "        }\n"
@@ -4739,7 +4754,8 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "///   `INFIXY`    -> a MATCHING FAILURE, and the offending `X` is\n"
        "///                  CONSUMED, leaving only `Y` -- past the `inf`\n"
        "///                  boundary the keyword scanner does not push back,\n"
-       "///                  and the residual stream is observable to whatever\n"
+       "///                  and the residual stream is observable to "
+       "whatever\n"
        "///                  reads next;\n"
        "///   `INFINIT`   -> a matching failure at end of file, NOT `inf`:\n"
        "///                  the scan is greedy and never backtracks;\n"
@@ -4776,27 +4792,34 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "}"},
       {"__emitrust_scan_float_text",
        "/// The greedy scan of C's float grammar, shared by `%f` and `%lf`\n"
-       "/// because they differ only in the out-argument's type. Returns 1 with\n"
+       "/// because they differ only in the out-argument's type. Returns 1 "
+       "with\n"
        "/// `text` holding a complete matching sequence, 0 for a matching\n"
-       "/// failure and -1 for an input failure (end of file before anything).\n"
+       "/// failure and -1 for an input failure (end of file before "
+       "anything).\n"
        "///\n"
        "/// The model is FR-183's: a greedy byte scanner with EXACTLY ONE\n"
        "/// character of pushback. C reads the LONGEST prefix of a matching\n"
-       "/// sequence and never backtracks, so `1.2e` and `1.2e+x` are MATCHING\n"
-       "/// FAILURES (the `e`, and the sign, are already consumed) rather than\n"
+       "/// sequence and never backtracks, so `1.2e` and `1.2e+x` are "
+       "MATCHING\n"
+       "/// FAILURES (the `e`, and the sign, are already consumed) rather "
+       "than\n"
        "/// the value 1.2 -- both measured against glibc.\n"
        "///\n"
        "/// The collected text is deliberately a subset both C and Rust read\n"
-       "/// identically: Rust's `f32`/`f64` parser and glibc's `strtof`/`strtod`\n"
+       "/// identically: Rust's `f32`/`f64` parser and glibc's "
+       "`strtof`/`strtod`\n"
        "/// are both correctly rounded per IEEE-754, so on the decimal,\n"
        "/// `inf`/`infinity` and bare `nan` forms they agree BIT FOR BIT. The\n"
        "/// two forms they do NOT agree on come from runtime input and so\n"
        "/// cannot be refused at import time; they PANIC here rather than\n"
        "/// silently producing a different number:\n"
        "///   `0x1p3` -- C's hexadecimal form, which Rust does not accept and\n"
-       "///              which cannot be converted here without reimplementing\n"
+       "///              which cannot be converted here without "
+       "reimplementing\n"
        "///              libc's rounding;\n"
-       "///   `nan(1)` -- a NaN payload, whose mapping into the significand is\n"
+       "///   `nan(1)` -- a NaN payload, whose mapping into the significand "
+       "is\n"
        "///              libc-specific.\n"
        "/// A loud stop is this project's documented safe direction; silently\n"
        "/// answering something else is not.\n"
@@ -4816,7 +4839,8 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "        let next = __emitrust_stdin_getc();\n"
        "        if next == 120 || next == 88 {\n"
        "            panic!(\n"
-       "                \"scanf: hexadecimal floating-point input is not supported\"\n"
+       "                \"scanf: hexadecimal floating-point input is not "
+       "supported\"\n"
        "            );\n"
        "        }\n"
        "        __emitrust_stdin_ungetc(next);\n"
@@ -4896,8 +4920,10 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    }\n"
        "}"},
       {"__emitrust_scan_lf",
-       "/// `%lf`: the SAME scan and the same correctly-rounded parser, over a\n"
-       "/// `double` out-reference. The `l` is the only thing C's float family\n"
+       "/// `%lf`: the SAME scan and the same correctly-rounded parser, over "
+       "a\n"
+       "/// `double` out-reference. The `l` is the only thing C's float "
+       "family\n"
        "/// spellings actually select.\n"
        "fn __emitrust_scan_lf(s: i32, out: &mut f64) -> i32 {\n"
        "    if s < 0 {\n"
@@ -4923,8 +4949,10 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    }\n"
        "}"},
       {"__emitrust_scan_c",
-       "/// `%c`: exactly one byte, and -- unlike `%d` and `%u` -- with NO leading\n"
-       "/// whitespace skip; it reads whatever byte the previous directive stopped\n"
+       "/// `%c`: exactly one byte, and -- unlike `%d` and `%u` -- with NO "
+       "leading\n"
+       "/// whitespace skip; it reads whatever byte the previous directive "
+       "stopped\n"
        "/// on. It cannot fail to MATCH, only to have input.\n"
        "fn __emitrust_scan_c(s: i32, out: &mut i8) -> i32 {\n"
        "    if s < 0 {\n"
@@ -4952,17 +4980,18 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "    *out = c as u8;\n"
        "    s + 1\n"
        "}"},
-      {"__emitrust_scan_done",
-       "/// Closes a scan chain: turns the threaded state into C's `int` return --\n"
-       "/// the number of conversions assigned, or EOF (-1) when an input failure\n"
-       "/// preceded the first conversion.\n"
-       "fn __emitrust_scan_done(s: i32) -> i32 {\n"
-       "    if s < 0 {\n"
-       "        -s - 2\n"
-       "    } else {\n"
-       "        s\n"
-       "    }\n"
-       "}"},
+      {"__emitrust_scan_done", "/// Closes a scan chain: turns the threaded "
+                               "state into C's `int` return --\n"
+                               "/// the number of conversions assigned, or EOF "
+                               "(-1) when an input failure\n"
+                               "/// preceded the first conversion.\n"
+                               "fn __emitrust_scan_done(s: i32) -> i32 {\n"
+                               "    if s < 0 {\n"
+                               "        -s - 2\n"
+                               "    } else {\n"
+                               "        s\n"
+                               "    }\n"
+                               "}"},
   };
   for (const auto &helper : kScanHelpers) {
     if (!neededScanHelpers.contains(helper.name) ||
@@ -4990,46 +5019,38 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "fn __emitrust_isblank(c: u8) -> bool {\n"
        "    matches!(c, b' ' | b'\\t')\n"
        "}"},
-      {"__emitrust_iscntrl",
-       "/// C `iscntrl` in the \"C\" locale.\n"
-       "fn __emitrust_iscntrl(c: u8) -> bool {\n"
-       "    c.is_ascii_control()\n"
-       "}"},
-      {"__emitrust_ispunct",
-       "/// C `ispunct` in the \"C\" locale.\n"
-       "fn __emitrust_ispunct(c: u8) -> bool {\n"
-       "    c.is_ascii_punctuation()\n"
-       "}"},
-      {"__emitrust_isalnum",
-       "/// C `isalnum` in the \"C\" locale.\n"
-       "fn __emitrust_isalnum(c: u8) -> bool {\n"
-       "    c.is_ascii_alphanumeric()\n"
-       "}"},
-      {"__emitrust_isupper",
-       "/// C `isupper` in the \"C\" locale.\n"
-       "fn __emitrust_isupper(c: u8) -> bool {\n"
-       "    c.is_ascii_uppercase()\n"
-       "}"},
-      {"__emitrust_islower",
-       "/// C `islower` in the \"C\" locale.\n"
-       "fn __emitrust_islower(c: u8) -> bool {\n"
-       "    c.is_ascii_lowercase()\n"
-       "}"},
-      {"__emitrust_isalpha",
-       "/// C `isalpha` in the \"C\" locale.\n"
-       "fn __emitrust_isalpha(c: u8) -> bool {\n"
-       "    c.is_ascii_alphabetic()\n"
-       "}"},
-      {"__emitrust_isdigit",
-       "/// C `isdigit` in the \"C\" locale.\n"
-       "fn __emitrust_isdigit(c: u8) -> bool {\n"
-       "    c.is_ascii_digit()\n"
-       "}"},
-      {"__emitrust_isxdigit",
-       "/// C `isxdigit` in the \"C\" locale.\n"
-       "fn __emitrust_isxdigit(c: u8) -> bool {\n"
-       "    c.is_ascii_hexdigit()\n"
-       "}"},
+      {"__emitrust_iscntrl", "/// C `iscntrl` in the \"C\" locale.\n"
+                             "fn __emitrust_iscntrl(c: u8) -> bool {\n"
+                             "    c.is_ascii_control()\n"
+                             "}"},
+      {"__emitrust_ispunct", "/// C `ispunct` in the \"C\" locale.\n"
+                             "fn __emitrust_ispunct(c: u8) -> bool {\n"
+                             "    c.is_ascii_punctuation()\n"
+                             "}"},
+      {"__emitrust_isalnum", "/// C `isalnum` in the \"C\" locale.\n"
+                             "fn __emitrust_isalnum(c: u8) -> bool {\n"
+                             "    c.is_ascii_alphanumeric()\n"
+                             "}"},
+      {"__emitrust_isupper", "/// C `isupper` in the \"C\" locale.\n"
+                             "fn __emitrust_isupper(c: u8) -> bool {\n"
+                             "    c.is_ascii_uppercase()\n"
+                             "}"},
+      {"__emitrust_islower", "/// C `islower` in the \"C\" locale.\n"
+                             "fn __emitrust_islower(c: u8) -> bool {\n"
+                             "    c.is_ascii_lowercase()\n"
+                             "}"},
+      {"__emitrust_isalpha", "/// C `isalpha` in the \"C\" locale.\n"
+                             "fn __emitrust_isalpha(c: u8) -> bool {\n"
+                             "    c.is_ascii_alphabetic()\n"
+                             "}"},
+      {"__emitrust_isdigit", "/// C `isdigit` in the \"C\" locale.\n"
+                             "fn __emitrust_isdigit(c: u8) -> bool {\n"
+                             "    c.is_ascii_digit()\n"
+                             "}"},
+      {"__emitrust_isxdigit", "/// C `isxdigit` in the \"C\" locale.\n"
+                              "fn __emitrust_isxdigit(c: u8) -> bool {\n"
+                              "    c.is_ascii_hexdigit()\n"
+                              "}"},
       {"__emitrust_isspace",
        "/// C `isspace` in the \"C\" locale: space and \\t \\n \\v \\f \\r.\n"
        "/// NOT `is_ascii_whitespace`, which follows the WhatWG definition\n"
@@ -5045,11 +5066,10 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
        "fn __emitrust_isprint(c: u8) -> bool {\n"
        "    matches!(c, b' '..=b'~')\n"
        "}"},
-      {"__emitrust_isgraph",
-       "/// C `isgraph` in the \"C\" locale.\n"
-       "fn __emitrust_isgraph(c: u8) -> bool {\n"
-       "    c.is_ascii_graphic()\n"
-       "}"},
+      {"__emitrust_isgraph", "/// C `isgraph` in the \"C\" locale.\n"
+                             "fn __emitrust_isgraph(c: u8) -> bool {\n"
+                             "    c.is_ascii_graphic()\n"
+                             "}"},
   };
   for (const auto &helper : kCtypeHelpers) {
     if (!neededCtypeHelpers.contains(helper.name) ||
@@ -5071,8 +5091,10 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
-            "/// W4.2e Part B: build a node-pool index field (`Option<usize>`)\n"
-            "/// from a handle's non-null flag and i64 index (design.md FR-39).\n"
+            "/// W4.2e Part B: build a node-pool index field "
+            "(`Option<usize>`)\n"
+            "/// from a handle's non-null flag and i64 index (design.md "
+            "FR-39).\n"
             "fn __emitrust_pool_opt(some: bool, idx: i64) -> Option<usize> {\n"
             "    if some { Some(idx as usize) } else { None }\n"
             "}"));
@@ -5217,39 +5239,40 @@ void CImporter::emitStdoutRuntime() {
          "        inner(info);\n"
          "    }));\n"
          "}");
-    item("fn __emitrust_out_write(bytes: &[u8]) {\n"
-         "    use std::io::Write;\n"
-         "    if !__EMITRUST_STDOUT_FULL"
-         ".load(std::sync::atomic::Ordering::Relaxed) {\n"
-         "        std::io::stdout().write_all(bytes)"
-         ".expect(\"stdout write failed\");\n"
-         "        return;\n"
-         "    }\n"
-         "    let mut state = "
-         "__EMITRUST_STDOUT.lock().unwrap_or_else(|e| e.into_inner());\n"
-         "    let mut rest = bytes;\n"
-         "    if state.started {\n"
-         "        let room = __EMITRUST_STDOUT_BUFSIZ - state.buf.len();\n"
-         "        let take = room.min(rest.len());\n"
-         "        state.buf.extend_from_slice(&rest[..take]);\n"
-         "        rest = &rest[take..];\n"
-         "        if rest.is_empty() {\n"
-         "            return;\n"
-         "        }\n"
-         "    } else {\n"
-         "        state.started = true;\n"
-         "        state.buf.reserve(__EMITRUST_STDOUT_BUFSIZ);\n"
-         "    }\n"
-         "    let out = std::io::stdout();\n"
-         "    let mut sink = out.lock();\n"
-         "    sink.write_all(&state.buf).expect(\"stdout write failed\");\n"
-         "    state.buf.clear();\n"
-         "    let direct = rest.len() - rest.len() % __EMITRUST_STDOUT_BUFSIZ;\n"
-         "    sink.write_all(&rest[..direct])"
-         ".expect(\"stdout write failed\");\n"
-         "    sink.flush().expect(\"stdout flush failed\");\n"
-         "    state.buf.extend_from_slice(&rest[direct..]);\n"
-         "}");
+    item(
+        "fn __emitrust_out_write(bytes: &[u8]) {\n"
+        "    use std::io::Write;\n"
+        "    if !__EMITRUST_STDOUT_FULL"
+        ".load(std::sync::atomic::Ordering::Relaxed) {\n"
+        "        std::io::stdout().write_all(bytes)"
+        ".expect(\"stdout write failed\");\n"
+        "        return;\n"
+        "    }\n"
+        "    let mut state = "
+        "__EMITRUST_STDOUT.lock().unwrap_or_else(|e| e.into_inner());\n"
+        "    let mut rest = bytes;\n"
+        "    if state.started {\n"
+        "        let room = __EMITRUST_STDOUT_BUFSIZ - state.buf.len();\n"
+        "        let take = room.min(rest.len());\n"
+        "        state.buf.extend_from_slice(&rest[..take]);\n"
+        "        rest = &rest[take..];\n"
+        "        if rest.is_empty() {\n"
+        "            return;\n"
+        "        }\n"
+        "    } else {\n"
+        "        state.started = true;\n"
+        "        state.buf.reserve(__EMITRUST_STDOUT_BUFSIZ);\n"
+        "    }\n"
+        "    let out = std::io::stdout();\n"
+        "    let mut sink = out.lock();\n"
+        "    sink.write_all(&state.buf).expect(\"stdout write failed\");\n"
+        "    state.buf.clear();\n"
+        "    let direct = rest.len() - rest.len() % __EMITRUST_STDOUT_BUFSIZ;\n"
+        "    sink.write_all(&rest[..direct])"
+        ".expect(\"stdout write failed\");\n"
+        "    sink.flush().expect(\"stdout flush failed\");\n"
+        "    state.buf.extend_from_slice(&rest[direct..]);\n"
+        "}");
     item("fn __emitrust_out_flush() {\n"
          "    use std::io::Write;\n"
          "    if !__EMITRUST_STDOUT_FULL"
@@ -5373,8 +5396,7 @@ Value CImporter::createScalarIntConstant(Location loc, Type type,
                                          int64_t value) {
   if (isUnsignedInt(type))
     return builder
-        .create<emitrust::ConstantOp>(loc, type,
-                                      IntegerAttr::get(type, value))
+        .create<emitrust::ConstantOp>(loc, type, IntegerAttr::get(type, value))
         .getResult();
   return createIntConstant(loc, type, value);
 }
@@ -5449,10 +5471,9 @@ LogicalResult CImporter::finalizeFunction(func::FuncOp funcOp, Location loc) {
       continue;
     }
     if (auto floatType = llvm::dyn_cast<FloatType>(currentReturnType)) {
-      Value zero = builder
-                       .create<arith::ConstantOp>(
-                           loc, FloatAttr::get(floatType, 0.0))
-                       .getResult();
+      Value zero =
+          builder.create<arith::ConstantOp>(loc, FloatAttr::get(floatType, 0.0))
+              .getResult();
       emitCursorWritebacks(loc);
       builder.create<func::ReturnOp>(loc, zero);
       continue;

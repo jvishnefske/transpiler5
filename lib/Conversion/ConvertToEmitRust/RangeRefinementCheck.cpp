@@ -77,8 +77,7 @@ using ObservationMap = std::map<ObservationKey, Observation>;
 /// value type's storage width.
 static std::optional<ConstantIntRanges> lookupRange(DataFlowSolver &solver,
                                                     Value value) {
-  auto *lattice =
-      solver.lookupState<dataflow::IntegerValueRangeLattice>(value);
+  auto *lattice = solver.lookupState<dataflow::IntegerValueRangeLattice>(value);
   if (!lattice || lattice->getValue().isUninitialized())
     return std::nullopt;
   unsigned width = ConstantIntRanges::getStorageBitwidth(value.getType());
@@ -106,10 +105,9 @@ static void collectObservations(Operation *moduleLike, DataFlowSolver &solver,
         return;
       unsigned occurrence = isReturn ? returnIndex++ : printIndex++;
       for (auto [index, operand] : llvm::enumerate(op->getOperands()))
-        observations.insert(
-            {ObservationKey(symbol.str(), isReturn, occurrence,
-                            static_cast<unsigned>(index)),
-             Observation{op, lookupRange(solver, operand)}});
+        observations.insert({ObservationKey(symbol.str(), isReturn, occurrence,
+                                            static_cast<unsigned>(index)),
+                             Observation{op, lookupRange(solver, operand)}});
     });
   });
 }

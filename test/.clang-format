@@ -1,0 +1,8 @@
+# The test tree is INPUTS, not source: ~900 C/C++ programs whose exact
+# spelling is the test (split-file markers, deliberately odd spacing,
+# malformed declarations the importer must reject at a named line:column).
+# Reformatting one is a silent change to what it pins, so clang-format is
+# off here -- an editor's format-on-save cannot rewrite a fixture. CI's
+# Format job checks lib/, include/ and tools/ only, for the same reason.
+DisableFormat: true
+SortIncludes: Never

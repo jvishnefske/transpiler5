@@ -196,9 +196,8 @@ qualifyShadowedPreludeNames(llvm::StringRef text,
     while (i < n && isIdentChar(text[i]))
       ++i;
     llvm::StringRef ident = text.substr(start, i - start);
-    bool alreadyQualified =
-        (start >= 2 && text.substr(start - 2, 2) == "::") ||
-        (start >= 1 && text[start - 1] == '.');
+    bool alreadyQualified = (start >= 2 && text.substr(start - 2, 2) == "::") ||
+                            (start >= 1 && text[start - 1] == '.');
     if (!alreadyQualified && shadowed.contains(ident))
       out += preludeQualifiedPath(ident);
     else

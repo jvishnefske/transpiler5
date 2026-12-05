@@ -129,9 +129,9 @@ static std::string commonDirPrefix(llvm::ArrayRef<ShardFacts> shards) {
     }
     // Trim `prefix` to the longest leading run of whole components shared
     // with `dir`.
-    while (!prefix.empty() && !(llvm::StringRef(dir).starts_with(prefix) &&
-                                (dir.size() == prefix.size() ||
-                                 dir[prefix.size()] == '/')))
+    while (!prefix.empty() &&
+           !(llvm::StringRef(dir).starts_with(prefix) &&
+             (dir.size() == prefix.size() || dir[prefix.size()] == '/')))
       prefix = std::string(llvm::sys::path::parent_path(prefix));
   }
   return prefix;
@@ -157,8 +157,8 @@ emitrustcc::buildRatchetManifest(llvm::ArrayRef<ShardFacts> shards,
         key.size() > prefix.size() && key[prefix.size()] == '/')
       key = key.drop_front(prefix.size() + 1);
     manifest.shards.emplace_back(
-        key.str(), std::make_pair(
-                       admitted, static_cast<unsigned>(shard.rejections.size())));
+        key.str(), std::make_pair(admitted, static_cast<unsigned>(
+                                                shard.rejections.size())));
     manifest.admittedTotal += admitted;
     manifest.rejectedTotal += shard.rejections.size();
     for (const mlir::emitrust::RejectedItem &item : shard.rejections)
@@ -167,8 +167,7 @@ emitrustcc::buildRatchetManifest(llvm::ArrayRef<ShardFacts> shards,
   return manifest;
 }
 
-std::string
-emitrustcc::renderRatchetManifest(const RatchetManifest &manifest) {
+std::string emitrustcc::renderRatchetManifest(const RatchetManifest &manifest) {
   std::string text;
   llvm::raw_string_ostream os(text);
   os << "emitrust ratchet manifest v1\n"
@@ -256,10 +255,10 @@ emitrustcc::compareRatchetManifests(const RatchetManifest &baseline,
                                     const RatchetManifest &current) {
   llvm::SmallVector<std::string> regressions;
   if (current.admittedTotal < baseline.admittedTotal)
-    regressions.push_back(
-        ("admitted-total shrank from " + llvm::Twine(baseline.admittedTotal) +
-         " to " + llvm::Twine(current.admittedTotal))
-            .str());
+    regressions.push_back(("admitted-total shrank from " +
+                           llvm::Twine(baseline.admittedTotal) + " to " +
+                           llvm::Twine(current.admittedTotal))
+                              .str());
   std::map<llvm::StringRef, std::pair<unsigned, unsigned>> currentShards;
   for (const auto &[key, counts] : current.shards)
     currentShards[key] = counts;
@@ -278,8 +277,8 @@ emitrustcc::compareRatchetManifests(const RatchetManifest &baseline,
   }
   if (current.condensationWarnings > baseline.condensationWarnings)
     regressions.push_back(("condensation-warnings grew from " +
-                           llvm::Twine(baseline.condensationWarnings) +
-                           " to " + llvm::Twine(current.condensationWarnings))
+                           llvm::Twine(baseline.condensationWarnings) + " to " +
+                           llvm::Twine(current.condensationWarnings))
                               .str());
   return regressions;
 }
@@ -289,9 +288,9 @@ emitrustcc::ratchetImprovements(const RatchetManifest &baseline,
                                 const RatchetManifest &current) {
   llvm::SmallVector<std::string> improvements;
   if (current.admittedTotal > baseline.admittedTotal)
-    improvements.push_back(
-        ("admitted-total grew from " + llvm::Twine(baseline.admittedTotal) +
-         " to " + llvm::Twine(current.admittedTotal))
-            .str());
+    improvements.push_back(("admitted-total grew from " +
+                            llvm::Twine(baseline.admittedTotal) + " to " +
+                            llvm::Twine(current.admittedTotal))
+                               .str());
   return improvements;
 }

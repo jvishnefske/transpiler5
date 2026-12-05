@@ -65,8 +65,8 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
-#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringSwitch.h"
 
 #include "llvm/ADT/Twine.h"
@@ -175,14 +175,14 @@ static constexpr int precValue(Prec p) { return static_cast<int>(p); }
 /// inlined expression's rank fully decides parenthesization.
 struct ExprPos {
   enum class Kind {
-    Stmt,      ///< whole right-hand side / tail expression / assign value
-    Cond,      ///< `if`/`match` scrutinee position
-    Delimited, ///< inside `( )`, `[ ]` (call args, index without cast)
-    Receiver,  ///< before `.method(..)` or `[i]`
-    CastSource, ///< before ` as T` (appended by the consumer)
+    Stmt,         ///< whole right-hand side / tail expression / assign value
+    Cond,         ///< `if`/`match` scrutinee position
+    Delimited,    ///< inside `( )`, `[ ]` (call args, index without cast)
+    Receiver,     ///< before `.method(..)` or `[i]`
+    CastSource,   ///< before ` as T` (appended by the consumer)
     UnaryOperand, ///< after a prefix `-` (`emitrust.neg`)
-    BinLhs,    ///< left operand of the infix operator of rank `rank`
-    BinRhs     ///< right operand of the infix operator of rank `rank`
+    BinLhs,       ///< left operand of the infix operator of rank `rank`
+    BinRhs        ///< right operand of the infix operator of rank `rank`
   };
   Kind kind;
   Prec rank; ///< meaningful for BinLhs/BinRhs only
@@ -291,14 +291,12 @@ static bool needsParens(Prec rank, bool endsInCast, ExprPos pos) {
     // or `-(p as f64)`.
     return precValue(rank) < precValue(Prec::Postfix);
   case ExprPos::Kind::BinLhs:
-    if (endsInCast &&
-        (pos.rank == Prec::Shift || pos.rank == Prec::Compare))
+    if (endsInCast && (pos.rank == Prec::Shift || pos.rank == Prec::Compare))
       return true; // `.. as T << ..` / `.. as T < ..`: generic-args misparse
     if (mixesPrecedenceFamilies(rank, pos.rank))
       return true; // `(a - b) & c`: obscure mix, and what the C author wrote
-    return pos.rank == Prec::Compare
-               ? precValue(rank) <= precValue(pos.rank)
-               : precValue(rank) < precValue(pos.rank);
+    return pos.rank == Prec::Compare ? precValue(rank) <= precValue(pos.rank)
+                                     : precValue(rank) < precValue(pos.rank);
   case ExprPos::Kind::BinRhs:
     if (mixesPrecedenceFamilies(rank, pos.rank))
       return true; // `c & (a - b)`
@@ -464,8 +462,7 @@ private:
   /// leading unary `*` would misparse; a `emitrust.deref` renders as `(*..)`
   /// only then, and as a bare `*..` when the place stands alone (a whole-place
   /// assignment target, an rvalue load, or an `&`/`&mut` operand).
-  LogicalResult emitPlaceExpr(Location loc, Value value,
-                              bool derefNeedsParens);
+  LogicalResult emitPlaceExpr(Location loc, Value value, bool derefNeedsParens);
 
   /// FR-190: emits the BASE of a projection (`.field`, `[i]`, `.0`,
   /// `.method(..)`) whose base place is the deref `derefOp`, with the `*`
@@ -1010,12 +1007,12 @@ private:
   /// Summary of how a binding is accessed across a straight-line/structured op
   /// sequence, used to decide whether its initializer is a dead store.
   struct Liveness {
-    bool readFirst = false;    ///< some path reads the binding before writing
+    bool readFirst = false;     ///< some path reads the binding before writing
     bool writtenAtExit = false; ///< all fall-through paths have written it
-    bool diverges = false;     ///< all paths diverge (no fall-through)
-    bool hasLoopWrite = false; ///< the binding is assigned inside a loop
-    unsigned maxWrites = 0;    ///< max whole-binding writes on any single path
-    bool loopReassign = false; ///< the binding is reassigned across iterations
+    bool diverges = false;      ///< all paths diverge (no fall-through)
+    bool hasLoopWrite = false;  ///< the binding is assigned inside a loop
+    unsigned maxWrites = 0;     ///< max whole-binding writes on any single path
+    bool loopReassign = false;  ///< the binding is reassigned across iterations
     /// FR-105: the ANY-path counterpart of `writtenAtExit` -- SOME path
     /// through this construct leaves it by FALLING THROUGH with the binding
     /// written. `enteringAnyWrite` seeds it, and every loop body is entered
@@ -1792,9 +1789,9 @@ bool RustEmitter::valueIsReadUncached(Value value) {
 /// here.
 static bool isMutatingStlMethod(llvm::StringRef name) {
   static const llvm::StringSet<> mutating = {
-      "push",   "push_str", "pop",       "clear",   "insert",
-      "remove", "truncate", "resize",    "reserve", "append",
-      "extend", "retain",   "sort",      "reverse", "swap",
+      "push",   "push_str", "pop",       "clear",        "insert",
+      "remove", "truncate", "resize",    "reserve",      "append",
+      "extend", "retain",   "sort",      "reverse",      "swap",
       "set",    "drain",    "split_off", "shrink_to_fit"};
   return mutating.contains(name);
 }
@@ -1889,8 +1886,7 @@ bool RustEmitter::methodCallMutatesReceiver(emitrust::MethodCallOp call) {
     // `drop`, which would otherwise answer a method-mutability query for a
     // user method spelled `drop` (a legal C++ member name, measured to take
     // the module symbol `<Struct>_drop` on its own).
-    if (implOp.getStructName() != structType.getName() ||
-        implOp.getTraitName())
+    if (implOp.getStructName() != structType.getName() || implOp.getTraitName())
       continue;
     for (auto funcOp : implOp.getBody().front().getOps<emitrust::FuncOp>()) {
       if (SymbolTable::getSymbolName(funcOp).getValue() != call.getMethod())
@@ -1988,9 +1984,10 @@ RustEmitter::Liveness RustEmitter::analyzeControl(Operation *op, Value binding,
     };
     Liveness thenL = arm(ifOp.getThenRegion());
     // An if with no else falls through with only the entering write-state.
-    Liveness elseL = ifOp.getElseRegion().empty()
-                         ? passThroughLiveness(enteringWritten, enteringAnyWrite)
-                         : arm(ifOp.getElseRegion());
+    Liveness elseL =
+        ifOp.getElseRegion().empty()
+            ? passThroughLiveness(enteringWritten, enteringAnyWrite)
+            : arm(ifOp.getElseRegion());
     r.readFirst = thenL.readFirst || elseL.readFirst;
     r.hasLoopWrite = thenL.hasLoopWrite || elseL.hasLoopWrite;
     r.loopReassign = thenL.loopReassign || elseL.loopReassign;
@@ -2008,8 +2005,8 @@ RustEmitter::Liveness RustEmitter::analyzeControl(Operation *op, Value binding,
     // condition region is a pure chain that can only READ the binding, and
     // it runs before the body on every iteration (including a zeroth
     // iteration that never enters the body), so its reads merge in below.
-    Region &body = isa<emitrust::WhileOp>(op) ? op->getRegion(1)
-                                              : op->getRegion(0);
+    Region &body =
+        isa<emitrust::WhileOp>(op) ? op->getRegion(1) : op->getRegion(0);
     BreakInfo bodyBreaks;
     Liveness bodyL =
         body.empty()
@@ -2019,10 +2016,10 @@ RustEmitter::Liveness RustEmitter::analyzeControl(Operation *op, Value binding,
                          &bodyBreaks, partialWriteBlocks);
     if (auto whileOp = dyn_cast<emitrust::WhileOp>(op)) {
       Region &condition = whileOp.getCondition();
-      Liveness condL = analyzeSeq(condition.front().begin(),
-                                  condition.front().end(), binding,
-                                  enteringWritten, /*enteringAnyWrite=*/false,
-                                  /*brk=*/nullptr, partialWriteBlocks);
+      Liveness condL =
+          analyzeSeq(condition.front().begin(), condition.front().end(),
+                     binding, enteringWritten, /*enteringAnyWrite=*/false,
+                     /*brk=*/nullptr, partialWriteBlocks);
       // The condition runs first: its read precedes any body write.
       bodyL.readFirst = condL.readFirst || bodyL.readFirst;
     }
@@ -2097,9 +2094,9 @@ RustEmitter::Liveness RustEmitter::analyzeControl(Operation *op, Value binding,
   // the binding and never guarantee a write.
   for (Region &region : op->getRegions())
     if (!region.empty()) {
-      Liveness sub =
-          analyzeSeq(region.front().begin(), region.front().end(), binding,
-                     enteringWritten, enteringAnyWrite, brk, partialWriteBlocks);
+      Liveness sub = analyzeSeq(region.front().begin(), region.front().end(),
+                                binding, enteringWritten, enteringAnyWrite, brk,
+                                partialWriteBlocks);
       r.readFirst |= sub.readFirst;
       r.hasLoopWrite |= sub.hasLoopWrite || sub.maxWrites > 0;
       r.loopReassign |= sub.loopReassign;
@@ -2108,12 +2105,11 @@ RustEmitter::Liveness RustEmitter::analyzeControl(Operation *op, Value binding,
   return r;
 }
 
-RustEmitter::Liveness RustEmitter::analyzeSeq(Block::iterator begin,
-                                              Block::iterator end, Value binding,
-                                              bool enteringWritten,
-                                              bool enteringAnyWrite,
-                                              BreakInfo *brk,
-                                              bool partialWriteBlocks) {
+RustEmitter::Liveness
+RustEmitter::analyzeSeq(Block::iterator begin, Block::iterator end,
+                        Value binding, bool enteringWritten,
+                        bool enteringAnyWrite, BreakInfo *brk,
+                        bool partialWriteBlocks) {
   Liveness r;
   bool written = enteringWritten; // binding written on the current path
   unsigned writes = 0;            // whole-binding writes on the current path
@@ -2162,7 +2158,7 @@ RustEmitter::Liveness RustEmitter::analyzeSeq(Block::iterator begin,
       }
       if (!written && projectionBase(assign.getValue()) == binding)
         r.readFirst = true; // the assigned value reads the binding
-      continue; // `emitrust.assign` carries no regions
+      continue;             // `emitrust.assign` carries no regions
     }
     // A place-refining projection emits nothing and is not itself an event; its
     // read/write is attributed to the load/store/borrow that consumes it. Only
@@ -2652,7 +2648,8 @@ bool RustEmitter::uaFunctionAtRisk(Operation *funcOp) {
       return;
     }
     // Stores that render nothing cannot be flagged by rustc.
-    if (unreachableOps.count(op) || deadStores.count(op) || droppedOps.count(op))
+    if (unreachableOps.count(op) || deadStores.count(op) ||
+        droppedOps.count(op))
       return;
     // A borrowed binding can be read through the reference, which this scan
     // does not track; rustc's own liveness gives up on borrowed locals too.
@@ -2864,11 +2861,11 @@ static bool isPureProducer(Operation *op) {
   if (isa<emitrust::CastOp>(op))
     return !op->getResult(0).getType().isInteger(1);
   return isa<emitrust::ConstantOp, emitrust::AddOp, emitrust::SubOp,
-             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp,
-             emitrust::NegOp, emitrust::AndOp, emitrust::OrOp,
-             emitrust::XorOp, emitrust::ShlOp, emitrust::ShrOp,
-             emitrust::BitcastOp, emitrust::LoadOp, emitrust::LetOp,
-             emitrust::StringRepeatOp, emitrust::VecFillOp>(op);
+             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp, emitrust::NegOp,
+             emitrust::AndOp, emitrust::OrOp, emitrust::XorOp, emitrust::ShlOp,
+             emitrust::ShrOp, emitrust::BitcastOp, emitrust::LoadOp,
+             emitrust::LetOp, emitrust::StringRepeatOp, emitrust::VecFillOp>(
+      op);
 }
 
 /// Ops that may sit between an inlined def and its use without blocking the
@@ -2883,15 +2880,13 @@ static bool isInlineNonBarrier(Operation *op) {
   if (auto sliceOf = dyn_cast<emitrust::SliceOfOp>(op))
     return !sliceOf.getIsMut();
   return isa<emitrust::ConstantOp, emitrust::LiteralOp, emitrust::AddOp,
-             emitrust::SubOp, emitrust::MulOp, emitrust::DivOp,
-             emitrust::RemOp, emitrust::NegOp, emitrust::AndOp,
-             emitrust::OrOp, emitrust::XorOp, emitrust::ShlOp,
-             emitrust::ShrOp, emitrust::CmpOp, emitrust::CastOp,
-             emitrust::BitcastOp, emitrust::LoadOp, emitrust::LetOp,
-             emitrust::MemberOp,
-             emitrust::SubscriptOp, emitrust::DerefOp, emitrust::EnumRawOp,
-             emitrust::GlobalLoadOp, emitrust::CellGetOp,
-             emitrust::VariableOp, emitrust::YieldOp>(op);
+             emitrust::SubOp, emitrust::MulOp, emitrust::DivOp, emitrust::RemOp,
+             emitrust::NegOp, emitrust::AndOp, emitrust::OrOp, emitrust::XorOp,
+             emitrust::ShlOp, emitrust::ShrOp, emitrust::CmpOp,
+             emitrust::CastOp, emitrust::BitcastOp, emitrust::LoadOp,
+             emitrust::LetOp, emitrust::MemberOp, emitrust::SubscriptOp,
+             emitrust::DerefOp, emitrust::EnumRawOp, emitrust::GlobalLoadOp,
+             emitrust::CellGetOp, emitrust::VariableOp, emitrust::YieldOp>(op);
 }
 
 /// The precedence rank an infix operator `symbol` renders its statement at
@@ -2947,8 +2942,8 @@ inlineConstantTextLength(emitrust::ConstantOp constant) {
     double v = floatAttr.getValueAsDouble();
     std::to_chars_result res{};
     if (floatAttr.getType().isF32())
-      res = std::to_chars(buffer, buffer + sizeof(buffer),
-                          static_cast<float>(v));
+      res =
+          std::to_chars(buffer, buffer + sizeof(buffer), static_cast<float>(v));
     else
       res = std::to_chars(buffer, buffer + sizeof(buffer), v);
     if (res.ec != std::errc())
@@ -3073,12 +3068,13 @@ void RustEmitter::computeDroppedOps(emitrust::FuncOp funcOp) {
         ++dropCount;
         // The joint-dropped writes are recorded in `deadStores`, which means
         // exactly "this assign emits nothing" and which all nine consumption
-        // sites already consult (valueIsRead, lvalueIsMutated, the path-liveness
-        // scan, the FR-105 loop extension, computeInlineCandidates' real-use
-        // count and its barrier scan, computeFieldInitFuses, letHasEmittedAssign
-        // and emitAssign). A parallel set would have to be threaded through all
-        // nine and would silently miscompile at any site that missed it.
-        // Extending the set HERE is safe: every `deadStores` producer
+        // sites already consult (valueIsRead, lvalueIsMutated, the
+        // path-liveness scan, the FR-105 loop extension,
+        // computeInlineCandidates' real-use count and its barrier scan,
+        // computeFieldInitFuses, letHasEmittedAssign and emitAssign). A
+        // parallel set would have to be threaded through all nine and would
+        // silently miscompile at any site that missed it. Extending the set
+        // HERE is safe: every `deadStores` producer
         // (`computeDeadStores` and its loop-body extension) has already run, so
         // a late insertion cannot invalidate an earlier producer's decision.
         for (Operation *write : deadBindingWrites)
@@ -3104,14 +3100,12 @@ void RustEmitter::computeDroppedOps(emitrust::FuncOp funcOp) {
 static bool isClassifiedConsumerUse(OpOperand &use) {
   Operation *owner = use.getOwner();
   return llvm::TypeSwitch<Operation *, bool>(owner)
-      .Case<emitrust::AddOp, emitrust::SubOp, emitrust::MulOp,
-            emitrust::DivOp, emitrust::RemOp, emitrust::NegOp,
-            emitrust::AndOp, emitrust::OrOp, emitrust::XorOp,
-            emitrust::ShlOp, emitrust::ShrOp, emitrust::CastOp,
+      .Case<emitrust::AddOp, emitrust::SubOp, emitrust::MulOp, emitrust::DivOp,
+            emitrust::RemOp, emitrust::NegOp, emitrust::AndOp, emitrust::OrOp,
+            emitrust::XorOp, emitrust::ShlOp, emitrust::ShrOp, emitrust::CastOp,
             emitrust::BitcastOp, emitrust::LetOp, emitrust::ReturnOp,
-            emitrust::CallOpaqueOp,
-            emitrust::CallIndirectOp, emitrust::IfOp, emitrust::SelectOp,
-            emitrust::SwitchOp, emitrust::GlobalStoreOp,
+            emitrust::CallOpaqueOp, emitrust::CallIndirectOp, emitrust::IfOp,
+            emitrust::SelectOp, emitrust::SwitchOp, emitrust::GlobalStoreOp,
             emitrust::EnumVariantOp, emitrust::MatchOp, emitrust::YieldOp>(
           [](auto) { return true; })
       .Case<emitrust::CmpOp>([&](auto) { return isScalarCmp(owner); })
@@ -3133,12 +3127,10 @@ static bool isClassifiedConsumerUse(OpOperand &use) {
       // position, so a single-use cast/load bound inlines into it instead of
       // forcing a `let vN =` above the binding.
       .Case<emitrust::VecFillOp>([](auto) { return true; })
-      .Case<emitrust::CellGetOp>([&](emitrust::CellGetOp get) {
-        return use.get() == get.getIndex();
-      })
-      .Case<emitrust::CellSetOp>([&](emitrust::CellSetOp set) {
-        return use.get() != set.getSlice();
-      })
+      .Case<emitrust::CellGetOp>(
+          [&](emitrust::CellGetOp get) { return use.get() == get.getIndex(); })
+      .Case<emitrust::CellSetOp>(
+          [&](emitrust::CellSetOp set) { return use.get() != set.getSlice(); })
       .Case<emitrust::SliceOfOp>([&](emitrust::SliceOfOp sliceOf) {
         return use.get() == sliceOf.getIndex();
       })
@@ -3524,8 +3516,7 @@ void RustEmitter::computeFieldInitFuses(emitrust::FuncOp funcOp) {
     SmallVector<emitrust::AssignOp, 4> fused;
     llvm::StringSet<> seenFields;
     for (Operation *op = varOp->getNextNode(); op; op = op->getNextNode()) {
-      if (isPlaceProjection(op) || droppedOps.count(op) ||
-          inlinedOps.count(op))
+      if (isPlaceProjection(op) || droppedOps.count(op) || inlinedOps.count(op))
         continue;
       // FR-184: a STAGED `let vN: T = <literal>;` does not end the prefix.
       // FR-62's actor-owner `new()` materializes every aggregate field
@@ -3581,10 +3572,10 @@ void RustEmitter::computeFieldInitFuses(emitrust::FuncOp funcOp) {
           cast<emitrust::LValueType>(result.getType()).getValueType());
       emitrust::StructDefOp structDef;
       if (auto module = varOp->getParentOfType<ModuleOp>())
-        structDef = dyn_cast_or_null<emitrust::StructDefOp>(
-            SymbolTable::lookupSymbolIn(
-                module, StringAttr::get(varOp->getContext(),
-                                        structType.getName())));
+        structDef =
+            dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
+                module,
+                StringAttr::get(varOp->getContext(), structType.getName())));
       if (!structDef || fused.size() != structDef.getFieldNames().size())
         return;
     }
@@ -3686,9 +3677,8 @@ void RustEmitter::computeBoxDerefFolds(emitrust::FuncOp funcOp) {
     if (derefOp.getResult().use_empty())
       return;
     // CONSTRAINT 1: no fold under a whole-value load of a non-`Copy` payload.
-    Type payload =
-        cast<emitrust::LValueType>(derefOp.getResult().getType())
-            .getValueType();
+    Type payload = cast<emitrust::LValueType>(derefOp.getResult().getType())
+                       .getValueType();
     if (!boxPayloadIsCopy(payload)) {
       for (Operation *user : derefOp.getResult().getUsers()) {
         auto load = dyn_cast<emitrust::LoadOp>(user);
@@ -3865,8 +3855,7 @@ void RustEmitter::computeUnwrappedFnPtrs(emitrust::FuncOp funcOp) {
         // whole-binding test; `init` being set already is the SECOND write.
         if (assign.getVar() != binding || init || deadStores.count(user))
           return;
-        auto constant =
-            assign.getValue().getDefiningOp<emitrust::ConstantOp>();
+        auto constant = assign.getValue().getDefiningOp<emitrust::ConstantOp>();
         if (!constant || !constant.getResult().hasOneUse() ||
             fnPtrConstantTargetIdent(constant.getValue()).empty())
           return;
@@ -3939,10 +3928,10 @@ LogicalResult RustEmitter::emitFusedFieldInit(emitrust::VariableOp variableOp) {
   // conservative, never wrong.
   bool coversAllFields = false;
   if (auto module = op->getParentOfType<ModuleOp>())
-    if (auto structDef = dyn_cast_or_null<emitrust::StructDefOp>(
-            SymbolTable::lookupSymbolIn(
-                module, StringAttr::get(op->getContext(),
-                                        structType.getName()))))
+    if (auto structDef =
+            dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
+                module,
+                StringAttr::get(op->getContext(), structType.getName()))))
       coversAllFields = assigns.size() == structDef.getFieldNames().size();
   os << " = " << structType.getName() << " { ";
   for (emitrust::AssignOp assign : assigns) {
@@ -3975,8 +3964,7 @@ LogicalResult RustEmitter::emitFusedFieldInit(emitrust::VariableOp variableOp) {
   return success();
 }
 
-LogicalResult RustEmitter::emitOperand(Location loc, Value value,
-                                       ExprPos pos) {
+LogicalResult RustEmitter::emitOperand(Location loc, Value value, ExprPos pos) {
   // FR-61d: a captured single-use expression prints inline; everything else
   // falls through to the ordinary by-name rendering. A candidate that was
   // marked but never captured (e.g. it sits in a region emitted outside
@@ -4180,8 +4168,8 @@ LogicalResult RustEmitter::emitFloatValue(Location loc, double value,
   char buffer[64];
   std::to_chars_result result{};
   if (isF32)
-    result =
-        std::to_chars(buffer, buffer + sizeof(buffer), static_cast<float>(value));
+    result = std::to_chars(buffer, buffer + sizeof(buffer),
+                           static_cast<float>(value));
   else
     result = std::to_chars(buffer, buffer + sizeof(buffer), value);
   if (result.ec != std::errc())
@@ -4490,14 +4478,13 @@ static bool isTailFoldableProducer(Operation *op) {
   return isa<emitrust::ConstantOp, emitrust::LiteralOp, emitrust::LetOp,
              emitrust::CallOpaqueOp, emitrust::CallIndirectOp,
              emitrust::MethodCallOp, emitrust::AddOp, emitrust::SubOp,
-             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp,
-             emitrust::NegOp, emitrust::AndOp, emitrust::OrOp,
-             emitrust::XorOp, emitrust::ShlOp, emitrust::ShrOp,
-             emitrust::CmpOp, emitrust::CastOp, emitrust::BitcastOp,
-             emitrust::SelectOp,
-             emitrust::GlobalLoadOp, emitrust::CellGetOp, emitrust::LoadOp,
-             emitrust::AddrOfOp, emitrust::SliceOfOp,
-             emitrust::EnumVariantOp, emitrust::MatchOp>(op);
+             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp, emitrust::NegOp,
+             emitrust::AndOp, emitrust::OrOp, emitrust::XorOp, emitrust::ShlOp,
+             emitrust::ShrOp, emitrust::CmpOp, emitrust::CastOp,
+             emitrust::BitcastOp, emitrust::SelectOp, emitrust::GlobalLoadOp,
+             emitrust::CellGetOp, emitrust::LoadOp, emitrust::AddrOfOp,
+             emitrust::SliceOfOp, emitrust::EnumVariantOp, emitrust::MatchOp>(
+      op);
 }
 
 FailureOr<bool> RustEmitter::emitDropOrCapture(Operation &op) {
@@ -4746,9 +4733,8 @@ verifyFnPtrTargetsPresent(Operation *op, Attribute init, Type type,
     return success();
   if (auto arrayType = dyn_cast<emitrust::ArrayType>(type)) {
     for (Attribute element : elements)
-      if (failed(verifyFnPtrTargetsPresent(op, element,
-                                           arrayType.getElementType(),
-                                           fnItems)))
+      if (failed(verifyFnPtrTargetsPresent(
+              op, element, arrayType.getElementType(), fnItems)))
         return failure();
     return success();
   }
@@ -4909,9 +4895,9 @@ static bool cAbiBoundedBodyOpAdmitted(Operation *op) {
              emitrust::EnumRawOp, emitrust::CastOp, emitrust::BitcastOp,
              emitrust::NegOp, emitrust::CmpOp, emitrust::SelectOp,
              emitrust::ReturnOp, emitrust::AddOp, emitrust::SubOp,
-             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp,
-             emitrust::AndOp, emitrust::OrOp, emitrust::XorOp,
-             emitrust::ShlOp, emitrust::ShrOp>(op);
+             emitrust::MulOp, emitrust::DivOp, emitrust::RemOp, emitrust::AndOp,
+             emitrust::OrOp, emitrust::XorOp, emitrust::ShlOp, emitrust::ShrOp>(
+      op);
 }
 
 /// FR-202: the constant a subscript indexes with, or `std::nullopt` when the
@@ -5381,8 +5367,8 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
   for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>())
     if (structDefOp->hasAttr(emitrust::kOpaqueUnionAttrName)) {
       ArrayAttr fieldNames = structDefOp.getFieldNames();
-      StringAttr blobField =
-          fieldNames.size() == 1 ? dyn_cast<StringAttr>(fieldNames[0])
+      StringAttr blobField = fieldNames.size() == 1
+                                 ? dyn_cast<StringAttr>(fieldNames[0])
                                  : StringAttr();
       opaqueUnionBlobFields[structDefOp.getSymName()] = blobField;
     }
@@ -5536,15 +5522,14 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
       for (auto def : structDefs) {
         if (nonCopyStructNames.contains(def.getSymName()))
           continue;
-        bool fieldNonCopy =
-            llvm::any_of(def.getFieldTypes(), [&](Attribute a) {
-              Type type = cast<TypeAttr>(a).getValue();
-              while (auto arrayType = dyn_cast<emitrust::ArrayType>(type))
-                type = arrayType.getElementType();
-              auto structType = dyn_cast<emitrust::StructType>(type);
-              return structType &&
-                     nonCopyStructNames.contains(structType.getName());
-            });
+        bool fieldNonCopy = llvm::any_of(def.getFieldTypes(), [&](Attribute a) {
+          Type type = cast<TypeAttr>(a).getValue();
+          while (auto arrayType = dyn_cast<emitrust::ArrayType>(type))
+            type = arrayType.getElementType();
+          auto structType = dyn_cast<emitrust::StructType>(type);
+          return structType &&
+                 nonCopyStructNames.contains(structType.getName());
+        });
         if (fieldNonCopy) {
           nonCopyStructNames.insert(def.getSymName());
           changed = true;
@@ -5671,7 +5656,8 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
   // Import puts these at block begin, but a `--link` merge re-seats them
   // behind every earlier shard's items, so the guarantee is made here.
   for (Operation &op : *moduleOp.getBody())
-    if (op.hasAttr(emitrust::kStdoutRuntimeAttrName) && failed(emitOperation(op)))
+    if (op.hasAttr(emitrust::kStdoutRuntimeAttrName) &&
+        failed(emitOperation(op)))
       return failure();
   llvm::SmallVector<StringRef> modulePaths;
   llvm::StringMap<llvm::SmallVector<Operation *>> moduleItems;
@@ -5680,8 +5666,8 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
       continue;
     if (!isa<emitrust::UseOp, emitrust::VerbatimOp, emitrust::FuncOp,
              emitrust::ImplOp, emitrust::StructDefOp, emitrust::EnumDefOp,
-             emitrust::DataEnumDefOp, emitrust::GlobalOp,
-             emitrust::TraitDefOp, emitrust::ActorRuntimeOp>(&op))
+             emitrust::DataEnumDefOp, emitrust::GlobalOp, emitrust::TraitDefOp,
+             emitrust::ActorRuntimeOp>(&op))
       return op.emitOpError("unable to translate op");
     StringAttr symbol = SymbolTable::getSymbolName(&op);
     StringRef path = symbol ? itemModulePath(symbol.getValue()) : StringRef();
@@ -6174,8 +6160,7 @@ static std::string upperCamel(llvm::StringRef snake) {
 /// actor_runtime verifier requires a name for every non-receiver input of
 /// a runtime actor's method.
 static llvm::StringRef carriedParamName(emitrust::FuncOp fn, unsigned index) {
-  auto paramNames =
-      fn->getAttrOfType<ArrayAttr>(emitrust::kParamNamesAttrName);
+  auto paramNames = fn->getAttrOfType<ArrayAttr>(emitrust::kParamNamesAttrName);
   if (paramNames && index < paramNames.size())
     if (auto slot = dyn_cast<StringAttr>(paramNames[index]))
       return slot.getValue();
@@ -6277,8 +6262,8 @@ LogicalResult RustEmitter::emitActorRuntime(emitrust::ActorRuntimeOp op) {
   }
   os << "                match msg {\n";
   for (emitrust::FuncOp fn : methods) {
-    os << "                    " << msgName << "::"
-       << upperCamel(fn.getSymName()) << " { ";
+    os << "                    " << msgName
+       << "::" << upperCamel(fn.getSymName()) << " { ";
     emitParamNames(fn);
     os << "reply } => {\n";
     // The loud-failure form differs by substrate: mpsc's SendError is
@@ -6333,8 +6318,8 @@ LogicalResult RustEmitter::emitActorRuntime(emitrust::ActorRuntimeOp op) {
     os << (isAsync
                ? "        let (rtx, rrx) = tokio::sync::oneshot::channel();\n"
                : "        let (rtx, rrx) = std::sync::mpsc::channel();\n");
-    os << "        self.call(" << msgName << "::"
-       << upperCamel(fn.getSymName()) << " { ";
+    os << "        self.call(" << msgName << "::" << upperCamel(fn.getSymName())
+       << " { ";
     emitParamNames(fn);
     // The IMMEDIATE await is the async ordering contract (E4): the wrapper
     // suspends until the reply, so at most one message is ever in flight.
@@ -6738,8 +6723,8 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
       os << "#[export_name = \"" << cAbiSymbol << "\"]\n";
   }
   os << (inTraitImpl ? StringRef("") : itemVisibility(symbol))
-     << (cAbiExport ? "extern \"C\" " : "")
-     << (isAsyncFn ? "async fn " : "fn ") << printedName;
+     << (cAbiExport ? "extern \"C\" " : "") << (isAsyncFn ? "async fn " : "fn ")
+     << printedName;
   // FR-52: a function in the transitive closure of a caller of an external
   // requirement is generic over the requirement trait. Everything else keeps
   // the signature it always had, so a project with no requirements is
@@ -6755,8 +6740,7 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
   // body local uniquifies to `<name>_1`, never the parameter). Empty
   // slots -- unnamed C parameters, by-value shadows whose variable already
   // took the name, cursor inputs -- keep the generated vN.
-  auto paramNames =
-      op->getAttrOfType<ArrayAttr>(emitrust::kParamNamesAttrName);
+  auto paramNames = op->getAttrOfType<ArrayAttr>(emitrust::kParamNamesAttrName);
   // FR-179: the wrapper's parameters must be spelled exactly like the
   // method's, so they are captured here rather than re-derived later.
   SmallVector<std::string> wrapperArgNames;
@@ -6770,13 +6754,12 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
       // The receiver is hard-wired `self`; its slot, if any, is ignored.
       valueNames[argument] = "self";
       os << (isa<emitrust::RefType>(argument.getType()) ? "&self"
-                                                         : "&mut self");
+                                                        : "&mut self");
       continue;
     }
     StringRef carried;
     if (paramNames && argument.getArgNumber() < paramNames.size())
-      if (auto slot =
-              dyn_cast<StringAttr>(paramNames[argument.getArgNumber()]))
+      if (auto slot = dyn_cast<StringAttr>(paramNames[argument.getArgNumber()]))
         carried = slot.getValue();
     std::string argName =
         carried.empty() ? assignName(argument) : claimName(argument, carried);
@@ -6805,9 +6788,8 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
         {op->getLoc(), symbol, cAbiSymbol, printedName, itemVisibility(symbol),
          std::move(wrapperArgNames), std::move(wrapperArgTypes),
          fn.getNumResults() == 1 ? fn.getResultTypes().front() : Type(),
-         cAbiVerdict.refIndex, cAbiVerdict.refIsMut,
-         cAbiVerdict.refStructName, cAbiVerdict.sliceBound,
-         cAbiVerdict.sliceElemType,
+         cAbiVerdict.refIndex, cAbiVerdict.refIsMut, cAbiVerdict.refStructName,
+         cAbiVerdict.sliceBound, cAbiVerdict.sliceElemType,
          cAbiVerdict.kind == CAbiClass::UnaccessedPointer});
   os << " {\n";
   increaseIndent();
@@ -6993,7 +6975,8 @@ LogicalResult RustEmitter::emitMethodCall(emitrust::MethodCallOp callOp) {
   if (op->getNumResults() == 1 &&
       failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
     return failure();
-  // The receiver is followed by `.method(..)`, so a deref receiver needs parens.
+  // The receiver is followed by `.method(..)`, so a deref receiver needs
+  // parens.
   Value receiver = callOp.getReceiver();
   if (auto derefOp = receiver.getDefiningOp<emitrust::DerefOp>()) {
     if (failed(emitAutoDerefBase(loc, derefOp)))
@@ -7009,8 +6992,9 @@ LogicalResult RustEmitter::emitMethodCall(emitrust::MethodCallOp callOp) {
   StringRef method = callOp.getMethod();
   auto strippedMethod = methodRustNames.find(method);
   os << "."
-     << (strippedMethod == methodRustNames.end() ? method
-                                                 : strippedMethod->second.second)
+     << (strippedMethod == methodRustNames.end()
+             ? method
+             : strippedMethod->second.second)
      << "(";
   bool first = true;
   for (Value argument : callOp.getArgs()) {
@@ -7153,8 +7137,8 @@ LogicalResult RustEmitter::emitCondExprBinding(Operation *condOp) {
   }
   if (auto ifOp = dyn_cast<emitrust::IfOp>(condOp)) {
     os << "if ";
-    if (failed(emitOperand(ifOp.getLoc(), ifOp.getCondition(),
-                           ExprPos::cond())))
+    if (failed(
+            emitOperand(ifOp.getLoc(), ifOp.getCondition(), ExprPos::cond())))
       return failure();
     os << " {\n";
     if (failed(emitArmBodyWithTail(ifOp.getThenRegion(), result)))
@@ -7202,8 +7186,8 @@ LogicalResult RustEmitter::emitArmBodyWithTail(Region &region, Value binding) {
     // its right-hand side is the arm's tail expression.
     if (isBindingWrite(&op, binding)) {
       auto assign = cast<emitrust::AssignOp>(&op);
-      if (failed(emitOperand(assign.getLoc(), assign.getValue(),
-                             ExprPos::stmt())))
+      if (failed(
+              emitOperand(assign.getLoc(), assign.getValue(), ExprPos::stmt())))
         return failure();
       os << "\n";
       break;
@@ -7271,9 +7255,12 @@ static StringRef compoundAssignSymbol(Operation *op) {
     return intType && intType.isUnsigned();
   };
   return TypeSwitch<Operation *, StringRef>(op)
-      .Case<emitrust::AddOp>([&](auto) { return isUnsignedResult() ? "" : "+="; })
-      .Case<emitrust::SubOp>([&](auto) { return isUnsignedResult() ? "" : "-="; })
-      .Case<emitrust::MulOp>([&](auto) { return isUnsignedResult() ? "" : "*="; })
+      .Case<emitrust::AddOp>(
+          [&](auto) { return isUnsignedResult() ? "" : "+="; })
+      .Case<emitrust::SubOp>(
+          [&](auto) { return isUnsignedResult() ? "" : "-="; })
+      .Case<emitrust::MulOp>(
+          [&](auto) { return isUnsignedResult() ? "" : "*="; })
       .Case<emitrust::DivOp>([&](auto) -> StringRef { return "/="; })
       .Case<emitrust::RemOp>([&](auto) -> StringRef { return "%="; })
       .Case<emitrust::AndOp>([&](auto) -> StringRef { return "&="; })
@@ -7561,12 +7548,12 @@ LogicalResult RustEmitter::emitBinary(Operation *op, StringRef symbol) {
   if (failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
     return failure();
   Prec rank = infixPrec(symbol);
-  if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                         ExprPos::binLhs(rank))))
+  if (failed(
+          emitOperand(op->getLoc(), op->getOperand(0), ExprPos::binLhs(rank))))
     return failure();
   os << " " << symbol << " ";
-  if (failed(emitOperand(op->getLoc(), op->getOperand(1),
-                         ExprPos::binRhs(rank))))
+  if (failed(
+          emitOperand(op->getLoc(), op->getOperand(1), ExprPos::binRhs(rank))))
     return failure();
   os << ";\n";
   return success();
@@ -7579,8 +7566,8 @@ LogicalResult RustEmitter::emitNeg(emitrust::NegOp op) {
   if (failed(emitLetPrologue(op.getResult(), /*isMut=*/false)))
     return failure();
   os << "-";
-  if (failed(emitOperand(op.getLoc(), op.getOperand(),
-                         ExprPos::unaryOperand())))
+  if (failed(
+          emitOperand(op.getLoc(), op.getOperand(), ExprPos::unaryOperand())))
     return failure();
   os << ";\n";
   return success();
@@ -7589,12 +7576,11 @@ LogicalResult RustEmitter::emitNeg(emitrust::NegOp op) {
 LogicalResult RustEmitter::emitBinaryMethod(Operation *op, StringRef method) {
   if (failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
     return failure();
-  if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                         ExprPos::receiver())))
+  if (failed(emitOperand(op->getLoc(), op->getOperand(0), ExprPos::receiver())))
     return failure();
   os << "." << method << "(";
-  if (failed(emitOperand(op->getLoc(), op->getOperand(1),
-                         ExprPos::delimited())))
+  if (failed(
+          emitOperand(op->getLoc(), op->getOperand(1), ExprPos::delimited())))
     return failure();
   os << ");\n";
   return success();
@@ -7631,8 +7617,8 @@ static StringRef cmpPredicateSymbol(emitrust::CmpPredicate predicate) {
 /// FR-63 (clippy::bool_comparison): the logically complementary predicate
 /// (`!(a PRED b)` == `a INV(PRED) b` -- exact only where
 /// `cmpPredicateInvertsExactly` says so).
-static emitrust::CmpPredicate invertCmpPredicate(
-    emitrust::CmpPredicate predicate) {
+static emitrust::CmpPredicate
+invertCmpPredicate(emitrust::CmpPredicate predicate) {
   switch (predicate) {
   case emitrust::CmpPredicate::eq:
     return emitrust::CmpPredicate::ne;
@@ -7805,12 +7791,12 @@ LogicalResult RustEmitter::emitCmp(emitrust::CmpOp cmpOp) {
     // Re-render the inner comparison's operands at the same infix
     // positions `emitBinary` gave them, under the inverted operator: the
     // text is byte-identical to the inner capture except for the symbol.
-    if (failed(emitOperand(loc, inner.getLhs(),
-                           ExprPos::binLhs(Prec::Compare))))
+    if (failed(
+            emitOperand(loc, inner.getLhs(), ExprPos::binLhs(Prec::Compare))))
       return failure();
     os << " " << symbol << " ";
-    if (failed(emitOperand(loc, inner.getRhs(),
-                           ExprPos::binRhs(Prec::Compare))))
+    if (failed(
+            emitOperand(loc, inner.getRhs(), ExprPos::binRhs(Prec::Compare))))
       return failure();
     os << ";\n";
     return success();
@@ -7834,13 +7820,13 @@ LogicalResult RustEmitter::emitCast(emitrust::CastOp castOp) {
   // Integer-to-enum: the open-enum tuple struct is constructed around the
   // source converted to the enum's storage type, preserving the value
   // exactly as C's conversion to the underlying type does.
-  if (auto enumType = dyn_cast<emitrust::EnumType>(op->getResult(0).getType())) {
+  if (auto enumType =
+          dyn_cast<emitrust::EnumType>(op->getResult(0).getType())) {
     // FR-113: resolved in the enclosing module's table (EnumDefOp::
     // lookupFrom) -- `emitrust.impl` is a SymbolTable, so the previous
     // nearest-table lookup could never see a module-level enum_def from
     // inside a C++ method and hard-errored on every cast-to-enum there.
-    auto enumDef =
-        emitrust::EnumDefOp::lookupFrom(op, enumType.getName());
+    auto enumDef = emitrust::EnumDefOp::lookupFrom(op, enumType.getName());
     if (!enumDef)
       return op->emitOpError("cast to enum type ")
              << enumType << " requires a visible emitrust.enum_def";
@@ -8155,10 +8141,10 @@ LogicalResult RustEmitter::emitMatch(emitrust::MatchOp matchOp) {
   // through the shared prologue: `let vN: T = match ... };` — which is
   // exactly the shape the FR-61a tail fold suppresses into a bare tail
   // `match` expression.
-  if (hasResult &&
-      failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
+  if (hasResult && failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
     return failure();
-  auto enumType = cast<emitrust::DataEnumType>(matchOp.getScrutinee().getType());
+  auto enumType =
+      cast<emitrust::DataEnumType>(matchOp.getScrutinee().getType());
   emitrust::DataEnumDefOp def =
       emitrust::DataEnumDefOp::lookupFrom(op, enumType.getName());
   if (!def)
@@ -8242,8 +8228,8 @@ LogicalResult RustEmitter::emitTraitDef(emitrust::TraitDefOp traitDefOp) {
     os << "#[allow(non_snake_case)]\n";
   os << "pub trait " << traitDefOp.getSymName() << " {\n";
   increaseIndent();
-  for (auto [nameAttr, typeAttr] : llvm::zip_equal(traitDefOp.getFnNames(),
-                                                   traitDefOp.getFnTypes())) {
+  for (auto [nameAttr, typeAttr] :
+       llvm::zip_equal(traitDefOp.getFnNames(), traitDefOp.getFnTypes())) {
     auto fnType = cast<FunctionType>(cast<TypeAttr>(typeAttr).getValue());
     os << "fn " << cast<StringAttr>(nameAttr).getValue() << "(";
     // Rust removed anonymous trait-method parameters in edition 2018, so the
@@ -8266,8 +8252,7 @@ LogicalResult RustEmitter::emitTraitDef(emitrust::TraitDefOp traitDefOp) {
       // address-carrying requirement getter, whose implementor lends its
       // own static item. Confined to trait-item results on purpose —
       // everywhere else a ref renders bare `&` through `emitType`.
-      if (auto refResult =
-              dyn_cast<emitrust::RefType>(fnType.getResult(0))) {
+      if (auto refResult = dyn_cast<emitrust::RefType>(fnType.getResult(0))) {
         os << "&'static ";
         if (failed(emitType(loc, refResult.getPointee())))
           return failure();
@@ -8448,9 +8433,8 @@ LogicalResult RustEmitter::emitStructDef(emitrust::StructDefOp structDefOp) {
   StringRef name = itemLeafName(structDefOp.getSymName());
   os << typePartVisibility() << "struct " << name << " {\n";
   increaseIndent();
-  for (auto [nameAttr, typeAttr] :
-       llvm::zip_equal(structDefOp.getFieldNames(),
-                       structDefOp.getFieldTypes())) {
+  for (auto [nameAttr, typeAttr] : llvm::zip_equal(
+           structDefOp.getFieldNames(), structDefOp.getFieldTypes())) {
     os << fieldVisibility << cast<StringAttr>(nameAttr).getValue() << ": ";
     if (failed(emitType(loc, cast<TypeAttr>(typeAttr).getValue())))
       return failure();
@@ -8468,9 +8452,8 @@ LogicalResult RustEmitter::emitStructDef(emitrust::StructDefOp structDefOp) {
   increaseIndent();
   os << name << " {\n";
   increaseIndent();
-  for (auto [nameAttr, typeAttr] :
-       llvm::zip_equal(structDefOp.getFieldNames(),
-                       structDefOp.getFieldTypes())) {
+  for (auto [nameAttr, typeAttr] : llvm::zip_equal(
+           structDefOp.getFieldNames(), structDefOp.getFieldTypes())) {
     os << cast<StringAttr>(nameAttr).getValue() << ": ";
     if (failed(emitDefaultValue(loc, cast<TypeAttr>(typeAttr).getValue())))
       return failure();
@@ -8594,8 +8577,8 @@ LogicalResult RustEmitter::emitAggregateInit(Operation *op, Location loc,
       if (!first)
         os << ", ";
       first = false;
-      if (failed(emitAggregateInit(op, loc, element,
-                                   arrayType.getElementType())))
+      if (failed(
+              emitAggregateInit(op, loc, element, arrayType.getElementType())))
         return failure();
     }
     os << "]";
@@ -8612,9 +8595,8 @@ LogicalResult RustEmitter::emitAggregateInit(Operation *op, Location loc,
       return op->emitOpError("aggregate init for struct type ")
              << type << " requires a visible emitrust.struct_def";
     os << structType.getName() << " { ";
-    for (auto [element, name, fieldType] :
-         llvm::zip_equal(elements, structDef.getFieldNames(),
-                         structDef.getFieldTypes())) {
+    for (auto [element, name, fieldType] : llvm::zip_equal(
+             elements, structDef.getFieldNames(), structDef.getFieldTypes())) {
       os << cast<StringAttr>(name).getValue() << ": ";
       if (failed(emitAggregateInit(op, loc, element,
                                    cast<TypeAttr>(fieldType).getValue())))
@@ -8748,8 +8730,8 @@ LogicalResult RustEmitter::emitGlobal(emitrust::GlobalOp globalOp) {
                                         globalOp.getInitAttr(), type);
   os << "thread_local! {\n";
   increaseIndent();
-  os << moduleItemVisibility << "static "
-     << itemLeafName(globalOp.getSymName()) << ": std::cell::Cell<";
+  os << moduleItemVisibility << "static " << itemLeafName(globalOp.getSymName())
+     << ": std::cell::Cell<";
   if (failed(emitType(loc, type)))
     return failure();
   os << "> = ";
@@ -8810,8 +8792,8 @@ LogicalResult RustEmitter::emitGlobalStore(emitrust::GlobalStoreOp storeOp) {
     return op->emitOpError("cannot store to the immutable global @")
            << storeOp.getGlobal();
   os << global->getSymName() << ".with(|__emitrust_tl| __emitrust_tl.set(";
-  if (failed(emitOperand(op->getLoc(), storeOp.getValue(),
-                         ExprPos::delimited())))
+  if (failed(
+          emitOperand(op->getLoc(), storeOp.getValue(), ExprPos::delimited())))
     return failure();
   os << "));\n";
   return success();
@@ -8895,8 +8877,7 @@ LogicalResult RustEmitter::emitGlobalCells(emitrust::GlobalCellsOp cellsOp) {
 LogicalResult RustEmitter::emitVariable(emitrust::VariableOp variableOp) {
   Value result = variableOp.getResult();
   Location loc = variableOp.getLoc();
-  Type valueType =
-      cast<emitrust::LValueType>(result.getType()).getValueType();
+  Type valueType = cast<emitrust::LValueType>(result.getType()).getValueType();
   // A dead synthesized default is dropped in favor of Rust's deferred
   // initialization (see `computeDeferredInits`), removing the
   // `unused_assignments` the overwritten default would otherwise draw.
@@ -8920,8 +8901,8 @@ LogicalResult RustEmitter::emitVariable(emitrust::VariableOp variableOp) {
     return failure();
   os << " = ";
   if (Attribute init = variableOp.getInitAttr()) {
-    if (failed(emitAggregateInit(variableOp.getOperation(), loc, init,
-                                 valueType)))
+    if (failed(
+            emitAggregateInit(variableOp.getOperation(), loc, init, valueType)))
       return failure();
   } else if (failed(emitDefaultValue(loc, valueType))) {
     return failure();
@@ -9013,8 +8994,8 @@ LogicalResult RustEmitter::emitArgvArg(emitrust::ArgvArgOp argvArgOp) {
   os << "&";
   // The table is always a parameter name (nothing constructs a table
   // inside a function), rendered like an indirect-call callee.
-  if (failed(emitOperand(op->getLoc(), argvArgOp.getTable(),
-                         ExprPos::receiver())))
+  if (failed(
+          emitOperand(op->getLoc(), argvArgOp.getTable(), ExprPos::receiver())))
     return failure();
   os << "[";
   // Same delimited-vs-cast-source split as the slice-of index.
@@ -9045,34 +9026,29 @@ LogicalResult RustEmitter::emitOperation(Operation &op) {
           [&](emitrust::FuncOp funcOp) { return emitFunc(funcOp); })
       .Case<emitrust::ImplOp>(
           [&](emitrust::ImplOp implOp) { return emitImpl(implOp); })
-      .Case<emitrust::ActorRuntimeOp>([&](emitrust::ActorRuntimeOp op) {
-        return emitActorRuntime(op);
-      })
+      .Case<emitrust::ActorRuntimeOp>(
+          [&](emitrust::ActorRuntimeOp op) { return emitActorRuntime(op); })
       .Case<emitrust::TraitDefOp>([&](emitrust::TraitDefOp traitDefOp) {
         return emitTraitDef(traitDefOp);
       })
-      .Case<emitrust::MethodCallOp>([&](emitrust::MethodCallOp callOp) {
-        return emitMethodCall(callOp);
-      })
+      .Case<emitrust::MethodCallOp>(
+          [&](emitrust::MethodCallOp callOp) { return emitMethodCall(callOp); })
       .Case<emitrust::ReturnOp>(
           [&](emitrust::ReturnOp returnOp) { return emitReturn(returnOp); })
-      .Case<emitrust::CallOpaqueOp>([&](emitrust::CallOpaqueOp callOp) {
-        return emitCallOpaque(callOp);
-      })
+      .Case<emitrust::CallOpaqueOp>(
+          [&](emitrust::CallOpaqueOp callOp) { return emitCallOpaque(callOp); })
       .Case<emitrust::VecFillOp>(
           [&](emitrust::VecFillOp op) { return emitVecFill(op); })
-      .Case<emitrust::StringRepeatOp>([&](emitrust::StringRepeatOp op) {
-        return emitStringRepeat(op);
-      })
+      .Case<emitrust::StringRepeatOp>(
+          [&](emitrust::StringRepeatOp op) { return emitStringRepeat(op); })
       .Case<emitrust::CallIndirectOp>([&](emitrust::CallIndirectOp callOp) {
         return emitCallIndirect(callOp);
       })
       .Case<emitrust::ConstantOp>([&](emitrust::ConstantOp constantOp) {
         return emitConstant(constantOp);
       })
-      .Case<emitrust::LiteralOp>([&](emitrust::LiteralOp literalOp) {
-        return emitLiteral(literalOp);
-      })
+      .Case<emitrust::LiteralOp>(
+          [&](emitrust::LiteralOp literalOp) { return emitLiteral(literalOp); })
       .Case<emitrust::LetOp>(
           [&](emitrust::LetOp letOp) { return emitLet(letOp); })
       .Case<emitrust::AssignOp>(
@@ -9119,12 +9095,10 @@ LogicalResult RustEmitter::emitOperation(Operation &op) {
           [&](emitrust::CmpOp cmpOp) { return emitCmp(cmpOp); })
       .Case<emitrust::CastOp>(
           [&](emitrust::CastOp castOp) { return emitCast(castOp); })
-      .Case<emitrust::BitcastOp>([&](emitrust::BitcastOp bitcastOp) {
-        return emitBitcast(bitcastOp);
-      })
-      .Case<emitrust::SelectOp>([&](emitrust::SelectOp selectOp) {
-        return emitSelect(selectOp);
-      })
+      .Case<emitrust::BitcastOp>(
+          [&](emitrust::BitcastOp bitcastOp) { return emitBitcast(bitcastOp); })
+      .Case<emitrust::SelectOp>(
+          [&](emitrust::SelectOp selectOp) { return emitSelect(selectOp); })
       .Case<emitrust::IfOp>([&](emitrust::IfOp ifOp) { return emitIf(ifOp); })
       .Case<emitrust::ForOp>(
           [&](emitrust::ForOp forOp) { return emitFor(forOp); })
@@ -9132,12 +9106,10 @@ LogicalResult RustEmitter::emitOperation(Operation &op) {
           [&](emitrust::LoopOp loopOp) { return emitLoop(loopOp); })
       .Case<emitrust::WhileOp>(
           [&](emitrust::WhileOp whileOp) { return emitWhile(whileOp); })
-      .Case<emitrust::SwitchOp>([&](emitrust::SwitchOp switchOp) {
-        return emitSwitch(switchOp);
-      })
-      .Case<emitrust::MatchOp>([&](emitrust::MatchOp matchOp) {
-        return emitMatch(matchOp);
-      })
+      .Case<emitrust::SwitchOp>(
+          [&](emitrust::SwitchOp switchOp) { return emitSwitch(switchOp); })
+      .Case<emitrust::MatchOp>(
+          [&](emitrust::MatchOp matchOp) { return emitMatch(matchOp); })
       .Case<emitrust::EnumVariantOp>([&](emitrust::EnumVariantOp variantOp) {
         return emitEnumVariant(variantOp);
       })
@@ -9152,18 +9124,14 @@ LogicalResult RustEmitter::emitOperation(Operation &op) {
       .Case<emitrust::StructDefOp>([&](emitrust::StructDefOp structDefOp) {
         return emitStructDef(structDefOp);
       })
-      .Case<emitrust::EnumDefOp>([&](emitrust::EnumDefOp enumDefOp) {
-        return emitEnumDef(enumDefOp);
-      })
-      .Case<emitrust::DataEnumDefOp>([&](emitrust::DataEnumDefOp defOp) {
-        return emitDataEnumDef(defOp);
-      })
-      .Case<emitrust::GlobalOp>([&](emitrust::GlobalOp globalOp) {
-        return emitGlobal(globalOp);
-      })
-      .Case<emitrust::GlobalLoadOp>([&](emitrust::GlobalLoadOp loadOp) {
-        return emitGlobalLoad(loadOp);
-      })
+      .Case<emitrust::EnumDefOp>(
+          [&](emitrust::EnumDefOp enumDefOp) { return emitEnumDef(enumDefOp); })
+      .Case<emitrust::DataEnumDefOp>(
+          [&](emitrust::DataEnumDefOp defOp) { return emitDataEnumDef(defOp); })
+      .Case<emitrust::GlobalOp>(
+          [&](emitrust::GlobalOp globalOp) { return emitGlobal(globalOp); })
+      .Case<emitrust::GlobalLoadOp>(
+          [&](emitrust::GlobalLoadOp loadOp) { return emitGlobalLoad(loadOp); })
       .Case<emitrust::GlobalStoreOp>([&](emitrust::GlobalStoreOp storeOp) {
         return emitGlobalStore(storeOp);
       })
@@ -9183,17 +9151,13 @@ LogicalResult RustEmitter::emitOperation(Operation &op) {
             emitrust::EnumRawOp>([&](auto) { return success(); })
       .Case<emitrust::LoadOp>(
           [&](emitrust::LoadOp loadOp) { return emitLoad(loadOp); })
-      .Case<emitrust::AddrOfOp>([&](emitrust::AddrOfOp addrOfOp) {
-        return emitAddrOf(addrOfOp);
-      })
-      .Case<emitrust::SliceOfOp>([&](emitrust::SliceOfOp sliceOfOp) {
-        return emitSliceOf(sliceOfOp);
-      })
-      .Case<emitrust::ArgvArgOp>([&](emitrust::ArgvArgOp argvArgOp) {
-        return emitArgvArg(argvArgOp);
-      })
-      .Case<emitrust::YieldOp>(
-          [&](emitrust::YieldOp) { return success(); })
+      .Case<emitrust::AddrOfOp>(
+          [&](emitrust::AddrOfOp addrOfOp) { return emitAddrOf(addrOfOp); })
+      .Case<emitrust::SliceOfOp>(
+          [&](emitrust::SliceOfOp sliceOfOp) { return emitSliceOf(sliceOfOp); })
+      .Case<emitrust::ArgvArgOp>(
+          [&](emitrust::ArgvArgOp argvArgOp) { return emitArgvArg(argvArgOp); })
+      .Case<emitrust::YieldOp>([&](emitrust::YieldOp) { return success(); })
       .Default([&](Operation *unsupported) -> LogicalResult {
         return unsupported->emitOpError("unable to translate op");
       });

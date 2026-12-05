@@ -1,4 +1,5 @@
-//===- RejectionLedger.cpp - Recoverable-import rejection ledger -*- C++ -*-===//
+//===- RejectionLedger.cpp - Recoverable-import rejection ledger -*- C++
+//-*-===//
 //
 // Part of the EmitRust project.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
@@ -108,8 +109,7 @@ constexpr BlockerSubstring kBlockerSubstrings[] = {
     // longer fires for it. Placed immediately after the historical entry
     // so first-match-wins keeps the `argv` tag byte-identical for the
     // signature refusal. Mirrors test/RealWorld/run_realworld.py.
-    {llvm::StringLiteral("main's argv"),
-     llvm::StringLiteral("argv-pointer")},
+    {llvm::StringLiteral("main's argv"), llvm::StringLiteral("argv-pointer")},
     // C99-43 slice 1: the cursor-parameter rejections split out of the
     // generic ptr-to-ptr bucket, listed ABOVE it so first-match-wins
     // routes them (every wording also contains "pointer-to-pointer" or
@@ -539,7 +539,8 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
      llvm::StringLiteral("stl-unique-ptr-move")},
     {llvm::StringLiteral("hands out a raw pointer to the payload"),
      llvm::StringLiteral("stl-unique-ptr-raw-pointer")},
-    {llvm::StringLiteral("std::make_unique is only recognized as the initializer"),
+    {llvm::StringLiteral(
+         "std::make_unique is only recognized as the initializer"),
      llvm::StringLiteral("stl-make-unique-position")},
     {llvm::StringLiteral("std::make_unique argument type does not match"),
      llvm::StringLiteral("stl-make-unique-argument")},
@@ -547,7 +548,8 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
      llvm::StringLiteral("stl-unique-ptr-construct")},
     {llvm::StringLiteral("std::unique_ptr shape could not be determined"),
      llvm::StringLiteral("stl-unique-ptr-construct")},
-    {llvm::StringLiteral("std::make_unique of a class with in-class member initializers"),
+    {llvm::StringLiteral(
+         "std::make_unique of a class with in-class member initializers"),
      llvm::StringLiteral("stl-unique-ptr-construct")},
     {llvm::StringLiteral("std::make_unique constructor"),
      llvm::StringLiteral("stl-unique-ptr-construct")},
@@ -559,7 +561,8 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
     // rather than minting a tag: all three name the SAME future work (make
     // the payload borrow follow the callee's parameter mutability), so
     // splitting them would split one backlog item's ranking signal in two.
-    {llvm::StringLiteral("mutable reference argument borrowed from a std::unique_ptr"),
+    {llvm::StringLiteral(
+         "mutable reference argument borrowed from a std::unique_ptr"),
      llvm::StringLiteral("stl-unique-ptr-ref-argument")},
     // FR-241 defect 7 (found by the reachability half of the new
     // scripts/check-rejection-ledger.py, NOT in the audit's list of six):
@@ -589,11 +592,13 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
     // had outlived it by four months and removed it from both mirrors.)
     {llvm::StringLiteral("partial class template specialization"),
      llvm::StringLiteral("cxx-class-template-partial-spec")},
-    {llvm::StringLiteral("non-type template argument in class template instantiation"),
+    {llvm::StringLiteral(
+         "non-type template argument in class template instantiation"),
      llvm::StringLiteral("cxx-class-template-nttp")},
     {llvm::StringLiteral("variadic class template (template parameter pack)"),
      llvm::StringLiteral("cxx-class-template-pack")},
-    {llvm::StringLiteral("class template instantiation collides with the existing struct"),
+    {llvm::StringLiteral(
+         "class template instantiation collides with the existing struct"),
      llvm::StringLiteral("cxx-class-template-name-clash")},
     // FR-108: the non-template half of the same guard. Language-agnostic
     // — a plain C program reaches it (`typedef struct { int v; } Box;`
@@ -601,7 +606,8 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
     // prefix. Without this entry the clash tabulates as `other` and the
     // backlog cannot see a silent-wrong-code channel turning into a
     // located rejection.
-    {llvm::StringLiteral("collides with the emitted name of a different struct"),
+    {llvm::StringLiteral(
+         "collides with the emitted name of a different struct"),
      llvm::StringLiteral("record-name-clash")},
     // W2.24 exceptions-as-Result-threading frontier. Every wording is
     // emitted only from the C++-only throw plan (planThrows) or the
@@ -640,9 +646,9 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
 /// class (`_NODE_NAMED_PREFIXES`). These are language-agnostic — a C input
 /// reaches them too — and refining them from the catch-all `other` into a
 /// node-named tag is what makes the tabulation a directly actionable backlog
-/// rather than one giant bucket. The survey compiles `re.escape(needle) + r"(\w+)"` from
-/// the SAME (needle, tag-prefix) rows, so the `\w` character class spelled
-/// out below is the only copy of that rule.
+/// rather than one giant bucket. The survey compiles `re.escape(needle) +
+/// r"(\w+)"` from the SAME (needle, tag-prefix) rows, so the `\w` character
+/// class spelled out below is the only copy of that rule.
 ///
 /// A prefix's node class is the run of word characters that follows the
 /// needle, whatever terminates it -- which is why the `unsupported pointer
@@ -841,8 +847,8 @@ std::map<std::string, unsigned> mlir::emitrust::RejectionLedger::tally() const {
   return counts;
 }
 
-void mlir::emitrust::RejectionLedger::printSummary(llvm::raw_ostream &os)
-    const {
+void mlir::emitrust::RejectionLedger::printSummary(
+    llvm::raw_ostream &os) const {
   if (items.empty())
     return;
   os << "recovered " << items.size()
@@ -853,8 +859,8 @@ void mlir::emitrust::RejectionLedger::printSummary(llvm::raw_ostream &os)
     if (auto fileLoc = llvm::dyn_cast<FileLineColLoc>(item.loc))
       os << fileLoc.getFilename().getValue() << ":" << fileLoc.getLine() << ":"
          << fileLoc.getColumn() << ": ";
-    os << (item.stubbed ? "stubbed" : "dropped") << " '" << item.symbol
-       << "' [" << item.blockerTag << "] " << item.diagnostic << "\n";
+    os << (item.stubbed ? "stubbed" : "dropped") << " '" << item.symbol << "' ["
+       << item.blockerTag << "] " << item.diagnostic << "\n";
   }
   os << "blocker tabulation (recovered items by tag):\n";
   for (const auto &[tag, count] : tally())

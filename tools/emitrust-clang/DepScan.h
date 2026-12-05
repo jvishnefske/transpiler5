@@ -105,8 +105,7 @@ scanCompileDependencies(llvm::ArrayRef<std::string> cc1Args) {
       &silentConsumer, /*ShouldOwnClient=*/false);
 
   auto invocation = std::make_shared<clang::CompilerInvocation>();
-  if (!clang::CompilerInvocation::CreateFromArgs(*invocation, argv,
-                                                 parseDiags))
+  if (!clang::CompilerInvocation::CreateFromArgs(*invocation, argv, parseDiags))
     return std::nullopt;
 
   // Neuter every output the cc1 line asked for: the delegated real clang

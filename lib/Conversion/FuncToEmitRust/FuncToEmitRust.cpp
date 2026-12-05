@@ -98,13 +98,11 @@ private:
     if (adaptor.getOperands().empty())
       return rewriter.notifyMatchFailure(
           callOp, "method call must have a receiver operand");
-    auto addrOf = adaptor.getOperands()
-                      .front()
-                      .getDefiningOp<emitrust::AddrOfOp>();
+    auto addrOf =
+        adaptor.getOperands().front().getDefiningOp<emitrust::AddrOfOp>();
     if (!addrOf)
       return rewriter.notifyMatchFailure(
-          callOp,
-          "method call receiver must be produced by emitrust.addr_of");
+          callOp, "method call receiver must be produced by emitrust.addr_of");
     if (!addrOf->hasOneUse())
       return rewriter.notifyMatchFailure(
           callOp, "method call receiver borrow must have a single use");
@@ -143,8 +141,7 @@ struct FuncOpConversion : public OpConversionPattern<func::FuncOp> {
         return implOp;
     OpBuilder::InsertionGuard guard(rewriter);
     rewriter.setInsertionPointToEnd(module.getBody());
-    auto implOp =
-        rewriter.create<emitrust::ImplOp>(loc, structName, traitName);
+    auto implOp = rewriter.create<emitrust::ImplOp>(loc, structName, traitName);
     rewriter.createBlock(&implOp.getBody());
     return implOp;
   }
@@ -194,8 +191,7 @@ struct FuncOpConversion : public OpConversionPattern<func::FuncOp> {
       auto module = funcOp->getParentOfType<ModuleOp>();
       emitrust::ImplOp implOp = getOrCreateImpl(
           module, funcOp.getLoc(), methodOf,
-          isDropImpl ? rewriter.getStringAttr("Drop") : StringAttr(),
-          rewriter);
+          isDropImpl ? rewriter.getStringAttr("Drop") : StringAttr(), rewriter);
       rewriter.setInsertionPointToEnd(&implOp.getBody().front());
     }
     auto newFuncOp = rewriter.create<emitrust::FuncOp>(

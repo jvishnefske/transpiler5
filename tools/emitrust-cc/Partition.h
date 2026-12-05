@@ -103,8 +103,7 @@ struct PartitionPlan {
 ///        and unmatched units fall back to the parent-directory default.
 /// \returns the plan; infallible (condensation resolves every conflict).
 PartitionPlan
-planPartition(llvm::ArrayRef<PartitionUnit> units,
-              llvm::StringRef binCrateName,
+planPartition(llvm::ArrayRef<PartitionUnit> units, llvm::StringRef binCrateName,
               llvm::ArrayRef<std::pair<std::string, std::string>> overrides);
 
 } // namespace emitrustcc

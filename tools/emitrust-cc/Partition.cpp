@@ -144,8 +144,8 @@ PartitionPlan emitrustcc::planPartition(
   // path); seed order is first-unit order, which every later ordering
   // inherits.
   llvm::SmallVector<unsigned> unitSeed(count);
-  llvm::SmallVector<std::string> seedKeys;    // directory or override tag
-  llvm::SmallVector<std::string> seedNames;   // display/package name basis
+  llvm::SmallVector<std::string> seedKeys;  // directory or override tag
+  llvm::SmallVector<std::string> seedNames; // display/package name basis
   llvm::StringMap<unsigned> seedByKey;
   for (unsigned i = 0; i < count; ++i) {
     // NOT a ternary with a "" literal: that would materialize a temporary
@@ -165,8 +165,8 @@ PartitionPlan emitrustcc::planPartition(
       nameBasis = best->second;
     } else {
       key = std::string(llvm::sys::path::parent_path(path));
-      nameBasis = std::string(llvm::sys::path::filename(
-          llvm::sys::path::parent_path(path)));
+      nameBasis = std::string(
+          llvm::sys::path::filename(llvm::sys::path::parent_path(path)));
     }
     auto [it, inserted] = seedByKey.try_emplace(key, seedKeys.size());
     if (inserted) {
@@ -362,8 +362,7 @@ PartitionPlan emitrustcc::planPartition(
         continue;
       unsigned from = plan.unitCrate[i];
       unsigned to = plan.unitCrate[it->second.first];
-      if (from != to &&
-          !llvm::is_contained(plan.crates[from].deps, to))
+      if (from != to && !llvm::is_contained(plan.crates[from].deps, to))
         plan.crates[from].deps.push_back(to);
     }
   for (PartitionCrate &crate : plan.crates)

@@ -51,9 +51,9 @@ struct RustEmitOptions {
   /// FR-220 per-item `#[allow(dead_code)]` attributes the emitter writes on
   /// records, enums, and inherent impls (the crate-root blanket allow they
   /// replaced is gone; a plain `fn` is deliberately left uncovered, and the
-  /// ratchet rather than a `Cargo.toml` deny is what holds it at zero); a library
-  /// whose items are all private exports nothing and is useless. When this is
-  /// set the emitter marks:
+  /// ratchet rather than a `Cargo.toml` deny is what holds it at zero); a
+  /// library whose items are all private exports nothing and is useless. When
+  /// this is set the emitter marks:
   ///
   ///  - every `emitrust.func` — free function or `emitrust.impl` method —
   ///    whose symbol does NOT carry an internal-linkage marker

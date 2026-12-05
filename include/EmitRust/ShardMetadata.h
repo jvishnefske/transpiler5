@@ -92,8 +92,7 @@ inline void attachShardMetadata(ModuleOp module, llvm::StringRef itemGraphText,
                                 llvm::StringRef sourcePath,
                                 llvm::ArrayRef<std::string> importArgs) {
   MLIRContext *context = module.getContext();
-  module->setAttr(kItemGraphAttrName,
-                  StringAttr::get(context, itemGraphText));
+  module->setAttr(kItemGraphAttrName, StringAttr::get(context, itemGraphText));
   {
     llvm::SmallVector<Attribute> argAttrs;
     argAttrs.reserve(importArgs.size());
@@ -102,8 +101,7 @@ inline void attachShardMetadata(ModuleOp module, llvm::StringRef itemGraphText,
     NamedAttribute sourceFields[] = {
         {StringAttr::get(context, "path"),
          StringAttr::get(context, sourcePath)},
-        {StringAttr::get(context, "args"),
-         ArrayAttr::get(context, argAttrs)},
+        {StringAttr::get(context, "args"), ArrayAttr::get(context, argAttrs)},
     };
     module->setAttr(kSourceAttrName,
                     DictionaryAttr::get(context, sourceFields));
@@ -173,9 +171,8 @@ inline llvm::SmallVector<RejectedItem> getShardRejections(ModuleOp module) {
     if (auto stubbedAttr = dict.getAs<BoolAttr>("stubbed"))
       stubbed = stubbedAttr.getValue();
     items.push_back(RejectedItem{stringField("symbol"), loc,
-                                 stringField("diagnostic"),
-                                 stringField("tag"), stubbed,
-                                 stringField("owner"),
+                                 stringField("diagnostic"), stringField("tag"),
+                                 stubbed, stringField("owner"),
                                  stringField("cascade_source")});
   }
   return items;

@@ -555,8 +555,8 @@ private:
       FailureOr<APInt> condition = getInt(select.getCondition(), frame);
       if (failed(condition))
         return failure();
-      Value chosen = condition->isZero() ? select.getFalseValue()
-                                         : select.getTrueValue();
+      Value chosen =
+          condition->isZero() ? select.getFalseValue() : select.getTrueValue();
       FailureOr<InterpValue> value = getAny(chosen, frame);
       if (failed(value))
         return failure();
@@ -565,8 +565,8 @@ private:
     }
 
     // Arith casts.
-    if (isa<arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp,
-            arith::IndexCastOp, arith::IndexCastUIOp>(op)) {
+    if (isa<arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp, arith::IndexCastOp,
+            arith::IndexCastUIOp>(op)) {
       FailureOr<APInt> source = getInt(op->getOperand(0), frame);
       unsigned resultWidth = intWidth(op->getResult(0).getType());
       if (failed(source) || resultWidth == 0)
@@ -576,8 +576,8 @@ private:
         result = result.trunc(resultWidth);
       } else if (resultWidth > result.getBitWidth()) {
         bool zeroExtend = isa<arith::ExtUIOp, arith::IndexCastUIOp>(op);
-        result = zeroExtend ? result.zext(resultWidth)
-                            : result.sext(resultWidth);
+        result =
+            zeroExtend ? result.zext(resultWidth) : result.sext(resultWidth);
       }
       bind(op->getResult(0), InterpValue::makeInt(result), frame);
       return Flow::Advance;
@@ -591,17 +591,18 @@ private:
       if (intWidth(type) == 0)
         return failure();
       bool isUnsigned = isUnsignedLike(type);
-      BinKind kind = llvm::TypeSwitch<Operation *, BinKind>(op)
-                         .Case<emitrust::AddOp>([](auto) { return BinKind::Add; })
-                         .Case<emitrust::SubOp>([](auto) { return BinKind::Sub; })
-                         .Case<emitrust::MulOp>([](auto) { return BinKind::Mul; })
-                         .Case<emitrust::DivOp>([](auto) { return BinKind::Div; })
-                         .Case<emitrust::RemOp>([](auto) { return BinKind::Rem; })
-                         .Case<emitrust::AndOp>([](auto) { return BinKind::And; })
-                         .Case<emitrust::OrOp>([](auto) { return BinKind::Or; })
-                         .Case<emitrust::XorOp>([](auto) { return BinKind::Xor; })
-                         .Case<emitrust::ShlOp>([](auto) { return BinKind::Shl; })
-                         .Default([](auto) { return BinKind::Shr; });
+      BinKind kind =
+          llvm::TypeSwitch<Operation *, BinKind>(op)
+              .Case<emitrust::AddOp>([](auto) { return BinKind::Add; })
+              .Case<emitrust::SubOp>([](auto) { return BinKind::Sub; })
+              .Case<emitrust::MulOp>([](auto) { return BinKind::Mul; })
+              .Case<emitrust::DivOp>([](auto) { return BinKind::Div; })
+              .Case<emitrust::RemOp>([](auto) { return BinKind::Rem; })
+              .Case<emitrust::AndOp>([](auto) { return BinKind::And; })
+              .Case<emitrust::OrOp>([](auto) { return BinKind::Or; })
+              .Case<emitrust::XorOp>([](auto) { return BinKind::Xor; })
+              .Case<emitrust::ShlOp>([](auto) { return BinKind::Shl; })
+              .Default([](auto) { return BinKind::Shr; });
       return execBinary(op, kind, isUnsigned, frame);
     }
 
@@ -623,8 +624,8 @@ private:
       FailureOr<APInt> source = getInt(cast.getSource(), frame);
       if (failed(source))
         return failure();
-      FailureOr<APInt> result = applyCast(cast.getSource().getType(),
-                                          cast.getType(), *source);
+      FailureOr<APInt> result =
+          applyCast(cast.getSource().getType(), cast.getType(), *source);
       if (failed(result))
         return failure();
       bind(cast.getResult(), InterpValue::makeInt(*result), frame);
@@ -635,8 +636,8 @@ private:
       FailureOr<APInt> condition = getInt(select.getCondition(), frame);
       if (failed(condition))
         return failure();
-      Value chosen = condition->isZero() ? select.getFalseValue()
-                                         : select.getTrueValue();
+      Value chosen =
+          condition->isZero() ? select.getFalseValue() : select.getTrueValue();
       FailureOr<InterpValue> value = getAny(chosen, frame);
       if (failed(value))
         return failure();
@@ -783,8 +784,7 @@ private:
   }
 
   FailureOr<Flow> execScfWhile(scf::WhileOp op, Frame &frame) {
-    FailureOr<SmallVector<InterpValue>> carried =
-        getAll(op.getInits(), frame);
+    FailureOr<SmallVector<InterpValue>> carried = getAll(op.getInits(), frame);
     if (failed(carried))
       return failure();
     if (!op.getBefore().hasOneBlock() || !op.getAfter().hasOneBlock())
@@ -804,8 +804,7 @@ private:
       auto condition = dyn_cast<scf::ConditionOp>(before.getTerminator());
       if (!condition)
         return failure();
-      FailureOr<APInt> conditionValue =
-          getInt(condition.getCondition(), frame);
+      FailureOr<APInt> conditionValue = getInt(condition.getCondition(), frame);
       if (failed(conditionValue))
         return failure();
       FailureOr<SmallVector<InterpValue>> forwarded =
@@ -944,8 +943,7 @@ private:
     if (isUnsigned ? stepValue->isZero() : !stepValue->isStrictlyPositive())
       return failure();
     Block &body = op.getRegion().front();
-    for (APInt iv = *lower;
-         isUnsigned ? iv.ult(*upper) : iv.slt(*upper);) {
+    for (APInt iv = *lower; isUnsigned ? iv.ult(*upper) : iv.slt(*upper);) {
       if (failed(step()))
         return failure();
       bind(op.getInductionVar(), InterpValue::makeInt(iv), frame);
@@ -1035,8 +1033,8 @@ struct EmitRustValueIdentityCheck
 
     for (FunctionOpInterface preFn : entryPoints) {
       StringRef symbol = SymbolTable::getSymbolName(preFn).getValue();
-      auto postFn = dyn_cast_if_present<FunctionOpInterface>(
-          SymbolTable::lookupSymbolIn(
+      auto postFn =
+          dyn_cast_if_present<FunctionOpInterface>(SymbolTable::lookupSymbolIn(
               postModule, StringAttr::get(&getContext(), symbol)));
       if (!postFn || postFn.isExternal() || postFn.getNumArguments() != 0) {
         ++numSkippedEntryPoints;

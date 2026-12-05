@@ -50,10 +50,9 @@ struct FunctionAddressCollector
 };
 } // namespace
 
-llvm::SmallVector<std::string>
-mlir::emitrust::collectSectionTestEntries(llvm::ArrayRef<clang::ASTUnit *> units,
-                                          llvm::StringRef section,
-                                          unsigned &matchedObjects) {
+llvm::SmallVector<std::string> mlir::emitrust::collectSectionTestEntries(
+    llvm::ArrayRef<clang::ASTUnit *> units, llvm::StringRef section,
+    unsigned &matchedObjects) {
   llvm::SmallVector<std::string> entries;
   llvm::StringSet<> seen;
   for (auto [index, unit] : llvm::enumerate(units)) {
@@ -106,12 +105,12 @@ mlir::emitrust::collectSectionTestEntries(
                                 owned, resolvedSources, error, firstClangError);
   if (status != 0) {
     if (error.empty()) {
-      error = firstClangError.message.empty()
-                  ? std::string("the sources did not parse")
-                  : (firstClangError.file.empty()
-                         ? firstClangError.message
-                         : firstClangError.file + ": " +
-                               firstClangError.message);
+      error =
+          firstClangError.message.empty()
+              ? std::string("the sources did not parse")
+              : (firstClangError.file.empty()
+                     ? firstClangError.message
+                     : firstClangError.file + ": " + firstClangError.message);
     }
     return failure();
   }

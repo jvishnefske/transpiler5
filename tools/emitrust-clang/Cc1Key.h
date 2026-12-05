@@ -76,8 +76,7 @@ canonicalizeCc1Args(llvm::ArrayRef<const char *> cc1) {
         canonical.push_back(cc1[++i]);
       continue;
     }
-    if (!arg.starts_with("-") &&
-        (sawLanguage || i + 1 == e)) {
+    if (!arg.starts_with("-") && (sawLanguage || i + 1 == e)) {
       // The positional input path: after the `-x <language>` pair, or —
       // defensively, should a cc1 line ever omit `-x` — a bare trailing
       // argument. Its PATH is workflow; its CONTENT is the src-hash.

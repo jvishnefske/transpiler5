@@ -1,4 +1,5 @@
-//===- RatchetReport.h - FR-60 rejection report + ratchet manifest -*-C++-*-===//
+//===- RatchetReport.h - FR-60 rejection report + ratchet manifest
+//-*-C++-*-===//
 //
 // Part of the EmitRust project.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception

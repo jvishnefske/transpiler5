@@ -56,8 +56,9 @@ emitrust::OpaqueType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
 
 /// Verifies that the wrapped value type is present and is not itself an
 /// lvalue: lvalue types must not be nested.
-LogicalResult emitrust::LValueType::verify(
-    llvm::function_ref<InFlightDiagnostic()> emitError, Type valueType) {
+LogicalResult
+emitrust::LValueType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
+                             Type valueType) {
   if (!valueType)
     return emitError() << "expected a value type in !emitrust.lvalue type";
   if (llvm::isa<emitrust::LValueType>(valueType))
@@ -125,9 +126,9 @@ void emitrust::ArrayType::print(AsmPrinter &printer) const {
 /// Verifies that the array has at least one element and a valid element
 /// type (scalar, struct, or nested array; no lvalues, slices, or
 /// references).
-LogicalResult emitrust::ArrayType::verify(
-    llvm::function_ref<InFlightDiagnostic()> emitError, uint64_t size,
-    Type elementType) {
+LogicalResult
+emitrust::ArrayType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
+                            uint64_t size, Type elementType) {
   if (size < 1)
     return emitError() << "array size must be at least 1";
   if (!elementType || !isValidElementType(elementType))
@@ -152,8 +153,9 @@ bool emitrust::SliceType::isValidElementType(Type type) {
 
 /// Verifies that the slice element type is valid (scalar, struct, or
 /// function pointer; no arrays, slices, lvalues, or references).
-LogicalResult emitrust::SliceType::verify(
-    llvm::function_ref<InFlightDiagnostic()> emitError, Type elementType) {
+LogicalResult
+emitrust::SliceType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
+                            Type elementType) {
   if (!elementType || !isValidElementType(elementType))
     return emitError() << "invalid slice element type " << elementType;
   return success();
@@ -262,9 +264,9 @@ void emitrust::FnPtrType::print(AsmPrinter &printer) const {
 
 /// Verifies that the function pointer has at most one result and that every
 /// parameter and result type is a valid component type.
-LogicalResult emitrust::FnPtrType::verify(
-    llvm::function_ref<InFlightDiagnostic()> emitError, ArrayRef<Type> inputs,
-    ArrayRef<Type> results) {
+LogicalResult
+emitrust::FnPtrType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
+                            ArrayRef<Type> inputs, ArrayRef<Type> results) {
   if (results.size() > 1)
     return emitError() << "fn_ptr supports at most one result, but got "
                        << results.size();
@@ -282,8 +284,9 @@ LogicalResult emitrust::FnPtrType::verify(
 //===----------------------------------------------------------------------===//
 
 /// Verifies that the struct reference carries a non-empty name.
-LogicalResult emitrust::StructType::verify(
-    llvm::function_ref<InFlightDiagnostic()> emitError, llvm::StringRef name) {
+LogicalResult
+emitrust::StructType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
+                             llvm::StringRef name) {
   if (name.empty())
     return emitError() << "expected non empty name in !emitrust.struct type";
   return success();
@@ -294,8 +297,9 @@ LogicalResult emitrust::StructType::verify(
 //===----------------------------------------------------------------------===//
 
 /// Verifies that the enum reference carries a non-empty name.
-LogicalResult emitrust::EnumType::verify(
-    llvm::function_ref<InFlightDiagnostic()> emitError, llvm::StringRef name) {
+LogicalResult
+emitrust::EnumType::verify(llvm::function_ref<InFlightDiagnostic()> emitError,
+                           llvm::StringRef name) {
   if (name.empty())
     return emitError() << "expected non empty name in !emitrust.enum type";
   return success();

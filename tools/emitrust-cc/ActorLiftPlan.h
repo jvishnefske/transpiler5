@@ -1,4 +1,5 @@
-//===- ActorLiftPlan.h - FR-62 slice 4 driver-side certification -*- C++ -*-===//
+//===- ActorLiftPlan.h - FR-62 slice 4 driver-side certification -*- C++
+//-*-===//
 //
 // Part of the EmitRust project.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
@@ -105,8 +106,8 @@ namespace emitrustcc {
 /// `warning: actor plan: demoted <actor>: <reason>` and an optional
 /// located remark (rule 1's address-taking site).
 struct ActorLiftDemotion {
-  std::string actor;  ///< The PLAN actor name (the plan-text identity).
-  std::string reason; ///< Free text after "demoted <actor>: ".
+  std::string actor;      ///< The PLAN actor name (the plan-text identity).
+  std::string reason;     ///< Free text after "demoted <actor>: ".
   std::string remarkText; ///< Empty when no located remark applies.
   std::string remarkFile;
   unsigned remarkLine = 0;

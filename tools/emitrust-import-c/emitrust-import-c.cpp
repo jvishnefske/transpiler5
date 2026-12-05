@@ -83,9 +83,8 @@ static std::vector<std::string> collectExtraClangArgs() {
         {systemIncludeDirs.getPosition(i), {"-isystem", systemIncludeDirs[i]}});
   for (unsigned i = 0, e = extraArgs.size(); i != e; ++i)
     items.push_back({extraArgs.getPosition(i), {extraArgs[i]}});
-  llvm::stable_sort(items, [](const auto &a, const auto &b) {
-    return a.first < b.first;
-  });
+  llvm::stable_sort(
+      items, [](const auto &a, const auto &b) { return a.first < b.first; });
   std::vector<std::string> args;
   for (const auto &item : items)
     args.insert(args.end(), item.second.begin(), item.second.end());
@@ -134,8 +133,7 @@ int main(int argc, char **argv) {
       [](mlir::Diagnostic &diag) { printDiagnostic(diag); });
 
   std::vector<std::string> extra = collectExtraClangArgs();
-  std::vector<std::string> inputs(inputFilenames.begin(),
-                                  inputFilenames.end());
+  std::vector<std::string> inputs(inputFilenames.begin(), inputFilenames.end());
   // FR-52: `Trait` rather than `TraitWhenLibrary` — this tool emits a module,
   // not a crate, so it has no crate shape to condition on and the flag IS the
   // user's decision. Left at its `Reject` default when the flag is absent, so

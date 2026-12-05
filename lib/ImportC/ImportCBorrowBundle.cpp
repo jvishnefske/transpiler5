@@ -96,7 +96,8 @@ const clang::RecordDecl *pointeeRecordOf(clang::QualType type) {
   clang::QualType pointee = pointer->getPointeeType();
   if (pointee.hasQualifiers())
     return nullptr;
-  const auto *recordType = pointee.getCanonicalType()->getAs<clang::RecordType>();
+  const auto *recordType =
+      pointee.getCanonicalType()->getAs<clang::RecordType>();
   if (!recordType)
     return nullptr;
   const clang::RecordDecl *decl = recordType->getDecl();
@@ -334,9 +335,8 @@ bool BundleScalarizer::surveyDeclarations(clang::TranslationUnitDecl *unit) {
     for (auto [index, param] : llvm::enumerate(fn->parameters())) {
       if (pointeeRecordOf(param->getType()) == record) {
         hasBundleParam = true;
-        bundleParams[param] =
-            BundleParamKey{fn->getCanonicalDecl(),
-                           static_cast<unsigned>(index)};
+        bundleParams[param] = BundleParamKey{fn->getCanonicalDecl(),
+                                             static_cast<unsigned>(index)};
         continue;
       }
       // A by-value B, a `B **`, a `B []` or a `const B *` parameter.
@@ -633,10 +633,10 @@ void BundleScalarizer::solveUsedMembers() {
 clang::Expr *BundleScalarizer::makeLValueRef(const clang::VarDecl *decl,
                                              clang::QualType type,
                                              clang::SourceLocation loc) {
-  return new (context) clang::DeclRefExpr(
-      context, const_cast<clang::VarDecl *>(decl),
-      /*RefersToEnclosingVariableOrCapture=*/false, type, clang::VK_LValue,
-      loc);
+  return new (context)
+      clang::DeclRefExpr(context, const_cast<clang::VarDecl *>(decl),
+                         /*RefersToEnclosingVariableOrCapture=*/false, type,
+                         clang::VK_LValue, loc);
 }
 
 clang::Expr *BundleScalarizer::makeRValueRef(const clang::VarDecl *decl,
@@ -724,8 +724,7 @@ void BundleScalarizer::rewriteSignatures() {
           params.push_back(param);
           continue;
         }
-        auto it =
-            synthesized.find({target, static_cast<unsigned>(index)});
+        auto it = synthesized.find({target, static_cast<unsigned>(index)});
         if (it == synthesized.end())
           continue;
         for (clang::ParmVarDecl *synth : it->second)
@@ -736,10 +735,11 @@ void BundleScalarizer::rewriteSignatures() {
       for (clang::ParmVarDecl *param : params)
         types.push_back(param->getType());
       clang::FunctionProtoType::ExtProtoInfo info;
-      if (const auto *proto = redecl->getType()->getAs<clang::FunctionProtoType>())
+      if (const auto *proto =
+              redecl->getType()->getAs<clang::FunctionProtoType>())
         info = proto->getExtProtoInfo();
-      redecl->setType(context.getFunctionType(redecl->getReturnType(), types,
-                                              info));
+      redecl->setType(
+          context.getFunctionType(redecl->getReturnType(), types, info));
       redecl->setParams(params);
       for (auto [index, param] : llvm::enumerate(params))
         param->setScopeInfo(0, static_cast<unsigned>(index));
@@ -757,8 +757,7 @@ clang::Expr *BundleScalarizer::expandedArgument(const clang::Expr *argument,
     const InstanceFacts &facts = instances.find(instance)->second;
     return makeRValueRef(facts.sources[member], loc);
   }
-  const auto *param =
-      llvm::cast<clang::ParmVarDecl>(bareVarRef(stripped));
+  const auto *param = llvm::cast<clang::ParmVarDecl>(bareVarRef(stripped));
   const BundleParamKey &key = bundleParams.find(param)->second;
   clang::ParmVarDecl *synth =
       synthesized.find({key.fn, key.index})->second[member];
@@ -788,9 +787,9 @@ clang::Stmt *BundleScalarizer::rebuildCall(clang::CallExpr *call) {
       context, callee, /*RefersToEnclosingVariableOrCapture=*/false, fnType,
       clang::VK_LValue, call->getBeginLoc());
   clang::Expr *decayed = clang::ImplicitCastExpr::Create(
-      context, context.getPointerType(fnType),
-      clang::CK_FunctionToPointerDecay, fnRef, /*BasePath=*/nullptr,
-      clang::VK_PRValue, clang::FPOptionsOverride());
+      context, context.getPointerType(fnType), clang::CK_FunctionToPointerDecay,
+      fnRef, /*BasePath=*/nullptr, clang::VK_PRValue,
+      clang::FPOptionsOverride());
   return clang::CallExpr::Create(context, decayed, args, call->getType(),
                                  call->getValueKind(), call->getRParenLoc(),
                                  clang::FPOptionsOverride());

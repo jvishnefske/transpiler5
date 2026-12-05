@@ -81,9 +81,8 @@ static inline bool isRustKeyword(llvm::StringRef name) {
       // Strict keywords (2015).
       "as", "break", "const", "continue", "crate", "else", "enum", "extern",
       "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
-      "move", "mut", "pub", "ref", "return", "self", "Self", "static",
-      "struct", "super", "trait", "true", "type", "unsafe", "use", "where",
-      "while",
+      "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
+      "super", "trait", "true", "type", "unsafe", "use", "where", "while",
       // Strict keywords (2018).
       "async", "await", "dyn",
       // Reserved keywords.
@@ -105,8 +104,7 @@ static inline bool isRustKeyword(llvm::StringRef name) {
 /// collision the mangle introduces (a struct declaring both `type` and
 /// `type_`) is rejected where the fields are collected.
 static inline std::string mangleMemberName(llvm::StringRef name) {
-  std::string base =
-      idiomaticRenameEnabled() ? toSnakeCase(name) : name.str();
+  std::string base = idiomaticRenameEnabled() ? toSnakeCase(name) : name.str();
   if (isRustKeyword(base))
     return base + "_";
   return base;
@@ -369,12 +367,12 @@ static inline std::string namespacePrefix(const clang::DeclContext *context) {
 /// `--preserve-c-names` module keeps the C++ namespace's own capitalization;
 /// the emitter writes an `#[allow(non_snake_case)]` cover on a `mod` whose
 /// name would trip the lint (which the idiomatic rename does NOT prevent -- a
-/// DOUBLED underscore survives `toSnakeCase` untouched). An ANONYMOUS namespace contributes the fixed
-/// segment `anon` -- deliberately NOT a nameless construct: Rust has no
-/// anonymous module, one `mod anon` per TU matches the one synthesized
-/// internal-linkage entity C++ gives however many `namespace { }` blocks
-/// reopen it, and it keeps the per-TU `tu<N>_` leaf tag (which is what
-/// actually distinguishes two TUs' anonymous namespaces) doing that job
+/// DOUBLED underscore survives `toSnakeCase` untouched). An ANONYMOUS namespace
+/// contributes the fixed segment `anon` -- deliberately NOT a nameless
+/// construct: Rust has no anonymous module, one `mod anon` per TU matches the
+/// one synthesized internal-linkage entity C++ gives however many `namespace {
+/// }` blocks reopen it, and it keeps the per-TU `tu<N>_` leaf tag (which is
+/// what actually distinguishes two TUs' anonymous namespaces) doing that job
 /// alone.
 ///
 /// `extern "C" { ... }` is a `LinkageSpecDecl`, not a `NamespaceDecl`, so it
@@ -486,7 +484,8 @@ static inline std::string templateArgTypeCode(clang::QualType type) {
   if (canonical->isPointerType())
     return "p" + templateArgTypeCode(canonical->getPointeeType());
   if (const auto *recordType = canonical->getAs<clang::RecordType>()) {
-    if (const clang::IdentifierInfo *id = recordType->getDecl()->getIdentifier())
+    if (const clang::IdentifierInfo *id =
+            recordType->getDecl()->getIdentifier())
       return toSnakeCase(id->getName());
     // An unnamed record — most importantly a lambda closure type — has no
     // stable spelling to code with.
@@ -512,8 +511,7 @@ static inline std::string templateArgTypeCode(clang::QualType type) {
 /// shape-conflict guard only catches the differently-shaped case). With
 /// the prefix they are `GridV1V23` and `GridV12V3`. Pinned in
 /// test/EndToEnd/cpp-template-nttp.cpp.
-static inline std::string
-templateArgIntegralCode(const llvm::APSInt &value) {
+static inline std::string templateArgIntegralCode(const llvm::APSInt &value) {
   llvm::SmallString<32> digits;
   value.toString(digits, /*Radix=*/10);
   std::string code(digits.begin(), digits.end());
@@ -529,8 +527,7 @@ templateArgIntegralCode(const llvm::APSInt &value) {
 /// graph's sake; the importer gates (`checkTemplateArguments`,
 /// `checkClassTemplateSpecialization`) reject every `x`-coded kind with
 /// a located diagnostic before any such symbol is emitted.
-static inline std::string
-templateArgCode(const clang::TemplateArgument &arg) {
+static inline std::string templateArgCode(const clang::TemplateArgument &arg) {
   if (arg.getKind() == clang::TemplateArgument::Type)
     return templateArgTypeCode(arg.getAsType());
   if (arg.getKind() == clang::TemplateArgument::Integral)
@@ -560,8 +557,7 @@ templateArgCode(const clang::TemplateArgument &arg) {
 /// importer never emits an `x`-coded symbol — those kinds and parameter
 /// packs are LOCATED rejections in `CImporter::importTopLevelDecl`
 /// before any naming happens.
-static inline std::string
-templateArgSuffix(const clang::FunctionDecl *func) {
+static inline std::string templateArgSuffix(const clang::FunctionDecl *func) {
   const clang::TemplateArgumentList *args =
       func->getTemplateSpecializationArgs();
   if (!args)
@@ -767,8 +763,7 @@ static inline unsigned overloadSetSize(const clang::FunctionDecl *func) {
 ///    FR-119 territory and is rejected before naming matters;
 ///  - a method never arrives here (see `overloadSetSize`), so the member
 ///    scheme's frozen W2.2 codes are untouched.
-static inline std::string
-overloadParamSuffix(const clang::FunctionDecl *func) {
+static inline std::string overloadParamSuffix(const clang::FunctionDecl *func) {
   if (func->getTemplateSpecializationArgs())
     return std::string();
   if (llvm::isa<clang::CXXMethodDecl>(func))
@@ -856,8 +851,8 @@ static inline std::string cFunctionSymbolName(const clang::FunctionDecl *func,
     modulePath = namespaceModulePath(func->getDeclContext());
     base = mangledBase;
   } else {
-    base = joinSymbolPrefix(namespacePrefix(func->getDeclContext()),
-                            mangledBase);
+    base =
+        joinSymbolPrefix(namespacePrefix(func->getDeclContext()), mangledBase);
   }
   //  - FR-114: a member of a free-function OVERLOAD SET appends one type
   //    code per parameter (`overloadParamSuffix`, empty for every sole

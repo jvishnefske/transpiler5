@@ -51,10 +51,10 @@
 #ifndef EMITRUST_PROJECT_SECTIONTABLE_H
 #define EMITRUST_PROJECT_SECTIONTABLE_H
 
+#include "mlir/Support/LLVM.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include "mlir/Support/LLVM.h"
 
 #include <string>
 

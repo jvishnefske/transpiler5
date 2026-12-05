@@ -72,10 +72,10 @@ static bool isAccessorScalarType(Type type) {
 /// One driver-accessed field's accessor plan.
 struct FieldAccess {
   StringAttr fieldName;
-  Type fieldType;         ///< The struct field's type.
-  unsigned defIndex = 0;  ///< Field position in the struct_def.
-  bool element = false;   ///< Array-element accessors (vs whole scalar).
-  Type indexType;         ///< Subscript index type (element only).
+  Type fieldType;        ///< The struct field's type.
+  unsigned defIndex = 0; ///< Field position in the struct_def.
+  bool element = false;  ///< Array-element accessors (vs whole scalar).
+  Type indexType;        ///< Subscript index type (element only).
   bool needsGet = false;
   bool needsSet = false;
 };
@@ -144,8 +144,7 @@ struct ActorThread
       }
     if (!impl)
       return; // No arms materialized: nothing a mailbox could serve.
-    auto structType =
-        emitrust::StructType::get(&getContext(), name.getValue());
+    auto structType = emitrust::StructType::get(&getContext(), name.getValue());
 
     // The constructing driver local: the one emitrust.variable of the
     // actor's struct type in a module-level function (the lift's driver
@@ -155,7 +154,8 @@ struct ActorThread
     unsigned count = 0;
     for (emitrust::FuncOp fn : module.getOps<emitrust::FuncOp>())
       fn.walk([&](emitrust::VariableOp variable) {
-        auto lvalue = cast<emitrust::LValueType>(variable.getResult().getType());
+        auto lvalue =
+            cast<emitrust::LValueType>(variable.getResult().getType());
         if (lvalue.getValueType() != structType)
           return;
         driver = fn;
@@ -192,7 +192,8 @@ struct ActorThread
     // Veto 2: an unsendable method signature (types outside the sendable
     // set, unnamed parameters, statics, body-less declarations) — the
     // message surface could not be derived.
-    for (emitrust::FuncOp fn : impl.getBody().front().getOps<emitrust::FuncOp>()) {
+    for (emitrust::FuncOp fn :
+         impl.getBody().front().getOps<emitrust::FuncOp>()) {
       if (fn->hasAttr(emitrust::kStaticMethodAttrName) || fn.isExternal()) {
         fn.emitWarning("actor plan: ")
             << name.getValue() << " stays same-thread: method '"
@@ -281,8 +282,7 @@ struct ActorThread
       return failure();
     };
     auto fieldIndexOf = [&](StringRef fieldName) -> std::optional<unsigned> {
-      for (auto [index, entry] :
-           llvm::enumerate(structDef.getFieldNames()))
+      for (auto [index, entry] : llvm::enumerate(structDef.getFieldNames()))
         if (cast<StringAttr>(entry).getValue() == fieldName)
           return index;
       return std::nullopt;
@@ -294,8 +294,7 @@ struct ActorThread
       if (it != slotOfField.end())
         return it->second;
       FieldAccess access;
-      access.fieldName =
-          cast<StringAttr>(structDef.getFieldNames()[defIndex]);
+      access.fieldName = cast<StringAttr>(structDef.getFieldNames()[defIndex]);
       access.fieldType =
           cast<TypeAttr>(structDef.getFieldTypes()[defIndex]).getValue();
       access.defIndex = defIndex;
@@ -313,8 +312,7 @@ struct ActorThread
       }
       auto member = dyn_cast<emitrust::MemberOp>(user);
       if (!member)
-        return veto(user,
-                    "driver use of the actor local has no message form");
+        return veto(user, "driver use of the actor local has no message form");
       std::optional<unsigned> defIndex = fieldIndexOf(member.getMember());
       if (!defIndex)
         return veto(member, "driver access to unknown field '" +
@@ -405,11 +403,10 @@ struct ActorThread
           entry->addArgument(input, loc);
         OpBuilder body = OpBuilder::atBlockBegin(entry);
         auto deref = body.create<emitrust::DerefOp>(
-            loc, emitrust::LValueType::get(structType),
-            entry->getArgument(0));
+            loc, emitrust::LValueType::get(structType), entry->getArgument(0));
         Value place = body.create<emitrust::MemberOp>(
-            loc, emitrust::LValueType::get(access.fieldType),
-            deref.getResult(), access.fieldName);
+            loc, emitrust::LValueType::get(access.fieldType), deref.getResult(),
+            access.fieldName);
         Type valueType = access.fieldType;
         if (access.element) {
           auto arrayType = cast<emitrust::ArrayType>(access.fieldType);
@@ -444,8 +441,7 @@ struct ActorThread
         auto [place, loadedType] = makeBody(fn);
         OpBuilder body(&getContext());
         body.setInsertionPointToEnd(&fn.getBody().front());
-        auto value =
-            body.create<emitrust::LoadOp>(loc, loadedType, place);
+        auto value = body.create<emitrust::LoadOp>(loc, loadedType, place);
         body.create<emitrust::ReturnOp>(loc, value.getResult());
       }
       if (access.needsSet) {
@@ -465,8 +461,7 @@ struct ActorThread
         auto fn = builder.create<emitrust::FuncOp>(
             loc, ("set_" + access.fieldName.getValue()).str(),
             builder.getFunctionType(inputs, {}));
-        fn->setAttr(mlir::emitrust::kParamNamesAttrName,
-                    paramNamesAttr(names));
+        fn->setAttr(mlir::emitrust::kParamNamesAttrName, paramNamesAttr(names));
         auto [place, storedType] = makeBody(fn);
         (void)storedType;
         OpBuilder body(&getContext());
@@ -503,13 +498,12 @@ struct ActorThread
       OpBuilder builder(assign);
       builder.create<emitrust::MethodCallOp>(
           assign.getLoc(), TypeRange{}, receiver,
-          builder.getStringAttr(setName(slot)),
-          ValueRange{assign.getValue()});
+          builder.getStringAttr(setName(slot)), ValueRange{assign.getValue()});
       assign.erase();
     }
     for (auto [load, slot] : rewrite.elementGets) {
-      auto subscript = cast<emitrust::SubscriptOp>(
-          load.getOperand().getDefiningOp());
+      auto subscript =
+          cast<emitrust::SubscriptOp>(load.getOperand().getDefiningOp());
       OpBuilder builder(load);
       auto call = builder.create<emitrust::MethodCallOp>(
           load.getLoc(), TypeRange{load.getType()}, receiver,
@@ -557,8 +551,7 @@ struct ActorThread
   }
 
   /// Inserts `.shutdown()` before every return of the driver.
-  void insertShutdowns(emitrust::FuncOp driver,
-                       emitrust::VariableOp actorVar) {
+  void insertShutdowns(emitrust::FuncOp driver, emitrust::VariableOp actorVar) {
     SmallVector<emitrust::ReturnOp> returns;
     driver.walk(
         [&](emitrust::ReturnOp returnOp) { returns.push_back(returnOp); });

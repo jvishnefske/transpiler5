@@ -72,8 +72,6 @@
 #include "RatchetReport.h"
 
 #include "EmitRust/CSymbolNaming.h"
-#include "EmitRust/EmitRustDialect.h"
-#include "EmitRust/EmitRustOps.h"
 #include "EmitRust/Conversion/ActorLift.h"
 #include "EmitRust/Conversion/ActorThread.h"
 #include "EmitRust/Conversion/ConvertToEmitRust.h"
@@ -81,6 +79,8 @@
 #include "EmitRust/Conversion/LowerExternalRequirements.h"
 #include "EmitRust/Conversion/LoweringPipeline.h"
 #include "EmitRust/Conversion/RangeRefinementCheck.h"
+#include "EmitRust/EmitRustDialect.h"
+#include "EmitRust/EmitRustOps.h"
 #include "EmitRust/ImportC.h"
 #include "EmitRust/Project/FrontierSearch.h"
 #include "EmitRust/Project/ItemColoring.h"
@@ -95,9 +95,9 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/Location.h"
-#include "mlir/IR/Verifier.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/OwningOpRef.h"
+#include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Support/FileUtilities.h"
@@ -114,8 +114,8 @@
 #include "llvm/Support/InitLLVM.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
-#include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Program.h"
+#include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -421,11 +421,10 @@ static llvm::cl::opt<bool> partitionFlag(
 
 static llvm::cl::opt<std::string> partitionMapPath(
     "partition-map",
-    llvm::cl::desc(
-        "FR-59: override file for --partition. One `<path-prefix> "
-        "<crate-name>` pair per line; the LONGEST prefix matching a "
-        "shard's recorded source path assigns it to that crate, and "
-        "unmatched shards keep the per-directory default"),
+    llvm::cl::desc("FR-59: override file for --partition. One `<path-prefix> "
+                   "<crate-name>` pair per line; the LONGEST prefix matching a "
+                   "shard's recorded source path assigns it to that crate, and "
+                   "unmatched shards keep the per-directory default"),
     llvm::cl::value_desc("file"), llvm::cl::init(""));
 
 static llvm::cl::opt<std::string> actorMapPath(
@@ -476,8 +475,7 @@ enum class ActorModeRequest { SameThread, Threaded, Async };
 
 static llvm::cl::opt<ActorModeRequest> actorModeFlag(
     "actor-mode",
-    llvm::cl::desc(
-        "FR-62 slice 5b: the runtime flavor of the lifted actors"),
+    llvm::cl::desc("FR-62 slice 5b: the runtime flavor of the lifted actors"),
     llvm::cl::values(
         clEnumValN(ActorModeRequest::SameThread, "same-thread",
                    "the lift's default shape: actors are plain structs "
@@ -721,8 +719,7 @@ static void printDiagnostic(mlir::Diagnostic &diag) {
 /// \param module the imported module to lower in place.
 /// \returns success if every pass succeeded.
 static mlir::LogicalResult runPipeline(mlir::ModuleOp module) {
-  mlir::PassManager pm(module.getContext(),
-                       mlir::ModuleOp::getOperationName());
+  mlir::PassManager pm(module.getContext(), mlir::ModuleOp::getOperationName());
   // FR-130: the stage list lives in ONE place (buildLoweringPipeline); this
   // driver's only say over it is the two option fields.
   mlir::emitrust::LoweringPipelineOptions options;
@@ -915,8 +912,7 @@ static bool testEntriesRequested() {
 /// \param fromFile the symbols a `--test-entries` file contributed.
 /// \param reports every report from every module rendered, in any order.
 static void
-reportTestEntries(mlir::Location foldLoc,
-                  llvm::ArrayRef<std::string> entries,
+reportTestEntries(mlir::Location foldLoc, llvm::ArrayRef<std::string> entries,
                   const llvm::StringSet<> &fromFile,
                   llvm::ArrayRef<emitrustcc::TestEntryReport> reports) {
   for (const std::string &entry : entries) {
@@ -1070,9 +1066,9 @@ static mlir::LogicalResult diagnoseCrateType(mlir::ModuleOp module,
 /// \param type the selected crate shape.
 /// \param cAbiExports whether `--c-abi-exports` was requested.
 /// \returns success unless a C-ABI export set was asked of a binary crate.
-static mlir::LogicalResult
-diagnoseCAbiExports(mlir::ModuleOp module, emitrustcc::CrateType type,
-                    bool cAbiExports) {
+static mlir::LogicalResult diagnoseCAbiExports(mlir::ModuleOp module,
+                                               emitrustcc::CrateType type,
+                                               bool cAbiExports) {
   if (!cAbiExports || type != emitrustcc::CrateType::Bin)
     return mlir::success();
   module.emitError()
@@ -1125,15 +1121,15 @@ static mlir::LogicalResult buildCrate(llvm::StringRef outDir) {
   llvm::SmallString<256> manifestPath(outDir);
   llvm::sys::path::append(manifestPath, "Cargo.toml");
   llvm::SmallVector<llvm::StringRef, 8> args = {
-      "cargo",     "build",          "--release",
+      "cargo",     "build",           "--release",
       "--offline", "--manifest-path", manifestPath};
 
   std::string errMsg;
   bool executionFailed = false;
-  int result = llvm::sys::ExecuteAndWait(*cargo, args, /*Env=*/std::nullopt,
-                                         /*Redirects=*/{}, /*SecondsToWait=*/0,
-                                         /*MemoryLimit=*/0, &errMsg,
-                                         &executionFailed);
+  int result =
+      llvm::sys::ExecuteAndWait(*cargo, args, /*Env=*/std::nullopt,
+                                /*Redirects=*/{}, /*SecondsToWait=*/0,
+                                /*MemoryLimit=*/0, &errMsg, &executionFailed);
   if (executionFailed || result != 0) {
     llvm::errs() << "error: cargo build failed";
     if (result > 0)
@@ -1228,8 +1224,7 @@ static bool loadLinkShards(llvm::ArrayRef<std::string> inputs,
       for (const std::string &member : expanded->skippedMembers)
         llvm::errs() << "warning: archive member '" << member << "' of '"
                      << path << "' has no .emitrust payload; skipped\n";
-      for (const emitrustcc::ArchiveMemberPayload &member :
-           expanded->payloads)
+      for (const emitrustcc::ArchiveMemberPayload &member : expanded->payloads)
         if (mlir::failed(parseShard(member.payload,
                                     path + "(" + member.memberName + ")")))
           return false;
@@ -1260,10 +1255,8 @@ static bool loadLinkShards(llvm::ArrayRef<std::string> inputs,
         continue;
       }
       llvm::errs() << "error: object '" << path
-                   << "' has no .emitrust section and its sidecar '"
-                   << sidecar
-                   << "' cannot be read: " << side.getError().message()
-                   << "\n";
+                   << "' has no .emitrust section and its sidecar '" << sidecar
+                   << "' cannot be read: " << side.getError().message() << "\n";
       return false;
     }
     if (mlir::failed(parseShard((*side)->getBuffer(), sidecar)))
@@ -1666,9 +1659,8 @@ static bool loadActorModeOverrides(
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> map =
       llvm::MemoryBuffer::getFile(actorModeMapPath);
   if (!map) {
-    llvm::errs() << "error: cannot read --actor-mode-map '"
-                 << actorModeMapPath << "': " << map.getError().message()
-                 << "\n";
+    llvm::errs() << "error: cannot read --actor-mode-map '" << actorModeMapPath
+                 << "': " << map.getError().message() << "\n";
     return false;
   }
   for (llvm::StringRef line : llvm::split((*map)->getBuffer(), '\n')) {
@@ -1688,9 +1680,8 @@ static bool loadActorModeOverrides(
                       "'same-thread')\n";
       return false;
     }
-    auto existing = llvm::find_if(overrides, [&](const auto &entry) {
-      return entry.first == actor;
-    });
+    auto existing = llvm::find_if(
+        overrides, [&](const auto &entry) { return entry.first == actor; });
     if (existing != overrides.end())
       existing->second = mode.str();
     else
@@ -1720,10 +1711,11 @@ static bool loadActorModeOverrides(
 /// F1a caller demotes every actor instead of failing the link).
 ///
 /// \returns true on success.
-static bool collectLinkActorUnits(
-    llvm::ArrayRef<std::string> inputs, mlir::MLIRContext &context,
-    llvm::SmallVectorImpl<emitrustcc::ActorUnit> &units,
-    std::string *missingShard = nullptr) {
+static bool
+collectLinkActorUnits(llvm::ArrayRef<std::string> inputs,
+                      mlir::MLIRContext &context,
+                      llvm::SmallVectorImpl<emitrustcc::ActorUnit> &units,
+                      std::string *missingShard = nullptr) {
   llvm::SmallVector<LoadedShard> shards;
   if (!loadLinkShards(inputs, context, shards))
     return false;
@@ -1829,8 +1821,7 @@ static int emitLinkActorPlan(llvm::ArrayRef<std::string> inputs,
   emitrustcc::ActorPlan plan = emitrustcc::planActors(units, overrides);
   for (const std::string &note : plan.notes)
     llvm::errs() << "warning: actor plan: " << note << "\n";
-  return mlir::failed(writeFile(outputPath,
-                                emitrustcc::renderActorPlan(plan)))
+  return mlir::failed(writeFile(outputPath, emitrustcc::renderActorPlan(plan)))
              ? 1
              : 0;
 }
@@ -1861,25 +1852,23 @@ static int emitLinkActorPlan(llvm::ArrayRef<std::string> inputs,
 /// \returns failure after a printed error (mode clash or pass failure).
 static mlir::LogicalResult runActorLiftTail(
     mlir::ModuleOp module, mlir::MLIRContext &context,
-    const mlir::emitrust::ItemGraph &graph,
-    const emitrustcc::ActorPlan &plan, bool allowReifiedModes,
-    bool reifyingActorMode, llvm::StringRef actorModeName,
+    const mlir::emitrust::ItemGraph &graph, const emitrustcc::ActorPlan &plan,
+    bool allowReifiedModes, bool reifyingActorMode,
+    llvm::StringRef actorModeName,
     llvm::ArrayRef<std::pair<std::string, std::string>> actorModeOverrides,
     llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions = {}) {
   for (const std::string &note : plan.notes)
     llvm::errs() << "warning: actor plan: " << note << "\n";
   emitrustcc::ActorLiftAttachment attachment =
       emitrustcc::attachActorLiftAttributes(module, graph, plan,
-                                            preserveCNamesFlag,
-                                            preDemotions);
-  for (const emitrustcc::ActorLiftDemotion &demotion :
-       attachment.demotions) {
-    llvm::errs() << "warning: actor plan: demoted " << demotion.actor
-                 << ": " << demotion.reason << "\n";
+                                            preserveCNamesFlag, preDemotions);
+  for (const emitrustcc::ActorLiftDemotion &demotion : attachment.demotions) {
+    llvm::errs() << "warning: actor plan: demoted " << demotion.actor << ": "
+                 << demotion.reason << "\n";
     if (!demotion.remarkText.empty())
-      mlir::emitRemark(mlir::FileLineColLoc::get(
-                           &context, demotion.remarkFile,
-                           demotion.remarkLine, demotion.remarkColumn))
+      mlir::emitRemark(mlir::FileLineColLoc::get(&context, demotion.remarkFile,
+                                                 demotion.remarkLine,
+                                                 demotion.remarkColumn))
           << demotion.remarkText;
   }
   // FR-62 F2: a library unit's certified actors export as owner
@@ -1889,8 +1878,7 @@ static mlir::LogicalResult runActorLiftTail(
   for (const emitrustcc::ActorLiftExport &exported : attachment.exports)
     llvm::errs() << "note: actor plan: exported " << exported.actor
                  << ": owner handle '" << exported.typeName
-                 << "' (construct with " << exported.typeName
-                 << "::new())\n";
+                 << "' (construct with " << exported.typeName << "::new())\n";
   // FR-62 slice 5b/5c + F3: each certified actor's runtime mode is the
   // global --actor-mode unless an --actor-mode-map entry names it; actors
   // whose effective mode is same-thread are EXCLUDED from the
@@ -1910,8 +1898,7 @@ static mlir::LogicalResult runActorLiftTail(
   // actor-runtime-mixed-modes-invalid.mlir stays as backstop for
   // hand-written modules).
   bool threadActors = false;
-  if (allowReifiedModes &&
-      (reifyingActorMode || !actorModeOverrides.empty())) {
+  if (allowReifiedModes && (reifyingActorMode || !actorModeOverrides.empty())) {
     llvm::StringRef globalMode =
         reifyingActorMode ? actorModeName : "same-thread";
     llvm::StringSet<> knownActors;
@@ -1943,22 +1930,19 @@ static mlir::LogicalResult runActorLiftTail(
             }
             selected.push_back(mlir::DictionaryAttr::get(
                 &context,
-                {mlir::NamedAttribute(
-                     mlir::StringAttr::get(&context, "name"), name),
-                 mlir::NamedAttribute(
-                     mlir::StringAttr::get(&context, "mode"),
-                     mlir::StringAttr::get(&context, mode))}));
+                {mlir::NamedAttribute(mlir::StringAttr::get(&context, "name"),
+                                      name),
+                 mlir::NamedAttribute(mlir::StringAttr::get(&context, "mode"),
+                                      mlir::StringAttr::get(&context, mode))}));
           }
     for (const auto &override_ : actorModeOverrides)
       if (!knownActors.contains(override_.first))
-        llvm::errs() << "warning: --actor-mode-map: actor '"
-                     << override_.first
+        llvm::errs() << "warning: --actor-mode-map: actor '" << override_.first
                      << "' matches no lifted actor; entry ignored\n";
     if (!clashName.empty()) {
       mlir::emitError(module->getLoc())
           << "actor '" << clashName << "' mode disagrees with actor '"
-          << firstName
-          << "': one crate carries one actor_rt runtime flavor";
+          << firstName << "': one crate carries one actor_rt runtime flavor";
       return mlir::failure();
     }
     if (!selected.empty()) {
@@ -2029,7 +2013,8 @@ probeSearchState(const mlir::emitrust::SearchInputs &inputs,
       return;
     haveFailure = true;
     outcome.failure = diag.str();
-    if (auto fileLoc = llvm::dyn_cast<mlir::FileLineColLoc>(diag.getLocation())) {
+    if (auto fileLoc =
+            llvm::dyn_cast<mlir::FileLineColLoc>(diag.getLocation())) {
       outcome.failureFile = fileLoc.getFilename().getValue().str();
       outcome.failureLine = fileLoc.getLine();
     }
@@ -2066,8 +2051,7 @@ probeSearchState(const mlir::emitrust::SearchInputs &inputs,
   // coloring called Green and the importer refused is a learned fact even on
   // a run that later died for an unrelated reason.
   for (const mlir::emitrust::RejectedItem &item : ledger.getItems())
-    outcome.rejections.push_back(
-        {item.symbol, item.stubbed, item.blockerTag});
+    outcome.rejections.push_back({item.symbol, item.stubbed, item.blockerTag});
   if (!module) {
     if (outcome.failure.empty())
       outcome.failure = "the import failed without a located diagnostic";
@@ -2128,9 +2112,8 @@ static std::vector<std::string> collectExtraClangArgs() {
         {systemIncludeDirs.getPosition(i), {"-isystem", systemIncludeDirs[i]}});
   for (unsigned i = 0, e = extraArgs.size(); i != e; ++i)
     items.push_back({extraArgs.getPosition(i), {extraArgs[i]}});
-  llvm::stable_sort(items, [](const auto &a, const auto &b) {
-    return a.first < b.first;
-  });
+  llvm::stable_sort(
+      items, [](const auto &a, const auto &b) { return a.first < b.first; });
   std::vector<std::string> args;
   for (const auto &item : items)
     args.insert(args.end(), item.second.begin(), item.second.end());
@@ -2220,8 +2203,7 @@ static bool loadPartitionOverrides(
 static mlir::LogicalResult liftPartitionBinActors(
     mlir::ModuleOp binModule, mlir::MLIRContext &context,
     llvm::ArrayRef<std::string> positionSource,
-    llvm::ArrayRef<std::string> positionGraph,
-    llvm::StringRef graphlessShard,
+    llvm::ArrayRef<std::string> positionGraph, llvm::StringRef graphlessShard,
     llvm::ArrayRef<llvm::SmallVector<unsigned>> ordinalMaps,
     const emitrustcc::PartitionPlan &plan, unsigned binCrate) {
   bool explicitLift = actorLiftFlag.getNumOccurrences() > 0;
@@ -2447,11 +2429,10 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
     for (auto [i, crate] : llvm::enumerate(plan.crates))
       if (crate.isBin)
         binIndex = static_cast<int>(i);
-    if (binIndex >= 0 &&
-        mlir::failed(liftPartitionBinActors(
-            *crateModules[binIndex], context, positionSource, positionGraph,
-            graphlessShard, ordinalMaps, plan,
-            static_cast<unsigned>(binIndex))))
+    if (binIndex >= 0 && mlir::failed(liftPartitionBinActors(
+                             *crateModules[binIndex], context, positionSource,
+                             positionGraph, graphlessShard, ordinalMaps, plan,
+                             static_cast<unsigned>(binIndex))))
       return 1;
   }
 
@@ -2487,8 +2468,8 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
     emitrustcc::CrateType type =
         crate.isBin ? emitrustcc::CrateType::Bin : emitrustcc::CrateType::Lib;
     if (crate.isBin && !emitrustcc::hasCMain(module)) {
-      module.emitError() << "internal error: the binary member '"
-                         << crate.name << "' lost its 'c_main'";
+      module.emitError() << "internal error: the binary member '" << crate.name
+                         << "' lost its 'c_main'";
       return 1;
     }
     llvm::SmallVector<std::string> depNames;
@@ -2566,8 +2547,7 @@ static int emitLinkArtifactQuery(llvm::ArrayRef<std::string> inputs,
     std::optional<mlir::emitrust::ShardSource> source =
         mlir::emitrust::getShardSource(*shard.module);
     shardFacts.sourcePath = source ? source->path : shard.name;
-    shardFacts.rejections =
-        mlir::emitrust::getShardRejections(*shard.module);
+    shardFacts.rejections = mlir::emitrust::getShardRejections(*shard.module);
     for (mlir::Operation &op : shard.module->getBody()->getOperations()) {
       if (op.hasAttr(mlir::emitrust::kExternDeclAttrName))
         continue;
@@ -2578,8 +2558,8 @@ static int emitLinkArtifactQuery(llvm::ArrayRef<std::string> inputs,
   }
 
   if (emitKind == EmitKind::RejectionReport)
-    return mlir::failed(writeFile(outputPath,
-                                  emitrustcc::renderRejectionReport(facts)))
+    return mlir::failed(
+               writeFile(outputPath, emitrustcc::renderRejectionReport(facts)))
                ? 1
                : 0;
 
@@ -2600,8 +2580,8 @@ static int emitLinkArtifactQuery(llvm::ArrayRef<std::string> inputs,
     std::vector<std::pair<std::string, std::string>> overrides;
     if (!loadPartitionOverrides(overrides))
       return 1;
-    emitrustcc::PartitionPlan plan = emitrustcc::planPartition(
-        units, deducedCrateName(inputs), overrides);
+    emitrustcc::PartitionPlan plan =
+        emitrustcc::planPartition(units, deducedCrateName(inputs), overrides);
     crates = static_cast<unsigned>(plan.crates.size());
     condensationWarnings = static_cast<unsigned>(plan.notes.size());
   }
@@ -2637,8 +2617,8 @@ static int emitLinkArtifactQuery(llvm::ArrayRef<std::string> inputs,
       llvm::errs() << "ratchet improvement: " << improvement << "\n";
   }
 
-  return mlir::failed(writeFile(outputPath,
-                                emitrustcc::renderRatchetManifest(manifest)))
+  return mlir::failed(
+             writeFile(outputPath, emitrustcc::renderRatchetManifest(manifest)))
              ? 1
              : 0;
 }
@@ -2721,9 +2701,8 @@ int main(int argc, char **argv) {
   }
   // FR-59: partitioning is a link-time, crate-emitting operation only —
   // plus FR-60's ratchet, whose manifest records the partition facts.
-  if (partitionFlag &&
-      (!linkFlag ||
-       (emitKind != EmitKind::Crate && emitKind != EmitKind::Ratchet))) {
+  if (partitionFlag && (!linkFlag || (emitKind != EmitKind::Crate &&
+                                      emitKind != EmitKind::Ratchet))) {
     llvm::errs() << "error: --partition requires --link and --emit=crate\n";
     return 1;
   }
@@ -2743,8 +2722,8 @@ int main(int argc, char **argv) {
   // emission mode with no lowered module is a usage error; the default is
   // simply inert there.
   if (actorLiftFlag && actorLiftFlag.getNumOccurrences() > 0 &&
-      emitKind != EmitKind::MLIR &&
-      emitKind != EmitKind::Rust && emitKind != EmitKind::Crate) {
+      emitKind != EmitKind::MLIR && emitKind != EmitKind::Rust &&
+      emitKind != EmitKind::Crate) {
     llvm::errs() << "error: --actor-lift is only valid with --emit=mlir, "
                     "--emit=rust or --emit=crate\n";
     return 1;
@@ -2780,9 +2759,8 @@ int main(int argc, char **argv) {
   if (reifyingActorMode && linkFlag)
     llvm::errs() << "warning: --actor-mode=" << actorModeName
                  << " under --link "
-                 << (actorModeFlag == ActorModeRequest::Threaded
-                         ? "threads"
-                         : "spawns")
+                 << (actorModeFlag == ActorModeRequest::Threaded ? "threads"
+                                                                 : "spawns")
                  << " nothing: actor mode under --link is a later stage "
                     "(lifted actors stay same-thread)\n";
   // FR-62 F3: the per-actor mode map composes exactly like --actor-mode,
@@ -2834,10 +2812,9 @@ int main(int argc, char **argv) {
     llvm::errs() << "error: --ratchet-baseline requires --emit=ratchet\n";
     return 1;
   }
-  if (linkFlag &&
-      (!compilationDatabasePath.empty() || recoverFlag || incrementalFlag ||
-       searchFlag || deferExternalsFlag || checkRangeRefinement ||
-       checkCanonicalRoundTrip)) {
+  if (linkFlag && (!compilationDatabasePath.empty() || recoverFlag ||
+                   incrementalFlag || searchFlag || deferExternalsFlag ||
+                   checkRangeRefinement || checkCanonicalRoundTrip)) {
     llvm::errs() << "error: --link takes object/shard files, not C sources; "
                     "--compdb, --recover, --incremental, --search, "
                     "--defer-externals, --check-range-refinement and "
@@ -2915,8 +2892,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  std::vector<std::string> inputs(inputFilenames.begin(),
-                                  inputFilenames.end());
+  std::vector<std::string> inputs(inputFilenames.begin(), inputFilenames.end());
   std::vector<std::string> extra = collectExtraClangArgs();
 
   // FR-160 Phase C: resolve the section-registered test table HERE, the one
@@ -2978,8 +2954,7 @@ int main(int argc, char **argv) {
           emitrustcc::ActorUnit unit;
           unit.sourcePaths.assign(inputs.begin(), inputs.end());
           unit.graphTexts.push_back(graph->print());
-          emitrustcc::ActorPlan plan =
-              emitrustcc::planActors(unit, overrides);
+          emitrustcc::ActorPlan plan = emitrustcc::planActors(unit, overrides);
           for (const std::string &note : plan.notes)
             llvm::errs() << "warning: actor plan: " << note << "\n";
           text = emitrustcc::renderActorPlan(plan);
@@ -3039,9 +3014,8 @@ int main(int argc, char **argv) {
   if (runSearch) {
     std::string databaseError;
     mlir::FailureOr<mlir::emitrust::SearchInputs> built =
-        mlir::emitrust::buildSearchInputs(inputs, extra,
-                                          compilationDatabasePath,
-                                          databaseError);
+        mlir::emitrust::buildSearchInputs(
+            inputs, extra, compilationDatabasePath, databaseError);
     if (mlir::failed(built)) {
       if (!databaseError.empty())
         llvm::errs() << compilationDatabasePath
@@ -3084,8 +3058,9 @@ int main(int argc, char **argv) {
     if (emitKind == EmitKind::Search)
       return mlir::failed(writeFile(outputPath, search.trace)) ? 1 : 0;
     if (!searchTracePath.empty() &&
-        mlir::failed(writeFile(searchTracePath == "-" ? llvm::StringRef("/dev/stderr")
-                                                      : llvm::StringRef(searchTracePath),
+        mlir::failed(writeFile(searchTracePath == "-"
+                                   ? llvm::StringRef("/dev/stderr")
+                                   : llvm::StringRef(searchTracePath),
                                search.trace)))
       return 1;
   }
@@ -3105,8 +3080,7 @@ int main(int argc, char **argv) {
   mlir::OwningOpRef<mlir::ModuleOp> module;
   if (linkFlag) {
     // FR-60: pure artifact queries, dispatched before any merge.
-    if (emitKind == EmitKind::RejectionReport ||
-        emitKind == EmitKind::Ratchet)
+    if (emitKind == EmitKind::RejectionReport || emitKind == EmitKind::Ratchet)
       return emitLinkArtifactQuery(inputs, context);
     // FR-59: partitioning is a whole path of its own — it needs the
     // per-shard facts the ordinary merge deliberately strips.
@@ -3163,10 +3137,10 @@ int main(int argc, char **argv) {
                        << graphError << "\n";
       } else {
         emitrustcc::ActorPlan plan = emitrustcc::planActors(units, {});
-        if (mlir::failed(runActorLiftTail(
-                *module, context, *merged, plan,
-                /*allowReifiedModes=*/false, reifyingActorMode,
-                actorModeName, actorModeOverrides)))
+        if (mlir::failed(runActorLiftTail(*module, context, *merged, plan,
+                                          /*allowReifiedModes=*/false,
+                                          reifyingActorMode, actorModeName,
+                                          actorModeOverrides)))
           return 1;
       }
     }
@@ -3194,8 +3168,8 @@ int main(int argc, char **argv) {
     // declaration stubs the FR-58 link step must resolve, and the Rust
     // emitter refuses a module still carrying one.
     importOptions.deferExternals = deferExternalsFlag;
-    module = mlir::emitrust::importCProject(inputs, extra, importOptions,
-                                            context);
+    module =
+        mlir::emitrust::importCProject(inputs, extra, importOptions, context);
     if (!module)
       return 1;
     // Printed before any output is written so it is visible even when a
@@ -3217,8 +3191,7 @@ int main(int argc, char **argv) {
     if (actorLiftFlag) {
       std::string databaseError;
       mlir::FailureOr<mlir::emitrust::ItemGraph> graph =
-          mlir::emitrust::buildItemGraph(inputs, extra,
-                                         compilationDatabasePath,
+          mlir::emitrust::buildItemGraph(inputs, extra, compilationDatabasePath,
                                          databaseError);
       if (mlir::failed(graph)) {
         llvm::errs() << "error: --actor-lift cannot build the project item "
@@ -3311,15 +3284,14 @@ int main(int argc, char **argv) {
             inputs, extra, compilationDatabasePath, databaseError);
         if (mlir::failed(analyses))
           llvm::errs() << "warning: cannot build the project item graph"
-                       << (databaseError.empty() ? "" : ": ")
-                       << databaseError
+                       << (databaseError.empty() ? "" : ": ") << databaseError
                        << "; the progress report has no denominator "
                           "(denominator_source: ledger-only)\n";
       }
-      const mlir::emitrust::SearchInputs *joined =
-          searchInputs                 ? &*searchInputs
-          : mlir::succeeded(analyses)  ? &*analyses
-                                       : nullptr;
+      const mlir::emitrust::SearchInputs *joined = searchInputs ? &*searchInputs
+                                                   : mlir::succeeded(analyses)
+                                                       ? &*analyses
+                                                       : nullptr;
       emitrustcc::ProgressReport report = emitrustcc::buildProgressReport(
           crateName, joined ? &joined->graph : nullptr,
           joined ? &joined->coloring : nullptr, ledger.getItems(),
