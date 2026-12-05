@@ -1,0 +1,31 @@
+name: Nix dev shell
+description: >
+  Installs nix and restores the /nix/store cache so the job can run
+  `nix develop -c <cmd>` against the LLVM/MLIR closure flake.lock pins.
+
+# Every gate job runs its tools out of the one dev shell, so this preamble
+# is identical four times over; keeping it here means the installer pin and
+# the cache policy have a single home instead of drifting between jobs.
+# Checkout stays with the caller: only the Tests and Coverage jobs need the
+# conformance submodules, and that choice is per job.
+runs:
+  using: composite
+  steps:
+    - uses: DeterminateSystems/nix-installer-action@v16
+
+    # cache-nix-action replaces magic-nix-cache-action (FR-246): the free
+    # Magic Nix Cache service was EOL'd 2025-02-01 and the action survived
+    # only via a reverse-engineered unpublished GitHub API. This one is
+    # plain actions/cache over /nix/store: no external service, keyed on
+    # flake.lock, with built-in GC so the saved store stays under the
+    # runner cache quota. Jobs share the key, so the first one to finish
+    # saves and the rest reuse it on the next run.
+    - uses: nix-community/cache-nix-action@v6
+      with:
+        primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock') }}
+        restore-prefixes-first-match: nix-${{ runner.os }}-
+        gc-max-store-size-linux: 8G
+        purge: true
+        purge-prefixes: nix-${{ runner.os }}-
+        purge-created: 0
+        purge-primary-key: never

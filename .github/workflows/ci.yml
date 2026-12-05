@@ -12,9 +12,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Four merge gates, one job each, every tool version pinned by flake.lock
+# through the dev shell (.github/actions/nix-dev-shell):
+#
+#   Tests     the tiered lit regression gate plus the web service's pytest
+#             suite -- the project's real test suite.
+#   Coverage  line coverage with a floor, C++ (gcovr over the instrumented
+#             build) and python (pytest-cov) separately. Ratchet: the floors
+#             go up, never down.
+#   Format    clang-format / ruff format / cargo fmt / nixfmt, check-only.
+#   Lint      the build at -Werror, plus ruff, shellcheck, clippy, statix
+#             and deadnix, all at warnings-as-errors.
+#
+# The weekly clippy and binding RATCHETS (ratchets.yml) are a different
+# thing: they measure the EMITTED Rust and are a visibility signal, not a
+# blocker. These four block the merge.
 jobs:
-  gate:
-    name: Build and tiered regression gate
+  tests:
+    name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -27,25 +42,7 @@ jobs:
         with:
           submodules: true
 
-      - uses: DeterminateSystems/nix-installer-action@v16
-
-      # cache-nix-action replaces magic-nix-cache-action (FR-246): the
-      # free Magic Nix Cache service was EOL'd 2025-02-01 and the action
-      # survived only via a reverse-engineered unpublished GitHub API.
-      # This one is plain actions/cache over /nix/store: no external
-      # service, keyed on flake.lock, with built-in GC so the saved store
-      # stays under the runner cache quota. The first run after this
-      # switch is cold (full LLVM/MLIR closure) and slow ONCE; after
-      # that, restores are keyed on the flake.lock hash.
-      - uses: nix-community/cache-nix-action@v6
-        with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-          gc-max-store-size-linux: 8G
-          purge: true
-          purge-prefixes: nix-${{ runner.os }}-
-          purge-created: 0
-          purge-primary-key: never
+      - uses: ./.github/actions/nix-dev-shell
 
       # The emitted async-actor crates resolve tokio offline (FR-62);
       # cache the registry so the warm step below is near-free.
@@ -57,7 +54,7 @@ jobs:
           key: cargo-registry-${{ runner.os }}-tokio-v1
 
       # The dev shell pins LLVM/MLIR/Clang 21.1.8 and the Rust toolchain,
-      # and exports the MLIR_DIR / Clang_DIR / LIBCLANG_PATH that
+      # and exports the MLIR_DIR / Clang_DIR / LLVM_DIR / LIBCLANG_PATH that
       # meson.build's toolchain discovery reads. lit comes from the same
       # shell's python environment; test/meson.build finds it on PATH.
       - name: Configure
@@ -113,6 +110,16 @@ jobs:
       - name: Slow tier (EndToEnd byte-diff oracle)
         run: nix develop -c meson test -C build --suite slow --print-errorlogs
 
+      # web/ is part of this repo and its pytest suite had never run in CI;
+      # it drives the FastAPI app in-process (httpx.ASGITransport, no
+      # uvicorn, no network) and the live-compile tests shell out to the
+      # emitrust-cc built above, which web/server/config.py finds at
+      # build/tools/emitrust-cc. `python3 -m pytest` (not bare `pytest`)
+      # puts the repo root on sys.path, which is how `import web.server`
+      # resolves without an install.
+      - name: Web service tests
+        run: nix develop -c python3 -m pytest web/tests -q
+
       # Surface the conformance-ledger numbers (pass/miscompile/
       # unsupported per suite) in the run summary even on green runs.
       - name: Ledger summaries
@@ -138,3 +145,208 @@ jobs:
           name: meson-testlog
           path: build/meson-logs/testlog.txt
           if-no-files-found: warn
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    # The instrumented build is -O0 and every tool invocation writes .gcda,
+    # so this tier runs slower than the Tests job it mirrors.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: ./.github/actions/nix-dev-shell
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-${{ runner.os }}-tokio-v1
+
+      # Coverage needs its own build tree, and three options that are not
+      # the Tests job's:
+      #   b_coverage      --coverage (gcov instrumentation)
+      #   buildtype=debug -O0, so a line maps to one line; at -O3 inlining
+      #                   smears the counters across the file
+      #   b_ndebug=true   NDEBUG stays defined even off a release
+      #                   buildtype. meson.build's default is
+      #                   b_ndebug=if-release, and with assertions LIVE the
+      #                   clang/LLVM header asserts abort the importer on
+      #                   inputs it is supposed to REJECT -- a coverage run
+      #                   would measure different behavior from the gate.
+      #   -fprofile-update=atomic
+      #                   lit runs the tools concurrently and several
+      #                   processes update the same .gcda; the default
+      #                   non-atomic counter update loses (and can corrupt)
+      #                   counts under that race.
+      - name: Configure (instrumented)
+        run: >
+          nix develop -c meson setup build-cov
+          -Db_coverage=true -Dbuildtype=debug -Db_ndebug=true
+          -Dcpp_args=-fprofile-update=atomic
+
+      - name: Build (instrumented)
+        run: nix develop -c meson compile -C build-cov
+
+      - name: Warm the cargo registry for the async actor flavor
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/tokio-warm"
+          mkdir -p "$d/src"
+          printf '%s\n' \
+            '[package]' \
+            'name = "tokio-warm"' \
+            'version = "0.0.0"' \
+            'edition = "2021"' \
+            '' \
+            '[dependencies]' \
+            'tokio = { version = "1", features = ["rt", "sync"] }' \
+            > "$d/Cargo.toml"
+          echo 'fn main() {}' > "$d/src/main.rs"
+          nix develop -c cargo fetch --manifest-path "$d/Cargo.toml"
+
+      # The whole suite, both tiers: coverage has to be measured over the
+      # test suite that actually gates, not a cheap subset of it.
+      - name: Run the full suite under instrumentation
+        run: nix develop -c meson test -C build-cov --print-errorlogs
+
+      # THE C++ FLOOR. MEASURE-ME: this run reports the number; the floor
+      # lands in the next commit, set to the measured value rounded DOWN to
+      # a whole percent. It is a ratchet: raise it when coverage rises,
+      # never lower it to make a red run green.
+      #
+      # --filter keeps the report to first-party sources: the MLIR/clang
+      # headers from /nix/store compile into these objects too and would
+      # otherwise dominate the denominator. Nothing first-party is excluded.
+      - name: C++ line coverage floor
+        run: >
+          nix develop -c gcovr --root .
+          --filter 'lib/' --filter 'include/' --filter 'tools/'
+          --exclude-unreachable-branches
+          --print-summary --txt coverage-cpp.txt
+          --fail-under-line 0
+          build-cov
+
+      # THE PYTHON FLOOR. MEASURE-ME, same as above; measured over the two python
+      # packages that have test suites of their own: emitrust_bx (the
+      # bijective C++/Rust path, whose pytest suite also runs inside the
+      # fast lit tier) and web/server (the FastAPI service). The paper's
+      # measurement scripts and the corpus evaluators under scripts/ and
+      # nix/ have no unit tests and are deliberately NOT in --cov: they
+      # would make the number a fiction about untested code rather than a
+      # floor under tested code.
+      - name: Python line coverage floor
+        run: >
+          nix develop -c python3 -m pytest -q
+          --cov=tools/emitrust-bx/emitrust_bx --cov=web/server
+          --cov-report=term-missing:skip-covered
+          --cov-fail-under=0
+          tools/emitrust-bx/tests web/tests
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f coverage-cpp.txt ]; then
+            echo '## C++ line coverage' >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 20 coverage-cpp.txt >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-cpp
+          path: coverage-cpp.txt
+          if-no-files-found: warn
+
+  format:
+    name: Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # No submodules: nothing under third_party is ours to format.
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/nix-dev-shell
+
+      # git ls-files, not a find: only tracked first-party C++ is checked,
+      # and test/ -- ~900 C/C++ *inputs* whose exact spelling is the test --
+      # is not. test/.clang-format turns formatting off there as well, so an
+      # editor cannot rewrite a fixture either.
+      - name: clang-format (lib, include, tools)
+        run: >
+          nix develop -c sh -c
+          'clang-format --dry-run -Werror
+          $(git ls-files lib include tools | grep -E "\.(cpp|h|hpp)$")'
+
+      - name: ruff format
+        run: nix develop -c ruff format --check --diff .
+
+      - name: cargo fmt (binding-probe)
+        run: >
+          nix develop -c cargo fmt --check
+          --manifest-path nix/clippy-eval/binding-probe/Cargo.toml
+
+      - name: nixfmt
+        run: nix develop -c nixfmt --check flake.nix nix/corpus/default.nix
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/nix-dev-shell
+
+      # binding_eval.py builds this probe with `cargo build --offline`; on
+      # a cold runner that cannot resolve proc-macro2/syn/quote, and clippy
+      # fails for want of a registry rather than for a lint. Same disease
+      # and same cure as the Tests job's FR-62 tokio warm step.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-${{ runner.os }}-binding-probe-${{ hashFiles('nix/clippy-eval/binding-probe/Cargo.lock') }}
+
+      - name: Warm the cargo registry for binding-probe
+        run: >
+          nix develop -c cargo fetch
+          --manifest-path nix/clippy-eval/binding-probe/Cargo.toml
+
+      - name: ruff check
+        run: nix develop -c ruff check .
+
+      - name: shellcheck
+        run: nix develop -c sh -c 'shellcheck $(git ls-files "*.sh")'
+
+      - name: clippy (binding-probe, -D warnings)
+        run: >
+          nix develop -c cargo clippy --all-targets
+          --manifest-path nix/clippy-eval/binding-probe/Cargo.toml
+          -- -D warnings
+
+      - name: statix
+        run: nix develop -c statix check .
+
+      - name: deadnix
+        run: nix develop -c deadnix --fail flake.nix nix/corpus/default.nix
+
+      # The C++ linter is the compiler: -Wall (project default) promoted to
+      # -Werror. clang-tidy is deliberately NOT the gate -- a tidy pass over
+      # the 78 TUs of this build, each pulling the MLIR and clang header
+      # closures, costs more than the whole rest of CI, and -Werror already
+      # catches the classes that have actually bitten here (the trailing
+      # backslash in a `///` block that -Wcomment flags, a deprecated LLVM
+      # API). No submodules are needed: nothing under test/ is compiled by
+      # this step.
+      - name: Build at -Werror
+        run: |
+          nix develop -c meson setup build-werror -Dwerror=true
+          nix develop -c meson compile -C build-werror
