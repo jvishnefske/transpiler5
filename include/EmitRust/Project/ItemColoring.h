@@ -190,8 +190,8 @@
 /// `grep ' color=red '` work on whole tokens.
 ///
 /// \code
-/// item <symbol> kind=<function|record|enum|global> color=<green|yellow|red> \
-///      reason=<reason> [via=<symbol> edge=<EdgeKind> chain=<a>-><b>-><c>] \
+/// item <symbol> kind=<function|record|enum|global> color=<green|yellow|red>
+///      reason=<reason> [via=<symbol> edge=<EdgeKind> chain=<a>-><b>-><c>]
 ///      [construct=<tag>]
 /// tally green=<n> yellow=<n> red=<n>
 /// \endcode

@@ -44,10 +44,10 @@
 /// one item per line, every node line before every edge line:
 ///
 /// \code
-/// node <symbol> kind=<function|record|enum|global> def=<0|1> \
+/// node <symbol> kind=<function|record|enum|global> def=<0|1>
 ///      linkage=<extern|intern> tu=<i> loc=<file>:<line>:<col>
-/// edge <symbol> -> <symbol> kind=<Calls|CallsIndirect|SigType|BodyType|\
-///      Field|Base|ReadsGlobal|WritesGlobal|TakesAddressOf|FieldIndirect|\
+/// edge <symbol> -> <symbol> kind=<Calls|CallsIndirect|SigType|BodyType|
+///      Field|Base|ReadsGlobal|WritesGlobal|TakesAddressOf|FieldIndirect|
 ///      AddressOfGlobal>
 /// \endcode
 ///

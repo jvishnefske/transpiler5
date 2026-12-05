@@ -201,7 +201,7 @@
 /// search items=<n> roots=<n> max-nodes=<n>
 /// root <id> admitted=<n> excluded=<n>
 /// baseline <id> admitted=<n> excluded=<n>
-/// probe <id> outcome=<ok|failed> ported=<n> stubbed=<n> dropped=<n> \
+/// probe <id> outcome=<ok|failed> ported=<n> stubbed=<n> dropped=<n>
 ///       rep-cost=<n>
 /// learn <id> rejected=<symbol> as=<stub|drop> tag=<tag> new=<yes|no>
 /// learn <id> failure=<symbol|-> reason=<verbatim text>
@@ -211,7 +211,7 @@
 /// best <id> ported=<n> stubbed=<n> rep-cost=<n>
 /// admitted <symbol> rep=<name>
 /// excluded <symbol> why=<red|dropped|cascade>
-/// summary probes=<n> generated=<n> pruned=<n> improved=<yes|no> \
+/// summary probes=<n> generated=<n> pruned=<n> improved=<yes|no>
 ///         >=baseline=<yes|no>
 /// \endcode
 ///
@@ -287,7 +287,8 @@ struct RepresentationChoice {
 ///
 /// \param item the graph node to enumerate choices for.
 /// \returns the candidates; index 0 is the greedy default.
-std::vector<RepresentationChoice> enumerateRepresentations(const ItemNode &item);
+std::vector<RepresentationChoice>
+enumerateRepresentations(const ItemNode &item);
 
 //===----------------------------------------------------------------------===//
 // States
@@ -334,8 +335,8 @@ std::vector<std::string> searchRoots(const ItemGraph &graph);
 /// \param graph the project's item graph.
 /// \param roots the result of `searchRoots`.
 /// \returns distance by symbol, one entry per graph node.
-std::map<std::string, unsigned> rootDistances(const ItemGraph &graph,
-                                              llvm::ArrayRef<std::string> roots);
+std::map<std::string, unsigned>
+rootDistances(const ItemGraph &graph, llvm::ArrayRef<std::string> roots);
 
 /// The root state: every Green or Yellow item of `coloring`, each at its
 /// default representation.
@@ -492,7 +493,9 @@ struct SearchResult {
   /// True by construction — `best` is the maximum over a probed set that
   /// always contains the baseline — so a caller checks this to catch a bug,
   /// not to choose a code path.
-  bool atLeastBaseline() const { return !baselineScore.isBetterThan(bestScore); }
+  bool atLeastBaseline() const {
+    return !baselineScore.isBetterThan(bestScore);
+  }
 };
 
 /// The functional core: searches for the best admissible subset of `graph`.
@@ -540,10 +543,10 @@ struct SearchInputs {
 ///        directory; empty for none.
 /// \param error receives the reason when the database cannot be loaded.
 /// \returns the inputs, or failure (parse diagnostics go to stderr as usual).
-FailureOr<SearchInputs> buildSearchInputs(llvm::ArrayRef<std::string> paths,
-                                          llvm::ArrayRef<std::string> extraClangArgs,
-                                          llvm::StringRef compilationDatabasePath,
-                                          std::string &error);
+FailureOr<SearchInputs>
+buildSearchInputs(llvm::ArrayRef<std::string> paths,
+                  llvm::ArrayRef<std::string> extraClangArgs,
+                  llvm::StringRef compilationDatabasePath, std::string &error);
 
 /// The complement of `state` over `graph`: the symbols to hand to
 /// `ImportOptions::excludedItems` when probing it.
