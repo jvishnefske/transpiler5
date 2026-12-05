@@ -74,9 +74,8 @@ fn purity(e: &Expr) -> Purity {
         Expr::Tuple(t) => kids(t.elems.iter().collect()),
         Expr::Array(a) => kids(a.elems.iter().collect()),
         Expr::Repeat(r) => purity(&r.expr),
-        Expr::Struct(s) => kids(s.fields.iter().map(|f| &f.expr).collect()).max(
-            s.rest.as_deref().map(purity).unwrap_or(Pure),
-        ),
+        Expr::Struct(s) => kids(s.fields.iter().map(|f| &f.expr).collect())
+            .max(s.rest.as_deref().map(purity).unwrap_or(Pure)),
         Expr::Range(r) => kids(
             [r.start.as_deref(), r.end.as_deref()]
                 .into_iter()
@@ -277,9 +276,7 @@ fn seq(children: Vec<&Expr>, name: &str) -> Loc {
             Loc::Absent => prefix = prefix.max(purity(c)),
             Loc::Unordered => return Loc::Unordered,
             Loc::Place => return Loc::Place,
-            Loc::Found(inner, place) => {
-                return Loc::Found(prefix.max(inner), place)
-            }
+            Loc::Found(inner, place) => return Loc::Found(prefix.max(inner), place),
         }
     }
     Loc::Absent
@@ -301,8 +298,8 @@ fn place_use(l: Loc) -> Loc {
 /// probe parses one file with no type resolution and CANNOT know.
 fn type_is_certainly_nondrop(ty: &syn::Type) -> bool {
     const PRIMS: &[&str] = &[
-        "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128",
-        "isize", "u8", "u16", "u32", "u64", "u128", "usize",
+        "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16",
+        "u32", "u64", "u128", "usize",
     ];
     match ty {
         syn::Type::Reference(_) | syn::Type::Ptr(_) | syn::Type::BareFn(_) => true,
@@ -462,7 +459,9 @@ fn locate(e: &Expr, name: &str) -> Loc {
             } else {
                 guard(m.arms.iter().any(|a| {
                     contains_ident(&a.body, name)
-                        || a.guard.as_ref().is_some_and(|(_, g)| contains_ident(g, name))
+                        || a.guard
+                            .as_ref()
+                            .is_some_and(|(_, g)| contains_ident(g, name))
                 }))
             }
         }
@@ -611,8 +610,13 @@ fn depth_ctx(e: &Expr, chain: Option<u8>) -> usize {
         Expr::Match(m) => kids(vec![&m.expr]),
         Expr::ForLoop(f) => kids(vec![&f.expr]),
         Expr::While(w) => kids(vec![&w.cond]),
-        Expr::Loop(_) | Expr::Block(_) | Expr::Unsafe(_) | Expr::Async(_) | Expr::Const(_)
-        | Expr::Closure(_) | Expr::TryBlock(_) => 1,
+        Expr::Loop(_)
+        | Expr::Block(_)
+        | Expr::Unsafe(_)
+        | Expr::Async(_)
+        | Expr::Const(_)
+        | Expr::Closure(_)
+        | Expr::TryBlock(_) => 1,
         Expr::Macro(m) => match m
             .mac
             .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
@@ -703,10 +707,8 @@ fn is_generated(name: &str) -> Option<bool> {
     // (TranslateToRust.cpp: `("v" or "_v") + counter`), None otherwise.
     let (read, digits) = if let Some(d) = name.strip_prefix("_v") {
         (false, d)
-    } else if let Some(d) = name.strip_prefix('v') {
-        (true, d)
     } else {
-        return None;
+        (true, name.strip_prefix('v')?)
     };
     if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
         Some(read)
@@ -967,7 +969,11 @@ fn main() {
         if a == "--stdin-list" {
             let mut buf = String::new();
             std::io::stdin().read_to_string(&mut buf).unwrap();
-            paths.extend(buf.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()));
+            paths.extend(
+                buf.lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty()),
+            );
         } else {
             paths.push(a.clone());
         }
@@ -1053,7 +1059,7 @@ fn main() {
         ));
     }
     out.push_str("\n  ],\n");
-    st.deep.sort_by(|a, b| b.depth.cmp(&a.depth));
+    st.deep.sort_by_key(|d| std::cmp::Reverse(d.depth));
     out.push_str(&format!("  {}: [\n", jstr("deep_sites")));
     for (i, d) in st.deep.iter().enumerate() {
         if i > 0 {

@@ -6,8 +6,10 @@
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
+  outputs =
+    { nixpkgs, flake-utils, ... }:
+    flake-utils.lib.eachDefaultSystem (
+      system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
 
@@ -15,16 +17,15 @@
         # come from the same package set or headers and libs will mismatch.
         llvmPackages = pkgs.llvmPackages_21;
 
-        mlir = llvmPackages.mlir;
-        libclang = llvmPackages.libclang;
-        llvm = llvmPackages.llvm;
+        inherit (llvmPackages) mlir libclang llvm;
 
         # nixpkgs' mlir package ships no mlir-tblgen; the synthetic
         # llvmPackages.tblgen package provides it (binary-cached). The
         # tblgenWithPdll override and the .#pdll shell that built
         # mlir-pdll from source were deleted with the PDLL showcase
         # (FR-245); git history preserves both.
-        mkMlirShell = tblgen:
+        mkMlirShell =
+          tblgen:
           # Default (gcc) stdenv: linking gcc-built objects against the
           # clang/MLIR libs is fine (same libstdc++ ABI), and this nixpkgs
           # revision's llvmPackages.stdenv fails to rpath libstdc++ into
@@ -58,6 +59,20 @@
               tblgen
               llvmPackages.clang-tools
 
+              # Quality-gate tooling. Every gate in .github/workflows/ci.yml
+              # runs through this shell, so flake.lock pins the gate's tool
+              # versions and `nix develop -c <tool>` locally reproduces a CI
+              # failure exactly. clang-format/clang-tidy come from the clang
+              # above (same 21.1.8 pin as the compiler).
+              pkgs.ruff # python format + lint
+              pkgs.shellcheck # shell lint
+              pkgs.clippy # rust lint (nix/clippy-eval/binding-probe)
+              pkgs.rustfmt # rust format
+              pkgs.gcovr # C++ line coverage report + floor
+              pkgs.nixfmt # nix format
+              pkgs.statix # nix lint
+              pkgs.deadnix # nix dead-code lint
+
               # lit test runner for FileCheck-style pattern tests; psutil
               # enables lit's per-test timeout -- without it a miscompiled
               # non-terminating EndToEnd binary wedges check-emitrust forever.
@@ -83,6 +98,9 @@
                 ps.requests
                 ps.httpx
                 ps.pytest
+                # pytest-cov measures the python half of the coverage gate
+                # (emitrust_bx and web/server); gcovr above measures the C++.
+                ps.pytest-cov
               ]))
 
               # Rust toolchain for the differential end-to-end tests:
@@ -149,6 +167,8 @@
           {
             default = emitrust;
             inherit emitrust;
-          } // corpus;
-      });
+          }
+          // corpus;
+      }
+    );
 }
