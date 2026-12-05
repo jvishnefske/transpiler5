@@ -27,12 +27,8 @@ NIX_DEVELOP = os.environ.get("EMITRUST_NIX_DEVELOP", "")
 STATE_DIR = Path(os.environ.get("EMITRUST_STATE_DIR", "/var/lib/emitrust-web"))
 CACHE_DIR = Path(os.environ.get("EMITRUST_CACHE_DIR", STATE_DIR / "cache"))
 DB_PATH = Path(os.environ.get("EMITRUST_DB", STATE_DIR / "trial.sqlite3"))
-FRONTEND_DIR = Path(
-    os.environ.get("EMITRUST_FRONTEND", REPO_ROOT / "web" / "frontend")
-)
-EXAMPLES_DIR = Path(
-    os.environ.get("EMITRUST_EXAMPLES", REPO_ROOT / "web" / "examples")
-)
+FRONTEND_DIR = Path(os.environ.get("EMITRUST_FRONTEND", REPO_ROOT / "web" / "frontend"))
+EXAMPLES_DIR = Path(os.environ.get("EMITRUST_EXAMPLES", REPO_ROOT / "web" / "examples"))
 
 # --- auth ----------------------------------------------------------------
 
@@ -78,9 +74,9 @@ MAX_CONCURRENT_COMPILES = int(os.environ.get("EMITRUST_CONCURRENCY", "4"))
 # default deployment, so this matters only if you split them.
 CORS_ORIGINS = [
     o.strip()
-    for o in os.environ.get(
-        "EMITRUST_CORS_ORIGINS", "https://vishnefske.com"
-    ).split(",")
+    for o in os.environ.get("EMITRUST_CORS_ORIGINS", "https://vishnefske.com").split(
+        ","
+    )
     if o.strip()
 ]
 

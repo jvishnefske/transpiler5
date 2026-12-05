@@ -13,26 +13,40 @@ def test_parse_c_format_subset():
     parts = fmt.parse_c_format("a%d b%5u %-3lld %05zu %c %s %.2f %f %% %i %ld %lu %llu")
     specs = [p for p in parts if isinstance(p, tuple)]
     assert specs == [
-        ("", None, None, "", "d"), ("", 5, None, "", "u"), ("-", 3, None, "ll", "d"),
-        ("0", 5, None, "z", "u"), ("", None, None, "", "c"), ("", None, None, "", "s"),
-        ("", None, 2, "", "f"), ("", None, 6, "", "f"), ("", None, None, "", "i"),
-        ("", None, None, "l", "d"), ("", None, None, "l", "u"), ("", None, None, "ll", "u"),
+        ("", None, None, "", "d"),
+        ("", 5, None, "", "u"),
+        ("-", 3, None, "ll", "d"),
+        ("0", 5, None, "z", "u"),
+        ("", None, None, "", "c"),
+        ("", None, None, "", "s"),
+        ("", None, 2, "", "f"),
+        ("", None, 6, "", "f"),
+        ("", None, None, "", "i"),
+        ("", None, None, "l", "d"),
+        ("", None, None, "l", "u"),
+        ("", None, None, "ll", "u"),
     ]
-    assert "".join(p for p in parts if isinstance(p, str)) == "a b" + " " * 7 + "%" + " " * 4
+    assert (
+        "".join(p for p in parts if isinstance(p, str))
+        == "a b" + " " * 7 + "%" + " " * 4
+    )
 
 
-@pytest.mark.parametrize("f,reason", [
-    ("%x", "printf conversion '%x'"),
-    ("%+d", "printf flags '+' in '%+d'"),
-    ("%-05d", "printf flags '-0' in '%-05d'"),
-    ("%5s", "printf width/flags on '%5s'"),
-    ("%.3d", "printf precision on '%.3d'"),
-    ("%*d", "printf '*' width"),
-    ("%hd", "printf conversion '%hd'"),
-    ("%e", "printf conversion '%e'"),
-    ("%5.2f", "printf width/flags on '%5.2f'"),
-    ("%", "printf format ends inside a conversion"),
-])
+@pytest.mark.parametrize(
+    "f,reason",
+    [
+        ("%x", "printf conversion '%x'"),
+        ("%+d", "printf flags '+' in '%+d'"),
+        ("%-05d", "printf flags '-0' in '%-05d'"),
+        ("%5s", "printf width/flags on '%5s'"),
+        ("%.3d", "printf precision on '%.3d'"),
+        ("%*d", "printf '*' width"),
+        ("%hd", "printf conversion '%hd'"),
+        ("%e", "printf conversion '%e'"),
+        ("%5.2f", "printf width/flags on '%5.2f'"),
+        ("%", "printf format ends inside a conversion"),
+    ],
+)
 def test_parse_c_format_rejections(f, reason):
     with pytest.raises(fmt.FormatError) as ex:
         fmt.parse_c_format(f)
@@ -51,7 +65,9 @@ def test_c_escape_roundtrip():
     lit = '"' + fmt.c_escape(s, False) + '"'
     assert fmt.c_unescape_literal(lit) == s
     assert fmt.c_escape("%", True) == "%%"
-    assert fmt.c_escape("\x01", False) == "\\001"  # octal: never swallows a following hex digit
+    assert (
+        fmt.c_escape("\x01", False) == "\\001"
+    )  # octal: never swallows a following hex digit
 
 
 def test_rust_escape_roundtrip():
@@ -66,7 +82,14 @@ def test_rust_placeholders():
     assert fmt.rust_placeholder(spec("", 5)) == "{:5}"
     assert fmt.rust_placeholder(spec("-", 5)) == "{:<5}"
     assert fmt.rust_placeholder(spec("0", 5)) == "{:05}"
-    assert fmt.parse_rust_format("a{{{}}}{:<5}{:05}{:7}") == ["a{", ("", None), "}", ("-", 5), ("0", 5), ("", 7)]
+    assert fmt.parse_rust_format("a{{{}}}{:<5}{:05}{:7}") == [
+        "a{",
+        ("", None),
+        "}",
+        ("-", 5),
+        ("0", 5),
+        ("", 7),
+    ]
 
 
 @pytest.mark.parametrize("f", ["{:x}", "{:>5}", "{:+}", "{0}", "{:.2}", "{name}", "}"])

@@ -174,7 +174,8 @@ def _split_targs(s):
 
 
 _STRING_SPELLINGS = (
-    "string", "basic_string<char>",
+    "string",
+    "basic_string<char>",
     "basic_string<char, char_traits<char>, allocator<char>>",
     "basic_string<char, char_traits<char>, allocator<char> >",
 )
@@ -211,28 +212,33 @@ def parse_cxx_type(q, struct=None, typedefs=True):
         # top-level const.  T** / void* / a function pointer stay outside.
         top = False
         if not q.endswith("*"):
-            q = q[:-len("const")].rstrip()
+            q = q[: -len("const")].rstrip()
             top = True
         body = q[:-1].strip()
         if body.endswith("*") or "(" in body or "&" in body:
             return None, top
         bconst = body.startswith("const ")
-        bare = body[len("const "):].strip() if bconst else body
+        bare = body[len("const ") :].strip() if bconst else body
         if bare.endswith(" const"):
-            bconst, bare = True, bare[:-len(" const")].strip()
+            bconst, bare = True, bare[: -len(" const")].strip()
         inner, iconst = parse_cxx_type(bare, struct, typedefs)
-        if inner is None or inner == K.UNIT or isinstance(inner, (K.RefT, K.PtrT)) or "volatile" in body:
+        if (
+            inner is None
+            or inner == K.UNIT
+            or isinstance(inner, (K.RefT, K.PtrT))
+            or "volatile" in body
+        ):
             return None, top
         return K.PtrT(inner, not (bconst or iconst)), top
     const = False
     if q.startswith("const "):
         const = True
-        q = q[len("const "):].strip()
+        q = q[len("const ") :].strip()
     elif q.endswith(" const"):
         # FR-259: clang spells a DEDUCED (`auto`) const type east-const
         # (`unsigned char const &`, `P const &`)
         const = True
-        q = q[:-len(" const")].strip()
+        q = q[: -len(" const")].strip()
     if "volatile" in q:
         return None, const
     if q in TYPE_MAP:
@@ -241,8 +247,10 @@ def parse_cxx_type(q, struct=None, typedefs=True):
     if plain in _STRING_SPELLINGS:
         return K.STRING, const
     if plain.startswith("vector<") and plain.endswith(">"):
-        args = _split_targs(plain[len("vector<"):-1])
-        if len(args) == 2 and args[1].replace(" ", "") != ("allocator<%s>" % args[0]).replace(" ", ""):
+        args = _split_targs(plain[len("vector<") : -1])
+        if len(args) == 2 and args[1].replace(" ", "") != (
+            "allocator<%s>" % args[0]
+        ).replace(" ", ""):
             return None, const
         if len(args) not in (1, 2):
             return None, const
@@ -251,7 +259,13 @@ def parse_cxx_type(q, struct=None, typedefs=True):
             return None, const
         return K.VecT(el), const
     if struct is not None:
-        name = q[len("struct "):] if q.startswith("struct ") else q[len("class "):] if q.startswith("class ") else q
+        name = (
+            q[len("struct ") :]
+            if q.startswith("struct ")
+            else q[len("class ") :]
+            if q.startswith("class ")
+            else q
+        )
         st = struct(name.strip())
         if st is not None:
             return st, const
@@ -272,14 +286,23 @@ def is_ptr_spelling(q):
 # type, so every written spelling is resolved; int8_t / int16_t / uint16_t /
 # ptrdiff_t joined.
 INT_TYPEDEFS = {
-    "int8_t": "signed char", "uint8_t": "unsigned char", "int16_t": "short", "uint16_t": "unsigned short",
-    "int32_t": "int", "uint32_t": "unsigned int", "int64_t": "long", "uint64_t": "unsigned long",
-    "size_t": "unsigned long", "ptrdiff_t": "long",
+    "int8_t": "signed char",
+    "uint8_t": "unsigned char",
+    "int16_t": "short",
+    "uint16_t": "unsigned short",
+    "int32_t": "int",
+    "uint32_t": "unsigned int",
+    "int64_t": "long",
+    "uint64_t": "unsigned long",
+    "size_t": "unsigned long",
+    "ptrdiff_t": "long",
 }
 INT_TYPEDEFS.update({"std::" + k: v for k, v in list(INT_TYPEDEFS.items())})
 POINTEE_TYPEDEFS = INT_TYPEDEFS  # (FR-261's name)
 # (also inside template arguments: `std::vector<uint8_t> *`)
-_INT_TYPEDEF_RE = re.compile(r"(?<![\w:])(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|ptrdiff_t)\b")
+_INT_TYPEDEF_RE = re.compile(
+    r"(?<![\w:])(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|ptrdiff_t)\b"
+)
 _POINTEE_TYPEDEF_RE = _INT_TYPEDEF_RE
 
 
@@ -295,61 +318,116 @@ def run_clang(path, clang="clang++"):
 
 
 TYPE_MAP = {
-    "int": K.I32, "long": K.I64, "long long": K.I64, "unsigned int": K.U32,
-    "unsigned long": K.USIZE, "unsigned long long": K.U64, "size_t": K.USIZE,
-    "std::size_t": K.USIZE, "double": K.F64, "bool": K.BOOL, "char": K.I8,
-    "unsigned char": K.U8, "void": K.UNIT,
+    "int": K.I32,
+    "long": K.I64,
+    "long long": K.I64,
+    "unsigned int": K.U32,
+    "unsigned long": K.USIZE,
+    "unsigned long long": K.U64,
+    "size_t": K.USIZE,
+    "std::size_t": K.USIZE,
+    "double": K.F64,
+    "bool": K.BOOL,
+    "char": K.I8,
+    "unsigned char": K.U8,
+    "void": K.UNIT,
     # FR-259: `signed char` is int8_t's type (N20: canonical `char`)
-    "signed char": K.I8, "short": K.I16, "unsigned short": K.U16,
+    "signed char": K.I8,
+    "short": K.I16,
+    "unsigned short": K.U16,
 }
 
 OPCODES = {
-    "+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem", "&": "band", "|": "bor",
-    "^": "bxor", "<<": "shl", ">>": "shr", "==": "eq", "!=": "ne", "<": "lt", "<=": "le",
-    ">": "gt", ">=": "ge", "&&": "and", "||": "or",
+    "+": "add",
+    "-": "sub",
+    "*": "mul",
+    "/": "div",
+    "%": "rem",
+    "&": "band",
+    "|": "bor",
+    "^": "bxor",
+    "<<": "shl",
+    ">>": "shr",
+    "==": "eq",
+    "!=": "ne",
+    "<": "lt",
+    "<=": "le",
+    ">": "gt",
+    ">=": "ge",
+    "&&": "and",
+    "||": "or",
 }
 COMPOUND_OPCODES = {k + "=": v for k, v in OPCODES.items() if v in K.COMPOUND_OPS}
 
 FRIENDLY = {
-    "ArraySubscriptExpr": "array subscript", "MemberExpr": "member access",
-    "CXXMemberCallExpr": "member function call", "LambdaExpr": "lambda expression",
-    "CXXNewExpr": "new-expression", "CXXDeleteExpr": "delete-expression",
-    "UnaryExprOrTypeTraitExpr": "sizeof/alignof", "ConditionalOperator": "conditional operator `?:`",
-    "CXXThisExpr": "this", "CXXNullPtrLiteralExpr": "nullptr", "InitListExpr": "initializer list",
-    "CXXConstructExpr": "object construction", "CXXOperatorCallExpr": "overloaded operator call",
+    "ArraySubscriptExpr": "array subscript",
+    "MemberExpr": "member access",
+    "CXXMemberCallExpr": "member function call",
+    "LambdaExpr": "lambda expression",
+    "CXXNewExpr": "new-expression",
+    "CXXDeleteExpr": "delete-expression",
+    "UnaryExprOrTypeTraitExpr": "sizeof/alignof",
+    "ConditionalOperator": "conditional operator `?:`",
+    "CXXThisExpr": "this",
+    "CXXNullPtrLiteralExpr": "nullptr",
+    "InitListExpr": "initializer list",
+    "CXXConstructExpr": "object construction",
+    "CXXOperatorCallExpr": "overloaded operator call",
     "StringLiteral": "string literal outside a printf argument",
-    "CXXThrowExpr": "throw-expression", "CXXDefaultArgExpr": "default argument",
-    "SwitchStmt": "switch statement", "DoStmt": "do-while loop", "GotoStmt": "goto",
-    "LabelStmt": "label", "CXXTryStmt": "try block", "CXXForRangeStmt": "range-based for loop",
-    "VarDecl": "global variable", "CXXRecordDecl": "class/struct definition",
-    "NamespaceDecl": "namespace", "FunctionTemplateDecl": "function template",
-    "ClassTemplateDecl": "class template", "TypedefDecl": "typedef",
-    "TypeAliasDecl": "type alias", "EnumDecl": "enum", "UsingDecl": "using-declaration",
-    "UsingDirectiveDecl": "using-directive", "NamespaceAliasDecl": "namespace alias",
-    "StaticAssertDecl": "static_assert", "CXXMethodDecl": "member function",
+    "CXXThrowExpr": "throw-expression",
+    "CXXDefaultArgExpr": "default argument",
+    "SwitchStmt": "switch statement",
+    "DoStmt": "do-while loop",
+    "GotoStmt": "goto",
+    "LabelStmt": "label",
+    "CXXTryStmt": "try block",
+    "CXXForRangeStmt": "range-based for loop",
+    "VarDecl": "global variable",
+    "CXXRecordDecl": "class/struct definition",
+    "NamespaceDecl": "namespace",
+    "FunctionTemplateDecl": "function template",
+    "ClassTemplateDecl": "class template",
+    "TypedefDecl": "typedef",
+    "TypeAliasDecl": "type alias",
+    "EnumDecl": "enum",
+    "UsingDecl": "using-declaration",
+    "UsingDirectiveDecl": "using-directive",
+    "NamespaceAliasDecl": "namespace alias",
+    "StaticAssertDecl": "static_assert",
+    "CXXMethodDecl": "member function",
     "BinaryConditionalOperator": "conditional operator `?:`",
-    "CompoundLiteralExpr": "compound literal", "StmtExpr": "statement expression",
-    "CXXReinterpretCastExpr": "reinterpret_cast", "CXXConstCastExpr": "const_cast",
+    "CompoundLiteralExpr": "compound literal",
+    "StmtExpr": "statement expression",
+    "CXXReinterpretCastExpr": "reinterpret_cast",
+    "CXXConstCastExpr": "const_cast",
 }
 
 FOR_BAD = "`for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`"
 
 # FR-261 refusals (each names the pointer SHAPE; see the module docstring)
-R3_SIGNED = ("signed pointer offset (C++ allows a negative offset into the middle of an array; a Rust suffix "
-             "slice cannot go backwards)")
+R3_SIGNED = (
+    "signed pointer offset (C++ allows a negative offset into the middle of an array; a Rust suffix "
+    "slice cannot go backwards)"
+)
 R3_MINUS = "pointer arithmetic `p - k` (a Rust suffix slice cannot go backwards)"
 R3_DEC = "pointer decrement (a Rust suffix slice cannot go backwards)"
-R4_CMP = ("pointer comparison (Rust compares slices by contents, and suffixes of distinct objects can have equal "
-          "lengths)")
+R4_CMP = (
+    "pointer comparison (Rust compares slices by contents, and suffixes of distinct objects can have equal "
+    "lengths)"
+)
 R4_DIFF = "pointer difference (a Rust slice has no address to subtract)"
 R6_NULL = "null pointer (the subset's pointers always point into an object)"
 
 # FR-254 R4 (normalize header-inline) refusals
 HDR_CALL = "call of a rejected header function '%s'"
-HDR_OVERLOAD = ("header function '%s' is overloaded (normalize header-inline: the subset has one function per "
-                "name)")
-HDR_COLLIDE = ("header function '%s' has the same name as a function of the main file (normalize header-inline: "
-               "the subset has one function per name)")
+HDR_OVERLOAD = (
+    "header function '%s' is overloaded (normalize header-inline: the subset has one function per "
+    "name)"
+)
+HDR_COLLIDE = (
+    "header function '%s' has the same name as a function of the main file (normalize header-inline: "
+    "the subset has one function per name)"
+)
 
 
 def friendly(kind):
@@ -420,7 +498,13 @@ class _FileTracker:
                 visit(x, self.cur)
             kids = []
             for k, v in x.items():
-                if k in ("loc", "range", "type", "referencedDecl", "foundReferencedDecl"):
+                if k in (
+                    "loc",
+                    "range",
+                    "type",
+                    "referencedDecl",
+                    "foundReferencedDecl",
+                ):
                     continue
                 if isinstance(v, (list, dict)):
                     kids.append(v)
@@ -458,13 +542,21 @@ class CxxImporter:
         self.cpath = []  # clang's spelling of the enclosing namespaces
         self.record_cpath = {}
         self.ctor_types = {}  # struct path -> its user constructor's type string
-        self.nonneg_ids = set()  # FR-261: decl ids of counting-loop variables with a literal lower bound
+        self.nonneg_ids = (
+            set()
+        )  # FR-261: decl ids of counting-loop variables with a literal lower bound
         self.td_ok = True  # FR-259 (N20): may the <cstdint> names be resolved in written spellings?
         self.in_closure = None  # FR-252: the closure whose body is being imported
         self.fn_params = {}  # FR-252: template instantiation id -> (param index, RefT(FnT))
-        self.bad_funcs = set()  # FR-252: decl ids of rejected function templates (pattern + instances)
-        self._std = None  # FR-253: ids of the functions declared directly in namespace std
-        self.normalize = False  # FR-254: apply normalize.RULES instead of refusing their patterns
+        self.bad_funcs = (
+            set()
+        )  # FR-252: decl ids of rejected function templates (pattern + instances)
+        self._std = (
+            None  # FR-253: ids of the functions declared directly in namespace std
+        )
+        self.normalize = (
+            False  # FR-254: apply normalize.RULES instead of refusing their patterns
+        )
         self.notes = []  # FR-254: (loc, "normalized: <rule>") per applied rule
         # FR-254 R4 (header-inline): on when normalize and project_root are set
         self.project_root = None  # realpath of --project-root
@@ -498,7 +590,7 @@ class CxxImporter:
         off = _off(rg.get("begin")) if isinstance(rg, dict) else None
         if off is None:
             return ""
-        return self.source[off:off + k].decode("utf-8", "replace")
+        return self.source[off : off + k].decode("utf-8", "replace")
 
     def rexpr(self, n, reason):
         return K.ResidualExpr(reason, self.loc(n))
@@ -528,14 +620,14 @@ class CxxImporter:
         s = q
         if s.startswith("const "):
             const = True
-            s = s[len("const "):]
+            s = s[len("const ") :]
         if s in TYPE_MAP:
             return TYPE_MAP[s], const, q
         d = t.get("desugaredQualType") if isinstance(t, dict) else None
         if d:
             if d.startswith("const "):
                 const = True
-                d = d[len("const "):]
+                d = d[len("const ") :]
             if d in TYPE_MAP and "volatile" not in q:
                 return TYPE_MAP[d], const, q
         # FR-251: vectors, strings, references.  FR-257: the DESUGARED
@@ -603,7 +695,11 @@ class CxxImporter:
                     self.decl_info[x["id"]] = x
                     if x.get("kind") == "FunctionDecl":
                         self.decl_file[x["id"]] = f
-                    if not in_main and x.get("kind") == "FunctionDecl" and x.get("name") == "printf":
+                    if (
+                        not in_main
+                        and x.get("kind") == "FunctionDecl"
+                        and x.get("name") == "printf"
+                    ):
                         self.libc_printf.add(x["id"])
                     if x.get("name") in INT_TYPEDEFS:
                         self.typedef_seen(x)
@@ -649,13 +745,18 @@ class CxxImporter:
                 if path != "main":
                     self.sigs.setdefault(path, (ptys, ret))
                 defined.add(path)
-        structs = [self.struct_shell(n, ns, internal, items) for n, ns, internal in self.records]
+        structs = [
+            self.struct_shell(n, ns, internal, items)
+            for n, ns, internal in self.records
+        ]
         for n in self.out_of_line:
             items.extend(self.attach_definition(n))
         for n, ns, internal in funcs:
             if not self.has_body(n):
                 if K.path_of(ns, n.get("name")) not in defined:
-                    items.append(K.ResidualItem("function declared but not defined", self.loc(n)))
+                    items.append(
+                        K.ResidualItem("function declared but not defined", self.loc(n))
+                    )
                 continue
             items.append(self.func(n, ns, internal))
         for n, ns, internal, f, key in hfuncs:
@@ -667,8 +768,12 @@ class CxxImporter:
             items.append(self.struct_def(sd, items))
         # keep source order; an imported header function sits right before
         # the first main-file function that reaches it, callees first
-        items.sort(key=lambda it: hkeys.get(id(it)) or (
-            (it.loc.line, it.loc.col, 0, 0) if it.loc else (0, 0, 0, 0)))
+        items.sort(
+            key=lambda it: (
+                hkeys.get(id(it))
+                or ((it.loc.line, it.loc.col, 0, 0) if it.loc else (0, 0, 0, 0))
+            )
+        )
         return K.Program(tuple(items))
 
     # -------------------------------------------------------------- FR-254 R4
@@ -724,9 +829,13 @@ class CxxImporter:
                 rd = x.get("referencedDecl") or {}
                 if rd.get("kind") == "FunctionDecl" and rd.get("id"):
                     out.append(rd["id"])
-            kids = [v for k, v in x.items()
-                    if k not in ("loc", "range", "type", "referencedDecl", "foundReferencedDecl")
-                    and isinstance(v, (list, dict))]
+            kids = [
+                v
+                for k, v in x.items()
+                if k
+                not in ("loc", "range", "type", "referencedDecl", "foundReferencedDecl")
+                and isinstance(v, (list, dict))
+            ]
             stack.extend(reversed(kids))
         return out
 
@@ -756,7 +865,11 @@ class CxxImporter:
                 f = self.decl_file.get(n["id"])
                 if not self.in_project_header(f):
                     return
-                if not (n.get("inline") or n.get("constexpr") or n.get("storageClass") == "static"):
+                if not (
+                    n.get("inline")
+                    or n.get("constexpr")
+                    or n.get("storageClass") == "static"
+                ):
                     return
                 defs[self.canon(n["id"])] = (n, ns, internal, f)
 
@@ -785,8 +898,13 @@ class CxxImporter:
         def roots(n, anc):
             if not isinstance(n, dict):
                 return
-            if n.get("kind") in ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl",
-                                 "CXXDestructorDecl", "CXXConversionDecl") and self.has_body(n):
+            if n.get("kind") in (
+                "FunctionDecl",
+                "CXXMethodDecl",
+                "CXXConstructorDecl",
+                "CXXDestructorDecl",
+                "CXXConversionDecl",
+            ) and self.has_body(n):
                 anc = self.lines.at(_off(n.get("loc"))) or anc
                 for rid in self.fn_refs(n):
                     c = self.canon(rid)
@@ -794,9 +912,17 @@ class CxxImporter:
                         visit(c, anc)
                 return
             for k, v in n.items():
-                if k in ("loc", "range", "type", "referencedDecl", "foundReferencedDecl"):
+                if k in (
+                    "loc",
+                    "range",
+                    "type",
+                    "referencedDecl",
+                    "foundReferencedDecl",
+                ):
                     continue
-                for x in (v if isinstance(v, list) else [v] if isinstance(v, dict) else []):
+                for x in (
+                    v if isinstance(v, list) else [v] if isinstance(v, dict) else []
+                ):
                     if x.get("kind") in ("DeclRefExpr",):
                         rd = x.get("referencedDecl") or {}
                         c = self.canon(rd.get("id"))
@@ -811,7 +937,9 @@ class CxxImporter:
             return []
         main_paths = {}
         for n, ns, internal in funcs:
-            main_paths.setdefault(K.path_of(ns, n.get("name")), []).append(self.canon(n["id"]))
+            main_paths.setdefault(K.path_of(ns, n.get("name")), []).append(
+                self.canon(n["id"])
+            )
         by_path = {}
         for c in order:
             n, ns, internal, f = defs[c]
@@ -849,7 +977,9 @@ class CxxImporter:
             for i in ids_of.get(c, [c]):
                 self.user_funcs[i] = path
             self.hdr_spans[path] = (f, l0.line, l1.line)
-            self.notes.append((hl, "normalized: header-inline '%s' from %s" % (name, f)))
+            self.notes.append(
+                (hl, "normalized: header-inline '%s' from %s" % (name, f))
+            )
             out.append((n, ns, internal, f, key))
         return out
 
@@ -866,7 +996,13 @@ class CxxImporter:
             d = t.get("desugaredQualType") or t.get("qualType")
             if d != INT_TYPEDEFS[x["name"]]:
                 self.td_ok = False
-        elif k in ("CXXRecordDecl", "RecordDecl", "EnumDecl", "ClassTemplateDecl", "TypeAliasTemplateDecl"):
+        elif k in (
+            "CXXRecordDecl",
+            "RecordDecl",
+            "EnumDecl",
+            "ClassTemplateDecl",
+            "TypeAliasTemplateDecl",
+        ):
             self.td_ok = False
 
     # -------------------------------------------------------------- FR-260
@@ -905,11 +1041,18 @@ class CxxImporter:
                 items.append(K.ResidualItem("inline namespace", self.loc(n)))
                 return
             if name and internal:
-                items.append(K.ResidualItem("named namespace inside an anonymous namespace", self.loc(n)))
+                items.append(
+                    K.ResidualItem(
+                        "named namespace inside an anonymous namespace", self.loc(n)
+                    )
+                )
                 return
             if name:
                 p = TC.ident_problem(name) or (
-                    "identifier '%s' names a Rust prelude type" % name if name in TC.NS_RESERVED else None)
+                    "identifier '%s' names a Rust prelude type" % name
+                    if name in TC.NS_RESERVED
+                    else None
+                )
                 if p:
                     items.append(K.ResidualItem("namespace name: " + p, self.loc(n)))
                     return
@@ -922,19 +1065,28 @@ class CxxImporter:
                 self.cpath.pop()
         elif k == "LinkageSpecDecl":
             for c in n.get("inner", []):
-                if (not ns and c.get("kind") == "FunctionDecl" and c.get("name") == "printf"
-                        and not any(x.get("kind") == "CompoundStmt" for x in c.get("inner", []))
-                        and (self.qual(c.get("type")) or "").replace(" ", "")
-                        in ("int(constchar*,...)", "int(constchar*__restrict,...)")):
+                if (
+                    not ns
+                    and c.get("kind") == "FunctionDecl"
+                    and c.get("name") == "printf"
+                    and not any(
+                        x.get("kind") == "CompoundStmt" for x in c.get("inner", [])
+                    )
+                    and (self.qual(c.get("type")) or "").replace(" ", "")
+                    in ("int(constchar*,...)", "int(constchar*__restrict,...)")
+                ):
                     self.libc_printf.add(c["id"])
                 else:
-                    items.append(K.ResidualItem("extern \"C\" declaration", self.loc(c)))
+                    items.append(K.ResidualItem('extern "C" declaration', self.loc(c)))
         elif k == "UsingDirectiveDecl":
             # FR-260: name lookup is RESOLVED by clang (every reference
             # carries its decl id), so a using-directive is pure spelling:
             # erased, like `using namespace std;` always was.
-            if (n.get("nominatedNamespace") or {}).get("id") in self.ns_index \
-                    and self.decl_main.get((n.get("nominatedNamespace") or {}).get("id")):
+            if (n.get("nominatedNamespace") or {}).get(
+                "id"
+            ) in self.ns_index and self.decl_main.get(
+                (n.get("nominatedNamespace") or {}).get("id")
+            ):
                 self.has_using = True
             return
         elif k in ("UsingDecl", "UsingShadowDecl"):
@@ -948,12 +1100,20 @@ class CxxImporter:
             if r is not None:
                 items.append(K.ResidualItem(r, self.loc(n)))
                 # its calls are cascades of this one report
-                self.bad_funcs |= {c.get("id") for c in n.get("inner", []) if c.get("kind") == "FunctionDecl"}
+                self.bad_funcs |= {
+                    c.get("id")
+                    for c in n.get("inner", [])
+                    if c.get("kind") == "FunctionDecl"
+                }
         elif k == "NamespaceAliasDecl":
             al = n.get("aliasedNamespace", {}).get("id")
             if al in self.ns_index and self.decl_main.get(al):
                 return  # an alias of a namespace of this file: spelling only
-            items.append(K.ResidualItem("namespace alias of a namespace outside this file", self.loc(n)))
+            items.append(
+                K.ResidualItem(
+                    "namespace alias of a namespace outside this file", self.loc(n)
+                )
+            )
         else:
             items.append(K.ResidualItem(friendly(k), self.loc(n)))
 
@@ -973,10 +1133,15 @@ class CxxImporter:
         self.record_cpath[n["id"]] = list(self.cpath)
 
     MEMBER_KINDS = {
-        "FriendDecl": "friend declaration", "FunctionTemplateDecl": "member function template",
-        "CXXRecordDecl": "nested class", "EnumDecl": "enum inside a class", "TypedefDecl": "member typedef",
-        "TypeAliasDecl": "member typedef", "StaticAssertDecl": "static_assert inside a class",
-        "UsingDecl": "using-declaration inside a class", "IndirectFieldDecl": "anonymous union or struct member",
+        "FriendDecl": "friend declaration",
+        "FunctionTemplateDecl": "member function template",
+        "CXXRecordDecl": "nested class",
+        "EnumDecl": "enum inside a class",
+        "TypedefDecl": "member typedef",
+        "TypeAliasDecl": "member typedef",
+        "StaticAssertDecl": "static_assert inside a class",
+        "UsingDecl": "using-declaration inside a class",
+        "IndirectFieldDecl": "anonymous union or struct member",
         "CXXConversionDecl": "conversion operator",
     }
 
@@ -986,8 +1151,16 @@ class CxxImporter:
         path = self.record_path[n["id"]]
         L = self.loc(n)
         self.ctx_ns = ns
-        sh = {"path": path, "name": n["name"], "ns": ns, "internal": internal, "loc": L, "fields": [],
-              "methods": [], "node": n}
+        sh = {
+            "path": path,
+            "name": n["name"],
+            "ns": ns,
+            "internal": internal,
+            "loc": L,
+            "fields": [],
+            "methods": [],
+            "node": n,
+        }
         n_before = len(items)
         if n.get("bases"):
             items.append(K.ResidualItem("class with a base class (inheritance)", L))
@@ -1001,8 +1174,13 @@ class CxxImporter:
             if k == "AccessSpecDecl":
                 access = m.get("access")
                 continue
-            if access != "public" and k in ("FieldDecl", "CXXMethodDecl", "CXXConstructorDecl",
-                                            "CXXDestructorDecl", "VarDecl"):
+            if access != "public" and k in (
+                "FieldDecl",
+                "CXXMethodDecl",
+                "CXXConstructorDecl",
+                "CXXDestructorDecl",
+                "VarDecl",
+            ):
                 items.append(K.ResidualItem("private or protected member", ML))
                 self.poison_member(m, path)
                 continue
@@ -1016,7 +1194,11 @@ class CxxImporter:
                 items.append(K.ResidualItem("user-declared destructor", ML))
                 self.poison_member(m, path)
             else:
-                items.append(K.ResidualItem(self.MEMBER_KINDS.get(k, "%s inside a class" % friendly(k)), ML))
+                items.append(
+                    K.ResidualItem(
+                        self.MEMBER_KINDS.get(k, "%s inside a class" % friendly(k)), ML
+                    )
+                )
                 self.poison_member(m, path)
         member_res = [it for it in items[n_before:] if it.loc != L]
         if member_res and not any(it.loc == L for it in items[n_before:]):
@@ -1080,10 +1262,20 @@ class CxxImporter:
             ps = [p for p in m.get("inner", []) if p.get("kind") == "ParmVarDecl"]
             if len(ps) == 1:
                 pq = (self.qual(ps[0].get("type")) or "").replace(" ", "")
-                if pq in ("const%s&" % sh["name"], "%s&&" % sh["name"], "%s&" % sh["name"]) \
-                        or pq.endswith("::%s&" % sh["name"]) or pq.endswith("::%s&&" % sh["name"]):
+                if (
+                    pq
+                    in (
+                        "const%s&" % sh["name"],
+                        "%s&&" % sh["name"],
+                        "%s&" % sh["name"],
+                    )
+                    or pq.endswith("::%s&" % sh["name"])
+                    or pq.endswith("::%s&&" % sh["name"])
+                ):
                     bad = "user-declared copy or move constructor"
-            if bad is None and any(x["kind"] == "CXXConstructorDecl" for x, _ in sh["methods"]):
+            if bad is None and any(
+                x["kind"] == "CXXConstructorDecl" for x, _ in sh["methods"]
+            ):
                 bad = "overloaded constructor"
         if bad is not None:
             items.append(K.ResidualItem(bad, ML))
@@ -1094,8 +1286,11 @@ class CxxImporter:
             mpath = sh["path"] + "::new"
             self.ctor_types[sh["path"]] = qt
         else:
-            recv = "static" if m.get("storageClass") == "static" else (
-                "ref" if qt.rstrip().endswith("const") else "mut")
+            recv = (
+                "static"
+                if m.get("storageClass") == "static"
+                else ("ref" if qt.rstrip().endswith("const") else "mut")
+            )
             mpath = sh["path"] + "::" + name
         self.method_ids[m["id"]] = mpath
         self.user_funcs[m["id"]] = mpath
@@ -1111,8 +1306,11 @@ class CxxImporter:
         else:
             rs = self.ret_type_str(m)
             if rs.endswith("const"):
-                rs = rs[:-len("const")].strip()
-            ret = TYPE_MAP.get(rs) or parse_cxx_type(rs, self.struct_written, self.td_ok)[0]
+                rs = rs[: -len("const")].strip()
+            ret = (
+                TYPE_MAP.get(rs)
+                or parse_cxx_type(rs, self.struct_written, self.td_ok)[0]
+            )
         self.sigs[mpath] = (tuple(ptys), ret)
         self.sigs.recv[mpath] = recv
 
@@ -1128,13 +1326,21 @@ class CxxImporter:
             # HERE, located: a per-function census would otherwise count the
             # body of a rejected member as clean.
             if self.method_ids[prev] is None:
-                return [K.ResidualItem("definition of a rejected member function", self.loc(n))]
+                return [
+                    K.ResidualItem(
+                        "definition of a rejected member function", self.loc(n)
+                    )
+                ]
             self.defs[prev] = n
             self.method_ids[n["id"]] = self.method_ids[prev]
             self.user_funcs[n["id"]] = self.method_ids[prev]
             if rid in self.bad_records:
-                return [K.ResidualItem("member function of a struct with members outside the subset",
-                                       self.loc(n))]
+                return [
+                    K.ResidualItem(
+                        "member function of a struct with members outside the subset",
+                        self.loc(n),
+                    )
+                ]
             return []
         if prev in self.method_ids:
             return []  # a redeclaration without a body
@@ -1145,11 +1351,23 @@ class CxxImporter:
         for decl, recv in sh["methods"]:
             body = decl if self.has_body(decl) else self.defs.get(decl["id"])
             if body is None:
-                items.append(K.ResidualItem("member function declared but not defined", self.loc(decl)))
+                items.append(
+                    K.ResidualItem(
+                        "member function declared but not defined", self.loc(decl)
+                    )
+                )
                 continue
-            methods.append(self.func(body, sh["ns"], False, owner=sh, recv=recv, decl=decl))
-        return K.StructDef(sh["name"], tuple(self.sigs.structs[sh["path"]].fields), tuple(methods), sh["loc"],
-                           sh["ns"], sh["internal"])
+            methods.append(
+                self.func(body, sh["ns"], False, owner=sh, recv=recv, decl=decl)
+            )
+        return K.StructDef(
+            sh["name"],
+            tuple(self.sigs.structs[sh["path"]].fields),
+            tuple(methods),
+            sh["loc"],
+            sh["ns"],
+            sh["internal"],
+        )
 
     def spelling_only(self, d):
         """FR-260: a block-scope using-directive, using-declaration of a
@@ -1171,14 +1389,22 @@ class CxxImporter:
         function?  (`using std::string;` & co keep FR-251's residual.)"""
         if n.get("kind") == "UsingShadowDecl":
             t = n.get("target", {})
-            return t.get("kind") == "FunctionDecl" and bool(self.decl_main.get(t.get("id")))
+            return t.get("kind") == "FunctionDecl" and bool(
+                self.decl_main.get(t.get("id"))
+            )
         name = (n.get("name") or "").lstrip(":")
         head = name.split("::")[0]
-        return any(path and path[0] == head and self.decl_main.get(i) for i, (path, _) in self.ns_index.items())
+        return any(
+            path and path[0] == head and self.decl_main.get(i)
+            for i, (path, _) in self.ns_index.items()
+        )
 
     @staticmethod
     def has_body(n):
-        return any(isinstance(c, dict) and c.get("kind") == "CompoundStmt" for c in n.get("inner", []))
+        return any(
+            isinstance(c, dict) and c.get("kind") == "CompoundStmt"
+            for c in n.get("inner", [])
+        )
 
     def ret_type_str(self, n):
         q = self.qual(n.get("type")) or ""
@@ -1226,7 +1452,9 @@ class CxxImporter:
             pre.append(K.ResidualStmt("exception specification", floc))
         self.scope = TC.Scope()
         if recv in ("ref", "mut"):
-            self.scope.declare("self", K.RefT(K.StructT(owner["path"]), recv == "mut"), False)
+            self.scope.declare(
+                "self", K.RefT(K.StructT(owner["path"]), recv == "mut"), False
+            )
         params = []
         fp = self.fn_params.get(n.get("id"))
         for p in n.get("inner", []):
@@ -1249,7 +1477,11 @@ class CxxImporter:
             if not pname:
                 pre.append(K.ResidualStmt("unnamed parameter", pl))
                 pname = "unnamed_param_%d" % len(params)
-            if ty is None or ty == K.UNIT or (isinstance(K.deref(ty), K.VecT) and not K.elem_ok(K.deref(ty).elem)):
+            if (
+                ty is None
+                or ty == K.UNIT
+                or (isinstance(K.deref(ty), K.VecT) and not K.elem_ok(K.deref(ty).elem))
+            ):
                 pre.append(K.ResidualStmt("parameter of type '%s'" % spelled, pl))
                 ty = K.I32
             if p.get("init") or p.get("inner"):
@@ -1260,14 +1492,23 @@ class CxxImporter:
             self.locals[p["id"]] = pname
         rs = self.ret_type_str(n)
         if rs.endswith(" const") and recv == "ref":
-            rs = rs[:-len(" const")]
+            rs = rs[: -len(" const")]
         ret = TYPE_MAP.get(rs) or parse_cxx_type(rs, self.struct_written, self.td_ok)[0]
         if recv == "ctor":
             ret = K.StructT(owner["path"])
             body = self.ctor_body(n, owner, floc)
             self.cur = None
-            return K.Func(name, tuple(params), ret, K.Block(tuple(pre) + (body,), self.loc(n)), floc,
-                          tuple(ns), False, owner["name"], recv)
+            return K.Func(
+                name,
+                tuple(params),
+                ret,
+                K.Block(tuple(pre) + (body,), self.loc(n)),
+                floc,
+                tuple(ns),
+                False,
+                owner["name"],
+                recv,
+            )
         self.ret_ref = isinstance(ret, (K.RefT, K.PtrT))
         if isinstance(ret, K.RefT):
             pre.append(K.ResidualStmt("function returning a reference", floc))
@@ -1279,7 +1520,9 @@ class CxxImporter:
             pre.append(K.ResidualStmt("return type '%s'" % rs, floc))
             ret = K.UNIT
         self.ret = ret
-        body_node = [c for c in n.get("inner", []) if c.get("kind") == "CompoundStmt"][-1]
+        body_node = [c for c in n.get("inner", []) if c.get("kind") == "CompoundStmt"][
+            -1
+        ]
         stmts = []
         is_main = name == "main" and not ns
         inner = list(body_node.get("inner", []))
@@ -1289,7 +1532,11 @@ class CxxImporter:
             if inner and inner[-1].get("kind") == "ReturnStmt":
                 last = inner[-1]
                 v = (last.get("inner") or [None])[0]
-                if v is not None and v.get("kind") == "IntegerLiteral" and v.get("value") == "0":
+                if (
+                    v is not None
+                    and v.get("kind") == "IntegerLiteral"
+                    and v.get("value") == "0"
+                ):
                     inner = inner[:-1]
             ret = K.UNIT
             self.ret = K.UNIT
@@ -1298,10 +1545,26 @@ class CxxImporter:
             stmts.extend(self.stmt(s))
         self.cur = None
         if owner is not None:
-            return K.Func(name, tuple(params), ret, K.Block(tuple(pre + stmts), self.loc(body_node)), floc,
-                          tuple(ns), False, owner["name"], recv)
-        return K.Func(name, tuple(params), ret, K.Block(tuple(pre + stmts), self.loc(body_node)), floc,
-                      tuple(ns), internal)
+            return K.Func(
+                name,
+                tuple(params),
+                ret,
+                K.Block(tuple(pre + stmts), self.loc(body_node)),
+                floc,
+                tuple(ns),
+                False,
+                owner["name"],
+                recv,
+            )
+        return K.Func(
+            name,
+            tuple(params),
+            ret,
+            K.Block(tuple(pre + stmts), self.loc(body_node)),
+            floc,
+            tuple(ns),
+            internal,
+        )
 
     def ctor_body(self, n, owner, floc):
         """`S(..) : f1(e1), f2(e2) {}` -> `return S { f1: e1, f2: e2 };`:
@@ -1314,7 +1577,9 @@ class CxxImporter:
         if not body or body[-1].get("inner"):
             return K.ResidualStmt(bad, floc)
         if any("anyInit" not in i for i in inits):
-            return K.ResidualStmt("delegating or base-class constructor initializer", floc)
+            return K.ResidualStmt(
+                "delegating or base-class constructor initializer", floc
+            )
         names = [i["anyInit"].get("name") for i in inits]
         if names != [f.name for f in fields]:
             return K.ResidualStmt(bad, floc)
@@ -1346,9 +1611,13 @@ class CxxImporter:
 
     @staticmethod
     def strip(n):
-        while isinstance(n, dict) and (n.get("kind") in ("ParenExpr", "ExprWithCleanups", "ConstantExpr")
-                                       or (n.get("kind") == "ImplicitCastExpr"
-                                           and n.get("castKind") in ("LValueToRValue", "NoOp"))):
+        while isinstance(n, dict) and (
+            n.get("kind") in ("ParenExpr", "ExprWithCleanups", "ConstantExpr")
+            or (
+                n.get("kind") == "ImplicitCastExpr"
+                and n.get("castKind") in ("LValueToRValue", "NoOp")
+            )
+        ):
             n = n["inner"][0]
         return n
 
@@ -1374,14 +1643,20 @@ class CxxImporter:
             if r is not None:
                 return r
         if k == "DeclStmt":
-            return [self.decl(d) for d in n.get("inner", []) if not self.spelling_only(d)]
+            return [
+                self.decl(d) for d in n.get("inner", []) if not self.spelling_only(d)
+            ]
         if k == "ReturnStmt":
             if self.in_main:
-                return [self.rstmt(n, "return inside main other than the final `return 0;`")]
+                return [
+                    self.rstmt(n, "return inside main other than the final `return 0;`")
+                ]
             v = (n.get("inner") or [None])[0]
             if v is not None and getattr(self, "ret_ref", False):
                 # (a reference / FR-261 pointer return type is reported once, at the function)
-                return [K.Return(K.ResidualExpr("returned reference", L, cascade=True), L)]
+                return [
+                    K.Return(K.ResidualExpr("returned reference", L, cascade=True), L)
+                ]
             if v is not None and K.is_owned_nc(self.ret):
                 return [K.Return(self.consume(v, self.ret), L)]
             return [K.Return(None if v is None else self.expr(v), L)]
@@ -1391,19 +1666,25 @@ class CxxImporter:
             return [K.Continue(L)]
         if k == "IfStmt":
             if n.get("hasInit") or n.get("hasVar"):
-                return [self.rstmt(n, "if with an init-statement or condition variable")]
+                return [
+                    self.rstmt(n, "if with an init-statement or condition variable")
+                ]
             if n.get("isConstexpr"):
                 return [self.rstmt(n, "if constexpr")]
             inner = n["inner"]
             cond = self.truthy(self.expr(inner[0]))
             then = self.as_block(inner[1])
-            els = self.as_block(inner[2]) if n.get("hasElse") and len(inner) > 2 else None
+            els = (
+                self.as_block(inner[2]) if n.get("hasElse") and len(inner) > 2 else None
+            )
             return [K.If(cond, then, els, L)]
         if k == "WhileStmt":
             if n.get("hasVar"):
                 return [self.rstmt(n, "while with a condition variable")]
             inner = n["inner"]
-            return [K.While(self.truthy(self.expr(inner[0])), self.as_block(inner[1]), L)]
+            return [
+                K.While(self.truthy(self.expr(inner[0])), self.as_block(inner[1]), L)
+            ]
         if k == "ForStmt":
             s = self.for_(n)
             if self.normalize and isinstance(s, K.ResidualStmt) and s.reason == FOR_BAD:
@@ -1417,7 +1698,12 @@ class CxxImporter:
             return [self.member_stmt(n)]
         if k == "CXXOperatorCallExpr":
             return [self.operator_stmt(n)]
-        if k in ("ExprWithCleanups", "ParenExpr", "CXXBindTemporaryExpr", "MaterializeTemporaryExpr"):
+        if k in (
+            "ExprWithCleanups",
+            "ParenExpr",
+            "CXXBindTemporaryExpr",
+            "MaterializeTemporaryExpr",
+        ):
             return self.stmt(n["inner"][0])
         if k == "BinaryOperator" and n.get("opcode") == "=":
             name = self.local_ref(n["inner"][0])
@@ -1431,7 +1717,9 @@ class CxxImporter:
                     return [K.Store(tgt, v, L)]
                 if isinstance(tgt, K.ResidualStmt):
                     return [tgt]
-                return [self.rstmt(n, "assignment to something other than a local variable")]
+                return [
+                    self.rstmt(n, "assignment to something other than a local variable")
+                ]
             return [K.Assign(name, self.expr(n["inner"][1]), L)]
         if k == "CompoundAssignOperator":
             return [self.compound(n)]
@@ -1447,7 +1735,11 @@ class CxxImporter:
             e = self.expr(n)
             if isinstance(e, K.Call):
                 return [K.ExprStmt(e, L)]
-            return [K.ResidualStmt(e.reason, e.loc) if isinstance(e, K.ResidualExpr) else self.rstmt(n, "call")]
+            return [
+                K.ResidualStmt(e.reason, e.loc)
+                if isinstance(e, K.ResidualExpr)
+                else self.rstmt(n, "call")
+            ]
         if k in FRIENDLY:
             return [self.rstmt(n, friendly(k))]
         if k.endswith("Stmt"):
@@ -1483,8 +1775,14 @@ class CxxImporter:
                 return None
         elif k == "DeclStmt":
             vds = n.get("inner", [])
-            if (len(vds) != 1 or vds[0].get("kind") != "VarDecl" or not vds[0].get("inner")
-                    or vds[0].get("storageClass") or vds[0].get("tls") or vds[0].get("constexpr")):
+            if (
+                len(vds) != 1
+                or vds[0].get("kind") != "VarDecl"
+                or not vds[0].get("inner")
+                or vds[0].get("storageClass")
+                or vds[0].get("tls")
+                or vds[0].get("constexpr")
+            ):
                 return None  # (a `static` initializer runs ONCE: the trailing `++x;` would not)
             e = vds[0]
         elif k.endswith("Stmt") or NZ.is_incdec(NZ.strip_value(n)):
@@ -1513,7 +1811,9 @@ class CxxImporter:
         if why is not None:
             if k == "DeclStmt" and "id" in e:
                 self.poisoned.add(e["id"])
-            if k == "ReturnStmt":  # still a return: no cascading "may reach its end" refusal
+            if (
+                k == "ReturnStmt"
+            ):  # still a return: no cascading "may reach its end" refusal
                 return [K.Return(self.rexpr(u, why), self.loc(n))]
             return [self.rstmt(u, why)]
         self.notes.append((self.loc(u), "normalized: " + NZ.POST_INCDEC.name))
@@ -1568,8 +1868,10 @@ class CxxImporter:
         ty, const, spelled = self.map_type(d.get("type"))
         head = self.text_at(d).lstrip()
         if head.startswith("const "):
-            head = head[len("const "):].lstrip()
-        if head.startswith("auto") and (len(head) == 4 or not (head[4].isalnum() or head[4] == "_")):
+            head = head[len("const ") :].lstrip()
+        if head.startswith("auto") and (
+            len(head) == 4 or not (head[4].isalnum() or head[4] == "_")
+        ):
             # FR-259 (N22): `type` is clang's DEDUCED type, read like a written
             # one (a reference, an iterator or a lambda keeps a residual)
             if "(lambda at " in (spelled or ""):
@@ -1583,8 +1885,13 @@ class CxxImporter:
         if ty is None or ty == K.UNIT or isinstance(ty, K.RefT):
             return K.ResidualStmt("variable of type '%s'" % spelled, L)
         if isinstance(ty, K.VecT) and not K.elem_ok(ty.elem):
-            return K.ResidualStmt("variable of type '%s' (std::vector<bool> is a bit-packed proxy "
-                                  "container)" % spelled if ty.elem == K.BOOL else "variable of type '%s'" % spelled, L)
+            return K.ResidualStmt(
+                "variable of type '%s' (std::vector<bool> is a bit-packed proxy "
+                "container)" % spelled
+                if ty.elem == K.BOOL
+                else "variable of type '%s'" % spelled,
+                L,
+            )
         if isinstance(ty, K.StructT) and d.get("init") in ("call", "list"):
             # FR-257: `S s(a, b);` / `S s{a, b};` (a constructor or an
             # aggregate) are the same Kernel term as `S s = ...;`
@@ -1594,9 +1901,16 @@ class CxxImporter:
             elif c.get("kind") in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
                 kind, _ = self.ctor_kind(c)
                 if kind == "default" and self.ctor_of_struct(ty.path) is None:
-                    return K.ResidualStmt("struct variable without an initializer (default-initialized data "
-                                          "members)", L)
-                init = self.class_expr(c) if kind != "copy" else self.consume(d["inner"][0], ty)
+                    return K.ResidualStmt(
+                        "struct variable without an initializer (default-initialized data "
+                        "members)",
+                        L,
+                    )
+                init = (
+                    self.class_expr(c)
+                    if kind != "copy"
+                    else self.consume(d["inner"][0], ty)
+                )
             else:
                 init = self.consume(d["inner"][0], ty)
             self.scope.declare(name, ty, not const)
@@ -1612,7 +1926,9 @@ class CxxImporter:
         if "init" not in d:
             return K.ResidualStmt("declaration without an initializer", L)
         if d.get("init") != "c":
-            return K.ResidualStmt("%s-initialization (the subset spells it `T x = e;`)" % d.get("init"), L)
+            return K.ResidualStmt(
+                "%s-initialization (the subset spells it `T x = e;`)" % d.get("init"), L
+            )
         if K.is_owned_nc(ty):
             init = self.consume(d["inner"][0], ty)
             self.scope.declare(name, ty, not const)
@@ -1634,7 +1950,9 @@ class CxxImporter:
                 return tgt
             if isinstance(tgt, (K.Index, K.Field)):
                 return self.compound_elem(n, tgt)
-            return self.rstmt(n, "compound assignment to something other than a local variable")
+            return self.rstmt(
+                n, "compound assignment to something other than a local variable"
+            )
         op = COMPOUND_OPCODES.get(n.get("opcode"))
         v = self.scope.lookup(name)
         T = K.deref(v[0]) if v else None
@@ -1655,10 +1973,16 @@ class CxxImporter:
         if T == K.BOOL:
             return self.rstmt(n, "compound assignment to bool")
         if CL is None:
-            return self.rstmt(n, "compound assignment computed in type '%s'" % self.qual(n.get("computeLHSType")))
+            return self.rstmt(
+                n,
+                "compound assignment computed in type '%s'"
+                % self.qual(n.get("computeLHSType")),
+            )
         if CL == T:
             return K.CompoundAssign(op, name, rhs, L)
-        return K.Assign(name, K.Cast(T, K.Binary(op, K.Cast(CL, K.Var(name, L), L), rhs, L), L), L)
+        return K.Assign(
+            name, K.Cast(T, K.Binary(op, K.Cast(CL, K.Var(name, L), L), rhs, L), L), L
+        )
 
     def compound_elem(self, n, tgt):
         L = self.loc(n)
@@ -1671,7 +1995,11 @@ class CxxImporter:
         if T == K.BOOL:
             return self.rstmt(n, "compound assignment to bool")
         if CL is None:
-            return self.rstmt(n, "compound assignment computed in type '%s'" % self.qual(n.get("computeLHSType")))
+            return self.rstmt(
+                n,
+                "compound assignment computed in type '%s'"
+                % self.qual(n.get("computeLHSType")),
+            )
         if CL == T:
             return K.CompoundStore(op, tgt, rhs, L)
         return K.Store(tgt, K.Cast(T, K.Binary(op, K.Cast(CL, tgt, L), rhs, L), L), L)
@@ -1691,7 +2019,17 @@ class CxxImporter:
                 if T == K.F64:
                     return K.CompoundStore(op, tgt, K.FloatLit("1.0", L), L)
                 if T in K.SMALL_INT:
-                    return K.Store(tgt, K.Cast(T, K.Binary(op, K.Cast(K.I32, tgt, L), K.IntLit(1, K.I32, L), L), L), L)
+                    return K.Store(
+                        tgt,
+                        K.Cast(
+                            T,
+                            K.Binary(
+                                op, K.Cast(K.I32, tgt, L), K.IntLit(1, K.I32, L), L
+                            ),
+                            L,
+                        ),
+                        L,
+                    )
             return self.rstmt(n, "increment of something other than a local variable")
         v = self.scope.lookup(name)
         T = K.deref(v[0]) if v else None
@@ -1705,8 +2043,17 @@ class CxxImporter:
         if T == K.F64:
             return K.CompoundAssign(op, name, K.FloatLit("1.0", L), L)
         if T in K.SMALL_INT:
-            return K.Assign(name, K.Cast(T, K.Binary(op, K.Cast(K.I32, K.Var(name, L), L),
-                                                     K.IntLit(1, K.I32, L), L), L), L)
+            return K.Assign(
+                name,
+                K.Cast(
+                    T,
+                    K.Binary(
+                        op, K.Cast(K.I32, K.Var(name, L), L), K.IntLit(1, K.I32, L), L
+                    ),
+                    L,
+                ),
+                L,
+            )
         return self.rstmt(n, "increment of a bool")
 
     def for_(self, n):
@@ -1733,11 +2080,22 @@ class CxxImporter:
 
         def is_var(x):
             x = self.strip(x)
-            return x.get("kind") == "DeclRefExpr" and x.get("referencedDecl", {}).get("id") == vid
+            return (
+                x.get("kind") == "DeclRefExpr"
+                and x.get("referencedDecl", {}).get("id") == vid
+            )
 
-        if not (cond.get("kind") == "BinaryOperator" and cond.get("opcode") == "<" and is_var(cond["inner"][0])):
+        if not (
+            cond.get("kind") == "BinaryOperator"
+            and cond.get("opcode") == "<"
+            and is_var(cond["inner"][0])
+        ):
             return self.rstmt(n, bad)
-        ok_inc = (inc.get("kind") == "UnaryOperator" and inc.get("opcode") == "++" and is_var(inc["inner"][0]))
+        ok_inc = (
+            inc.get("kind") == "UnaryOperator"
+            and inc.get("opcode") == "++"
+            and is_var(inc["inner"][0])
+        )
         if not ok_inc:
             return self.rstmt(n, bad)
         name = vd.get("name")
@@ -1768,7 +2126,11 @@ class CxxImporter:
         """'printf' for libc printf, the user function name, or None."""
         c = n.get("inner", [None])[0]
         c = self.strip(c)
-        while isinstance(c, dict) and c.get("kind") == "ImplicitCastExpr" and c.get("castKind") == "FunctionToPointerDecay":
+        while (
+            isinstance(c, dict)
+            and c.get("kind") == "ImplicitCastExpr"
+            and c.get("castKind") == "FunctionToPointerDecay"
+        ):
             c = self.strip(c["inner"][0])
         if not isinstance(c, dict) or c.get("kind") != "DeclRefExpr":
             return None
@@ -1779,7 +2141,11 @@ class CxxImporter:
 
     def string_lit(self, n):
         n = self.strip(n)
-        while isinstance(n, dict) and n.get("kind") == "ImplicitCastExpr" and n.get("castKind") in ("ArrayToPointerDecay", "NoOp"):
+        while (
+            isinstance(n, dict)
+            and n.get("kind") == "ImplicitCastExpr"
+            and n.get("castKind") in ("ArrayToPointerDecay", "NoOp")
+        ):
             n = self.strip(n["inner"][0])
         if isinstance(n, dict) and n.get("kind") == "StringLiteral":
             if not (self.qual(n.get("type")) or "").startswith("const char["):
@@ -1807,7 +2173,11 @@ class CxxImporter:
             return self.rstmt(n, str(ex))
         specs = [p for p in parts if isinstance(p, tuple)]
         if len(specs) != len(args) - 1:
-            return self.rstmt(n, "printf with %d conversions and %d arguments" % (len(specs), len(args) - 1))
+            return self.rstmt(
+                n,
+                "printf with %d conversions and %d arguments"
+                % (len(specs), len(args) - 1),
+            )
         segs = []
         ai = iter(args[1:])
         for p in parts:
@@ -1817,28 +2187,39 @@ class CxxImporter:
             flags, width, prec, length, conv = p
             a = next(ai)
             want = fmt.C_ARG_TYPE[(conv, length)]
-            spelled = "%" + flags + ("" if width is None else str(width)) + length + conv
+            spelled = (
+                "%" + flags + ("" if width is None else str(width)) + length + conv
+            )
             if conv == "s":
                 sl = self.string_lit(a)
                 cs = self.c_str_base(a)
                 if sl is None and cs is not None:
-                    segs.append(K.Spec("s", self.borrowed(cs) if isinstance(cs, dict) else cs))
+                    segs.append(
+                        K.Spec("s", self.borrowed(cs) if isinstance(cs, dict) else cs)
+                    )
                     continue
                 if sl is None:
-                    return self.rstmt(a, "printf %s of something other than a string literal")
+                    return self.rstmt(
+                        a, "printf %s of something other than a string literal"
+                    )
                 try:
                     sv = fmt.c_unescape_literal(sl.get("value", ""))
                 except fmt.FormatError as ex:
                     return self.rstmt(a, str(ex))
                 if any(not (1 <= ord(c) <= 0x7F) for c in sv):
-                    return self.rstmt(a, "printf %s literal with non-ASCII or NUL characters")
+                    return self.rstmt(
+                        a, "printf %s literal with non-ASCII or NUL characters"
+                    )
                 segs.append(K.Spec("s", K.StrLit(sv, self.loc(sl))))
                 continue
             e = self.expr(a)
             t = self.ty_of(e)
             if t is not None and t != want:
-                return self.rstmt(a, "printf argument of type '%s' for '%s'" % (
-                    self.qual(self.strip(a).get("type")) or t, spelled))
+                return self.rstmt(
+                    a,
+                    "printf argument of type '%s' for '%s'"
+                    % (self.qual(self.strip(a).get("type")) or t, spelled),
+                )
             kind = {"d": "d", "i": "d", "u": "d", "f": "f", "c": "c"}[conv]
             if kind == "d":
                 segs.append(K.Spec("d", e, flags, width, None))
@@ -1871,7 +2252,12 @@ class CxxImporter:
             ck = n.get("castKind")
             if ck in ("LValueToRValue", "NoOp"):
                 return self.expr(n["inner"][0])
-            if ck in ("IntegralCast", "FloatingCast", "IntegralToFloating", "FloatingToIntegral"):
+            if ck in (
+                "IntegralCast",
+                "FloatingCast",
+                "IntegralToFloating",
+                "FloatingToIntegral",
+            ):
                 T, _, spelled = self.map_type(n.get("type"))
                 e = self.expr(n["inner"][0])
                 if T is None or T in (K.UNIT, K.BOOL):
@@ -1891,10 +2277,17 @@ class CxxImporter:
         if k in ("CXXStaticCastExpr", "CStyleCastExpr", "CXXFunctionalCastExpr"):
             T, _, spelled = self.map_type(n.get("type"))
             if K.is_owned_nc(T):
-                if k == "CXXFunctionalCastExpr" and n.get("castKind") == "ConstructorConversion":
+                if (
+                    k == "CXXFunctionalCastExpr"
+                    and n.get("castKind") == "ConstructorConversion"
+                ):
                     return self.class_expr(n["inner"][0])
-                if (k == "CXXFunctionalCastExpr" and isinstance(T, K.StructT) and n.get("castKind") == "NoOp"
-                        and self.strip_tmp(n["inner"][0]).get("kind") == "InitListExpr"):
+                if (
+                    k == "CXXFunctionalCastExpr"
+                    and isinstance(T, K.StructT)
+                    and n.get("castKind") == "NoOp"
+                    and self.strip_tmp(n["inner"][0]).get("kind") == "InitListExpr"
+                ):
                     return self.struct_init(self.strip_tmp(n["inner"][0]))
                 return self.rexpr(n, "cast to '%s'" % spelled)
             if n.get("castKind") == "ToVoid":
@@ -1994,17 +2387,27 @@ class CxxImporter:
             if self.callee(n) == "printf":
                 return self.rexpr(n, "printf result used as a value")
             c = self.strip(n["inner"][0])
-            while c.get("kind") == "ImplicitCastExpr" and c.get("castKind") == "FunctionToPointerDecay":
+            while (
+                c.get("kind") == "ImplicitCastExpr"
+                and c.get("castKind") == "FunctionToPointerDecay"
+            ):
                 c = self.strip(c["inner"][0])
-            if c.get("kind") == "MemberExpr" and self.sigs.recv.get(
-                    self.method_ids.get(c.get("referencedMemberDecl")) or "") == "static":
+            if (
+                c.get("kind") == "MemberExpr"
+                and self.sigs.recv.get(
+                    self.method_ids.get(c.get("referencedMemberDecl")) or ""
+                )
+                == "static"
+            ):
                 return self.rexpr(n, "static member function called through an object")
             if c.get("kind") != "DeclRefExpr":
                 return self.rexpr(n, "indirect call")
             rd = c.get("referencedDecl", {})
             fname = self.user_funcs.get(rd.get("id"))
             if fname is None and rd.get("id") in self.bad_funcs:
-                return K.ResidualExpr("call of a rejected function template", L, cascade=True)
+                return K.ResidualExpr(
+                    "call of a rejected function template", L, cascade=True
+                )
             if fname is None and rd.get("id") in self.hdr_bad:
                 return self.rexpr(n, HDR_CALL % self.hdr_bad[rd["id"]])
             if fname is None:
@@ -2012,8 +2415,11 @@ class CxxImporter:
                 if alg is not None:
                     return alg
                 if rd.get("name") == "move":
-                    return self.rexpr(n, "std::move outside an initializer, assignment, by-value argument, "
-                                         "push_back or return")
+                    return self.rexpr(
+                        n,
+                        "std::move outside an initializer, assignment, by-value argument, "
+                        "push_back or return",
+                    )
                 if rd.get("name") == "to_string" and len(n["inner"]) == 2:
                     return self.to_string(n)
                 return self.rexpr(n, "call to library function '%s'" % rd.get("name"))
@@ -2029,18 +2435,31 @@ class CxxImporter:
             return self.member_expr(n)
         if k == "CXXOperatorCallExpr":
             return self.operator_expr(n)
-        if k in ("CXXConstructExpr", "CXXTemporaryObjectExpr", "CXXBindTemporaryExpr",
-                 "MaterializeTemporaryExpr"):
+        if k in (
+            "CXXConstructExpr",
+            "CXXTemporaryObjectExpr",
+            "CXXBindTemporaryExpr",
+            "MaterializeTemporaryExpr",
+        ):
             T = self.map_type(n.get("type"))[0]
-            if K.is_owned_nc(T) or k in ("CXXBindTemporaryExpr", "MaterializeTemporaryExpr"):
+            if K.is_owned_nc(T) or k in (
+                "CXXBindTemporaryExpr",
+                "MaterializeTemporaryExpr",
+            ):
                 return self.class_expr(n)
         if k == "MemberExpr":
             return self.member_access(n)
-        if k == "InitListExpr" and isinstance(self.map_type(n.get("type"))[0], K.StructT):
+        if k == "InitListExpr" and isinstance(
+            self.map_type(n.get("type"))[0], K.StructT
+        ):
             return self.struct_init(n)
         if k == "ArraySubscriptExpr":
             return self.subscript(n)
-        if k == "CXXThisExpr" and self.cur is not None and self.cur[1] in ("ref", "mut"):
+        if (
+            k == "CXXThisExpr"
+            and self.cur is not None
+            and self.cur[1] in ("ref", "mut")
+        ):
             return K.AddrOf(K.Var("self", L), L)  # FR-261: `this` is `&*this`
         if k == "ConditionalOperator":
             return self.conditional(n)
@@ -2052,10 +2471,15 @@ class CxxImporter:
         to clang's result type; only the chosen one is evaluated)."""
         T, _, spelled = self.map_type(n.get("type"))
         if T not in K.ALL_PRIMS:
-            return self.rexpr(n, "conditional operator `?:` of type '%s' (the subset's `?:` yields a scalar)"
-                              % spelled)
+            return self.rexpr(
+                n,
+                "conditional operator `?:` of type '%s' (the subset's `?:` yields a scalar)"
+                % spelled,
+            )
         c, a, b = n["inner"][:3]
-        return K.Cond(self.truthy(self.expr(c)), self.expr(a), self.expr(b), self.loc(n))
+        return K.Cond(
+            self.truthy(self.expr(c)), self.expr(a), self.expr(b), self.loc(n)
+        )
 
     def incdec_value(self, n):
         """`++x` / `x++` / `--x` / `x--` used as a value, on an integer
@@ -2064,8 +2488,12 @@ class CxxImporter:
         L = self.loc(n)
         if self.incdec_native(n):
             name = self.local_ref(n["inner"][0])
-            return K.IncDec(K.Var(name, self.loc(self.strip(n["inner"][0]))),
-                            "add" if n.get("opcode") == "++" else "sub", bool(n.get("isPostfix")), L)
+            return K.IncDec(
+                K.Var(name, self.loc(self.strip(n["inner"][0]))),
+                "add" if n.get("opcode") == "++" else "sub",
+                bool(n.get("isPostfix")),
+                L,
+            )
         return self.rexpr(n, "increment/decrement used as a value")
 
     # ================================================== FR-261: pointers
@@ -2088,9 +2516,22 @@ class CxxImporter:
         a widening conversion of an unsigned value (`unsigned char` promoted
         to int)."""
         u = self.strip(n)
-        if u.get("kind") == "DeclRefExpr" and u.get("referencedDecl", {}).get("id") in self.nonneg_ids:
+        if (
+            u.get("kind") == "DeclRefExpr"
+            and u.get("referencedDecl", {}).get("id") in self.nonneg_ids
+        ):
             return True
-        bits = {"i8": 8, "u8": 8, "i16": 16, "u16": 16, "i32": 32, "u32": 32, "i64": 64, "u64": 64, "usize": 64}
+        bits = {
+            "i8": 8,
+            "u8": 8,
+            "i16": 16,
+            "u16": 16,
+            "i32": 32,
+            "u32": 32,
+            "i64": 64,
+            "u64": 64,
+            "usize": 64,
+        }
         if isinstance(e, K.Cast) and e.ty in K.SIGNED:
             t = self.ty_of(e.operand)
             return t in K.UNSIGNED and bits[t.name] < bits[e.ty.name]
@@ -2111,7 +2552,9 @@ class CxxImporter:
             return K.Cast(K.USIZE, e, L)
         if t in K.SIGNED:
             return self.rexpr(n, R3_SIGNED)
-        return self.rexpr(n, "pointer offset of type '%s'" % (self.qual(n.get("type")) or t))
+        return self.rexpr(
+            n, "pointer offset of type '%s'" % (self.qual(n.get("type")) or t)
+        )
 
     def subscript(self, n):
         """`p[i]` on a pointer variable (an array, `(p + 1)[i]` or `i[p]`
@@ -2136,7 +2579,9 @@ class CxxImporter:
             if pl.reason == "copy of something other than a variable or element":
                 return self.rexpr(n, "address-of")
             return pl
-        if isinstance(pl, K.Index) and isinstance(self.ty_of(pl.base), (K.PtrT, K.VecT)):
+        if isinstance(pl, K.Index) and isinstance(
+            self.ty_of(pl.base), (K.PtrT, K.VecT)
+        ):
             return K.Offset(pl.base, pl.index, L)
         if isinstance(pl, K.Index):
             return self.rexpr(n, "address-of")
@@ -2158,7 +2603,12 @@ class CxxImporter:
         if op == "-":
             return self.rexpr(n, R3_MINUS)
         if op != "+" or not pa or pb:
-            return self.rexpr(n, "pointer arithmetic other than `p + k`" if op == "+" else "operator '%s'" % op)
+            return self.rexpr(
+                n,
+                "pointer arithmetic other than `p + k`"
+                if op == "+"
+                else "operator '%s'" % op,
+            )
         base = self.expr(a)
         if isinstance(base, K.ResidualExpr):
             return base
@@ -2170,13 +2620,23 @@ class CxxImporter:
             return K.Offset(base, k, L)
         if isinstance(base, K.Offset) and base.start is None:
             return K.Offset(base.base, k, L)  # `v.data() + k`
-        return self.rexpr(n, "pointer arithmetic other than `p + k` on a pointer variable or `v.data()`")
+        return self.rexpr(
+            n,
+            "pointer arithmetic other than `p + k` on a pointer variable or `v.data()`",
+        )
 
     def is_null(self, n):
         u = self.strip(n)
-        while isinstance(u, dict) and u.get("kind") == "ImplicitCastExpr" and u.get("castKind") == "NullToPointer":
+        while (
+            isinstance(u, dict)
+            and u.get("kind") == "ImplicitCastExpr"
+            and u.get("castKind") == "NullToPointer"
+        ):
             return True
-        return isinstance(u, dict) and u.get("kind") in ("CXXNullPtrLiteralExpr", "GNUNullExpr")
+        return isinstance(u, dict) and u.get("kind") in (
+            "CXXNullPtrLiteralExpr",
+            "GNUNullExpr",
+        )
 
     def import_args(self, fname, nodes):
         """Kernel arguments for a call of ``fname`` (or a ResidualExpr)."""
@@ -2194,8 +2654,13 @@ class CxxImporter:
                 if self.is_this_deref(self.strip_tmp(a)):
                     args.append(K.Var("self", self.loc(a)))
                     continue
-                if not pt.mutable and self.strip_tmp(a).get("kind") == "ConditionalOperator":
-                    args.append(self.expr(a))  # FR-259: a `const T&` reads the chosen arm's value
+                if (
+                    not pt.mutable
+                    and self.strip_tmp(a).get("kind") == "ConditionalOperator"
+                ):
+                    args.append(
+                        self.expr(a)
+                    )  # FR-259: a `const T&` reads the chosen arm's value
                     continue
                 tgt = self.elem_target(a)
                 if isinstance(tgt, (K.Index, K.Field)):
@@ -2204,9 +2669,14 @@ class CxxImporter:
                 if isinstance(tgt, K.ResidualStmt):
                     return K.ResidualExpr(tgt.reason, tgt.loc)
                 if pt.mutable:
-                    return self.rexpr(a, "argument %d of '%s' binds a non-const reference to something "
-                                         "other than a variable or element" % (i + 1, fname))
-                args.append(self.borrowed(a) if K.is_owned_nc(pt.inner) else self.expr(a))
+                    return self.rexpr(
+                        a,
+                        "argument %d of '%s' binds a non-const reference to something "
+                        "other than a variable or element" % (i + 1, fname),
+                    )
+                args.append(
+                    self.borrowed(a) if K.is_owned_nc(pt.inner) else self.expr(a)
+                )
             elif K.is_owned_nc(pt):
                 args.append(self.consume(a, pt))
             else:
@@ -2216,9 +2686,14 @@ class CxxImporter:
     # ================================================== FR-257: structs
     def is_this_deref(self, n):
         n = self.strip(n) if isinstance(n, dict) else n
-        return (isinstance(n, dict) and n.get("kind") == "UnaryOperator" and n.get("opcode") == "*"
-                and self.strip(n["inner"][0]).get("kind") == "CXXThisExpr"
-                and self.cur is not None and self.cur[1] in ("ref", "mut"))
+        return (
+            isinstance(n, dict)
+            and n.get("kind") == "UnaryOperator"
+            and n.get("opcode") == "*"
+            and self.strip(n["inner"][0]).get("kind") == "CXXThisExpr"
+            and self.cur is not None
+            and self.cur[1] in ("ref", "mut")
+        )
 
     def member_access(self, n):
         """`p.f` / `this->f` / implicit `f` (a MemberExpr over CXXThisExpr)."""
@@ -2234,7 +2709,11 @@ class CxxImporter:
             return K.ResidualExpr("use of a rejected data member", L)
         base = self.strip(n["inner"][0])
         if n.get("isArrow"):
-            if base.get("kind") == "CXXThisExpr" and self.cur is not None and self.cur[1] in ("ref", "mut"):
+            if (
+                base.get("kind") == "CXXThisExpr"
+                and self.cur is not None
+                and self.cur[1] in ("ref", "mut")
+            ):
                 return K.Field(K.Var("self", L), fname, L)
             p = self.ptr_var(base)
             if p is not None:
@@ -2258,17 +2737,26 @@ class CxxImporter:
             return self.rexpr(il, "initializer list")
         sd = self.sigs.structs[T.path]
         elems = il.get("inner", []) or []
-        if any(e.get("kind") == "ImplicitValueInitExpr" for e in elems) or "array_filler" in il:
+        if (
+            any(e.get("kind") == "ImplicitValueInitExpr" for e in elems)
+            or "array_filler" in il
+        ):
             return self.rexpr(il, "aggregate initialization that omits data members")
         if self.ctor_of_struct(T.path) is not None:
             return self.rexpr(il, "initializer list")
         if len(elems) != len(sd.fields):
-            return self.rexpr(il, "aggregate initialization of a struct with rejected data members")
+            return self.rexpr(
+                il, "aggregate initialization of a struct with rejected data members"
+            )
         vals = []
         for f, e in zip(sd.fields, elems):
             if K.is_owned_nc(f.ty):
                 u = self.strip_tmp(e)
-                v = self.struct_init(u) if u.get("kind") == "InitListExpr" else self.consume(e, f.ty)
+                v = (
+                    self.struct_init(u)
+                    if u.get("kind") == "InitListExpr"
+                    else self.consume(e, f.ty)
+                )
             else:
                 v = self.expr(e)
                 if f.ty == K.BOOL:
@@ -2298,14 +2786,22 @@ class CxxImporter:
         return K.Call(cp, tuple(args), self.loc(n))
 
     # ================================================== FR-251: vector/string
-    TMP_KINDS = ("ParenExpr", "ExprWithCleanups", "ConstantExpr", "CXXBindTemporaryExpr",
-                 "MaterializeTemporaryExpr")
+    TMP_KINDS = (
+        "ParenExpr",
+        "ExprWithCleanups",
+        "ConstantExpr",
+        "CXXBindTemporaryExpr",
+        "MaterializeTemporaryExpr",
+    )
 
     def strip_tmp(self, n):
         """See through temporaries, parens and NoOp/LValueToRValue casts."""
         while isinstance(n, dict):
             k = n.get("kind")
-            if k in self.TMP_KINDS or (k == "ImplicitCastExpr" and n.get("castKind") in ("LValueToRValue", "NoOp")):
+            if k in self.TMP_KINDS or (
+                k == "ImplicitCastExpr"
+                and n.get("castKind") in ("LValueToRValue", "NoOp")
+            ):
                 n = n["inner"][0]
             else:
                 return n
@@ -2313,8 +2809,11 @@ class CxxImporter:
 
     def callee_decl(self, n):
         c = self.strip(n["inner"][0])
-        while isinstance(c, dict) and c.get("kind") == "ImplicitCastExpr" and c.get("castKind") in (
-                "FunctionToPointerDecay", "BuiltinFnToFnPtr"):
+        while (
+            isinstance(c, dict)
+            and c.get("kind") == "ImplicitCastExpr"
+            and c.get("castKind") in ("FunctionToPointerDecay", "BuiltinFnToFnPtr")
+        ):
             c = self.strip(c["inner"][0])
         if isinstance(c, dict) and c.get("kind") == "DeclRefExpr":
             return c.get("referencedDecl", {})
@@ -2323,7 +2822,11 @@ class CxxImporter:
     def std_move_arg(self, n):
         """The argument of a `std::move(x)` call, or None."""
         n = self.strip_tmp(n)
-        if not isinstance(n, dict) or n.get("kind") != "CallExpr" or len(n.get("inner", [])) != 2:
+        if (
+            not isinstance(n, dict)
+            or n.get("kind") != "CallExpr"
+            or len(n.get("inner", [])) != 2
+        ):
             return None
         rd = self.callee_decl(n)
         if rd.get("name") == "move" and rd.get("id") not in self.user_funcs:
@@ -2332,14 +2835,21 @@ class CxxImporter:
 
     @staticmethod
     def real_args(n):
-        return [a for a in n.get("inner", []) if isinstance(a, dict) and a.get("kind") != "CXXDefaultArgExpr"]
+        return [
+            a
+            for a in n.get("inner", [])
+            if isinstance(a, dict) and a.get("kind") != "CXXDefaultArgExpr"
+        ]
 
     def ctor_kind(self, n):
         args = self.real_args(n)
         ct = (n.get("ctorType") or {}).get("qualType", "")
         if not args:
             return "default", args
-        if len(args) == 1 and self.strip_tmp(args[0]).get("kind") == "CXXStdInitializerListExpr":
+        if (
+            len(args) == 1
+            and self.strip_tmp(args[0]).get("kind") == "CXXStdInitializerListExpr"
+        ):
             return "ilist", args
         params = ""
         if "(" in ct:
@@ -2350,11 +2860,16 @@ class CxxImporter:
             for j in range(start, len(ct)):
                 depth += {"(": 1, ")": -1}.get(ct[j], 0)
                 if depth == 0:
-                    params = ct[start + 1:j]
+                    params = ct[start + 1 : j]
                     break
         if len(args) == 1 and "&&" in params and "," not in params:
             return "move", args
-        if len(args) == 1 and params.startswith("const ") and params.endswith("&") and "," not in params:
+        if (
+            len(args) == 1
+            and params.startswith("const ")
+            and params.endswith("&")
+            and "," not in params
+        ):
             return "copy", args
         if len(args) == 1 and params.startswith("const char *"):
             return "cstr", args
@@ -2369,10 +2884,16 @@ class CxxImporter:
             k = n.get("kind")
             if k == "ImplicitCastExpr" and n.get("castKind") == "ConstructorConversion":
                 n = n["inner"][0]
-            elif k == "CXXFunctionalCastExpr" and n.get("castKind") == "ConstructorConversion":
+            elif (
+                k == "CXXFunctionalCastExpr"
+                and n.get("castKind") == "ConstructorConversion"
+            ):
                 n = n["inner"][0]
-            elif (k == "CXXFunctionalCastExpr" and n.get("castKind") == "NoOp"
-                  and self.strip_tmp(n["inner"][0]).get("kind") == "InitListExpr"):
+            elif (
+                k == "CXXFunctionalCastExpr"
+                and n.get("castKind") == "NoOp"
+                and self.strip_tmp(n["inner"][0]).get("kind") == "InitListExpr"
+            ):
                 n = self.strip_tmp(n["inner"][0])  # `S{a, b}`
             else:
                 return n
@@ -2387,8 +2908,11 @@ class CxxImporter:
         except fmt.FormatError as ex:
             return None, self.rexpr(n, str(ex))
         if any(not (1 <= ord(c) <= 0x7F) for c in v):
-            return None, self.rexpr(n, "non-ASCII string literal (every String is ASCII so byte indexing "
-                                       "never splits a character)")
+            return None, self.rexpr(
+                n,
+                "non-ASCII string literal (every String is ASCII so byte indexing "
+                "never splits a character)",
+            )
         return v, None
 
     def class_expr(self, n):
@@ -2405,7 +2929,10 @@ class CxxImporter:
                 return self.ctor_call(n, T)
             if isinstance(T, K.StructT) and kind not in ("copy", "move"):
                 if kind == "default":
-                    return self.rexpr(n, "value-initialized or default-initialized struct (`S()`, `S s;`)")
+                    return self.rexpr(
+                        n,
+                        "value-initialized or default-initialized struct (`S()`, `S s;`)",
+                    )
                 return self.rexpr(n, "construction of '%s'" % spelled)
             if kind == "default":
                 return K.VecLit(T.elem, (), L) if isinstance(T, K.VecT) else K.StrNew(L)
@@ -2413,7 +2940,11 @@ class CxxImporter:
                 il = self.strip_tmp(self.strip_tmp(args[0])["inner"][0])
                 if il.get("kind") != "InitListExpr":
                     return self.rexpr(n, "initializer list")
-                return K.VecLit(T.elem, tuple(self.copied(x, T.elem) for x in il.get("inner", [])), L)
+                return K.VecLit(
+                    T.elem,
+                    tuple(self.copied(x, T.elem) for x in il.get("inner", [])),
+                    L,
+                )
             if kind == "fill" and isinstance(T, K.VecT):
                 return K.VecFill(self.copied(args[1], T.elem), self.expr(args[0]), L)
             if kind == "cstr" and T == K.STRING:
@@ -2421,14 +2952,21 @@ class CxxImporter:
                 if bad is not None:
                     return bad
                 if v is None:
-                    return self.rexpr(n, "std::string from something other than a string literal")
+                    return self.rexpr(
+                        n, "std::string from something other than a string literal"
+                    )
                 return K.StrFrom(v, L)
             if kind == "copy":
                 return K.Clone(self.place(args[0]), L)
             if kind == "move":
                 return self.moved(args[0])
-            return self.rexpr(n, "%s constructor" % ("std::string" if T == K.STRING else "std::vector"))
-        if k == "InitListExpr" and isinstance(self.map_type(n.get("type"))[0], K.StructT):
+            return self.rexpr(
+                n,
+                "%s constructor" % ("std::string" if T == K.STRING else "std::vector"),
+            )
+        if k == "InitListExpr" and isinstance(
+            self.map_type(n.get("type"))[0], K.StructT
+        ):
             return self.struct_init(n)
         return self.expr(n)
 
@@ -2458,7 +2996,9 @@ class CxxImporter:
                 kind = "user"
             if kind == "copy":
                 if self.std_move_arg(args[0]) is not None:
-                    return self.rexpr(args[0], "std::move of a const object (it copies)")
+                    return self.rexpr(
+                        args[0], "std::move of a const object (it copies)"
+                    )
                 return K.Clone(self.place(args[0]), self.loc(n))
             if kind == "move":
                 return self.moved(args[0])
@@ -2477,7 +3017,9 @@ class CxxImporter:
         if u.get("kind") in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
             kind, args = self.ctor_kind(u)
             T = self.map_type(u.get("type"))[0]
-            if kind == "copy" and not (isinstance(T, K.StructT) and self.is_user_ctor(u, T)):
+            if kind == "copy" and not (
+                isinstance(T, K.StructT) and self.is_user_ctor(u, T)
+            ):
                 return self.place(args[0])
             return self.class_expr(u)
         if u.get("valueCategory") == "lvalue":
@@ -2534,8 +3076,12 @@ class CxxImporter:
         a = self.expr(n["inner"][1])
         t = self.ty_of(a)
         if t is not None and t not in K.ARITH_INT:
-            return self.rexpr(n, "std::to_string of '%s' (only int, long long, unsigned, unsigned long long, "
-                                 "std::size_t)" % (self.qual(self.strip(n["inner"][1]).get("type")) or t))
+            return self.rexpr(
+                n,
+                "std::to_string of '%s' (only int, long long, unsigned, unsigned long long, "
+                "std::size_t)"
+                % (self.qual(self.strip(n["inner"][1]).get("type")) or t),
+            )
         return K.ToStr(a, self.loc(n))
 
     def c_str_base(self, n):
@@ -2543,9 +3089,17 @@ class CxxImporter:
         if u.get("kind") != "CXXMemberCallExpr":
             return None
         me = self.strip(u["inner"][0])
-        if me.get("kind") == "MemberExpr" and me.get("name") == "c_str" and not me.get("isArrow"):
+        if (
+            me.get("kind") == "MemberExpr"
+            and me.get("name") == "c_str"
+            and not me.get("isArrow")
+        ):
             return me["inner"][0]
-        if me.get("kind") == "MemberExpr" and me.get("name") == "c_str" and self.ptr_var(me["inner"][0]) is not None:
+        if (
+            me.get("kind") == "MemberExpr"
+            and me.get("name") == "c_str"
+            and self.ptr_var(me["inner"][0]) is not None
+        ):
             # FR-261: `p->c_str()` (a std::string through a pointer)
             L = self.loc(me)
             return K.Index(self.ptr_var(me["inner"][0]), K.IntLit(0, K.USIZE, L), L)
@@ -2554,10 +3108,14 @@ class CxxImporter:
     def back_front(self, recv, which, n):
         L = self.loc(n)
         if not TC.is_place(recv) or any(isinstance(x, K.Call) for x in K.walk(recv)):
-            return self.rexpr(n, "%s() of something other than a variable or element" % which)
+            return self.rexpr(
+                n, "%s() of something other than a variable or element" % which
+            )
         if which == "front":
             return K.Index(recv, K.IntLit(0, K.USIZE, L), L)
-        return K.Index(recv, K.Binary("sub", K.Len(recv, L), K.IntLit(1, K.USIZE, L), L), L)
+        return K.Index(
+            recv, K.Binary("sub", K.Len(recv, L), K.IntLit(1, K.USIZE, L), L), L
+        )
 
     def member_call_parts(self, n):
         me = self.strip(n["inner"][0])
@@ -2565,13 +3123,27 @@ class CxxImporter:
             return None, None, None, self.rexpr(n, "member function call")
         if me.get("isArrow"):
             base = self.strip(me["inner"][0])
-            if base.get("kind") == "CXXThisExpr" and self.cur is not None and self.cur[1] in ("ref", "mut"):
-                return me.get("name"), K.Var("self", self.loc(me)), self.real_args(n)[1:], None
+            if (
+                base.get("kind") == "CXXThisExpr"
+                and self.cur is not None
+                and self.cur[1] in ("ref", "mut")
+            ):
+                return (
+                    me.get("name"),
+                    K.Var("self", self.loc(me)),
+                    self.real_args(n)[1:],
+                    None,
+                )
             p = self.ptr_var(base)
             if p is not None:
                 # FR-261 (N16): `p->m(..)` is `p[0].m(..)`
                 L = self.loc(me)
-                return me.get("name"), K.Index(p, K.IntLit(0, K.USIZE, L), L), self.real_args(n)[1:], None
+                return (
+                    me.get("name"),
+                    K.Index(p, K.IntLit(0, K.USIZE, L), L),
+                    self.real_args(n)[1:],
+                    None,
+                )
             return None, None, None, self.rexpr(n, "member access through a pointer")
         recv = self.borrowed(me["inner"][0])
         if isinstance(recv, K.ResidualExpr):
@@ -2607,15 +3179,37 @@ class CxxImporter:
             if name in ("front", "back") and not args:
                 return self.back_front(recv, name, n)
             if name == "at":
-                return self.rexpr(n, "std::vector::at (bounds-checked access that throws; the subset has "
-                                     "operator[])")
+                return self.rexpr(
+                    n,
+                    "std::vector::at (bounds-checked access that throws; the subset has "
+                    "operator[])",
+                )
             if name == "data" and not args:
                 # FR-261: `v.data()` <=> `&v[..]` (the elements as a slice)
-                if not TC.is_place(recv) or any(isinstance(x, K.Call) for x in K.walk(recv)):
-                    return self.rexpr(n, "std::vector::data of something other than a variable or element")
+                if not TC.is_place(recv) or any(
+                    isinstance(x, K.Call) for x in K.walk(recv)
+                ):
+                    return self.rexpr(
+                        n,
+                        "std::vector::data of something other than a variable or element",
+                    )
                 return K.Offset(recv, None, L)
-            if name in ("begin", "end", "cbegin", "cend", "rbegin", "rend", "data", "insert", "erase"):
-                return self.rexpr(n, "std::vector::%s (iterators and pointers are outside the subset)" % name)
+            if name in (
+                "begin",
+                "end",
+                "cbegin",
+                "cend",
+                "rbegin",
+                "rend",
+                "data",
+                "insert",
+                "erase",
+            ):
+                return self.rexpr(
+                    n,
+                    "std::vector::%s (iterators and pointers are outside the subset)"
+                    % name,
+                )
             if name in ("push_back", "pop_back", "clear", "resize"):
                 return self.rexpr(n, "std::vector::%s used as a value" % name)
             return self.rexpr(n, "std::vector::%s" % name)
@@ -2625,7 +3219,12 @@ class CxxImporter:
             if name == "empty" and not args:
                 return K.IsEmpty(recv, L)
             if name == "substr" and len(args) in (1, 2):
-                return K.Substr(recv, self.expr(args[0]), self.expr(args[1]) if len(args) == 2 else None, L)
+                return K.Substr(
+                    recv,
+                    self.expr(args[0]),
+                    self.expr(args[1]) if len(args) == 2 else None,
+                    L,
+                )
             if name == "c_str":
                 return self.rexpr(n, "std::string::c_str outside a printf %s argument")
             return self.rexpr(n, "std::string::%s" % name)
@@ -2639,7 +3238,11 @@ class CxxImporter:
         rt = self.ty_of(recv)
         if isinstance(rt, K.VecT):
             if name == "push_back" and len(args) == 1:
-                v = self.copied(args[0], rt.elem) if K.is_copy(rt.elem) else self.consume(args[0], rt.elem)
+                v = (
+                    self.copied(args[0], rt.elem)
+                    if K.is_copy(rt.elem)
+                    else self.consume(args[0], rt.elem)
+                )
                 return K.Push(recv, v, L)
             if name == "pop_back" and not args:
                 return K.Pop(recv, L)
@@ -2648,7 +3251,9 @@ class CxxImporter:
             if name == "resize":
                 if len(args) != 2:
                     return self.rstmt(n, "std::vector::resize without a fill value")
-                return K.Resize(recv, self.expr(args[0]), self.copied(args[1], rt.elem), L)
+                return K.Resize(
+                    recv, self.expr(args[0]), self.copied(args[1], rt.elem), L
+                )
         if rt == K.STRING:
             if name == "push_back" and len(args) == 1:
                 return K.PushByte(recv, self.expr(args[0]), L)
@@ -2667,12 +3272,20 @@ class CxxImporter:
             return bad
         if v is not None:
             if not allow_lit:
-                return self.rexpr(a, "ordering comparison of a std::string with a string literal")
+                return self.rexpr(
+                    a, "ordering comparison of a std::string with a string literal"
+                )
             return K.StrLit(v, self.loc(a))
         return self.borrowed(a)
 
-    CMP_OPS = {"operator==": "eq", "operator!=": "ne", "operator<": "lt", "operator<=": "le",
-               "operator>": "gt", "operator>=": "ge"}
+    CMP_OPS = {
+        "operator==": "eq",
+        "operator!=": "ne",
+        "operator<": "lt",
+        "operator<=": "le",
+        "operator>": "gt",
+        "operator>=": "ge",
+    }
 
     def operator_expr(self, n):
         L = self.loc(n)
@@ -2684,8 +3297,11 @@ class CxxImporter:
             found = self.find_compare(n, name, args)  # FR-253
             if found is not None:
                 return found
-        if name == "operator*" and len(args) == 1 and self.std_name(self.strip_tmp(args[0])) in (
-                "max_element", "min_element"):
+        if (
+            name == "operator*"
+            and len(args) == 1
+            and self.std_name(self.strip_tmp(args[0])) in ("max_element", "min_element")
+        ):
             return self.extreme(self.strip_tmp(args[0]))  # FR-253
         if name == "operator[]" and len(args) == 2:
             base = self.borrowed(args[0])
@@ -2744,14 +3360,19 @@ class CxxImporter:
         u = self.strip_tmp(n)
         k = u.get("kind")
         if k == "ConditionalOperator":
-            return self.rstmt(u, "conditional operator `?:` used as an lvalue")  # FR-259
+            return self.rstmt(
+                u, "conditional operator `?:` used as an lvalue"
+            )  # FR-259
         if k == "MemberExpr":
             e = self.member_access(u)
             if isinstance(e, K.ResidualExpr):
                 return K.ResidualStmt(e.reason, e.loc)
             return e
-        if (k == "UnaryOperator" and u.get("opcode") == "*" and not self.is_this_deref(u)) \
-                or k == "ArraySubscriptExpr":
+        if (
+            k == "UnaryOperator"
+            and u.get("opcode") == "*"
+            and not self.is_this_deref(u)
+        ) or k == "ArraySubscriptExpr":
             # FR-261: a store through a pointer, `*p = e` / `p[i] = e`
             e = self.expr(u)
             if isinstance(e, K.ResidualExpr):
@@ -2760,13 +3381,18 @@ class CxxImporter:
         if k == "CXXOperatorCallExpr" and self.op_name(u) == "operator[]":
             e = self.operator_expr(u)
             if isinstance(e, K.ByteAt):
-                return self.rstmt(u, "assignment to a std::string element (Rust has no safe String byte "
-                                     "write)")
+                return self.rstmt(
+                    u,
+                    "assignment to a std::string element (Rust has no safe String byte "
+                    "write)",
+                )
             if isinstance(e, K.ResidualExpr):
                 return K.ResidualStmt(e.reason, e.loc)
             return e
         if k == "CXXMemberCallExpr":
-            e = self.member_expr(u)  # front()/back() desugar to an Index; v.at(i) is named
+            e = self.member_expr(
+                u
+            )  # front()/back() desugar to an Index; v.at(i) is named
             if isinstance(e, K.ResidualExpr):
                 return K.ResidualStmt(e.reason, e.loc)
             if isinstance(e, K.Index):
@@ -2779,19 +3405,33 @@ class CxxImporter:
         args = n.get("inner", [])[1:]
         if name in ("operator=", "operator+=") and len(args) == 2:
             lname = self.local_ref(args[0])
-            if lname is None and name == "operator=" and self.is_this_deref(self.strip_tmp(args[0])):
+            if (
+                lname is None
+                and name == "operator="
+                and self.is_this_deref(self.strip_tmp(args[0]))
+            ):
                 lname = "self"  # FR-257: `*this = e;` <=> `*self = e;`
-            tgt = K.Var(lname, self.loc(args[0])) if lname is not None else self.elem_target(args[0])
+            tgt = (
+                K.Var(lname, self.loc(args[0]))
+                if lname is not None
+                else self.elem_target(args[0])
+            )
             if isinstance(tgt, K.ResidualStmt):
                 return tgt
             if tgt is None:
-                return self.rstmt(n, "assignment to something other than a local variable")
+                return self.rstmt(
+                    n, "assignment to something other than a local variable"
+                )
             tt = self.ty_of(tgt)
             if name == "operator=":
                 v, bad = self.literal_value(args[1])
                 if bad is not None:
                     return K.ResidualStmt(bad.reason, bad.loc)
-                val = K.StrFrom(v, self.loc(args[1])) if v is not None else self.consume(args[1], tt)
+                val = (
+                    K.StrFrom(v, self.loc(args[1]))
+                    if v is not None
+                    else self.consume(args[1], tt)
+                )
                 if isinstance(tgt, K.Var):
                     return K.Assign(tgt.name, val, L)
                 return K.Store(tgt, val, L)
@@ -2815,14 +3455,18 @@ class CxxImporter:
         L = self.loc(d)
         c = self.unwrap_ctor((d.get("inner") or [{}])[0])
         if c.get("kind") != "CXXConstructExpr":
-            return K.ResidualStmt("call-initialization (the subset spells it `T x = e;`)", L)
+            return K.ResidualStmt(
+                "call-initialization (the subset spells it `T x = e;`)", L
+            )
         kind, args = self.ctor_kind(c)
         if kind == "default" or (kind == "fill" and isinstance(ty, K.VecT)):
             e = self.class_expr(c)
             return e
         if isinstance(ty, K.VecT) and len(args) == 1 and kind == "other":
             return K.ResidualStmt("std::vector(n) without a fill value", L)
-        return K.ResidualStmt("call-initialization (the subset spells it `T x = e;`)", L)
+        return K.ResidualStmt(
+            "call-initialization (the subset spells it `T x = e;`)", L
+        )
 
     def range_for(self, n):
         L = self.loc(n)
@@ -2844,14 +3488,16 @@ class CxxImporter:
         vd = lv_stmt["inner"][0]
         head = self.text_at(vd).lstrip()
         if head.startswith("const "):
-            head = head[len("const "):].lstrip()
+            head = head[len("const ") :].lstrip()
         # FR-259 (N22): an `auto` / `const auto&` / `auto&` loop variable has
         # clang's deduced type, checked against the element type below
         it = self.borrowed(rng["inner"][0])
         if isinstance(it, K.ResidualExpr):
             return K.ResidualStmt(it.reason, it.loc)
         if not TC.is_place(it):
-            return self.rstmt(n, "range-based for over something other than a variable or element")
+            return self.rstmt(
+                n, "range-based for over something other than a variable or element"
+            )
         t = self.ty_of(it)
         if t == K.STRING:
             return self.rstmt(n, "range-based for over a std::string")
@@ -2864,7 +3510,9 @@ class CxxImporter:
         else:
             mode, mutable = "copy", not const
         if vt is None or K.deref(vt) != t.elem:
-            return K.ResidualStmt("range-for variable of type '%s' over a %s" % (spelled, t), self.loc(vd))
+            return K.ResidualStmt(
+                "range-for variable of type '%s' over a %s" % (spelled, t), self.loc(vd)
+            )
         saved = self.scope
         self.scope = saved.child()
         self.scope.declare(name, vt if mode != "copy" else t.elem, mutable)
@@ -2881,7 +3529,6 @@ class CxxImporter:
             self.scope = saved
         return K.ForEach(name, mutable, mode, it, blk, L)
 
-
     # ================================================== FR-252: closures
     def lambda_parts(self, lam):
         """(closure record, operator() decl or None, capture-init exprs, body)."""
@@ -2889,8 +3536,15 @@ class CxxImporter:
         rec = next((c for c in kids if c.get("kind") == "CXXRecordDecl"), {})
         body = kids[-1] if kids and kids[-1].get("kind") == "CompoundStmt" else None
         inits = [c for c in kids[1:-1]] if body is not None else []
-        op = next((m for m in rec.get("inner", []) if m.get("name") == "operator()"
-                   and m.get("kind") in ("CXXMethodDecl", "FunctionTemplateDecl")), None)
+        op = next(
+            (
+                m
+                for m in rec.get("inner", [])
+                if m.get("name") == "operator()"
+                and m.get("kind") in ("CXXMethodDecl", "FunctionTemplateDecl")
+            ),
+            None,
+        )
         return rec, op, inits, body
 
     def lambda_sig(self, op):
@@ -2901,9 +3555,13 @@ class CxxImporter:
         if ") const ->" in q or ") ->" in q or ") mutable ->" in q:
             rs = q.rsplit("->", 1)[1].strip()
         else:
-            rs = q[:q.find("(")].strip() if "(" in q else q
+            rs = q[: q.find("(")].strip() if "(" in q else q
         ret = TYPE_MAP.get(rs) or parse_cxx_type(rs, self.struct_written, self.td_ok)[0]
-        ptys = [self.map_type(p.get("type")) for p in op.get("inner", []) if p.get("kind") == "ParmVarDecl"]
+        ptys = [
+            self.map_type(p.get("type"))
+            for p in op.get("inner", [])
+            if p.get("kind") == "ParmVarDecl"
+        ]
         return ptys, ret, rs
 
     def capture_list(self, lam, rec, inits):
@@ -2915,12 +3573,20 @@ class CxxImporter:
         out = []
         for f, e in zip(fields, inits):
             u = self.strip(e)
-            while isinstance(u, dict) and u.get("kind") in ("CXXConstructExpr", "ImplicitCastExpr") and u.get("inner"):
+            while (
+                isinstance(u, dict)
+                and u.get("kind") in ("CXXConstructExpr", "ImplicitCastExpr")
+                and u.get("inner")
+            ):
                 u = self.strip(u["inner"][0])
             if isinstance(u, dict) and u.get("kind") == "CXXThisExpr":
                 out.append("this")
                 continue
-            nm = (u.get("referencedDecl") or {}).get("name", "?") if isinstance(u, dict) else "?"
+            nm = (
+                (u.get("referencedDecl") or {}).get("name", "?")
+                if isinstance(u, dict)
+                else "?"
+            )
             ref = (self.qual(f.get("type")) or "").rstrip().endswith("&")
             out.append(("&" if ref else "") + nm)
         return "[%s]" % ", ".join(out)
@@ -2930,13 +3596,21 @@ class CxxImporter:
         name = d.get("name")
         lam = self.strip_tmp(self.strip((d.get("inner") or [{}])[0]))
         if lam.get("kind") != "LambdaExpr":
-            return K.ResidualStmt("copy of a closure (`auto g = f;` copies its state in C++, Rust would move "
-                                  "it; the subset only calls a closure)", L)
+            return K.ResidualStmt(
+                "copy of a closure (`auto g = f;` copies its state in C++, Rust would move "
+                "it; the subset only calls a closure)",
+                L,
+            )
         if d.get("init") != "c":
-            return K.ResidualStmt("%s-initialization of a closure (the subset spells it `auto f = [..](..) "
-                                  "{..};`)" % d.get("init"), L)
+            return K.ResidualStmt(
+                "%s-initialization of a closure (the subset spells it `auto f = [..](..) "
+                "{..};`)" % d.get("init"),
+                L,
+            )
         if self.in_closure is not None:
-            return K.ResidualStmt("lambda inside a lambda body (nested closures are not in the subset)", L)
+            return K.ResidualStmt(
+                "lambda inside a lambda body (nested closures are not in the subset)", L
+            )
         rec, op, inits, body = self.lambda_parts(lam)
         if op is None or body is None:
             return K.ResidualStmt("lambda expression", L)
@@ -2944,7 +3618,11 @@ class CxxImporter:
             return K.ResidualStmt("generic lambda (an `auto` parameter)", self.loc(lam))
         rg = lam.get("range") or {}
         off = _off(rg.get("begin"))
-        text = self.source[off:off + 4000].decode("utf-8", "replace") if off is not None else ""
+        text = (
+            self.source[off : off + 4000].decode("utf-8", "replace")
+            if off is not None
+            else ""
+        )
         caps = _split_captures(text)
         LL = self.loc(lam)
         if caps is None:
@@ -2954,14 +3632,23 @@ class CxxImporter:
         for c in caps:
             cc = c.replace(" ", "")
             if cc in ("=", "&"):
-                return K.ResidualStmt("default capture `%s` (normalizer: list the captures explicitly: `%s`)"
-                                      % (written, self.capture_list(lam, rec, inits)), LL)
+                return K.ResidualStmt(
+                    "default capture `%s` (normalizer: list the captures explicitly: `%s`)"
+                    % (written, self.capture_list(lam, rec, inits)),
+                    LL,
+                )
             if cc in ("this", "*this"):
-                return K.ResidualStmt("capture of `%s` (a closure in the subset captures local variables only)"
-                                      % cc, LL)
+                return K.ResidualStmt(
+                    "capture of `%s` (a closure in the subset captures local variables only)"
+                    % cc,
+                    LL,
+                )
             if "=" in cc or "(" in cc or "{" in cc:
-                return K.ResidualStmt("init-capture `%s` (normalizer: declare it as a local before the lambda "
-                                      "and capture that)" % c, LL)
+                return K.ResidualStmt(
+                    "init-capture `%s` (normalizer: declare it as a local before the lambda "
+                    "and capture that)" % c,
+                    LL,
+                )
             if cc.endswith("..."):
                 return K.ResidualStmt("capture pack `%s`" % c, LL)
             ref = cc.startswith("&")
@@ -2970,18 +3657,29 @@ class CxxImporter:
                 return K.ResidualStmt("capture `%s`" % c, LL)
             kinds.append(ref)
         if kinds and any(kinds) and not all(kinds):
-            return K.ResidualStmt("mixed by-copy and by-reference captures `%s` (normalizer: copy each by-copy "
-                                  "capture into a local before the lambda and capture everything by reference)"
-                                  % written, LL)
+            return K.ResidualStmt(
+                "mixed by-copy and by-reference captures `%s` (normalizer: copy each by-copy "
+                "capture into a local before the lambda and capture everything by reference)"
+                % written,
+                LL,
+            )
         move = bool(kinds) and not any(kinds)
         ptys, ret, rs = self.lambda_sig(op)
         if ret is None or not (ret in K.ALL_PRIMS or ret == K.UNIT):
-            return K.ResidualStmt("closure returning '%s' (the subset's closures return a scalar or nothing)"
-                                  % rs, LL)
+            return K.ResidualStmt(
+                "closure returning '%s' (the subset's closures return a scalar or nothing)"
+                % rs,
+                LL,
+            )
         pre = []
         params = []
-        saved = (self.scope, getattr(self, "ret", None), getattr(self, "in_main", False),
-                 getattr(self, "ret_ref", False), self.in_closure)
+        saved = (
+            self.scope,
+            getattr(self, "ret", None),
+            getattr(self, "in_main", False),
+            getattr(self, "ret_ref", False),
+            self.in_closure,
+        )
         self.scope = self.scope.child()
         try:
             pnodes = [p for p in op.get("inner", []) if p.get("kind") == "ParmVarDecl"]
@@ -2991,14 +3689,22 @@ class CxxImporter:
                 if not pname:
                     return K.ResidualStmt("unnamed closure parameter", pl)
                 if pty not in K.ALL_PRIMS:
-                    return K.ResidualStmt("closure parameter of type '%s' (the subset's closures take scalars)"
-                                          % spelled, pl)
+                    return K.ResidualStmt(
+                        "closure parameter of type '%s' (the subset's closures take scalars)"
+                        % spelled,
+                        pl,
+                    )
                 if p.get("init") or p.get("inner"):
                     return K.ResidualStmt("default argument", pl)
                 params.append(K.Param(pname, pty, not const, pl))
                 self.scope.declare(pname, pty, not const)
                 self.locals[p["id"]] = pname
-            self.ret, self.in_main, self.ret_ref, self.in_closure = ret, False, False, name
+            self.ret, self.in_main, self.ret_ref, self.in_closure = (
+                ret,
+                False,
+                False,
+                name,
+            )
             stmts = []
             for st in body.get("inner", []):
                 stmts.extend(self.stmt(st))
@@ -3006,7 +3712,14 @@ class CxxImporter:
             self.scope, self.ret, self.in_main, self.ret_ref, self.in_closure = saved
         self.scope.declare(name, K.FnT(tuple(p.ty for p in params), ret), False)
         self.locals[d["id"]] = name
-        return K.Closure(name, move, tuple(params), ret, K.Block(tuple(pre + stmts), self.loc(body)), L)
+        return K.Closure(
+            name,
+            move,
+            tuple(params),
+            ret,
+            K.Block(tuple(pre + stmts), self.loc(body)),
+            L,
+        )
 
     def closure_call(self, n, args):
         """`f(a, b)` of a local closure / callable parameter (`operator()`)."""
@@ -3019,9 +3732,15 @@ class CxxImporter:
             obj = self.strip_tmp(self.strip(args[0]))
             if obj.get("kind") == "LambdaExpr":
                 return self.rexpr(obj, friendly("LambdaExpr"))  # called in place
-            if obj.get("kind") == "DeclRefExpr" and (obj.get("referencedDecl") or {}).get("id") in self.poisoned:
+            if (
+                obj.get("kind") == "DeclRefExpr"
+                and (obj.get("referencedDecl") or {}).get("id") in self.poisoned
+            ):
                 return K.ResidualExpr("use of a rejected declaration", L, cascade=True)
-            return self.rexpr(n, "call of a callable object other than a local closure or callable parameter")
+            return self.rexpr(
+                n,
+                "call of a callable object other than a local closure or callable parameter",
+            )
         out = []
         for a in args[1:]:
             if a.get("kind") == "CXXDefaultArgExpr":
@@ -3031,7 +3750,16 @@ class CxxImporter:
 
     # ================================================== FR-253: algorithms
     ALG_STMT_NAMES = ("sort", "stable_sort", "reverse", "fill", "for_each", "transform")
-    ALG_VALUE_NAMES = ("count", "count_if", "any_of", "all_of", "none_of", "accumulate", "max", "min")
+    ALG_VALUE_NAMES = (
+        "count",
+        "count_if",
+        "any_of",
+        "all_of",
+        "none_of",
+        "accumulate",
+        "max",
+        "min",
+    )
 
     def std_ids(self):
         """Ids of the functions (and their template specializations) declared
@@ -3041,14 +3769,22 @@ class CxxImporter:
         if self._std is None:
             out = set()
             for n in self.ast.get("inner", []):
-                if n.get("kind") != "NamespaceDecl" or n.get("name") != "std" or self.decl_main.get(n.get("id"), True):
+                if (
+                    n.get("kind") != "NamespaceDecl"
+                    or n.get("name") != "std"
+                    or self.decl_main.get(n.get("id"), True)
+                ):
                     continue
                 for c in n.get("inner", []):
                     if c.get("kind") == "FunctionDecl":
                         out.add(c.get("id"))
                     elif c.get("kind") == "FunctionTemplateDecl":
                         out.add(c.get("id"))
-                        out.update(x.get("id") for x in c.get("inner", []) if x.get("kind") == "FunctionDecl")
+                        out.update(
+                            x.get("id")
+                            for x in c.get("inner", [])
+                            if x.get("kind") == "FunctionDecl"
+                        )
             self._std = out
         return self._std
 
@@ -3065,8 +3801,11 @@ class CxxImporter:
     def whole(self, n, b, e, what):
         """(place, None) for `v.begin(), v.end()` on ONE vector place, else
         (None, a located residual)."""
-        free = self.rexpr(n, "%s over something other than a whole container `v.begin(), v.end()` (free "
-                             "iterators are outside the subset)" % what)
+        free = self.rexpr(
+            n,
+            "%s over something other than a whole container `v.begin(), v.end()` (free "
+            "iterators are outside the subset)" % what,
+        )
         parts = []
         for node, want in ((b, "begin"), (e, "end")):
             u = self.strip_tmp(node)
@@ -3082,15 +3821,29 @@ class CxxImporter:
                 return None, free
             parts.append(recv)
         if parts[0] != parts[1]:
-            return None, self.rexpr(n, "%s over the begin() and end() of two different containers" % what)
+            return None, self.rexpr(
+                n, "%s over the begin() and end() of two different containers" % what
+            )
         recv = parts[0]
-        if not TC.is_place(recv) or any(isinstance(x, (K.Call, K.MethodCall)) for x in K.walk(recv)):
-            return None, self.rexpr(n, "%s over something other than a variable, element or data member" % what)
+        if not TC.is_place(recv) or any(
+            isinstance(x, (K.Call, K.MethodCall)) for x in K.walk(recv)
+        ):
+            return None, self.rexpr(
+                n,
+                "%s over something other than a variable, element or data member"
+                % what,
+            )
         t = self.ty_of(recv)
         if t == K.STRING:
-            return None, self.rexpr(n, "%s over a std::string (the subset's algorithms take a std::vector)" % what)
+            return None, self.rexpr(
+                n,
+                "%s over a std::string (the subset's algorithms take a std::vector)"
+                % what,
+            )
         if not isinstance(t, K.VecT):
-            return None, self.rexpr(n, "%s over a container that is not a std::vector" % what)
+            return None, self.rexpr(
+                n, "%s over a container that is not a std::vector" % what
+            )
         return recv, None
 
     def alg_closure(self, a, what):
@@ -3099,25 +3852,46 @@ class CxxImporter:
         bound by `auto f = ..;`, so an inline lambda is refused, naming the
         rewrite)."""
         u = self.strip_tmp(a)
-        while isinstance(u, dict) and u.get("kind") == "CXXConstructExpr" and len(self.real_args(u)) == 1:
+        while (
+            isinstance(u, dict)
+            and u.get("kind") == "CXXConstructExpr"
+            and len(self.real_args(u)) == 1
+        ):
             u = self.strip_tmp(self.real_args(u)[0])
         u = self.strip(u)
         if u.get("kind") == "LambdaExpr":
-            return self.rexpr(u, "lambda expression as an argument of %s (normalizer: bind it to a local closure "
-                                 "first, `auto f = [..](..) {..};`, and pass `f`)" % what)
+            return self.rexpr(
+                u,
+                "lambda expression as an argument of %s (normalizer: bind it to a local closure "
+                "first, `auto f = [..](..) {..};`, and pass `f`)" % what,
+            )
         name = self.local_ref(u)
         if name is not None:
             return K.Var(name, self.loc(u))
         rd = (u.get("referencedDecl") or {}) if u.get("kind") == "DeclRefExpr" else {}
         if rd.get("id") in self.poisoned:
-            return K.ResidualExpr("use of a rejected declaration", self.loc(a), cascade=True)
-        while u.get("kind") == "ImplicitCastExpr" and u.get("castKind") == "FunctionToPointerDecay":
+            return K.ResidualExpr(
+                "use of a rejected declaration", self.loc(a), cascade=True
+            )
+        while (
+            u.get("kind") == "ImplicitCastExpr"
+            and u.get("castKind") == "FunctionToPointerDecay"
+        ):
             u = self.strip(u["inner"][0])
-            rd = (u.get("referencedDecl") or {}) if u.get("kind") == "DeclRefExpr" else {}
+            rd = (
+                (u.get("referencedDecl") or {})
+                if u.get("kind") == "DeclRefExpr"
+                else {}
+            )
         if rd.get("kind") == "FunctionDecl":
-            return self.rexpr(a, "function '%s' passed to %s (the subset passes a local closure)"
-                              % (rd.get("name"), what))
-        return self.rexpr(a, "the callable argument of %s is not a local closure variable" % what)
+            return self.rexpr(
+                a,
+                "function '%s' passed to %s (the subset passes a local closure)"
+                % (rd.get("name"), what),
+            )
+        return self.rexpr(
+            a, "the callable argument of %s is not a local closure variable" % what
+        )
 
     def alg_elem_value(self, a, E, what):
         """The value `std::find` / `std::count` compares each element with.
@@ -3132,7 +3906,11 @@ class CxxImporter:
         t = self.ty_of(e)
         if t is None or t == E or isinstance(e, K.ResidualExpr):
             return e
-        lit, neg = (e.operand, True) if isinstance(e, K.Unary) and e.op == "neg" else (e, False)
+        lit, neg = (
+            (e.operand, True)
+            if isinstance(e, K.Unary) and e.op == "neg"
+            else (e, False)
+        )
         if isinstance(lit, K.IntLit) and (E in K.INT_TYPES or E == K.F64):
             v = -lit.value if neg else lit.value
             lo, hi = K.INT_RANGE[E.name] if E != K.F64 else (-(1 << 53), 1 << 53)
@@ -3152,13 +3930,21 @@ class CxxImporter:
         def residual(e):
             return K.ResidualStmt(e.reason, e.loc)
 
-        need = {"sort": (2, 3), "stable_sort": (2,), "reverse": (2,), "fill": (3,), "for_each": (3,),
-                "transform": (4,)}[name]
+        need = {
+            "sort": (2, 3),
+            "stable_sort": (2,),
+            "reverse": (2,),
+            "fill": (3,),
+            "for_each": (3,),
+            "transform": (4,),
+        }[name]
         if len(args) not in need:
             if name == "stable_sort" and len(args) == 3:
                 return self.rstmt(n, "std::stable_sort with a comparator")
             if name == "transform" and len(args) == 5:
-                return self.rstmt(n, "std::transform over two ranges (a binary operation)")
+                return self.rstmt(
+                    n, "std::transform over two ranges (a binary operation)"
+                )
             return self.rstmt(n, "%s with %d arguments" % (what, len(args)))
         v, bad = self.whole(n, args[0], args[1], what)
         if bad is not None:
@@ -3168,13 +3954,19 @@ class CxxImporter:
             return K.AlgStmt(name, v, None, (), L)
         if name == "sort":
             f = self.alg_closure(args[2], what)
-            return residual(f) if isinstance(f, K.ResidualExpr) else K.AlgStmt("sort_by", v, None, (f,), L)
+            return (
+                residual(f)
+                if isinstance(f, K.ResidualExpr)
+                else K.AlgStmt("sort_by", v, None, (f,), L)
+            )
         if name == "fill":
             if isinstance(E, K.Prim):
                 x = self.expr(self.strip_tmp(args[2]))
                 t = self.ty_of(x)
                 if t is not None and t != E and t in K.ALL_PRIMS:
-                    x = K.Cast(E, x, self.loc(args[2]))  # `*it = value` converts to the element type
+                    x = K.Cast(
+                        E, x, self.loc(args[2])
+                    )  # `*it = value` converts to the element type
             else:
                 x = self.copied(args[2], E)
             if isinstance(x, K.ResidualExpr):
@@ -3182,7 +3974,11 @@ class CxxImporter:
             return K.AlgStmt("fill", v, None, (x,), L)
         if name == "for_each":
             f = self.alg_closure(args[2], what)
-            return residual(f) if isinstance(f, K.ResidualExpr) else K.AlgStmt("for_each", None, v, (f,), L)
+            return (
+                residual(f)
+                if isinstance(f, K.ResidualExpr)
+                else K.AlgStmt("for_each", None, v, (f,), L)
+            )
         # transform: in place (`v.begin()` again) or appended (`std::back_inserter(w)`)
         out = self.strip_tmp(args[2])
         f = self.alg_closure(args[3], what)
@@ -3194,18 +3990,28 @@ class CxxImporter:
                 _, w, margs, bad = self.member_call_parts(out)
                 if bad is None and not margs and w == v:
                     return K.AlgStmt("transform", v, None, (f,), L)
-        while isinstance(out, dict) and out.get("kind") == "CXXConstructExpr" and len(self.real_args(out)) == 1:
+        while (
+            isinstance(out, dict)
+            and out.get("kind") == "CXXConstructExpr"
+            and len(self.real_args(out)) == 1
+        ):
             out = self.strip_tmp(self.real_args(out)[0])
         if self.std_name(out) == "back_inserter" and len(self.real_args(out)) == 2:
             w = self.place(self.real_args(out)[1])
             if isinstance(w, K.ResidualExpr):
                 return residual(w)
             if not isinstance(self.ty_of(w), K.VecT):
-                return self.rstmt(n, "std::transform into a std::back_inserter of a container that is not a "
-                                     "std::vector")
+                return self.rstmt(
+                    n,
+                    "std::transform into a std::back_inserter of a container that is not a "
+                    "std::vector",
+                )
             return K.AlgStmt("extend_map", w, v, (f,), L)
-        return self.rstmt(n, "std::transform into something other than its own begin() or a "
-                             "std::back_inserter(w) (free iterators are outside the subset)")
+        return self.rstmt(
+            n,
+            "std::transform into something other than its own begin() or a "
+            "std::back_inserter(w) (free iterators are outside the subset)",
+        )
 
     def alg_value(self, n):
         """A namespace-std algorithm whose value is used (FR-253), a located
@@ -3219,15 +4025,29 @@ class CxxImporter:
         if name in self.ALG_STMT_NAMES:
             return self.rexpr(n, "%s used as a value" % what)
         if name == "find":
-            return self.rexpr(n, "std::find other than `std::find(v.begin(), v.end(), x) != v.end()` or `== "
-                                 "v.end()` (iterators are outside the subset)")
+            return self.rexpr(
+                n,
+                "std::find other than `std::find(v.begin(), v.end(), x) != v.end()` or `== "
+                "v.end()` (iterators are outside the subset)",
+            )
         if name in ("max_element", "min_element"):
-            return self.rexpr(n, "%s other than `*%s(v.begin(), v.end())` (iterators are outside the subset)"
-                              % (what, what))
+            return self.rexpr(
+                n,
+                "%s other than `*%s(v.begin(), v.end())` (iterators are outside the subset)"
+                % (what, what),
+            )
         if name in ("max", "min"):
             if len(args) != 2:
-                return self.rexpr(n, "%s with %s" % (what, "a comparator" if len(args) == 3 else
-                                                     "%d arguments" % len(args)))
+                return self.rexpr(
+                    n,
+                    "%s with %s"
+                    % (
+                        what,
+                        "a comparator"
+                        if len(args) == 3
+                        else "%d arguments" % len(args),
+                    ),
+                )
             a = self.expr(self.strip_tmp(args[0]))
             b = self.expr(self.strip_tmp(args[1]))
             return K.MinMax(name, a, b, L)
@@ -3250,12 +4070,18 @@ class CxxImporter:
             if len(args) == 3:
                 return K.Alg("accumulate", v, (init,), L)
             f = self.alg_closure(args[3], what)
-            return f if isinstance(f, K.ResidualExpr) else K.Alg("accumulate", v, (init, f), L)
+            return (
+                f
+                if isinstance(f, K.ResidualExpr)
+                else K.Alg("accumulate", v, (init, f), L)
+            )
         f = self.alg_closure(args[2], what)
         if isinstance(f, K.ResidualExpr):
             return f
         if name == "none_of":
-            return K.Unary("not", K.Alg("any_of", v, (f,), L), L)  # N25: none_of is !any_of
+            return K.Unary(
+                "not", K.Alg("any_of", v, (f,), L), L
+            )  # N25: none_of is !any_of
         return K.Alg(name, v, (f,), L)
 
     def find_compare(self, n, opname, args):
@@ -3281,8 +4107,11 @@ class CxxImporter:
                 _, w, margs, wbad = self.member_call_parts(b)
                 end_ok = wbad is None and not margs and w == v
         if not end_ok:
-            return self.rexpr(n, "std::find compared with something other than the same container's end() "
-                                 "(iterators are outside the subset)")
+            return self.rexpr(
+                n,
+                "std::find compared with something other than the same container's end() "
+                "(iterators are outside the subset)",
+            )
         x = self.alg_elem_value(fargs[2], self.ty_of(v).elem, "std::find")
         if isinstance(x, K.ResidualExpr):
             return x
@@ -3295,8 +4124,12 @@ class CxxImporter:
         args = self.real_args(call)[1:]
         what = "std::" + name
         if len(args) != 2:
-            return self.rexpr(call, "%s with a comparator" % what if len(args) == 3 else
-                              "%s with %d arguments" % (what, len(args)))
+            return self.rexpr(
+                call,
+                "%s with a comparator" % what
+                if len(args) == 3
+                else "%s with %d arguments" % (what, len(args)),
+            )
         v, bad = self.whole(call, args[0], args[1], what)
         if bad is not None:
             return bad
@@ -3310,14 +4143,26 @@ class CxxImporter:
         which must all be closures of ONE signature.  Returns a residual
         reason, or None after adding the first instantiation to ``funcs``."""
         kids = n.get("inner", [])
-        tps = [c for c in kids if c.get("kind") in ("TemplateTypeParmDecl", "NonTypeTemplateParmDecl",
-                                                       "TemplateTemplateParmDecl")]
+        tps = [
+            c
+            for c in kids
+            if c.get("kind")
+            in (
+                "TemplateTypeParmDecl",
+                "NonTypeTemplateParmDecl",
+                "TemplateTemplateParmDecl",
+            )
+        ]
         fds = [c for c in kids if c.get("kind") == "FunctionDecl"]
         if not fds:
             return "function template"
         pat = fds[0]
         insts = fds[1:]
-        if len(tps) != 1 or tps[0].get("kind") != "TemplateTypeParmDecl" or tps[0].get("isParameterPack"):
+        if (
+            len(tps) != 1
+            or tps[0].get("kind") != "TemplateTypeParmDecl"
+            or tps[0].get("isParameterPack")
+        ):
             return "function template (the subset's templates take exactly one type parameter, a callable)"
         F = tps[0].get("name") or ""
         word = re.compile(r"(?<![\w:])%s(?![\w])" % re.escape(F)) if F else None
@@ -3328,13 +4173,21 @@ class CxxImporter:
             if word is None or not word.search(self.qual(p.get("type")) or ""):
                 continue
             if idx is not None:
-                return "function template with more than one parameter of the template type `%s`" % F
+                return (
+                    "function template with more than one parameter of the template type `%s`"
+                    % F
+                )
             if q == F or q == "const" + F:
-                return ("callable parameter taken by value `%s %s` (normalizer: take it as `const %s& %s`, or "
-                        "`%s& %s` for a closure that modifies state -- C++ copies a by-value closure and its "
-                        "state, Rust would borrow it)" % (F, p.get("name"), F, p.get("name"), F, p.get("name")))
+                return (
+                    "callable parameter taken by value `%s %s` (normalizer: take it as `const %s& %s`, or "
+                    "`%s& %s` for a closure that modifies state -- C++ copies a by-value closure and its "
+                    "state, Rust would borrow it)"
+                    % (F, p.get("name"), F, p.get("name"), F, p.get("name"))
+                )
             if q not in ("const" + F + "&", F + "&"):
-                return "parameter of type '%s' in a function template" % self.qual(p.get("type"))
+                return "parameter of type '%s' in a function template" % self.qual(
+                    p.get("type")
+                )
             idx = (i, q.startswith("const"))
         rs = self.ret_type_str(pat)
         if idx is None or (word is not None and word.search(rs)):
@@ -3345,22 +4198,44 @@ class CxxImporter:
             return "function template that is never instantiated (its callable's signature is unknown)"
         sigs = set()
         for fd in insts:
-            targ = next((c for c in fd.get("inner", []) if c.get("kind") == "TemplateArgument"), None)
-            rt = next((c for c in (targ or {}).get("inner", []) if c.get("kind") == "RecordType"), None)
+            targ = next(
+                (c for c in fd.get("inner", []) if c.get("kind") == "TemplateArgument"),
+                None,
+            )
+            rt = next(
+                (
+                    c
+                    for c in (targ or {}).get("inner", [])
+                    if c.get("kind") == "RecordType"
+                ),
+                None,
+            )
             rec = self.decl_info.get(((rt or {}).get("decl") or {}).get("id"))
-            if rec is None or "(lambda at " not in (self.qual((targ or {}).get("type")) or ""):
-                return "function template instantiated with something other than a closure"
-            op = next((m for m in rec.get("inner", []) if m.get("name") == "operator()"), None)
+            if rec is None or "(lambda at " not in (
+                self.qual((targ or {}).get("type")) or ""
+            ):
+                return (
+                    "function template instantiated with something other than a closure"
+                )
+            op = next(
+                (m for m in rec.get("inner", []) if m.get("name") == "operator()"), None
+            )
             if op is None or op.get("kind") != "CXXMethodDecl":
                 return "function template instantiated with a generic lambda"
             ptys, ret, _ = self.lambda_sig(op)
-            if any(p[0] not in K.ALL_PRIMS for p in ptys) or ret is None or not (ret in K.ALL_PRIMS or ret == K.UNIT):
+            if (
+                any(p[0] not in K.ALL_PRIMS for p in ptys)
+                or ret is None
+                or not (ret in K.ALL_PRIMS or ret == K.UNIT)
+            ):
                 return "function template instantiated with a closure outside the subset's signatures"
             sigs.add((tuple(p[0] for p in ptys), ret))
         if len(sigs) != 1:
-            return ("function template instantiated with closures of different signatures (Rust's `impl Fn` "
-                    "names one)")
-        (ptys, ret), = sigs
+            return (
+                "function template instantiated with closures of different signatures (Rust's `impl Fn` "
+                "names one)"
+            )
+        ((ptys, ret),) = sigs
         ft = K.RefT(K.FnT(ptys, ret), not idx[1])
         first = insts[0]
         for fd in insts:
@@ -3404,7 +4279,9 @@ def _split_captures(text):
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z_0-9]*$")
 
 
-def cxx_import(path, clang="clang++", normalize=False, notes=None, project_root=None, headers=None):
+def cxx_import(
+    path, clang="clang++", normalize=False, notes=None, project_root=None, headers=None
+):
     """Surface IR for the C++ file at ``path`` (may contain Residuals).
 
     FR-254: ``normalize`` applies normalize.RULES; each applied rule is

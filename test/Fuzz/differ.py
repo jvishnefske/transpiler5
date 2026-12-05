@@ -44,7 +44,9 @@ import os
 import sys
 from collections import namedtuple
 
-_CTESTSUITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "CTestSuite")
+_CTESTSUITE_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "CTestSuite"
+)
 sys.path.insert(0, _CTESTSUITE_DIR)
 
 from run_c_testsuite import (  # noqa: E402
@@ -110,21 +112,34 @@ def compare_runs(native_binary, rust_binary, expected=None, cwd=None):
     """
     native_rc, native_out, timed_out = _run_binary(native_binary, cwd)
     if timed_out:
-        return PairResult(HARNESS_BUG, "native binary timed out", None, b"", None, b"", None)
+        return PairResult(
+            HARNESS_BUG, "native binary timed out", None, b"", None, b"", None
+        )
     if native_rc < 0:
         return PairResult(
-            HARNESS_BUG, "native binary crashed with signal %d" % -native_rc,
-            native_rc, native_out, None, b"", None,
+            HARNESS_BUG,
+            "native binary crashed with signal %d" % -native_rc,
+            native_rc,
+            native_out,
+            None,
+            b"",
+            None,
         )
 
     if expected is not None:
         expected_rc, expected_out = expected
         if (native_rc, native_out) != (expected_rc, expected_out):
-            detail = "native disagrees with generator oracle: rc native=%s expected=%s" % (
-                native_rc, expected_rc,
+            detail = (
+                "native disagrees with generator oracle: rc native=%s expected=%s"
+                % (
+                    native_rc,
+                    expected_rc,
+                )
             )
             if native_out != expected_out:
-                detail += "; stdout mismatch:\n" + output_diff_snippet(expected_out, native_out)
+                detail += "; stdout mismatch:\n" + output_diff_snippet(
+                    expected_out, native_out
+                )
             return PairResult(
                 GENERATOR_ORACLE_BUG, detail, native_rc, native_out, None, b"", None
             )
@@ -132,14 +147,21 @@ def compare_runs(native_binary, rust_binary, expected=None, cwd=None):
     rust_rc, rust_out, timed_out = _run_binary(rust_binary, cwd)
     if timed_out:
         return PairResult(
-            MISCOMPILE, "transpiled binary timed out after %ss" % RUN_TIMEOUT,
-            native_rc, native_out, None, b"", None,
+            MISCOMPILE,
+            "transpiled binary timed out after %ss" % RUN_TIMEOUT,
+            native_rc,
+            native_out,
+            None,
+            b"",
+            None,
         )
     if (native_rc, native_out) != (rust_rc, rust_out):
         detail = "rc native=%s rust=%s" % (native_rc, rust_rc)
         if native_out != rust_out:
             detail += "; stdout mismatch:\n" + output_diff_snippet(native_out, rust_out)
-        return PairResult(MISCOMPILE, detail, native_rc, native_out, rust_rc, rust_out, None)
+        return PairResult(
+            MISCOMPILE, detail, native_rc, native_out, rust_rc, rust_out, None
+        )
     return PairResult(PASS, "", native_rc, native_out, rust_rc, rust_out, None)
 
 
@@ -147,12 +169,15 @@ def _range_violation_lines(stderr):
     """Return the stderr lines carrying the range-violation marker, as text."""
     text = stderr.decode("utf-8", errors="replace")
     return "\n".join(
-        line.strip() for line in text.splitlines()
+        line.strip()
+        for line in text.splitlines()
         if RANGE_VIOLATION_MARKER.decode("utf-8") in line
     )
 
 
-def run_pair(emitrust_cc, clang, source_path, workdir, expected=None, range_check=False):
+def run_pair(
+    emitrust_cc, clang, source_path, workdir, expected=None, range_check=False
+):
     """Run one source file through both legs and classify the outcome.
 
     ``workdir`` is a per-seed scratch directory; the crate name is derived
@@ -181,7 +206,11 @@ def run_pair(emitrust_cc, clang, source_path, workdir, expected=None, range_chec
             HARNESS_BUG,
             "native clang compile failed (rc=%s timeout=%s): %s"
             % (rc, timed_out, first_line(stderr)),
-            None, b"", None, b"", None,
+            None,
+            b"",
+            None,
+            b"",
+            None,
         )
 
     crate_dir = os.path.join(workdir, "crate")
@@ -189,23 +218,43 @@ def run_pair(emitrust_cc, clang, source_path, workdir, expected=None, range_chec
         if os.path.isfile(candidate):
             os.unlink(candidate)
 
-    transpile_cmd = [emitrust_cc, "--emit=crate", source_path, "-o", crate_dir,
-                     "--crate-name", crate_name, "--build"]
+    transpile_cmd = [
+        emitrust_cc,
+        "--emit=crate",
+        source_path,
+        "-o",
+        crate_dir,
+        "--crate-name",
+        crate_name,
+        "--build",
+    ]
     if range_check:
         transpile_cmd.insert(1, "--check-range-refinement")
     rc, _stdout, stderr, timed_out = run_command(transpile_cmd, TRANSPILE_BUILD_TIMEOUT)
     if timed_out:
         return PairResult(
-            UNSUPPORTED, "transpile/build timed out after %ss" % TRANSPILE_BUILD_TIMEOUT,
-            None, b"", None, b"", crate_dir,
+            UNSUPPORTED,
+            "transpile/build timed out after %ss" % TRANSPILE_BUILD_TIMEOUT,
+            None,
+            b"",
+            None,
+            b"",
+            crate_dir,
         )
     if rc != 0:
         if range_check and RANGE_VIOLATION_MARKER in stderr:
             return PairResult(
-                RANGE_VIOLATION, _range_violation_lines(stderr),
-                None, b"", None, b"", crate_dir,
+                RANGE_VIOLATION,
+                _range_violation_lines(stderr),
+                None,
+                b"",
+                None,
+                b"",
+                crate_dir,
             )
-        return PairResult(UNSUPPORTED, first_line(stderr), None, b"", None, b"", crate_dir)
+        return PairResult(
+            UNSUPPORTED, first_line(stderr), None, b"", None, b"", crate_dir
+        )
 
     rust_binary = None
     for candidate in _binary_candidates(crate_dir, crate_name):
@@ -217,10 +266,16 @@ def run_pair(emitrust_cc, clang, source_path, workdir, expected=None, range_chec
             MISCOMPILE,
             "build reported success but binary missing (looked in: %s)"
             % ", ".join(_binary_candidates(crate_dir, crate_name)),
-            None, b"", None, b"", crate_dir,
+            None,
+            b"",
+            None,
+            b"",
+            crate_dir,
         )
 
-    result = compare_runs(native_binary, rust_binary, expected, cwd=os.path.abspath(workdir))
+    result = compare_runs(
+        native_binary, rust_binary, expected, cwd=os.path.abspath(workdir)
+    )
     return result._replace(crate_dir=crate_dir)
 
 
@@ -247,7 +302,10 @@ def _self_test(clang, workdir):
             [clang, "-std=c11", "-w", src, "-o", binary], TRANSPILE_BUILD_TIMEOUT
         )
         if timed_out or rc != 0:
-            print("self-test FAIL: clang could not build %s: %s" % (name, first_line(stderr)))
+            print(
+                "self-test FAIL: clang could not build %s: %s"
+                % (name, first_line(stderr))
+            )
             return 1
         binaries[name] = binary
 
@@ -285,7 +343,9 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emitrust-cc", dest="emitrust_cc", default=None)
     parser.add_argument("--clang", default="clang")
-    parser.add_argument("--source", default=None, help="C source to run through both legs.")
+    parser.add_argument(
+        "--source", default=None, help="C source to run through both legs."
+    )
     parser.add_argument("--workdir", required=True)
     parser.add_argument(
         "--self-test",
@@ -306,7 +366,10 @@ def main(argv):
     if not args.emitrust_cc or not args.source:
         parser.error("--emitrust-cc and --source are required unless --self-test")
     result = run_pair(
-        args.emitrust_cc, args.clang, args.source, args.workdir,
+        args.emitrust_cc,
+        args.clang,
+        args.source,
+        args.workdir,
         range_check=args.range_check,
     )
     print("%s %s" % (result.status, result.detail))

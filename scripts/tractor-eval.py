@@ -173,8 +173,16 @@ EMIT_FAIL = "EMIT_FAIL"
 NOT_DISCOVERED = "NOT_DISCOVERED"
 
 #: Ranked worst-first for the failure table; PASS is not a failure.
-OUTCOME_ORDER = [PASS, VACUOUS_PASS, VECTOR_FAIL, SYMBOL_MISSING,
-                 HARNESS_ERROR, BUILD_FAIL, EMIT_FAIL, NOT_DISCOVERED]
+OUTCOME_ORDER = [
+    PASS,
+    VACUOUS_PASS,
+    VECTOR_FAIL,
+    SYMBOL_MISSING,
+    HARNESS_ERROR,
+    BUILD_FAIL,
+    EMIT_FAIL,
+    NOT_DISCOVERED,
+]
 
 _LIBRARY_RX = re.compile(r'^\s*library:\s*"([^"]+)"', re.MULTILINE)
 _SYMBOL_RX = re.compile(r'^\s*symbol:\s*"([^"]+)"', re.MULTILINE)
@@ -184,16 +192,16 @@ _SYMBOL_RX = re.compile(r'^\s*symbol:\s*"([^"]+)"', re.MULTILINE)
 class Case:
     """One evaluable corpus case."""
 
-    rel_name: str            # e.g. "Public-Tests/B01_organic/crc16_lib"
-    root: Path               # <corpus>/<rel_name>
+    rel_name: str  # e.g. "Public-Tests/B01_organic/crc16_lib"
+    root: Path  # <corpus>/<rel_name>
     is_library: bool
-    glob_sources: list       # .c paths found by scan (fallback; never empty)
+    glob_sources: list  # .c paths found by scan (fallback; never empty)
     glob_include_dirs: list  # -I directories for the fallback path
-    library: Optional[str]   # _lib only: the lib<NAME>.so the harness dlopens
-    symbol: Optional[str]    # _lib only: the bare symbol it dlsyms
-    naming: str              # "explicit" | "derived" | "n/a"
-    cmake_source_dir: Path   # what to pass to `cmake -S`
-    cache_vars: dict         # CMakePresets "test" cache variables
+    library: Optional[str]  # _lib only: the lib<NAME>.so the harness dlopens
+    symbol: Optional[str]  # _lib only: the bare symbol it dlsyms
+    naming: str  # "explicit" | "derived" | "n/a"
+    cmake_source_dir: Path  # what to pass to `cmake -S`
+    cache_vars: dict  # CMakePresets "test" cache variables
 
     @property
     def crate_dir(self) -> Path:
@@ -221,7 +229,7 @@ class Result:
     vector_failures: list = field(default_factory=list)  # (name, message)
     symbol_present: Optional[bool] = None
     artifact: str = ""
-    source_mode: str = ""        # "compdb" (the case's own flags) or "glob"
+    source_mode: str = ""  # "compdb" (the case's own flags) or "glob"
     sources: list = field(default_factory=list)
     detail_prefix: str = ""
 
@@ -251,7 +259,7 @@ class Result:
 
 
 def tail(text: str, n: int = 12) -> str:
-    lines = [l for l in (text or "").splitlines() if l.strip()]
+    lines = [line for line in (text or "").splitlines() if line.strip()]
     return "\n".join(lines[-n:])
 
 
@@ -267,9 +275,12 @@ def emit_diagnostics(stderr: str, n: int = 24) -> str:
     explains the failure; a later "failed to parse one or more C inputs" is
     only its summary.
     """
-    lines = [l for l in (stderr or "").splitlines()
-             if l.strip() and not _PROGRESS_RX.match(l)]
-    errors = [l for l in lines if re.search(r"\b(error|fatal error):", l)]
+    lines = [
+        line
+        for line in (stderr or "").splitlines()
+        if line.strip() and not _PROGRESS_RX.match(line)
+    ]
+    errors = [line for line in lines if re.search(r"\b(error|fatal error):", line)]
     if errors:
         return "\n".join(errors[:n])
     return "\n".join(lines[-n:])
@@ -319,17 +330,24 @@ def discover(corpus: Path) -> tuple:
                 continue
             rel = str(root.relative_to(corpus))
             test_case = root / "test_case"
-            sources = sorted(
-                p for p in test_case.rglob("*.c")
-                if not any(part in ("build", "build-ninja", "target",
-                                    "translated_rust")
-                           for part in p.relative_to(test_case).parts)
-            ) if test_case.is_dir() else []
+            sources = (
+                sorted(
+                    p
+                    for p in test_case.rglob("*.c")
+                    if not any(
+                        part in ("build", "build-ninja", "target", "translated_rust")
+                        for part in p.relative_to(test_case).parts
+                    )
+                )
+                if test_case.is_dir()
+                else []
+            )
             if not sources:
                 skipped.append(rel)
                 continue
-            includes = sorted({str(p) for p in test_case.rglob("include")
-                               if p.is_dir()})
+            includes = sorted(
+                {str(p) for p in test_case.rglob("include") if p.is_dir()}
+            )
             includes += sorted({str(p.parent) for p in sources})
             is_lib = root.name.endswith("_lib")
             lib = sym = None
@@ -341,12 +359,20 @@ def discover(corpus: Path) -> tuple:
             # shape); configure from there, not from test_case, or the
             # parameters are lost.
             cmake_src = root if (root / "CMakeLists.txt").is_file() else test_case
-            cases.append(Case(rel_name=rel, root=root, is_library=is_lib,
-                              glob_sources=[str(p) for p in sources],
-                              glob_include_dirs=includes, library=lib,
-                              symbol=sym, naming=naming,
-                              cmake_source_dir=cmake_src,
-                              cache_vars=preset_cache_vars(root)))
+            cases.append(
+                Case(
+                    rel_name=rel,
+                    root=root,
+                    is_library=is_lib,
+                    glob_sources=[str(p) for p in sources],
+                    glob_include_dirs=includes,
+                    library=lib,
+                    symbol=sym,
+                    naming=naming,
+                    cmake_source_dir=cmake_src,
+                    cache_vars=preset_cache_vars(root),
+                )
+            )
     return cases, skipped
 
 
@@ -381,8 +407,7 @@ def preset_cache_vars(case_root: Path) -> dict:
             inherits = [inherits]
         for parent in inherits:
             out.update(resolve(parent, seen + (name,)))
-        out.update({k: str(v) for k, v in
-                    (preset.get("cacheVariables") or {}).items()})
+        out.update({k: str(v) for k, v in (preset.get("cacheVariables") or {}).items()})
         return out
 
     return resolve("test")
@@ -401,15 +426,24 @@ def cmake_configure(case: Case, out_dir: Path, extra_cflags: str) -> tuple:
     shutil.rmtree(build, ignore_errors=True)
     (build / ".cmake" / "api" / "v1" / "query").mkdir(parents=True, exist_ok=True)
     (build / ".cmake" / "api" / "v1" / "query" / "codemodel-v2").touch()
-    cmd = ["cmake", "-S", str(case.cmake_source_dir), "-B", str(build),
-           "-G", "Unix Makefiles", "-DCMAKE_C_COMPILER=clang",
-           "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+    cmd = [
+        "cmake",
+        "-S",
+        str(case.cmake_source_dir),
+        "-B",
+        str(build),
+        "-G",
+        "Unix Makefiles",
+        "-DCMAKE_C_COMPILER=clang",
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+    ]
     if extra_cflags:
         cmd.append(f"-DCMAKE_C_FLAGS={extra_cflags}")
     cmd += [f"-D{k}={v}" for k, v in case.cache_vars.items()]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=CMAKE_TIMEOUT)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=CMAKE_TIMEOUT
+        )
     except subprocess.TimeoutExpired:
         return None, "cmake configure timed out"
     if proc.returncode != 0 or not (build / "compile_commands.json").is_file():
@@ -432,8 +466,7 @@ def target_closure(build: Path, target: str) -> tuple:
     if not indexes:
         return None, "cmake file API produced no index"
     index = json.loads(indexes[-1].read_text(encoding="utf-8"))
-    codemodels = [o for o in index.get("objects", [])
-                  if o.get("kind") == "codemodel"]
+    codemodels = [o for o in index.get("objects", []) if o.get("kind") == "codemodel"]
     if not codemodels:
         return None, "cmake file API produced no codemodel"
     model = json.loads((reply / codemodels[0]["jsonFile"]).read_text(encoding="utf-8"))
@@ -441,12 +474,16 @@ def target_closure(build: Path, target: str) -> tuple:
     by_id, by_name = {}, {}
     for cfg in model.get("configurations", []):
         for entry in cfg.get("targets", []):
-            target_json = json.loads((reply / entry["jsonFile"]).read_text(encoding="utf-8"))
+            target_json = json.loads(
+                (reply / entry["jsonFile"]).read_text(encoding="utf-8")
+            )
             by_id[entry["id"]] = target_json
             by_name.setdefault(target_json["name"], target_json)
     if target not in by_name:
-        return None, (f"cmake target {target!r} not found "
-                      f"(have: {', '.join(sorted(by_name)) or 'none'})")
+        return None, (
+            f"cmake target {target!r} not found "
+            f"(have: {', '.join(sorted(by_name)) or 'none'})"
+        )
 
     seen, sources = set(), set()
     stack = [by_name[target]]
@@ -469,8 +506,7 @@ def target_closure(build: Path, target: str) -> tuple:
     return sources, ""
 
 
-def filtered_compdb(build: Path, sources: set, target: str,
-                    out_path: Path) -> tuple:
+def filtered_compdb(build: Path, sources: set, target: str, out_path: Path) -> tuple:
     """Write the compile-database entries for exactly ``sources``. (path|None, err).
 
     ONE entry per source file. A file that several CMake targets compile (the
@@ -494,8 +530,10 @@ def filtered_compdb(build: Path, sources: set, target: str,
     entries = [e for _, e in chosen.values()]
     missing = wanted - set(chosen)
     if missing:
-        return None, ("no compile command for "
-                      + ", ".join(sorted(os.path.basename(m) for m in missing)))
+        return None, (
+            "no compile command for "
+            + ", ".join(sorted(os.path.basename(m) for m in missing))
+        )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(entries, indent=1), encoding="utf-8")
     return out_path, ""
@@ -517,8 +555,12 @@ def emit(case: Case, cc: Path, out_dir: Path, extra_cflags: str) -> Result:
     # be dlopened and scored.
     shutil.rmtree(case.crate_dir, ignore_errors=True)
 
-    cmd = [str(cc), "--emit=crate", f"--crate-name={case.crate_name}",
-           "--crate-type=" + ("lib" if case.is_library else "bin")]
+    cmd = [
+        str(cc),
+        "--emit=crate",
+        f"--crate-name={case.crate_name}",
+        "--crate-type=" + ("lib" if case.is_library else "bin"),
+    ]
     if case.is_library:
         cmd.append("--c-abi-exports")
     cmd += ["-o", str(case.crate_dir)]
@@ -529,8 +571,11 @@ def emit(case: Case, cc: Path, out_dir: Path, extra_cflags: str) -> Result:
         sources, err = target_closure(build, case.crate_name)
     if sources is not None:
         db, err = filtered_compdb(
-            build, sources, case.crate_name,
-            out_dir / "compdb" / (case.rel_name.replace("/", "__") + ".json"))
+            build,
+            sources,
+            case.crate_name,
+            out_dir / "compdb" / (case.rel_name.replace("/", "__") + ".json"),
+        )
         if db is not None:
             res.source_mode = "compdb"
             res.sources = sorted(sources)
@@ -547,8 +592,13 @@ def emit(case: Case, cc: Path, out_dir: Path, extra_cflags: str) -> Result:
 
     res.emit_cmd = cmd
     try:
-        proc = subprocess.run(cmd, cwd=str(case.root), capture_output=True,
-                              text=True, timeout=EMIT_TIMEOUT)
+        proc = subprocess.run(
+            cmd,
+            cwd=str(case.root),
+            capture_output=True,
+            text=True,
+            timeout=EMIT_TIMEOUT,
+        )
     except subprocess.TimeoutExpired:
         shutil.rmtree(case.crate_dir, ignore_errors=True)
         res.outcome, res.detail = EMIT_FAIL, "emit timed out"
@@ -593,8 +643,11 @@ def classify_emit_failure(stderr: str) -> str:
         if text == "failed to parse one or more C inputs":
             continue  # a summary of an earlier, more specific diagnostic
         if "file not found" in text:
-            return "emit: missing header (" + text.split("'")[1] + ")" \
-                if "'" in text else "emit: missing header"
+            return (
+                "emit: missing header (" + text.split("'")[1] + ")"
+                if "'" in text
+                else "emit: missing header"
+            )
         return "emit: " + text[:160]
     return "emit: rejected"
 
@@ -602,24 +655,44 @@ def classify_emit_failure(stderr: str) -> str:
 # ------------------------------------------------------------- corpus runner
 
 
-def run_corpus(corpus: Path, junit: Path, extra: list, verbose: bool,
-               jobs: Optional[int], log: Path) -> tuple:
+def run_corpus(
+    corpus: Path,
+    junit: Path,
+    extra: list,
+    verbose: bool,
+    jobs: Optional[int],
+    log: Path,
+) -> tuple:
     """Invoke the corpus's OWN runner. Returns (returncode, combined output)."""
     script = corpus / "deployment" / "scripts" / "github-actions" / "run_rust.sh"
     if not script.is_file():
         sys.exit(f"error: corpus runner not found at {script}")
-    cmd = ["bash", str(script), "--root", str(corpus), "-s", "Public-Tests",
-           "--keep-going", "--no-color", "-x", str(junit),
-           "--build-timeout", str(BUILD_TIMEOUT),
-           "--test-timeout", str(TEST_TIMEOUT)]
+    cmd = [
+        "bash",
+        str(script),
+        "--root",
+        str(corpus),
+        "-s",
+        "Public-Tests",
+        "--keep-going",
+        "--no-color",
+        "-x",
+        str(junit),
+        "--build-timeout",
+        str(BUILD_TIMEOUT),
+        "--test-timeout",
+        str(TEST_TIMEOUT),
+    ]
     if jobs:
         cmd += ["-j", str(jobs)]
     if verbose:
         cmd.append("--verbose")
     cmd += extra
     proc = subprocess.run(cmd, cwd=str(corpus), capture_output=True, text=True)
-    log.write_text((proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),
-                   encoding="utf-8")
+    log.write_text(
+        (proc.stdout or "") + "\n--- stderr ---\n" + (proc.stderr or ""),
+        encoding="utf-8",
+    )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
@@ -721,8 +794,10 @@ def classify(res: Result, rec: Optional[dict]) -> None:
         # wrong answers that have nothing to do with the emitted Rust.
         if res.case.is_library and res.symbol_present is False:
             res.outcome = SYMBOL_MISSING
-            res.detail = (f"the emitted lib{res.case.library}.so defines no "
-                          f"symbol {res.case.symbol!r}")
+            res.detail = (
+                f"the emitted lib{res.case.library}.so defines no "
+                f"symbol {res.case.symbol!r}"
+            )
         elif not res.artifact:
             res.outcome = SYMBOL_MISSING
             res.detail = "the expected build artifact does not exist"
@@ -735,8 +810,10 @@ def classify(res: Result, rec: Optional[dict]) -> None:
         # not-failed; counting it as behavioural equivalence would be exactly
         # the zero-iteration inflation this harness exists to prevent.
         res.outcome = VACUOUS_PASS
-        res.detail = (f"all {res.vectors_skipped} vector(s) are has_ub and "
-                      f"were skipped; nothing was executed")
+        res.detail = (
+            f"all {res.vectors_skipped} vector(s) are has_ub and "
+            f"were skipped; nothing was executed"
+        )
     else:
         res.outcome = PASS
         res.detail = ""
@@ -756,11 +833,16 @@ def check_artifacts(res: Result) -> None:
         res.artifact = str(so) if so.is_file() else ""
         if so.is_file() and res.case.symbol:
             try:
-                nm = subprocess.run(["nm", "-D", "--defined-only", str(so)],
-                                    capture_output=True, text=True, timeout=60)
+                nm = subprocess.run(
+                    ["nm", "-D", "--defined-only", str(so)],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
                 res.symbol_present = any(
                     line.split()[-1] == res.case.symbol
-                    for line in nm.stdout.splitlines() if line.split()
+                    for line in nm.stdout.splitlines()
+                    if line.split()
                 )
             except (OSError, subprocess.TimeoutExpired):
                 res.symbol_present = None
@@ -781,21 +863,29 @@ def diagnose_build_failure(res: Result) -> None:
     """
     try:
         proc = subprocess.run(
-            ["cargo", "build", "--release", "--target-dir",
-             str(res.case.crate_dir / "target")],
-            cwd=str(res.case.crate_dir), capture_output=True, text=True,
-            timeout=BUILD_TIMEOUT)
+            [
+                "cargo",
+                "build",
+                "--release",
+                "--target-dir",
+                str(res.case.crate_dir / "target"),
+            ],
+            cwd=str(res.case.crate_dir),
+            capture_output=True,
+            text=True,
+            timeout=BUILD_TIMEOUT,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         res.detail += f" | rebuild for diagnosis failed: {exc!r}"
         return
-    errors = [l for l in (proc.stderr or "").splitlines()
-              if l.startswith("error")]
+    errors = [
+        line for line in (proc.stderr or "").splitlines() if line.startswith("error")
+    ]
     if errors:
         res.detail = "cargo: " + "; ".join(errors[:4])
 
 
-def write_reports(out_dir: Path, results: list, skipped: list,
-                  discovered: int) -> None:
+def write_reports(out_dir: Path, results: list, skipped: list, discovered: int) -> None:
     payload = {
         "denominator": len(results),
         "denominator_note": (
@@ -809,19 +899,26 @@ def write_reports(out_dir: Path, results: list, skipped: list,
         "discovered_by_corpus_runner": discovered,
         "cases": [r.as_dict() for r in results],
     }
-    (out_dir / "results.json").write_text(json.dumps(payload, indent=2),
-                                          encoding="utf-8")
+    (out_dir / "results.json").write_text(
+        json.dumps(payload, indent=2), encoding="utf-8"
+    )
     with (out_dir / "results.tsv").open("w", encoding="utf-8") as fh:
         fh.write("case\tkind\toutcome\tpassed\tfailed\tskipped\tdetail\n")
         for r in results:
-            fh.write("\t".join([
-                r.case.rel_name,
-                "lib" if r.case.is_library else "exec",
-                r.outcome,
-                str(r.vectors_passed), str(r.vectors_failed),
-                str(r.vectors_skipped),
-                r.detail.replace("\t", " ").replace("\n", " ")[:300],
-            ]) + "\n")
+            fh.write(
+                "\t".join(
+                    [
+                        r.case.rel_name,
+                        "lib" if r.case.is_library else "exec",
+                        r.outcome,
+                        str(r.vectors_passed),
+                        str(r.vectors_failed),
+                        str(r.vectors_skipped),
+                        r.detail.replace("\t", " ").replace("\n", " ")[:300],
+                    ]
+                )
+                + "\n"
+            )
 
 
 def summarize(results: list, skipped: list, out_dir: Path) -> None:
@@ -836,19 +933,26 @@ def summarize(results: list, skipped: list, out_dir: Path) -> None:
     print("=" * 72)
     print("TRACTOR criterion (a) -- behavioural equivalence, corpus oracle")
     print("=" * 72)
-    print(f"denominator: {n} evaluable cases "
-          f"({len(skipped)} case dirs excluded: no .c sources in the public clone)")
+    print(
+        f"denominator: {n} evaluable cases "
+        f"({len(skipped)} case dirs excluded: no .c sources in the public clone)"
+    )
     print(f"  exec: {len(execs)}   _lib: {len(libs)}")
     print()
-    print(f"CASES PASSING ALL VECTORS: {npass(results)}/{n} "
-          f"({100.0 * npass(results) / n:.1f}%)")
+    print(
+        f"CASES PASSING ALL VECTORS: {npass(results)}/{n} "
+        f"({100.0 * npass(results) / n:.1f}%)"
+    )
     print(f"  exec: {npass(execs)}/{len(execs)}")
     print(f"  _lib: {npass(libs)}/{len(libs)}")
     vacuous = [r for r in results if r.outcome == VACUOUS_PASS]
     if vacuous:
-        print(f"  (excludes {len(vacuous)} case(s) the corpus does not fail "
-              f"but that executed nothing -- every vector has_ub-skipped: "
-              + ", ".join(r.case.rel_name.split("/")[-1] for r in vacuous) + ")")
+        print(
+            f"  (excludes {len(vacuous)} case(s) the corpus does not fail "
+            f"but that executed nothing -- every vector has_ub-skipped: "
+            + ", ".join(r.case.rel_name.split("/")[-1] for r in vacuous)
+            + ")"
+        )
     print()
     vp = sum(r.vectors_passed for r in results)
     vf = sum(r.vectors_failed for r in results)
@@ -856,8 +960,10 @@ def summarize(results: list, skipped: list, out_dir: Path) -> None:
     print(f"VECTORS: passed={vp} failed={vf} skipped(has_ub)={vs}")
     glob = [r for r in results if r.source_mode == "glob"]
     if glob:
-        print(f"NOTE: {len(glob)} case(s) fell back to globbed sources rather "
-              f"than the case's own CMake flags")
+        print(
+            f"NOTE: {len(glob)} case(s) fell back to globbed sources rather "
+            f"than the case's own CMake flags"
+        )
     print()
     print("outcomes:")
     for outcome in OUTCOME_ORDER:
@@ -873,28 +979,32 @@ def summarize(results: list, skipped: list, out_dir: Path) -> None:
             continue
         key = (r.outcome, r.detail.split("\n")[0][:90])
         reasons[key] = reasons.get(key, 0) + 1
-    for (outcome, detail), count in sorted(reasons.items(),
-                                           key=lambda kv: -kv[1]):
+    for (outcome, detail), count in sorted(reasons.items(), key=lambda kv: -kv[1]):
         print(f"  {count:>4}  {outcome:<14} {detail}")
 
     wrong = [r for r in results if r.outcome == VECTOR_FAIL]
     if wrong:
         print()
         print("!" * 72)
-        print(f"!! {len(wrong)} CASE(S) BUILT, RAN, AND PRODUCED WRONG OUTPUT "
-              f"-- POTENTIAL MISCOMPILES")
+        print(
+            f"!! {len(wrong)} CASE(S) BUILT, RAN, AND PRODUCED WRONG OUTPUT "
+            f"-- POTENTIAL MISCOMPILES"
+        )
         print("!" * 72)
         for r in wrong:
-            print(f"\n  {r.case.rel_name}  "
-                  f"({'lib' if r.case.is_library else 'exec'}, "
-                  f"{r.vectors_passed} passed / {r.vectors_failed} failed)")
+            print(
+                f"\n  {r.case.rel_name}  "
+                f"({'lib' if r.case.is_library else 'exec'}, "
+                f"{r.vectors_passed} passed / {r.vectors_failed} failed)"
+            )
             for name, message in r.vector_failures:
                 print(f"    vector {name}:")
                 for line in (message or "").splitlines():
                     print(f"      {line}")
     print()
-    print(f"reports: {out_dir}/results.json, {out_dir}/results.tsv, "
-          f"{out_dir}/junit.xml")
+    print(
+        f"reports: {out_dir}/results.json, {out_dir}/results.tsv, {out_dir}/junit.xml"
+    )
 
 
 # --------------------------------------------------------------------- main
@@ -903,25 +1013,49 @@ def summarize(results: list, skipped: list, out_dir: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
-        formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("corpus", type=Path,
-                    help="root of the (separately cloned) TRACTOR corpus")
-    ap.add_argument("--emitrust-cc", type=Path,
-                    default=Path("build/tools/emitrust-cc"),
-                    help="path to the emitrust-cc driver")
-    ap.add_argument("--out", type=Path, default=None,
-                    help="report directory (default <corpus>/../tractor-eval-out)")
-    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count(),
-                    help="parallel emit and build jobs")
-    ap.add_argument("-m", "--match", default=None,
-                    help="only evaluate cases whose rel path matches this regex")
-    ap.add_argument("--no-diffs", action="store_true",
-                    help="skip the verbose re-run that collects failure diffs")
-    ap.add_argument("--extra-cflags", default="",
-                    help="appended to CMAKE_C_FLAGS when configuring each case; "
-                         "use it to supply a host dependency the corpus needs "
-                         "but the machine lacks (the SPHINCS+ exec cases "
-                         "#include <openssl/*.h>)")
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument(
+        "corpus", type=Path, help="root of the (separately cloned) TRACTOR corpus"
+    )
+    ap.add_argument(
+        "--emitrust-cc",
+        type=Path,
+        default=Path("build/tools/emitrust-cc"),
+        help="path to the emitrust-cc driver",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="report directory (default <corpus>/../tractor-eval-out)",
+    )
+    ap.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=os.cpu_count(),
+        help="parallel emit and build jobs",
+    )
+    ap.add_argument(
+        "-m",
+        "--match",
+        default=None,
+        help="only evaluate cases whose rel path matches this regex",
+    )
+    ap.add_argument(
+        "--no-diffs",
+        action="store_true",
+        help="skip the verbose re-run that collects failure diffs",
+    )
+    ap.add_argument(
+        "--extra-cflags",
+        default="",
+        help="appended to CMAKE_C_FLAGS when configuring each case; "
+        "use it to supply a host dependency the corpus needs "
+        "but the machine lacks (the SPHINCS+ exec cases "
+        "#include <openssl/*.h>)",
+    )
     args = ap.parse_args()
 
     corpus = args.corpus.resolve()
@@ -937,8 +1071,10 @@ def main() -> int:
         cases = [c for c in cases if rx.search(c.rel_name)]
     if not cases:
         sys.exit("error: no evaluable cases discovered")
-    print(f"discovered {len(cases)} evaluable cases "
-          f"({len(skipped)} case dirs have no .c and are excluded)")
+    print(
+        f"discovered {len(cases)} evaluable cases "
+        f"({len(skipped)} case dirs have no .c and are excluded)"
+    )
 
     # Stale translated_rust from an earlier run of a DIFFERENT case selection
     # would still be discovered by the corpus runner and scored. Wipe every
@@ -952,8 +1088,9 @@ def main() -> int:
     print(f"emitting with {cc} ...")
     start = time.time()
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(
-            lambda c: emit(c, cc, out_dir, args.extra_cflags), cases))
+        results = list(
+            pool.map(lambda c: emit(c, cc, out_dir, args.extra_cflags), cases)
+        )
     emitted = [r for r in results if r.outcome != EMIT_FAIL]
     print(f"emitted {len(emitted)}/{len(cases)} crates in {time.time() - start:.1f}s")
 
@@ -963,12 +1100,15 @@ def main() -> int:
     if emitted:
         print("running the corpus's own runner (build + test) ...")
         start = time.time()
-        rc, output = run_corpus(corpus, junit, [], False, args.jobs,
-                                out_dir / "runner.log")
+        rc, output = run_corpus(
+            corpus, junit, [], False, args.jobs, out_dir / "runner.log"
+        )
         print(f"corpus runner exited {rc} in {time.time() - start:.1f}s")
         if not junit.is_file():
-            print("error: the corpus runner wrote no JUnit report; last output:",
-                  file=sys.stderr)
+            print(
+                "error: the corpus runner wrote no JUnit report; last output:",
+                file=sys.stderr,
+            )
             print(tail(output, 40), file=sys.stderr)
             return 2
 
@@ -992,8 +1132,14 @@ def main() -> int:
         print(f"re-running {len(wrong)} wrong-output case(s) verbosely for diffs ...")
         pattern = "|".join(re.escape(r.case.rel_name) for r in wrong)
         vjunit = out_dir / "junit-verbose.xml"
-        run_corpus(corpus, vjunit, ["--only", "test", "-m", pattern], True,
-                   args.jobs, out_dir / "runner-verbose.log")
+        run_corpus(
+            corpus,
+            vjunit,
+            ["--only", "test", "-m", pattern],
+            True,
+            args.jobs,
+            out_dir / "runner-verbose.log",
+        )
         verbose_by_case = parse_junit(vjunit)
         for r in wrong:
             rec = verbose_by_case.get(r.case.rel_name)

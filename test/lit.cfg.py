@@ -37,10 +37,12 @@ config.substitutions.append(("%shlibext", config.llvm_shlib_ext))
 # emitRustSectionSpec in emitrust-clang.cpp.
 if platform.system() == "Darwin":
     config.available_features.add("system-darwin")
-config.substitutions.append((
-    "%emitrust_section_spec",
-    "__TEXT,__emitrust" if platform.system() == "Darwin" else ".emitrust",
-))
+config.substitutions.append(
+    (
+        "%emitrust_section_spec",
+        "__TEXT,__emitrust" if platform.system() == "Darwin" else ".emitrust",
+    )
+)
 
 llvm_config.with_system_environment(["HOME", "INCLUDE", "LIB", "TMP", "TEMP"])
 
@@ -82,23 +84,37 @@ llvm_config.with_environment("PATH", config.emitrust_tools_dir, append_path=True
 llvm_config.with_environment("PATH", config.llvm_tools_dir, append_path=True)
 
 tool_dirs = [config.emitrust_tools_dir, config.llvm_tools_dir]
-tools = ["emitrust-opt", "emitrust-translate", "emitrust-import-c", "emitrust-cc",
-         "emitrust-clang"]
+tools = [
+    "emitrust-opt",
+    "emitrust-translate",
+    "emitrust-import-c",
+    "emitrust-cc",
+    "emitrust-clang",
+]
 
 llvm_config.add_tool_substitutions(tools, tool_dirs)
 
 # FR-250: emitrust-bx is a standalone Python tool (no build step), run with
 # the configured interpreter straight from the source tree. %bx_src is its
 # directory (the pytest suite lives under it).
-config.substitutions.append((
-    "%emitrust-bx",
-    "%s %s" % (config.python_executable,
-               os.path.join(config.emitrust_src_root, "tools", "emitrust-bx",
-                            "emitrust-bx.py")),
-))
-config.substitutions.append((
-    "%bx_src", os.path.join(config.emitrust_src_root, "tools", "emitrust-bx"),
-))
+config.substitutions.append(
+    (
+        "%emitrust-bx",
+        "%s %s"
+        % (
+            config.python_executable,
+            os.path.join(
+                config.emitrust_src_root, "tools", "emitrust-bx", "emitrust-bx.py"
+            ),
+        ),
+    )
+)
+config.substitutions.append(
+    (
+        "%bx_src",
+        os.path.join(config.emitrust_src_root, "tools", "emitrust-bx"),
+    )
+)
 
 # The differential EndToEnd tests build the emitted crate with cargo; make
 # them conditional on cargo being available on PATH.

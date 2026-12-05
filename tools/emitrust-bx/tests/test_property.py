@@ -86,8 +86,25 @@ def test_generator_size_and_coverage(programs):
                 seen["lit:" + n.ty.name] += 1
             if isinstance(n, K.Cast):
                 seen["cast:" + n.ty.name] += 1
-    for kind in ("Let", "Assign", "CompoundAssign", "ExprStmt", "Print", "If", "While", "For",
-                 "Break", "Continue", "Return", "Block", "Cast", "Call", "BoolLit", "FloatLit", "StrLit"):
+    for kind in (
+        "Let",
+        "Assign",
+        "CompoundAssign",
+        "ExprStmt",
+        "Print",
+        "If",
+        "While",
+        "For",
+        "Break",
+        "Continue",
+        "Return",
+        "Block",
+        "Cast",
+        "Call",
+        "BoolLit",
+        "FloatLit",
+        "StrLit",
+    ):
         assert seen[kind] >= 20, kind
     for op in K.BINARY_OPS + K.UNARY_OPS:
         assert seen["op:" + op] >= 10, op
@@ -119,18 +136,50 @@ def test_generator_covers_fr251(programs):
                     seen["foreach:" + n.mode] += 1
                 if isinstance(n, K.Substr):
                     seen["substr:" + ("n" if n.count is not None else "from")] += 1
-                if isinstance(n, K.Binary) and n.op in ("eq", "ne") and K.StrLit in (type(n.lhs), type(n.rhs)):
+                if (
+                    isinstance(n, K.Binary)
+                    and n.op in ("eq", "ne")
+                    and K.StrLit in (type(n.lhs), type(n.rhs))
+                ):
                     seen["strlit-cmp"] += 1
                 if isinstance(n, (K.Let, K.Assign, K.Push, K.Return)):
                     v = n.init if isinstance(n, K.Let) else n.value
                     if isinstance(v, K.Var) and v is not None:
                         seen["move"] += 1
-    for kind in ("Clone", "Index", "ByteAt", "Len", "IsEmpty", "VecLit", "VecFill", "StrNew", "StrFrom",
-                 "ToStr", "Store", "CompoundStore", "Push", "Pop", "Clear", "Resize", "PushStr",
-                 "PushByte", "ForEach"):
+    for kind in (
+        "Clone",
+        "Index",
+        "ByteAt",
+        "Len",
+        "IsEmpty",
+        "VecLit",
+        "VecFill",
+        "StrNew",
+        "StrFrom",
+        "ToStr",
+        "Store",
+        "CompoundStore",
+        "Push",
+        "Pop",
+        "Clear",
+        "Resize",
+        "PushStr",
+        "PushByte",
+        "ForEach",
+    ):
         assert seen[kind] >= 10, kind
-    for k in ("foreach:copy", "foreach:ref", "foreach:mut", "substr:n", "substr:from", "ref:mut",
-              "ref:shared", "byvalue-nc", "ret-nc", "strlit-cmp"):
+    for k in (
+        "foreach:copy",
+        "foreach:ref",
+        "foreach:mut",
+        "substr:n",
+        "substr:from",
+        "ref:mut",
+        "ref:shared",
+        "byvalue-nc",
+        "ret-nc",
+        "strlit-cmp",
+    ):
         assert seen[k] >= 10, k
     assert seen["move"] >= 30
 
@@ -150,7 +199,7 @@ def test_generator_covers_fr260(programs):
                 for b in nss:
                     if a != b and len(a) == len(b) and a[:-1] == b[:-1]:
                         seen["sibling-same-name"] += 1
-                    if len(a) < len(b) and b[:len(a)] == a:
+                    if len(a) < len(b) and b[: len(a)] == a:
                         seen["inner-and-outer"] += 1
         internal = {f.path for f in p.funcs() if f.internal}
         for f in p.funcs():
@@ -160,19 +209,33 @@ def test_generator_covers_fr260(programs):
                 ns, leaf = K.split_path(n.name)
                 if ns == f.ns:
                     seen["call-same-ns"] += 1
-                    if f.ns and any(K.path_of(f.ns[:i], leaf) in paths for i in range(len(f.ns))):
+                    if f.ns and any(
+                        K.path_of(f.ns[:i], leaf) in paths for i in range(len(f.ns))
+                    ):
                         seen["call-inner-hides-outer"] += 1
-                elif f.ns[:len(ns)] == ns:
+                elif f.ns[: len(ns)] == ns:
                     seen["call-outward"] += 1
-                elif ns[:len(f.ns)] == f.ns:
+                elif ns[: len(f.ns)] == f.ns:
                     seen["call-inward"] += 1
                 else:
                     seen["call-across"] += 1
                 if n.name in internal:
                     seen["call-internal"] += 1
-    for k in ("depth0", "depth1", "depth2", "depth3", "internal", "sibling-same-name", "inner-and-outer",
-              "call-same-ns", "call-inner-hides-outer", "call-outward", "call-inward", "call-across",
-              "call-internal"):
+    for k in (
+        "depth0",
+        "depth1",
+        "depth2",
+        "depth3",
+        "internal",
+        "sibling-same-name",
+        "inner-and-outer",
+        "call-same-ns",
+        "call-inner-hides-outer",
+        "call-outward",
+        "call-inward",
+        "call-across",
+        "call-internal",
+    ):
         assert seen[k] >= 10, (k, seen[k])
 
 
@@ -211,18 +274,42 @@ def test_generator_covers_fr257(programs):
                         seen["mcall-field"] += 1
                     elif isinstance(r, K.Index):
                         seen["mcall-elem"] += 1
-                if isinstance(n, (K.Store, K.CompoundStore)) and isinstance(n.target, K.Field):
+                if isinstance(n, (K.Store, K.CompoundStore)) and isinstance(
+                    n.target, K.Field
+                ):
                     seen["store-field"] += 1
-                if isinstance(n, K.Field) and isinstance(n.base, K.Var) and n.base.name == "self":
+                if (
+                    isinstance(n, K.Field)
+                    and isinstance(n.base, K.Var)
+                    and n.base.name == "self"
+                ):
                     seen["field-self"] += 1
                 if isinstance(n, K.MUTATING_STMTS) and isinstance(n.target, K.Field):
                     seen["mutop-field"] += 1
                 if isinstance(n, K.Call) and recv.get(n.name) in ("ctor", "static"):
                     seen["call:" + recv[n.name]] += 1
-    for k in ("struct", "struct-in-ns", "field-struct", "field-vec-self", "recv:ref", "recv:mut", "recv:static",
-              "recv:ctor", "param-struct", "param-ref-struct-mut", "param-ref-struct-shared", "ret-struct",
-              "mcall-self", "mcall-field", "mcall-elem", "store-field", "field-self", "mutop-field", "call:ctor",
-              "call:static"):
+    for k in (
+        "struct",
+        "struct-in-ns",
+        "field-struct",
+        "field-vec-self",
+        "recv:ref",
+        "recv:mut",
+        "recv:static",
+        "recv:ctor",
+        "param-struct",
+        "param-ref-struct-mut",
+        "param-ref-struct-shared",
+        "ret-struct",
+        "mcall-self",
+        "mcall-field",
+        "mcall-elem",
+        "store-field",
+        "field-self",
+        "mutop-field",
+        "call:ctor",
+        "call:static",
+    ):
         assert seen[k] >= 10, (k, seen[k])
     for k in ("Field", "MethodCall", "StructLit"):
         assert seen[k] >= 50, (k, seen[k])
@@ -234,7 +321,10 @@ def test_generator_covers_fr257(programs):
         for f in p.all_funcs():
             for n in K.walk(f):
                 if (isinstance(n, K.StructLit) and n.path in paths) or (
-                        isinstance(n, K.Let) and isinstance(n.ty, K.StructT) and n.ty.path in paths):
+                    isinstance(n, K.Let)
+                    and isinstance(n.ty, K.StructT)
+                    and n.ty.path in paths
+                ):
                     internal += 1
     assert internal >= 5, internal
 
@@ -282,18 +372,34 @@ def test_printed_rust_typechecks_under_rustc(programs, tmp_path):
     # silences lints the RANDOM constants trip (`i32::MAX + 1` folds to a
     # deny-by-default arithmetic_overflow); it does not relax typing.
     import subprocess
-    header = ("#![allow(arithmetic_overflow, unconditional_panic, unreachable_code, unused, "
-              "overflowing_literals, unconditional_recursion, while_true)]\n")
+
+    header = (
+        "#![allow(arithmetic_overflow, unconditional_panic, unreachable_code, unused, "
+        "overflowing_literals, unconditional_recursion, while_true)]\n"
+    )
     for i, p in enumerate(programs[:4]):
         path = os.path.join(str(tmp_path), "g%d.rs" % i)
         with open(path, "w") as f:
             f.write(header + RSP.rs_print(p))
-        r = subprocess.run(["rustc", "--edition", "2021", "--emit=metadata", "--crate-type=lib",
-                            "-o", path + ".rmeta", path], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "rustc",
+                "--edition",
+                "2021",
+                "--emit=metadata",
+                "--crate-type=lib",
+                "-o",
+                path + ".rmeta",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+        )
         assert r.returncode == 0, r.stderr[:4000]
 
 
 # ------------------------------------------------------------------ FR-261
+
 
 def test_generator_covers_fr261(ptr_programs):
     seen = collections.Counter()
@@ -310,7 +416,11 @@ def test_generator_covers_fr261(ptr_programs):
 
             def through(e):
                 while isinstance(e, (K.Index, K.Field)):
-                    if isinstance(e, K.Index) and isinstance(e.base, K.Var) and e.base.name in ptrs:
+                    if (
+                        isinstance(e, K.Index)
+                        and isinstance(e.base, K.Var)
+                        and e.base.name in ptrs
+                    ):
                         return True
                     e = e.base
                 return False
@@ -323,8 +433,14 @@ def test_generator_covers_fr261(ptr_programs):
                         seen["offset-vec-" + ("all" if n.start is None else "k")] += 1
                 if isinstance(n, K.AddrOf):
                     seen["addr-self" if n.place == K.Var("self") else "addr"] += 1
-                if isinstance(n, K.Index) and isinstance(n.base, K.Var) and n.base.name in ptrs:
-                    seen["deref" if n.index == K.IntLit(0, K.USIZE) else "index-ptr"] += 1
+                if (
+                    isinstance(n, K.Index)
+                    and isinstance(n.base, K.Var)
+                    and n.base.name in ptrs
+                ):
+                    seen[
+                        "deref" if n.index == K.IntLit(0, K.USIZE) else "index-ptr"
+                    ] += 1
                 if isinstance(n, K.Field) and through(n):
                     seen["field-through-ptr"] += 1
                 if isinstance(n, (K.Store, K.CompoundStore)) and through(n.target):
@@ -339,9 +455,24 @@ def test_generator_covers_fr261(ptr_programs):
                     for a in n.args:
                         if isinstance(a, K.Var) and a.name in ptrs:
                             seen["arg-ptr-var"] += 1
-    for k in ("param-ptr-const", "param-ptr-mut", "let-ptr-const", "let-ptr-mut", "offset-ptr", "offset-vec-all",
-              "offset-vec-k", "addr", "deref", "index-ptr", "field-through-ptr", "store-through-ptr",
-              "mcall-through-ptr", "vecop-through-ptr", "reslice", "arg-ptr-var"):
+    for k in (
+        "param-ptr-const",
+        "param-ptr-mut",
+        "let-ptr-const",
+        "let-ptr-mut",
+        "offset-ptr",
+        "offset-vec-all",
+        "offset-vec-k",
+        "addr",
+        "deref",
+        "index-ptr",
+        "field-through-ptr",
+        "store-through-ptr",
+        "mcall-through-ptr",
+        "vecop-through-ptr",
+        "reslice",
+        "arg-ptr-var",
+    ):
         assert seen[k] >= 10, (k, seen[k])
     # `this` as a pointer argument needs a member function calling something
     # that takes a pointer to its own struct: rarer by construction
@@ -374,12 +505,27 @@ def test_printed_pointer_rust_borrow_checks(ptr_programs, tmp_path):
     # the alias rules R1/R2 are accepted-means-compiles claims: borrowck
     # (`--emit=metadata` runs it) must accept every generated program
     import subprocess
-    header = ("#![allow(arithmetic_overflow, unconditional_panic, unreachable_code, unused, "
-              "overflowing_literals, unconditional_recursion, while_true)]\n")
+
+    header = (
+        "#![allow(arithmetic_overflow, unconditional_panic, unreachable_code, unused, "
+        "overflowing_literals, unconditional_recursion, while_true)]\n"
+    )
     for i, p in enumerate(ptr_programs[:5]):
         path = os.path.join(str(tmp_path), "pg%d.rs" % i)
         with open(path, "w") as f:
             f.write(header + RSP.rs_print(p))
-        r = subprocess.run(["rustc", "--edition", "2021", "--emit=metadata", "--crate-type=lib",
-                            "-o", path + ".rmeta", path], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "rustc",
+                "--edition",
+                "2021",
+                "--emit=metadata",
+                "--crate-type=lib",
+                "-o",
+                path + ".rmeta",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+        )
         assert r.returncode == 0, r.stderr[:4000]

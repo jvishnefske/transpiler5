@@ -44,7 +44,11 @@ CHAPTERS = [
     ("## c-testsuite Remaining-Failure Checklist", 1, "c-testsuite-checklist"),
     ("## C++ input (subset)", 1, "cpp-subset"),
     ("### Roadmap: the C++ completion program (W2.15+)", 1, "cpp-completion-roadmap"),
-    ("## Track 5 Third-party validation (external demand signal)", 1, "track5-third-party"),
+    (
+        "## Track 5 Third-party validation (external demand signal)",
+        1,
+        "track5-third-party",
+    ),
     ("## Track 4 RealWorld corpus (demand signal)", 1, "track4-realworld"),
     ("## Non-Goals for the MVP", 1, "non-goals"),
     ("## RFC: Actor-model emission — deferred", 1, "rfc-actor-emission"),
@@ -124,7 +128,14 @@ def main():
         chapter_key[(t, occ)] = name
     outputs = []  # ordered (relpath, [lines])  -- the manifest, in order
     by_path = {}
-    inventory = {"fr_lines": 0, "w2": 0, "t": 0, "headings": 0, "chapters": 0, "interstitials": 0}
+    inventory = {
+        "fr_lines": 0,
+        "w2": 0,
+        "t": 0,
+        "headings": 0,
+        "chapters": 0,
+        "interstitials": 0,
+    }
     fr_ids, entry_names = set(), {}
     sink = "design.md"  # the preamble, until the first entry box
     in_preamble, current_chapter = True, None
@@ -194,10 +205,14 @@ def main():
             die("inventory mismatch:\n  " + "\n  ".join(bad))
 
     # Lossless-partition proof, on the in-memory result before touching disk.
-    joined = "".join("\n".join(ls) + "\n" for _, ls in ((p, by_path[p]) for p in outputs))
+    joined = "".join(
+        "\n".join(ls) + "\n" for _, ls in ((p, by_path[p]) for p in outputs)
+    )
     joined_sha = hashlib.sha256(joined.encode()).hexdigest()
     if joined_sha != original_sha:
-        die(f"lossless proof FAILED: joined sha {joined_sha} != original {original_sha}")
+        die(
+            f"lossless proof FAILED: joined sha {joined_sha} != original {original_sha}"
+        )
     print(f"lossless proof: sha256(join) == sha256(design.md) == {original_sha}")
 
     # Every backlog anchor must resolve inside its assigned file; items whose
@@ -209,11 +224,15 @@ def main():
         own = f"{plan.ENTRIES_REL}/{it['id']}.md"
         if own in by_path and anchor in "\n".join(by_path[own]) + "\n":
             if it.get("anchor_file"):
-                suggestions.append(f"{it['id']}: anchor_file is redundant, own entry resolves")
+                suggestions.append(
+                    f"{it['id']}: anchor_file is redundant, own entry resolves"
+                )
             continue
         hits = [p for p in outputs if anchor in "\n".join(by_path[p]) + "\n"]
         if not hits:
-            anchor_errs.append(f"{it['id']}: anchor resolves in NO single member: {anchor!r}")
+            anchor_errs.append(
+                f"{it['id']}: anchor resolves in NO single member: {anchor!r}"
+            )
         elif it.get("anchor_file") in hits:
             pass
         else:
@@ -251,7 +270,9 @@ def main():
     disk_sha = hashlib.sha256(plan.ledger_text(repo).encode()).hexdigest()
     if disk_sha != original_sha:
         die(f"post-write verification FAILED: {disk_sha} != {original_sha}")
-    print(f"wrote {len(outputs)} members + manifest; disk join verified against {original_sha}")
+    print(
+        f"wrote {len(outputs)} members + manifest; disk join verified against {original_sha}"
+    )
     return 0
 
 

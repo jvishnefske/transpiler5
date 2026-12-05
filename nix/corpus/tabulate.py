@@ -9,6 +9,7 @@ one), plus the ranked reject blockers that are the actual demand signal.
 
 Usage: tabulate.py <report.jsonl> [corpus-name]
 """
+
 import collections
 import json
 import sys
@@ -16,9 +17,14 @@ import sys
 # Diagnostic fragments that mean "the AST could not be built" -- a config/
 # include gap, scored as PARSE_FAIL rather than a genuine translation REJECT.
 PARSE_MARKERS = (
-    "file not found", "unknown type name", "use of undeclared",
-    "unknown register name", "expected", "redefinition of",
-    "conflicting types", "typedef redefinition",
+    "file not found",
+    "unknown type name",
+    "use of undeclared",
+    "unknown register name",
+    "expected",
+    "redefinition of",
+    "conflicting types",
+    "typedef redefinition",
 )
 
 
@@ -27,7 +33,8 @@ def classify(rec):
         return "TRANSPILED"
     blocker = (rec.get("blocker") or "").lower()
     if rec.get("real_cc_rc", 0) not in (0, None) or any(
-            m in blocker for m in PARSE_MARKERS):
+        m in blocker for m in PARSE_MARKERS
+    ):
         return "PARSE_FAIL"
     return "REJECT"
 
@@ -39,7 +46,9 @@ def main():
     tally = collections.Counter(classify(r) for r in rows)
     blockers = collections.Counter(
         (r.get("blocker") or "").split("error:")[-1].strip()[:70]
-        for r in rows if classify(r) == "REJECT" and r.get("blocker"))
+        for r in rows
+        if classify(r) == "REJECT" and r.get("blocker")
+    )
 
     total = len(rows)
     print(f"=== {name}: {total} translation units ===")
@@ -48,8 +57,10 @@ def main():
             pct = 100.0 * tally[k] / total if total else 0.0
             print(f"  {k:11s} {tally[k]:5d}  ({pct:5.1f}%)")
     if tally.get("PARSE_FAIL"):
-        print("  NOTE: PARSE_FAIL is a config/include gap, not a translation "
-              "limit -- extend this corpus's include set or config header.")
+        print(
+            "  NOTE: PARSE_FAIL is a config/include gap, not a translation "
+            "limit -- extend this corpus's include set or config header."
+        )
     if blockers:
         print("  top REJECT blockers (the demand signal):")
         for text, count in blockers.most_common(12):

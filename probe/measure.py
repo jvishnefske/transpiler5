@@ -4,7 +4,14 @@ probe loop).  Pins nothing; it MEASURES.  For each translation unit in a
 compile_commands.json it runs `emitrust-cc --emit=crate --incremental` and
 aggregates the per-crate emitrust-progress.json, ranking blockers by FUNCTION
 items (the all-kinds count is dominated by records re-imported per TU)."""
-import argparse, concurrent.futures as cf, json, os, subprocess, sys, collections, pathlib
+
+import argparse
+import concurrent.futures as cf
+import json
+import os
+import subprocess
+import sys
+import collections
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--compdb", required=True)
@@ -33,12 +40,22 @@ if a.limit:
 os.makedirs(a.out, exist_ok=True)
 print(f"{len(units)} units", file=sys.stderr)
 
+
 def run(f):
     rel = os.path.relpath(f, a.root) if a.root else f
     name = rel.removesuffix(".c").replace("/", "_").replace("..", "").strip("_")
     crate = os.path.join(a.out, name)
-    cmd = [a.tool, "--compdb", a.compdb, "--emit=crate", "--crate-type=lib",
-           "--incremental", f, "-o", crate]
+    cmd = [
+        a.tool,
+        "--compdb",
+        a.compdb,
+        "--emit=crate",
+        "--crate-type=lib",
+        "--incremental",
+        f,
+        "-o",
+        crate,
+    ]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=a.timeout)
         rc, err = p.returncode, p.stderr[-4000:]
@@ -47,6 +64,7 @@ def run(f):
     prog = os.path.join(crate, "emitrust-progress.json")
     j = json.load(open(prog)) if os.path.exists(prog) else None
     return {"file": f, "crate": crate, "rc": rc, "stderr": err, "progress": j}
+
 
 res = []
 with cf.ThreadPoolExecutor(max_workers=a.j) as ex:
@@ -59,7 +77,8 @@ json.dump(res, open(os.path.join(a.out, "_measure.json"), "w"), indent=1)
 # ---- aggregate -----------------------------------------------------------
 ok = [r for r in res if r["progress"]]
 tot_all = tot_fn = por_all = por_fn = 0
-diag_fn = collections.Counter(); diag_all = collections.Counter()
+diag_fn = collections.Counter()
+diag_all = collections.Counter()
 for r in ok:
     j = r["progress"]
     items = j.get("items") or j.get("graph_items") or []
@@ -68,9 +87,11 @@ for r in ok:
     for it in items:
         kind = it.get("kind", "?")
         ported = it.get("status") == "ported" or it.get("ported") is True
-        tot_all += 1; por_all += ported
+        tot_all += 1
+        por_all += ported
         if kind == "function":
-            tot_fn += 1; por_fn += ported
+            tot_fn += 1
+            por_fn += ported
             if not ported:
                 diag_fn[it.get("diagnostic") or it.get("blocker") or "?"] += 1
         if not ported:
@@ -87,7 +108,10 @@ for d, n in diag_all.most_common(10):
 fails = collections.Counter()
 for r in res:
     if not r["progress"]:
-        line = next((l for l in reversed(r["stderr"].splitlines()) if "error" in l.lower()), r["stderr"][-160:].replace("\n", " "))
+        line = next(
+            (ln for ln in reversed(r["stderr"].splitlines()) if "error" in ln.lower()),
+            r["stderr"][-160:].replace("\n", " "),
+        )
         fails[line.split(": error: ")[-1][:110]] += 1
 print(f"\nno-crate units: {sum(fails.values())}")
 for d, n in fails.most_common(15):

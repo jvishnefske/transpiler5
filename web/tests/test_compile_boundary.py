@@ -116,8 +116,16 @@ async def test_a_cache_hit_carries_the_whole_result_shape(svc):
     async with svc.client() as c:
         r = await c.post("/api/compile", json={"source": SRC})
     assert set(r.json()) == {
-        "ok", "output", "diagnostics", "exit_code", "duration_ms", "emit",
-        "truncated", "files", "cached", "key",
+        "ok",
+        "output",
+        "diagnostics",
+        "exit_code",
+        "duration_ms",
+        "emit",
+        "truncated",
+        "files",
+        "cached",
+        "key",
     }
 
 
@@ -147,9 +155,7 @@ async def test_cache_miss_with_invalid_credential_is_401_not_500(svc):
     """A forged/expired token is the user's problem: 401, never 500, never 200."""
     svc.credential_is_invalid("Token expired, iat 1234")
     async with svc.client() as c:
-        r = await c.post(
-            "/api/compile", json={"source": SRC}, headers=bearer()
-        )
+        r = await c.post("/api/compile", json={"source": SRC}, headers=bearer())
 
     assert r.status_code == 401, r.text
     body = r.json()
@@ -196,9 +202,7 @@ async def test_live_compile_makes_the_result_free_for_everyone_afterwards(svc):
     svc.signed_in_as("sub-alice")
 
     async with svc.client() as c:
-        first = await c.post(
-            "/api/compile", json={"source": SRC}, headers=bearer()
-        )
+        first = await c.post("/api/compile", json={"source": SRC}, headers=bearer())
         assert first.status_code == 200, first.text
         body1 = first.json()
         assert body1["cached"] is False
@@ -240,9 +244,7 @@ async def test_a_real_rejection_is_a_paid_answer_that_then_becomes_free(svc):
     source = (REPO / "web" / "examples" / "rejected.c").read_text()
 
     async with svc.client() as c:
-        paid = await c.post(
-            "/api/compile", json={"source": source}, headers=bearer()
-        )
+        paid = await c.post("/api/compile", json={"source": source}, headers=bearer())
         assert paid.status_code == 200, paid.text
         body = paid.json()
         assert body["ok"] is False
@@ -285,9 +287,7 @@ async def test_trial_exhaustion_is_429_and_cached_results_still_work(svc, monkey
     svc.signed_in_as("sub-carol")
 
     async with svc.client() as c:
-        first = await c.post(
-            "/api/compile", json={"source": SRC}, headers=bearer()
-        )
+        first = await c.post("/api/compile", json={"source": SRC}, headers=bearer())
         assert first.status_code == 200, first.text
         assert first.json()["cached"] is False
 
@@ -309,9 +309,7 @@ async def test_trial_exhaustion_is_429_and_cached_results_still_work(svc, monkey
         assert body["trial"]["remaining_today"] == 0
 
         # ...but the free lane is untouched, for this same exhausted user.
-        third = await c.post(
-            "/api/compile", json={"source": SRC}, headers=bearer()
-        )
+        third = await c.post("/api/compile", json={"source": SRC}, headers=bearer())
         assert third.status_code == 200, third.text
         assert third.json()["cached"] is True
         assert third.json()["output"] == "first answer\n"
@@ -331,9 +329,7 @@ async def test_lifetime_cap_is_429_too(svc, monkeypatch):
             await c.post("/api/compile", json={"source": SRC}, headers=bearer())
         ).status_code == 200
         svc.compile_must_not_run()
-        r = await c.post(
-            "/api/compile", json={"source": OTHER_SRC}, headers=bearer()
-        )
+        r = await c.post("/api/compile", json={"source": OTHER_SRC}, headers=bearer())
     assert r.status_code == 429, r.text
     assert r.json()["error"] == "trial_exhausted"
     assert r.json()["detail"] == (
@@ -364,9 +360,7 @@ async def test_miss_with_no_client_id_is_503_not_401(svc, monkeypatch):
 async def test_miss_with_no_client_id_is_503_even_with_a_credential(svc, monkeypatch):
     monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "")
     async with svc.client() as c:
-        r = await c.post(
-            "/api/compile", json={"source": SRC}, headers=bearer()
-        )
+        r = await c.post("/api/compile", json={"source": SRC}, headers=bearer())
     assert r.status_code == 503, r.text
     assert r.json()["error"] == "live_compile_unavailable"
 
@@ -380,7 +374,10 @@ async def test_miss_with_no_client_id_is_503_even_with_a_credential(svc, monkeyp
         ({"bogus": 1}, "unknown option(s): bogus"),
         ({"emit": "exe"}, "emit must be one of actor-plan, crate, mlir, rust"),
         ({"language": "python"}, "language must be 'c' or 'cpp'"),
-        ({"actor_mode": "fibers"}, "actor_mode must be one of async, same-thread, threaded"),
+        (
+            {"actor_mode": "fibers"},
+            "actor_mode must be one of async, same-thread, threaded",
+        ),
         ({"recover": "yes"}, "recover must be a boolean"),
         ({"incremental": True}, "incremental output requires emit=crate"),
         (
@@ -418,9 +415,7 @@ async def test_bad_options_are_400_before_anything_else(svc, options, detail):
 async def test_empty_source_is_400(svc):
     svc.signed_in_as("sub-frank")
     async with svc.client() as c:
-        r = await c.post(
-            "/api/compile", json={"source": "   \n"}, headers=bearer()
-        )
+        r = await c.post("/api/compile", json={"source": "   \n"}, headers=bearer())
     assert r.status_code == 400, r.text
     assert r.json() == {"detail": "source is empty"}
     assert svc.trial.spend_calls == []
@@ -460,7 +455,9 @@ async def test_timeout_refunds_the_unit_and_is_not_cached(svc):
     with a failure a retry might not reproduce.
     """
     svc.compile_returns(
-        fake_result(ok=False, output="", diagnostics="timed out after 20s.", exit_code=124)
+        fake_result(
+            ok=False, output="", diagnostics="timed out after 20s.", exit_code=124
+        )
     )
     svc.signed_in_as("sub-heidi")
     async with svc.client() as c:
@@ -545,9 +542,7 @@ async def test_oversized_source_is_400_and_refunded(svc, monkeypatch):
     svc.compile_for_real(require_binary=False)
     svc.signed_in_as("sub-judy")
     async with svc.client() as c:
-        r = await c.post(
-            "/api/compile", json={"source": "x" * 4096}, headers=bearer()
-        )
+        r = await c.post("/api/compile", json={"source": "x" * 4096}, headers=bearer())
     assert r.status_code == 400, r.text
     assert r.json() == {"detail": "source exceeds 2 KiB"}
     assert svc.trial.refund_calls == ["sub-judy"]

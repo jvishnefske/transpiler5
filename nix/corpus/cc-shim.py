@@ -26,6 +26,7 @@ Environment (all set by the Nix derivation):
   EMITRUST_RESOURCE_DIR      clang resource dir, so emitrust's libclang finds
                              the SAME builtin headers as the shadow compile
 """
+
 import hashlib
 import json
 import os
@@ -45,8 +46,14 @@ CRATES = os.environ.get("EMITRUST_SHIM_CRATES", "")
 # CMake/autoconf emit throwaway probe TUs; their path always carries one of
 # these markers. Transpiling them would pollute the per-TU tally with the
 # build system's own feature checks, so they pass straight through.
-PROBE_MARKERS = ("CMakeFiles/", "CMakeScratch", "CMakeTmp", "TryCompile",
-                 "conftest", "cmake.check_")
+PROBE_MARKERS = (
+    "CMakeFiles/",
+    "CMakeScratch",
+    "CMakeTmp",
+    "TryCompile",
+    "conftest",
+    "cmake.check_",
+)
 
 
 def expand_response_files(argv):
@@ -69,15 +76,39 @@ def keep_flags(argv):
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("-I", "-isystem", "-iquote", "-idirafter", "-include", "-D",
-                 "-U", "-x"):
+        if a in (
+            "-I",
+            "-isystem",
+            "-iquote",
+            "-idirafter",
+            "-include",
+            "-D",
+            "-U",
+            "-x",
+        ):
             if i + 1 < len(argv):
                 keep += [a, argv[i + 1]]
             i += 2
             continue
-        if a.startswith(("-I", "-D", "-U", "-isystem", "-std=", "-f", "-m",
-                         "-nostdinc", "-include", "--target=", "--sysroot=",
-                         "-march", "-mcpu", "-mthumb", "-arch")):
+        if a.startswith(
+            (
+                "-I",
+                "-D",
+                "-U",
+                "-isystem",
+                "-std=",
+                "-f",
+                "-m",
+                "-nostdinc",
+                "-include",
+                "--target=",
+                "--sysroot=",
+                "-march",
+                "-mcpu",
+                "-mthumb",
+                "-arch",
+            )
+        ):
             keep.append(a)
         i += 1
     return keep
@@ -93,8 +124,11 @@ def real_compile(argv):
 def main():
     argv = expand_response_files(sys.argv[1:])
 
-    sources = [a for a in argv
-               if a.endswith(".c") and not a.startswith("-") and os.path.exists(a)]
+    sources = [
+        a
+        for a in argv
+        if a.endswith(".c") and not a.startswith("-") and os.path.exists(a)
+    ]
     compiling = "-c" in argv and len(sources) == 1
 
     if not compiling:
@@ -119,7 +153,9 @@ def main():
     t0 = time.time()
     proc = subprocess.run(
         [EMITRUST_CC, "--emit=crate", src, "-o", out] + extra,
-        capture_output=True, text=True)
+        capture_output=True,
+        text=True,
+    )
     diag = ""
     for line in proc.stderr.splitlines():
         if "error:" in line:

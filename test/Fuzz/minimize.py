@@ -33,7 +33,9 @@ def parse_args(argv):
     parser.add_argument("--emitrust-cc", dest="emitrust_cc", required=True)
     parser.add_argument("--clang", default="clang")
     parser.add_argument("--workdir", required=True)
-    parser.add_argument("--output", required=True, help="Path for the minimized C program.")
+    parser.add_argument(
+        "--output", required=True, help="Path for the minimized C program."
+    )
     parser.add_argument(
         "--cross-fraction",
         type=float,
@@ -74,7 +76,10 @@ class Shrinker:
         # a native leg that the generator oracle itself vouches for.
         expected_stdout, expected_exit = genprog.evaluate_plan(plan)
         result = differ.run_pair(
-            self.emitrust_cc, self.clang, source_path, step_dir,
+            self.emitrust_cc,
+            self.clang,
+            source_path,
+            step_dir,
             expected=(expected_exit, expected_stdout),
         )
         if result.status in (differ.HARNESS_BUG, differ.GENERATOR_ORACLE_BUG):
@@ -93,7 +98,7 @@ def reduce_instances(shrinker, plan):
         for index in range(len(instances)):
             if len(instances) <= 1:
                 break
-            candidate = instances[:index] + instances[index + 1:]
+            candidate = instances[:index] + instances[index + 1 :]
             trial = plan._replace(instances=candidate)
             if shrinker.diverges(trial):
                 print(
@@ -138,7 +143,9 @@ def main(argv):
     args = parse_args(argv)
     os.makedirs(args.workdir, exist_ok=True)
     plan = genprog.plan_program(args.seed, args.cross_fraction)
-    shrinker = Shrinker(args.emitrust_cc, args.clang, args.workdir, args.seed, args.max_steps)
+    shrinker = Shrinker(
+        args.emitrust_cc, args.clang, args.workdir, args.seed, args.max_steps
+    )
 
     print(
         "seed %d: %d instance(s): %s"

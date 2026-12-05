@@ -25,9 +25,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
-from web.server import cache as cache_mod
 from web.server import compiler, config, examples, main
 
 from conftest import asyncio_test, bearer
@@ -245,7 +243,11 @@ async def test_startup_survives_an_unwritable_cache(svc, monkeypatch):
     monkeypatch.setattr(svc.cache, "put", _explode)
     svc.compile_returns(
         compiler.CompileResult(
-            ok=True, output="", diagnostics="", exit_code=0, duration_ms=1,
+            ok=True,
+            output="",
+            diagnostics="",
+            exit_code=0,
+            duration_ms=1,
             emit="rust",
         )
     )
@@ -259,8 +261,12 @@ async def test_startup_does_not_cache_a_timed_out_example(svc, monkeypatch):
     monkeypatch.setattr(config, "EMITRUST_CC", Path(__file__))
     svc.compile_returns(
         compiler.CompileResult(
-            ok=False, output="", diagnostics="timed out", exit_code=124,
-            duration_ms=1, emit="rust",
+            ok=False,
+            output="",
+            diagnostics="timed out",
+            exit_code=124,
+            duration_ms=1,
+            emit="rust",
         )
     )
     warmed, failed = await examples.warm_cache(svc.cache)
@@ -275,8 +281,12 @@ async def test_a_warmed_example_is_free_to_an_anonymous_caller(svc, monkeypatch)
     monkeypatch.setattr(config, "EMITRUST_CC", Path(__file__))
     svc.compile_returns(
         compiler.CompileResult(
-            ok=True, output="fn main() {}\n", diagnostics="", exit_code=0,
-            duration_ms=1, emit="rust",
+            ok=True,
+            output="fn main() {}\n",
+            diagnostics="",
+            exit_code=0,
+            duration_ms=1,
+            emit="rust",
         )
     )
     warmed, failed = await examples.warm_cache(svc.cache)

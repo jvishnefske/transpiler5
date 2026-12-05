@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Timing-only re-run (no cargo) for E3/E6, best-of-N, records load average."""
-import json, os, re, shutil, sys, time
+
+import json
+import os
+import re
+import shutil
+import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).parent))
 from drive import projects, CC, WORK, SCRATCH, run
 import synth
@@ -29,12 +35,13 @@ for p in ps:
         return round(best, 1), so, se
 
     r["graph_ms"], so, _ = timed(["--emit=item-graph"], None)
-    r["nodes"] = sum(1 for l in so.splitlines() if l.startswith("node "))
-    r["edges"] = sum(1 for l in so.splitlines() if l.startswith("edge "))
+    r["nodes"] = sum(1 for line in so.splitlines() if line.startswith("node "))
+    r["edges"] = sum(1 for line in so.splitlines() if line.startswith("edge "))
     r["coloring_ms"], _, _ = timed(["--emit=coloring"], None)
     r["incremental_ms"], _, _ = timed(["--emit=crate", "--incremental"], wd)
     r["search_ms"], _, se = timed(
-        ["--emit=crate", "--incremental", "--search", "--search-trace=-"], wd)
+        ["--emit=crate", "--incremental", "--search", "--search-trace=-"], wd
+    )
     m = re.search(r"^summary probes=(\d+)", se, re.M)
     r["probes"] = int(m.group(1)) if m else ""
     r["load"] = os.getloadavg()[0]

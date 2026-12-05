@@ -40,6 +40,7 @@ Usage::
   signals.py [--clippy FILE] [--explore FILE ...] [--realworld FILE]
              [--min-clippy N] [--min-demand N] [--out FILE] [--top N]
 """
+
 import argparse
 import json
 import os
@@ -52,8 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # ratchet compares against. Must stay equal to clippy_eval.DEFAULT_BASELINE and
 # controller.CLIPPY_BASELINE -- the controller `--update`s and COMMITS that
 # path, so a divergence would rank debt from a document nothing measures.
-DEFAULT_CLIPPY = os.path.join(HERE, "..", "clippy-eval",
-                              "clippy-baseline-epoch7.json")
+DEFAULT_CLIPPY = os.path.join(HERE, "..", "clippy-eval", "clippy-baseline-epoch7.json")
 
 # Off-limits without a human + a new idea (CLAUDE.md, LOOP.md). needless_late_init
 # folds a decl into its initializer -- a liveness change; cross-iteration loop
@@ -94,9 +94,15 @@ def from_clippy(path, min_clippy):
     picked, tail = [], []
     for lint, count in report.get("by_lint", {}).items():
         off = lint in OFF_LIMITS
-        cand = _candidate(lint, "quality", "CLIPPY", count,
-                          f"{count} emitted-Rust warnings of {lint}",
-                          report.get("corpus", ""), off_limits=off)
+        cand = _candidate(
+            lint,
+            "quality",
+            "CLIPPY",
+            count,
+            f"{count} emitted-Rust warnings of {lint}",
+            report.get("corpus", ""),
+            off_limits=off,
+        )
         if off:
             tail.append(cand)
         elif count < min_clippy:
@@ -118,16 +124,30 @@ def from_explore(paths, min_demand):
             head = sig.split(":", 1)[0]
             occ = d.get("count", 0) + 1  # +1 for the exemplar (report convention)
             if head in ("CRASH", "HANG", "MISCOMPILE"):
-                picked.append(_candidate(
-                    sig, "correctness", head, occ,
-                    d.get("detail", ""), d.get("file", "")))
+                picked.append(
+                    _candidate(
+                        sig,
+                        "correctness",
+                        head,
+                        occ,
+                        d.get("detail", ""),
+                        d.get("file", ""),
+                    )
+                )
             elif head == "REJECT":
-                cand = _candidate(sig, "demand", "REJECT", occ,
-                                  sig.split(":", 1)[1] if ":" in sig else sig,
-                                  d.get("file", ""))
+                cand = _candidate(
+                    sig,
+                    "demand",
+                    "REJECT",
+                    occ,
+                    sig.split(":", 1)[1] if ":" in sig else sig,
+                    d.get("file", ""),
+                )
                 (picked if occ >= min_demand else tail).append(
-                    cand if occ >= min_demand
-                    else {**cand, "reason": f"1-of-N rarity (<{min_demand})"})
+                    cand
+                    if occ >= min_demand
+                    else {**cand, "reason": f"1-of-N rarity (<{min_demand})"}
+                )
             # TRANSPILED / PANIC / CRATE-EXIT are informational, not queue items.
     return picked, tail
 
@@ -147,8 +167,14 @@ def from_realworld(path, min_demand):
                 tags[m.group(1)] = tags.get(m.group(1), 0) + 1
     picked, tail = [], []
     for tag, count in tags.items():
-        cand = _candidate(f"REALWORLD:{tag}", "demand", "REJECT", count,
-                          f"{count} RealWorld programs blocked on {tag}", "")
+        cand = _candidate(
+            f"REALWORLD:{tag}",
+            "demand",
+            "REJECT",
+            count,
+            f"{count} RealWorld programs blocked on {tag}",
+            "",
+        )
         (picked if count >= min_demand else tail).append(cand)
     return picked, tail
 
@@ -168,26 +194,34 @@ def merge(candidates):
         cur = by_id.get(c["id"])
         if cur is None or c["leverage"] > cur["leverage"]:
             by_id[c["id"]] = c
-    return sorted(by_id.values(),
-                  key=lambda c: (-c["severity"], -c["priority"], c["id"]))
+    return sorted(
+        by_id.values(), key=lambda c: (-c["severity"], -c["priority"], c["id"])
+    )
 
 
 def build_queue(clippy, explore, realworld, min_clippy, min_demand):
     picked, tail = [], []
-    for src in (from_clippy(clippy, min_clippy),
-                from_explore(explore, min_demand),
-                from_realworld(realworld, min_demand)):
+    for src in (
+        from_clippy(clippy, min_clippy),
+        from_explore(explore, min_demand),
+        from_realworld(realworld, min_demand),
+    ):
         picked += src[0]
         tail += src[1]
     return {"queue": merge(picked), "excluded": merge(tail)}
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="merge harness signals into a "
-                                             "ranked queue")
+    ap = argparse.ArgumentParser(
+        description="merge harness signals into a ranked queue"
+    )
     ap.add_argument("--clippy", default=DEFAULT_CLIPPY)
-    ap.add_argument("--explore", action="append", default=[],
-                    help="explore.py --json dump (repeatable)")
+    ap.add_argument(
+        "--explore",
+        action="append",
+        default=[],
+        help="explore.py --json dump (repeatable)",
+    )
     ap.add_argument("--realworld", default=None)
     ap.add_argument("--min-clippy", type=int, default=5)
     ap.add_argument("--min-demand", type=int, default=2)
@@ -195,21 +229,25 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=15)
     args = ap.parse_args(argv)
 
-    result = build_queue(args.clippy, args.explore, args.realworld,
-                         args.min_clippy, args.min_demand)
+    result = build_queue(
+        args.clippy, args.explore, args.realworld, args.min_clippy, args.min_demand
+    )
     if args.out:
         with open(args.out, "w") as f:
             json.dump(result, f, indent=2)
             f.write("\n")
 
     q = result["queue"]
-    print(f"ranked queue: {len(q)} items "
-          f"({len(result['excluded'])} excluded as off-limits / long tail)")
-    print(f"{'#':>2}  {'priority':>9}  {'signal':11s} {'kind':11s} "
-          f"{'lev':>4}  id")
-    for i, c in enumerate(q[:args.top], 1):
-        print(f"{i:>2}  {c['priority']:>9.1f}  {c['signal']:11s} "
-              f"{c['kind']:11s} {c['leverage']:>4}  {c['id']}")
+    print(
+        f"ranked queue: {len(q)} items "
+        f"({len(result['excluded'])} excluded as off-limits / long tail)"
+    )
+    print(f"{'#':>2}  {'priority':>9}  {'signal':11s} {'kind':11s} {'lev':>4}  id")
+    for i, c in enumerate(q[: args.top], 1):
+        print(
+            f"{i:>2}  {c['priority']:>9.1f}  {c['signal']:11s} "
+            f"{c['kind']:11s} {c['leverage']:>4}  {c['id']}"
+        )
     if not q:
         print("  (queue empty -- nothing systematic to fix; a plateau signal)")
     return 0

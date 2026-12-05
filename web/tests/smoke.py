@@ -17,8 +17,13 @@ against the real one. Needs the nix devshell:
 
     nix develop -c python3 web/tests/smoke.py
 """
-import asyncio, os, sys, tempfile
+
+import asyncio
+import os
+import sys
+import tempfile
 from pathlib import Path
+
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[2]
 EXAMPLES = HERE.parents[1] / "examples"
@@ -31,12 +36,22 @@ os.environ["EMITRUST_DB"] = tmp + "/trial.sqlite3"
 os.environ["EMITRUST_TRIAL_DAILY"] = "3"
 os.environ["EMITRUST_TRIAL_LIFETIME"] = "5"
 
-from web.server import cache, compiler, examples, quota, config
+# Imported AFTER the environment above is set: config.py reads os.environ at
+# import time, so an import at the top of the file would bind the deployment
+# defaults and write into /var/lib/emitrust-web (web/tests/conftest.py
+# documents the same ordering trap for the pytest suite).
+from web.server import cache, compiler, examples, quota, config  # noqa: E402
 
 fails = []
+
+
 def check(name, cond, detail=""):
-    print(f"  {'PASS' if cond else 'FAIL'}  {name}{'  :: ' + detail if detail and not cond else ''}")
-    if not cond: fails.append(name)
+    print(
+        f"  {'PASS' if cond else 'FAIL'}  {name}{'  :: ' + detail if detail and not cond else ''}"
+    )
+    if not cond:
+        fails.append(name)
+
 
 print("== option validation (the whitelist) ==")
 o = compiler.CompileOptions.parse({"emit": "rust"})
@@ -50,13 +65,20 @@ for bad, why in [
     ({"recover": "yes"}, "non-bool"),
 ]:
     try:
-        compiler.CompileOptions.parse(bad); check(f"rejects {why}", False, "accepted it")
+        compiler.CompileOptions.parse(bad)
+        check(f"rejects {why}", False, "accepted it")
     except compiler.OptionError:
         check(f"rejects {why}", True)
 
 print("\n== argv construction (never a shell string) ==")
-a = compiler.CompileOptions.parse({"emit": "crate", "incremental": True, "recover": True}).argv()
-check("crate+incremental+recover", a == ["--emit=crate", "--recover", "--incremental"], str(a))
+a = compiler.CompileOptions.parse(
+    {"emit": "crate", "incremental": True, "recover": True}
+).argv()
+check(
+    "crate+incremental+recover",
+    a == ["--emit=crate", "--recover", "--incremental"],
+    str(a),
+)
 a2 = compiler.CompileOptions.parse({"emit": "rust", "actor_mode": "threaded"}).argv()
 check("threaded actor", a2 == ["--emit=rust", "--actor-mode=threaded"], str(a2))
 
@@ -75,49 +97,92 @@ check("hit after put", c.has(k1) and c.get(k1)["output"] == "x")
 
 print("\n== trial meter (daily 3, lifetime 5) ==")
 t = quota.TrialStore()
-check("check does not spend", t.check("u1").remaining_today == 3 and t.check("u1").remaining_today == 3)
+check(
+    "check does not spend",
+    t.check("u1").remaining_today == 3 and t.check("u1").remaining_today == 3,
+)
 r = [t.spend("u1").remaining_today for _ in range(3)]
 check("spends down to zero", r == [2, 1, 0], str(r))
 check("blocks at zero", not t.spend("u1").allowed)
-check("reason is user-facing", "cached results are still free" in (t.check("u1").reason or "").lower())
+check(
+    "reason is user-facing",
+    "cached results are still free" in (t.check("u1").reason or "").lower(),
+)
 check("other user unaffected", t.check("u2").remaining_today == 3)
 t.refund("u1")
 check("refund restores one", t.check("u1").remaining_today == 1)
 
 print("\n== real compile through the sandbox ==")
 src = open(EXAMPLES / "hello.c").read()
-res = asyncio.run(compiler.compile_source(src, compiler.CompileOptions.parse({"emit": "rust"})))
-check("hello.c compiles", res.ok and "fn main" in res.output, f"rc={res.exit_code} {res.diagnostics[:120]}")
+res = asyncio.run(
+    compiler.compile_source(src, compiler.CompileOptions.parse({"emit": "rust"}))
+)
+check(
+    "hello.c compiles",
+    res.ok and "fn main" in res.output,
+    f"rc={res.exit_code} {res.diagnostics[:120]}",
+)
 check("timing recorded", res.duration_ms >= 0)
 
 rej = open(EXAMPLES / "rejected.c").read()
-res2 = asyncio.run(compiler.compile_source(rej, compiler.CompileOptions.parse({"emit": "rust"})))
-check("rejection is a located diagnostic", not res2.ok and "error:" in res2.diagnostics and ".c:" in res2.diagnostics,
-      res2.diagnostics[:160])
-res3 = asyncio.run(compiler.compile_source(rej, compiler.CompileOptions.parse({"emit": "rust", "recover": True})))
-check("--recover keeps the rest", res3.ok and "tu0_checksum" in res3.output, f"rc={res3.exit_code}")
+res2 = asyncio.run(
+    compiler.compile_source(rej, compiler.CompileOptions.parse({"emit": "rust"}))
+)
+check(
+    "rejection is a located diagnostic",
+    not res2.ok and "error:" in res2.diagnostics and ".c:" in res2.diagnostics,
+    res2.diagnostics[:160],
+)
+res3 = asyncio.run(
+    compiler.compile_source(
+        rej, compiler.CompileOptions.parse({"emit": "rust", "recover": True})
+    )
+)
+check(
+    "--recover keeps the rest",
+    res3.ok and "tu0_checksum" in res3.output,
+    f"rc={res3.exit_code}",
+)
 
-crate = asyncio.run(compiler.compile_source(open(EXAMPLES / "crate.c").read(),
-                                            compiler.CompileOptions.parse({"emit": "crate"})))
+crate = asyncio.run(
+    compiler.compile_source(
+        open(EXAMPLES / "crate.c").read(),
+        compiler.CompileOptions.parse({"emit": "crate"}),
+    )
+)
 paths = sorted(f["path"] for f in crate.files)
-check("crate emits Cargo.toml + main.rs", paths == ["Cargo.toml", "src/main.rs"], str(paths))
+check(
+    "crate emits Cargo.toml + main.rs",
+    paths == ["Cargo.toml", "src/main.rs"],
+    str(paths),
+)
 check("crate primary is main.rs", "fn main" in crate.output)
 
 print("\n== oversize source is refused before exec ==")
 try:
-    asyncio.run(compiler.compile_source("x" * (config.MAX_SOURCE_BYTES + 1),
-                                        compiler.CompileOptions.parse({"emit": "rust"})))
+    asyncio.run(
+        compiler.compile_source(
+            "x" * (config.MAX_SOURCE_BYTES + 1),
+            compiler.CompileOptions.parse({"emit": "rust"}),
+        )
+    )
     check("oversize rejected", False, "accepted")
 except compiler.OptionError:
     check("oversize rejected", True)
 
 print("\n== example catalog warms ==")
 warmed, failed = asyncio.run(examples.warm_cache(c))
-check(f"all {len(examples.CATALOG)} examples warm", failed == 0 and warmed == len(examples.CATALOG),
-      f"warmed={warmed} failed={failed}")
+check(
+    f"all {len(examples.CATALOG)} examples warm",
+    failed == 0 and warmed == len(examples.CATALOG),
+    f"warmed={warmed} failed={failed}",
+)
 cat = examples.catalog(c)
-check("catalog reports every entry cached", all(e["cached"] for e in cat),
-      str([e["slug"] for e in cat if not e["cached"]]))
+check(
+    "catalog reports every entry cached",
+    all(e["cached"] for e in cat),
+    str([e["slug"] for e in cat if not e["cached"]]),
+)
 
 print("\n" + ("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}"))
 sys.exit(1 if fails else 0)

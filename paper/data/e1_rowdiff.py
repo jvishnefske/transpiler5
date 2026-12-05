@@ -4,11 +4,14 @@
 Any project present in both runs whose row changed is an unexplained move and
 is printed; projects that appear or disappear are listed separately.
 """
+
 import csv
 from pathlib import Path
 
-S = Path("/tmp/claude-1000/-home-j-src-transpiler5/"
-         "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad")
+S = Path(
+    "/tmp/claude-1000/-home-j-src-transpiler5/"
+    "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
+)
 
 
 def load(d, f, keycols=2):
@@ -18,8 +21,7 @@ def load(d, f, keycols=2):
     return hdr, {tuple(r[:keycols]): r[keycols:] for r in rows}
 
 
-for fname in ("e1_summary.csv", "e5_compression.csv", "e2_yield.csv",
-              "e6_cost.csv"):
+for fname in ("e1_summary.csv", "e5_compression.csv", "e2_yield.csv", "e6_cost.csv"):
     try:
         h1, a = load("paper-data-v2", fname)
         h2, b = load("paper-data-v3", fname)
@@ -29,8 +31,10 @@ for fname in ("e1_summary.csv", "e5_compression.csv", "e2_yield.csv",
     only_old = sorted(set(a) - set(b))
     only_new = sorted(set(b) - set(a))
     changed = [k for k in sorted(set(a) & set(b)) if a[k] != b[k]]
-    print("\n### %s   old=%d new=%d  only_old=%d only_new=%d changed=%d"
-          % (fname, len(a), len(b), len(only_old), len(only_new), len(changed)))
+    print(
+        "\n### %s   old=%d new=%d  only_old=%d only_new=%d changed=%d"
+        % (fname, len(a), len(b), len(only_old), len(only_new), len(changed))
+    )
     for k in only_old:
         print("  -only-old %s" % ("/".join(k),))
     for k in only_new:

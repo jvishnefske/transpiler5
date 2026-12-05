@@ -39,6 +39,7 @@ a MEASUREMENT, not a ratchet run -- it reports and says so rather than
 comparing across populations. ``--json FILE`` also dumps the full report (used
 by the controller's score step) without touching the baseline.
 """
+
 import argparse
 import collections
 import json
@@ -98,7 +99,8 @@ def pinned_population(baseline):
         raise PinError(
             f"baseline corpus_hash {baseline['corpus_hash']} != epoch-{eid} "
             f"corpus_hash {doc['corpus_hash']} -- the baseline was measured "
-            "over a different sample; re-base it or freeze a new epoch.")
+            "over a different sample; re-base it or freeze a new epoch."
+        )
     try:
         epoch_mod.assert_comparable(eid)
     except SystemExit as e:
@@ -150,13 +152,21 @@ TRACKED_RUSTC_LINTS = frozenset({"dead_code"})
 def crate_lints(cfile, workdir):
     stem = crate_name(cfile)
     crate = os.path.join(workdir, crate_dir_name(cfile))
-    if subprocess.run([EMITRUST_CC, "--emit=crate", cfile, "-o", crate,
-                       "--crate-name", stem],
-                      capture_output=True, text=True).returncode != 0:
+    if (
+        subprocess.run(
+            [EMITRUST_CC, "--emit=crate", cfile, "-o", crate, "--crate-name", stem],
+            capture_output=True,
+            text=True,
+        ).returncode
+        != 0
+    ):
         return None
     proc = subprocess.run(
         ["cargo", "clippy", "--offline", "--message-format=json", "--quiet"],
-        cwd=crate, capture_output=True, text=True)
+        cwd=crate,
+        capture_output=True,
+        text=True,
+    )
     lints = collections.Counter()
     for line in proc.stdout.splitlines():
         try:
@@ -181,8 +191,9 @@ def measure(corpus, file_list=None, per_file=None):
     if file_list is not None:
         files = sorted(file_list)
     else:
-        files = sorted(os.path.join(corpus, x) for x in os.listdir(corpus)
-                       if x.endswith(".c"))
+        files = sorted(
+            os.path.join(corpus, x) for x in os.listdir(corpus) if x.endswith(".c")
+        )
     total = collections.Counter()
     linted = skipped = 0
     with tempfile.TemporaryDirectory() as wd:
@@ -210,8 +221,10 @@ def _slice_subtotals(doc, per_file):
     no split on disk (nothing to partition by)."""
     eid = doc["epoch_id"]
     out = {}
-    for tag, fname in (("train", f"epoch-{eid}.train.txt"),
-                       ("held_out", f"epoch-{eid}.heldout.txt")):
+    for tag, fname in (
+        ("train", f"epoch-{eid}.train.txt"),
+        ("held_out", f"epoch-{eid}.heldout.txt"),
+    ):
         path = os.path.join(HARNESS, fname)
         if not os.path.exists(path):
             return None
@@ -222,10 +235,12 @@ def _slice_subtotals(doc, per_file):
             if f in members:
                 linted += 1
                 tally.update(lints)
-        out[tag] = {"crates_linted": linted,
-                    "crates_skipped": len(members) - linted,
-                    "total_warnings": sum(tally.values()),
-                    "by_lint": dict(tally.most_common())}
+        out[tag] = {
+            "crates_linted": linted,
+            "crates_skipped": len(members) - linted,
+            "total_warnings": sum(tally.values()),
+            "by_lint": dict(tally.most_common()),
+        }
     return out
 
 
@@ -237,18 +252,20 @@ def _updated_baseline(baseline, report, doc, slices):
     drop the evidence of WHICH population the number came from.
     """
     fresh = dict(baseline or {})
-    fresh.update({
-        "epoch_id": doc["epoch_id"],
-        "corpus": doc["corpus_root"],
-        "corpus_roots": doc.get("corpus_roots", [doc["corpus_root"]]),
-        "extensions": doc.get("extensions", [".c"]),
-        "corpus_hash": doc["corpus_hash"],
-        "emitter_rev": epoch_mod._git_rev(),
-        "crates_linted": report["crates_linted"],
-        "crates_skipped": report["crates_skipped"],
-        "total_warnings": report["total_warnings"],
-        "by_lint": report["by_lint"],
-    })
+    fresh.update(
+        {
+            "epoch_id": doc["epoch_id"],
+            "corpus": doc["corpus_root"],
+            "corpus_roots": doc.get("corpus_roots", [doc["corpus_root"]]),
+            "extensions": doc.get("extensions", [".c"]),
+            "corpus_hash": doc["corpus_hash"],
+            "emitter_rev": epoch_mod._git_rev(),
+            "crates_linted": report["crates_linted"],
+            "crates_skipped": report["crates_skipped"],
+            "total_warnings": report["total_warnings"],
+            "by_lint": report["by_lint"],
+        }
+    )
     if slices:
         fresh["train"] = slices["train"]
         fresh["held_out"] = slices["held_out"]
@@ -257,18 +274,27 @@ def _updated_baseline(baseline, report, doc, slices):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("corpus", nargs="?", default=None,
-                    help="corpus root; ignored when the baseline is pinned to "
-                         "an epoch (the epoch's file list wins)")
+    ap.add_argument(
+        "corpus",
+        nargs="?",
+        default=None,
+        help="corpus root; ignored when the baseline is pinned to "
+        "an epoch (the epoch's file list wins)",
+    )
     ap.add_argument("--baseline", default=DEFAULT_BASELINE)
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--top", type=int, default=20)
-    ap.add_argument("--file-list", default=None,
-                    help="newline-separated paths to measure instead of the "
-                         "pinned list (held-out split)")
-    ap.add_argument("--json", default=None,
-                    help="dump the full report to this path (does not touch "
-                         "the baseline)")
+    ap.add_argument(
+        "--file-list",
+        default=None,
+        help="newline-separated paths to measure instead of the "
+        "pinned list (held-out split)",
+    )
+    ap.add_argument(
+        "--json",
+        default=None,
+        help="dump the full report to this path (does not touch the baseline)",
+    )
     args = ap.parse_args()
 
     baseline = None
@@ -302,14 +328,18 @@ def main():
 
     per_file = {} if paired else None
     report = measure(corpus, file_list=file_list, per_file=per_file)
-    print(f"crates linted: {report['crates_linted']}  "
-          f"(skipped {report['crates_skipped']})")
+    print(
+        f"crates linted: {report['crates_linted']}  "
+        f"(skipped {report['crates_skipped']})"
+    )
     print(f"total clippy warnings: {report['total_warnings']}")
     if paired:
-        print(f"population: epoch-{doc['epoch_id']} pinned, "
-              f"{doc['file_count']} files, {doc['corpus_hash']}")
+        print(
+            f"population: epoch-{doc['epoch_id']} pinned, "
+            f"{doc['file_count']} files, {doc['corpus_hash']}"
+        )
     print("ranked lints (the work queue):")
-    for lint, n in list(report["by_lint"].items())[:args.top]:
+    for lint, n in list(report["by_lint"].items())[: args.top]:
         print(f"  {n:5d}  {lint}")
 
     if args.json:
@@ -324,8 +354,10 @@ def main():
         if doc is not None and (paired or baseline is None):
             fresh = _updated_baseline(baseline, report, doc, slices)
         elif is_pinned(baseline):
-            print("REFUSING TO --update a pinned baseline from a partial "
-                  "population: measure the whole epoch (drop --file-list).")
+            print(
+                "REFUSING TO --update a pinned baseline from a partial "
+                "population: measure the whole epoch (drop --file-list)."
+            )
             return 2
         else:
             fresh = report
@@ -336,25 +368,32 @@ def main():
         return 0
 
     if not is_pinned(baseline):
-        print(f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
-              "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
-              "evidence it measured the same population and the delta would "
-              "be attributable to nothing (FR-144). Use the epoch-pinned "
-              "baseline, or freeze an epoch and --update a new one.")
+        print(
+            f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
+            "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
+            "evidence it measured the same population and the delta would "
+            "be attributable to nothing (FR-144). Use the epoch-pinned "
+            "baseline, or freeze an epoch and --update a new one."
+        )
         return 2
     if not paired:
-        print("measurement only: the file list is not the pinned population, "
-              "so this is NOT a paired comparison and the ratchet was not "
-              "evaluated.")
+        print(
+            "measurement only: the file list is not the pinned population, "
+            "so this is NOT a paired comparison and the ratchet was not "
+            "evaluated."
+        )
         return 0
-    if report["crates_skipped"] or (report["crates_linted"]
-                                    != baseline["crates_linted"]):
-        print(f"POPULATION CHANGED: {baseline['crates_linted']} crates linted "
-              f"at baseline, {report['crates_linted']} now "
-              f"({report['crates_skipped']} skipped). Every pinned file was "
-              "measurable when the epoch was frozen, so a file that stopped "
-              "producing a crate is an emitter regression AND makes the "
-              "totals incomparable. Refusing to ratchet.")
+    if report["crates_skipped"] or (
+        report["crates_linted"] != baseline["crates_linted"]
+    ):
+        print(
+            f"POPULATION CHANGED: {baseline['crates_linted']} crates linted "
+            f"at baseline, {report['crates_linted']} now "
+            f"({report['crates_skipped']} skipped). Every pinned file was "
+            "measurable when the epoch was frozen, so a file that stopped "
+            "producing a crate is an emitter regression AND makes the "
+            "totals incomparable. Refusing to ratchet."
+        )
         return 2
 
     prev = baseline["total_warnings"]

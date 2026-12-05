@@ -40,9 +40,7 @@ async def lifespan(app: FastAPI):
     log.info("example cache warm: %d ready, %d failed", warmed, failed)
     if failed:
         # Not fatal: the affected example simply falls into the paid lane.
-        log.warning(
-            "%d example(s) are not cached and will require sign-in", failed
-        )
+        log.warning("%d example(s) are not cached and will require sign-in", failed)
     yield
 
 

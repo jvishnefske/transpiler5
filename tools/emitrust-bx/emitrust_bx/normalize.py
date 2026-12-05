@@ -70,22 +70,34 @@ LOOPS = ("ForStmt", "WhileStmt", "DoStmt", "CXXForRangeStmt")
 # a `continue` inside these cannot be bound to an enclosing loop
 OPAQUE = ("LambdaExpr", "CXXRecordDecl", "FunctionDecl", "BlockExpr")
 
-FOR_CONTINUE = ("`for` loop with a `continue` bound to it (normalize for->while: the `while` form's "
-                "`continue` would skip the step)")
+FOR_CONTINUE = (
+    "`for` loop with a `continue` bound to it (normalize for->while: the `while` form's "
+    "`continue` would skip the step)"
+)
 FOR_CVAR = "`for` loop with a condition variable (normalize for->while: no rule)"
-DO_CONTINUE = ("do-while loop with a `continue` bound to it (normalize do-while: the `while (true)` form's "
-               "`continue` would skip the condition)")
+DO_CONTINUE = (
+    "do-while loop with a `continue` bound to it (normalize do-while: the `while (true)` form's "
+    "`continue` would skip the condition)"
+)
 
 
 # R3: located at the increment
-INC_OPERAND = ("increment/decrement used as a value on something other than a local variable or `*p` "
-               "(normalize post-incdec: no rule)")
-INC_COND = ("increment/decrement used as a value inside `&&`, `||`, `?:` or `,` (normalize post-incdec: it "
-            "might not be evaluated)")
-INC_CLOSURE = ("increment/decrement of '%s' used as a value in a statement that calls a closure or a function "
-               "through a variable (normalize post-incdec: the call may read or modify '%s')")
-INC_RETURN = ("increment/decrement used as a value in a `return` of type '%s' (normalize post-incdec: the "
-              "temporary must be a scalar)")
+INC_OPERAND = (
+    "increment/decrement used as a value on something other than a local variable or `*p` "
+    "(normalize post-incdec: no rule)"
+)
+INC_COND = (
+    "increment/decrement used as a value inside `&&`, `||`, `?:` or `,` (normalize post-incdec: it "
+    "might not be evaluated)"
+)
+INC_CLOSURE = (
+    "increment/decrement of '%s' used as a value in a statement that calls a closure or a function "
+    "through a variable (normalize post-incdec: the call may read or modify '%s')"
+)
+INC_RETURN = (
+    "increment/decrement used as a value in a `return` of type '%s' (normalize post-incdec: the "
+    "temporary must be a scalar)"
+)
 # `x && y`, `x || y`, `x, y`: an operand not evaluated, or a sequence point
 COND_OPS = ("&&", "||", ",")
 COND_KINDS = ("ConditionalOperator", "BinaryConditionalOperator")
@@ -100,6 +112,7 @@ class Rule:
 
 
 # ------------------------------------------------------------------ queries
+
 
 def _kids(n):
     for k, v in n.items():
@@ -159,7 +172,10 @@ def mentions(n, names):
         x = stack.pop()
         if not isinstance(x, dict):
             continue
-        if x.get("kind") == "DeclRefExpr" and x.get("referencedDecl", {}).get("name") in names:
+        if (
+            x.get("kind") == "DeclRefExpr"
+            and x.get("referencedDecl", {}).get("name") in names
+        ):
             return True
         stack.extend(_kids(x))
     return False
@@ -167,21 +183,39 @@ def mentions(n, names):
 
 # ------------------------------------------------------------------ builders
 
+
 def _compound(rng, stmts):
     return {"kind": "CompoundStmt", "range": rng, "inner": list(stmts)}
 
 
 def _true(rng):
-    return {"kind": "CXXBoolLiteralExpr", "range": rng, "type": {"qualType": "bool"},
-            "valueCategory": "prvalue", "value": True}
+    return {
+        "kind": "CXXBoolLiteralExpr",
+        "range": rng,
+        "type": {"qualType": "bool"},
+        "valueCategory": "prvalue",
+        "value": True,
+    }
 
 
 def _not(c):
     rng = c.get("range")
-    paren = {"kind": "ParenExpr", "range": rng, "type": {"qualType": "bool"}, "valueCategory": "prvalue",
-             "inner": [c]}
-    return {"kind": "UnaryOperator", "range": rng, "type": {"qualType": "bool"}, "valueCategory": "prvalue",
-            "isPostfix": False, "opcode": "!", "inner": [paren]}
+    paren = {
+        "kind": "ParenExpr",
+        "range": rng,
+        "type": {"qualType": "bool"},
+        "valueCategory": "prvalue",
+        "inner": [c],
+    }
+    return {
+        "kind": "UnaryOperator",
+        "range": rng,
+        "type": {"qualType": "bool"},
+        "valueCategory": "prvalue",
+        "isPostfix": False,
+        "opcode": "!",
+        "inner": [paren],
+    }
 
 
 def _while(rng, cond, body):
@@ -199,6 +233,7 @@ def _spliced(body, tail_expr, tail_stmts):
 
 
 # ------------------------------------------------------------------ R1
+
 
 def _for_parts(n):
     inner = n.get("inner", [])
@@ -222,7 +257,9 @@ def for_guard(n):
 def for_apply(n):
     init, _, cond, inc, body = _for_parts(n)
     rng = n.get("range")
-    wbody = _compound(body.get("range") if body else rng, _spliced(body, inc, [inc] if inc else []))
+    wbody = _compound(
+        body.get("range") if body else rng, _spliced(body, inc, [inc] if inc else [])
+    )
     w = _while(rng, cond if cond else _true(rng), wbody)
     if init and init.get("kind") == "DeclStmt":
         return [_compound(rng, [init, w])]  # I's names stay scoped to the loop
@@ -230,6 +267,7 @@ def for_apply(n):
 
 
 # ------------------------------------------------------------------ R2
+
 
 def do_guard(n):
     body = (n.get("inner") or [None])[0]
@@ -242,22 +280,38 @@ def do_apply(n):
     body, cond = n["inner"][0], n["inner"][1]
     rng = n.get("range")
     crng = cond.get("range")
-    test = {"kind": "IfStmt", "range": crng, "inner": [_not(cond), _compound(crng, [{"kind": "BreakStmt",
-                                                                                     "range": crng}])]}
-    return [_while(rng, _true(rng), _compound(body.get("range"), _spliced(body, cond, [test])))]
+    test = {
+        "kind": "IfStmt",
+        "range": crng,
+        "inner": [_not(cond), _compound(crng, [{"kind": "BreakStmt", "range": crng}])],
+    }
+    return [
+        _while(
+            rng, _true(rng), _compound(body.get("range"), _spliced(body, cond, [test]))
+        )
+    ]
 
 
 # ------------------------------------------------------------------ R3
 
+
 def is_incdec(n):
-    return isinstance(n, dict) and n.get("kind") == "UnaryOperator" and n.get("opcode") in ("++", "--")
+    return (
+        isinstance(n, dict)
+        and n.get("kind") == "UnaryOperator"
+        and n.get("opcode") in ("++", "--")
+    )
 
 
 def strip_value(n):
     """``n`` without parentheses and value/no-op conversions."""
-    while isinstance(n, dict) and (n.get("kind") in ("ParenExpr", "ExprWithCleanups", "ConstantExpr")
-                                   or (n.get("kind") == "ImplicitCastExpr"
-                                       and n.get("castKind") in ("LValueToRValue", "NoOp"))):
+    while isinstance(n, dict) and (
+        n.get("kind") in ("ParenExpr", "ExprWithCleanups", "ConstantExpr")
+        or (
+            n.get("kind") == "ImplicitCastExpr"
+            and n.get("castKind") in ("LValueToRValue", "NoOp")
+        )
+    ):
         n = n["inner"][0]
     return n
 
@@ -276,7 +330,11 @@ def incdec_sites(e):
             continue
         if is_incdec(x):
             out.append((x, c))
-        cc = c or k in COND_KINDS or (k == "BinaryOperator" and x.get("opcode") in COND_OPS)
+        cc = (
+            c
+            or k in COND_KINDS
+            or (k == "BinaryOperator" and x.get("opcode") in COND_OPS)
+        )
         stack.extend((y, cc) for y in _kids(x))
     return out
 
@@ -284,7 +342,11 @@ def incdec_sites(e):
 def incdec_root(u):
     """The DeclRefExpr of ``x`` in ``x++`` or of ``p`` in ``(*p)++``, or None."""
     o = strip_value(u["inner"][0])
-    if isinstance(o, dict) and o.get("kind") == "UnaryOperator" and o.get("opcode") == "*":
+    if (
+        isinstance(o, dict)
+        and o.get("kind") == "UnaryOperator"
+        and o.get("opcode") == "*"
+    ):
         o = strip_value(o["inner"][0])
     if isinstance(o, dict) and o.get("kind") == "DeclRefExpr":
         return o
@@ -299,7 +361,10 @@ def other_mentions(n, name, skip):
         x = stack.pop()
         if not isinstance(x, dict) or x is skip:
             continue
-        if x.get("kind") == "DeclRefExpr" and x.get("referencedDecl", {}).get("name") == name:
+        if (
+            x.get("kind") == "DeclRefExpr"
+            and x.get("referencedDecl", {}).get("name") == name
+        ):
             return True
         if x.get("kind") == "VarDecl" and x.get("name") == name:
             return True
@@ -322,18 +387,34 @@ def indirect_call(n):
             return x
         if k == "CXXOperatorCallExpr" and x.get("inner"):
             callee = x["inner"][0]
-            while isinstance(callee, dict) and callee.get("kind") in ("ImplicitCastExpr", "ParenExpr"):
+            while isinstance(callee, dict) and callee.get("kind") in (
+                "ImplicitCastExpr",
+                "ParenExpr",
+            ):
                 callee = callee["inner"][0]
-            if not isinstance(callee, dict) or callee.get("referencedDecl", {}).get("name") == "operator()":
+            if (
+                not isinstance(callee, dict)
+                or callee.get("referencedDecl", {}).get("name") == "operator()"
+            ):
                 return x
         if k == "CallExpr" and x.get("inner"):
             callee = x["inner"][0]
-            while isinstance(callee, dict) and callee.get("kind") in ("ImplicitCastExpr", "ParenExpr"):
-                if callee.get("kind") == "ImplicitCastExpr" and callee.get("castKind") != "FunctionToPointerDecay":
+            while isinstance(callee, dict) and callee.get("kind") in (
+                "ImplicitCastExpr",
+                "ParenExpr",
+            ):
+                if (
+                    callee.get("kind") == "ImplicitCastExpr"
+                    and callee.get("castKind") != "FunctionToPointerDecay"
+                ):
                     return x  # a pointer variable read (LValueToRValue) or a conversion
                 callee = callee["inner"][0]
-            if not (isinstance(callee, dict) and callee.get("kind") == "DeclRefExpr"
-                    and callee.get("referencedDecl", {}).get("kind") in ("FunctionDecl", "CXXMethodDecl")):
+            if not (
+                isinstance(callee, dict)
+                and callee.get("kind") == "DeclRefExpr"
+                and callee.get("referencedDecl", {}).get("kind")
+                in ("FunctionDecl", "CXXMethodDecl")
+            ):
                 return x
         stack.extend(_kids(x))
     return None
@@ -360,8 +441,14 @@ def _replace(n, old, new):
     if n is old:
         return new
     if isinstance(n, dict):
-        return {k: (_replace(v, old, new) if k not in ("type", "referencedDecl", "range", "loc") else v)
-                for k, v in n.items()}
+        return {
+            k: (
+                _replace(v, old, new)
+                if k not in ("type", "referencedDecl", "range", "loc")
+                else v
+            )
+            for k, v in n.items()
+        }
     if isinstance(n, list):
         return [_replace(v, old, new) for v in n]
     return n
@@ -380,22 +467,59 @@ def incdec_apply(n, u, fresh=None, vid=None):
     ``return E`` through ``const T fresh = E;`` (decl id ``vid``)."""
     op = u["inner"][0]
     rng = u.get("range")
-    read = {"kind": "ImplicitCastExpr", "range": rng, "type": op.get("type"), "valueCategory": "prvalue",
-            "castKind": "LValueToRValue", "inner": [op]}
-    step = {"kind": "UnaryOperator", "range": rng, "type": op.get("type"), "valueCategory": "lvalue",
-            "isPostfix": False, "opcode": u["opcode"], "inner": [op]}
+    read = {
+        "kind": "ImplicitCastExpr",
+        "range": rng,
+        "type": op.get("type"),
+        "valueCategory": "prvalue",
+        "castKind": "LValueToRValue",
+        "inner": [op],
+    }
+    step = {
+        "kind": "UnaryOperator",
+        "range": rng,
+        "type": op.get("type"),
+        "valueCategory": "lvalue",
+        "isPostfix": False,
+        "opcode": u["opcode"],
+        "inner": [op],
+    }
     new = _replace(n, u, read)
     if n.get("kind") != "ReturnStmt":
         return [new, step]
     e = new["inner"][0]
     nrng = n.get("range")
     T = _const(e["type"])
-    vd = {"kind": "VarDecl", "id": vid, "range": nrng, "name": fresh, "type": T, "init": "c", "inner": [e]}
-    ref = {"kind": "DeclRefExpr", "range": nrng, "type": T, "valueCategory": "lvalue",
-           "referencedDecl": {"id": vid, "kind": "VarDecl", "name": fresh, "type": T}}
-    ret = {"kind": "ReturnStmt", "range": nrng,
-           "inner": [{"kind": "ImplicitCastExpr", "range": nrng, "type": e["type"], "valueCategory": "prvalue",
-                      "castKind": "LValueToRValue", "inner": [ref]}]}
+    vd = {
+        "kind": "VarDecl",
+        "id": vid,
+        "range": nrng,
+        "name": fresh,
+        "type": T,
+        "init": "c",
+        "inner": [e],
+    }
+    ref = {
+        "kind": "DeclRefExpr",
+        "range": nrng,
+        "type": T,
+        "valueCategory": "lvalue",
+        "referencedDecl": {"id": vid, "kind": "VarDecl", "name": fresh, "type": T},
+    }
+    ret = {
+        "kind": "ReturnStmt",
+        "range": nrng,
+        "inner": [
+            {
+                "kind": "ImplicitCastExpr",
+                "range": nrng,
+                "type": e["type"],
+                "valueCategory": "prvalue",
+                "castKind": "LValueToRValue",
+                "inner": [ref],
+            }
+        ],
+    }
     return [{"kind": "DeclStmt", "range": nrng, "inner": [vd]}, step, ret]
 
 

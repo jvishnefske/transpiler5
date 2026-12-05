@@ -79,16 +79,46 @@ import random
 from . import kernel as K
 from . import typecheck as TC
 
-FLOATS = ["0.0", "0.5", "1.0", "2.5", "0.125", "1e-05", "123.25", "1e+300", "3.0", "100.0",
-          "0.1", "6.02e+23"]
+FLOATS = [
+    "0.0",
+    "0.5",
+    "1.0",
+    "2.5",
+    "0.125",
+    "1e-05",
+    "123.25",
+    "1e+300",
+    "3.0",
+    "100.0",
+    "0.1",
+    "6.02e+23",
+]
 TEXT_POOL = list("abcXYZ019 ,.:;=!?%{}\"\\'\n\t()[]#@$&*+-/<>|^~`_")
-NS_POOL = ((), ("na",), ("nb",), ("na", "nc"), ("nb", "nc"), ("na", "nc", "nd"), ("na", "nd"),
-           ("nb", "nc", "na"))
+NS_POOL = (
+    (),
+    ("na",),
+    ("nb",),
+    ("na", "nc"),
+    ("nb", "nc"),
+    ("na", "nc", "nd"),
+    ("na", "nd"),
+    ("nb", "nc", "na"),
+)
 # FR-261: the pointer stream's rates (an EXTRA pointer parameter / statement)
 PTR_PARAM_RATE = 0.4
 PTR_STMT_RATE = 0.3
-NC_TYPES = (K.STRING, K.STRING, K.VecT(K.I32), K.VecT(K.I64), K.VecT(K.U8), K.VecT(K.F64), K.VecT(K.I8),
-            K.VecT(K.USIZE), K.VecT(K.STRING), K.VecT(K.VecT(K.I32)))
+NC_TYPES = (
+    K.STRING,
+    K.STRING,
+    K.VecT(K.I32),
+    K.VecT(K.I64),
+    K.VecT(K.U8),
+    K.VecT(K.F64),
+    K.VecT(K.I8),
+    K.VecT(K.USIZE),
+    K.VecT(K.STRING),
+    K.VecT(K.VecT(K.I32)),
+)
 # the scalar types of the FR-250..261 populations (FR-259's i16 / u16 are
 # drawn only in its own population, so these seeds keep their sequences)
 FR250_PRIMS = (K.I8, K.U8, K.I32, K.I64, K.U32, K.U64, K.USIZE, K.F64, K.BOOL)
@@ -100,7 +130,15 @@ CLOSURE_RATE = 0.35
 
 
 class Gen:
-    def __init__(self, seed, namespaces=True, structs=True, pointers=False, fr259=False, closures=False):
+    def __init__(
+        self,
+        seed,
+        namespaces=True,
+        structs=True,
+        pointers=False,
+        fr259=False,
+        closures=False,
+    ):
         self.r = random.Random(seed)
         self.closures = closures
         self.cr = random.Random(seed * 49979687 + 3)  # FR-252's own stream
@@ -146,13 +184,15 @@ class Gen:
         out = []
         for s in self.sigs:
             ns, _, internal = self.meta.get(s[0], ((), s[0], False))
-            if internal and self.cur_ns[:len(ns)] != ns:
+            if internal and self.cur_ns[: len(ns)] != ns:
                 continue
             if not self.types_visible([p.ty for p in s[1]] + [s[2]]):
                 continue
             out.append(s)
         for mp, params, ret, recv, owner in self.msigs:
-            if recv in ("static", "ctor") and self.types_visible([K.StructT(owner)] + [p.ty for p in params] + [ret]):
+            if recv in ("static", "ctor") and self.types_visible(
+                [K.StructT(owner)] + [p.ty for p in params] + [ret]
+            ):
                 out.append((mp, params, ret))
         return out
 
@@ -165,7 +205,7 @@ class Gen:
         ``path``?  An internal struct only from inside its namespace."""
         ns = self.cur_ns if ns is None else ns
         sd = self.sd_by[path]
-        return not sd.internal or tuple(ns[:len(sd.ns)]) == tuple(sd.ns)
+        return not sd.internal or tuple(ns[: len(sd.ns)]) == tuple(sd.ns)
 
     def types_visible(self, types, ns=None, seen=None):
         """Are ``types`` NAMEABLE from ``ns``: every struct in them visible,
@@ -179,16 +219,33 @@ class Gen:
                 seen.add(t.path)
                 if not self.struct_visible(t.path, ns):
                     return False
-                if not self.types_visible([f.ty for f in self.sd_by[t.path].fields], ns, seen):
+                if not self.types_visible(
+                    [f.ty for f in self.sd_by[t.path].fields], ns, seen
+                ):
                     return False
         return True
 
     def struct_types(self):
-        return tuple(K.StructT(sd.path) for sd in self.sdefs if self.types_visible([K.StructT(sd.path)]))
+        return tuple(
+            K.StructT(sd.path)
+            for sd in self.sdefs
+            if self.types_visible([K.StructT(sd.path)])
+        )
 
     def ptr_inner(self):
         sts = self.struct_types()
-        pool = [K.I32, K.I32, K.I32, K.U8, K.U8, K.USIZE, K.USIZE, K.F64, K.STRING, K.VecT(K.I32)] + list(sts) * 2
+        pool = [
+            K.I32,
+            K.I32,
+            K.I32,
+            K.U8,
+            K.U8,
+            K.USIZE,
+            K.USIZE,
+            K.F64,
+            K.STRING,
+            K.VecT(K.I32),
+        ] + list(sts) * 2
         return self.pr.choice(pool)
 
     def ptr_params(self, params, own=None):
@@ -197,9 +254,16 @@ class Gen:
         function often takes a pointer to its own struct (`this` passes)."""
         params = list(params)
         while self.pointers and self.pr.random() < PTR_PARAM_RATE:
-            inner = K.StructT(own) if own and self.pr.random() < 0.4 else self.ptr_inner()
-            params.append(K.Param("p%d" % len(params), K.PtrT(inner, self.pr.random() < 0.55),
-                                  self.pr.random() < 0.6))
+            inner = (
+                K.StructT(own) if own and self.pr.random() < 0.4 else self.ptr_inner()
+            )
+            params.append(
+                K.Param(
+                    "p%d" % len(params),
+                    K.PtrT(inner, self.pr.random() < 0.55),
+                    self.pr.random() < 0.6,
+                )
+            )
         return params
 
     def param_type(self, r=None):
@@ -232,11 +296,19 @@ class Gen:
         if not self.structs_on:
             return
         for i in range(r.randint(2, 4)):
-            ns = () if (not self.namespaces or r.random() < 0.4) else r.choice(NS_POOL[1:])
+            ns = (
+                ()
+                if (not self.namespaces or r.random() < 0.4)
+                else r.choice(NS_POOL[1:])
+            )
             internal = bool(ns) and r.random() < 0.3
             name = "S%d" % i
             path = K.path_of(ns, name)
-            earlier = [sd.path for sd in self.sdefs if self.types_visible([K.StructT(sd.path)], ns)]
+            earlier = [
+                sd.path
+                for sd in self.sdefs
+                if self.types_visible([K.StructT(sd.path)], ns)
+            ]
             fields = []
             for j in range(r.randint(1, 4)):
                 roll = r.random()
@@ -256,8 +328,17 @@ class Gen:
             ms = []
             self.cur_ns = sd.ns
             if r.random() < 0.35:
-                ms.append((sd.path + "::new", tuple(K.Param("p%d" % j, f.ty, True) for j, f in enumerate(sd.fields)),
-                           K.StructT(sd.path), "ctor"))
+                ms.append(
+                    (
+                        sd.path + "::new",
+                        tuple(
+                            K.Param("p%d" % j, f.ty, True)
+                            for j, f in enumerate(sd.fields)
+                        ),
+                        K.StructT(sd.path),
+                        "ctor",
+                    )
+                )
             for j in range(r.randint(1, 3)):
                 recv = r.choice(("ref", "ref", "mut", "mut", "static"))
                 params = []
@@ -265,7 +346,9 @@ class Gen:
                     t, m = self.param_type(r)
                     params.append(K.Param("p%d" % k, t, m))
                 params = self.ptr_params(params, own=sd.path)
-                ms.append((sd.path + "::m%d" % j, tuple(params), self.ret_type(r), recv))
+                ms.append(
+                    (sd.path + "::m%d" % j, tuple(params), self.ret_type(r), recv)
+                )
             for mp, params, ret, recv in ms:
                 self.msigs.append((mp, params, ret, recv, sd.path))
                 self.meta[mp] = (sd.ns, mp.rsplit("::", 1)[1], False)
@@ -310,8 +393,14 @@ class Gen:
                     continue
                 leaf = mp.rsplit("::", 1)[1]
                 f = self.func(mp, params, ret, recv=recv, owner=sd)
-                ms.append(K.Func(leaf, f.params, f.ret, f.body, None, sd.ns, False, sd.name, recv))
-            structs.append(K.StructDef(sd.name, sd.fields, tuple(ms), None, sd.ns, sd.internal))
+                ms.append(
+                    K.Func(
+                        leaf, f.params, f.ret, f.body, None, sd.ns, False, sd.name, recv
+                    )
+                )
+            structs.append(
+                K.StructDef(sd.name, sd.fields, tuple(ms), None, sd.ns, sd.internal)
+            )
         prog = TC.normalize(K.Program(tuple(structs) + tuple(funcs)))
         errs = TC.check(prog)
         assert not errs, errs[:3]
@@ -338,16 +427,23 @@ class Gen:
             # a member-initializer list: `return S { every field };`
             self.begin_stmt()
             self.ncalls = 1
-            lit = K.StructLit(owner.path, tuple(self.value(f.ty, scope, 2, "consume") for f in owner.fields))
+            lit = K.StructLit(
+                owner.path,
+                tuple(self.value(f.ty, scope, 2, "consume") for f in owner.fields),
+            )
             return K.Func(name, params, ret, K.Block((K.Return(lit),)))
         self.roots_of = {}
         self.pcounter = 0
         tail = None
         if ret != K.UNIT:
+
             def tail():
                 self.begin_stmt()
                 return K.Return(self.value(ret, scope, 3, "consume", is_return=True))
-        stmts = self.stmts(scope, depth=0, loop=False, n=self.r.randint(1, 6), tail=tail)
+
+        stmts = self.stmts(
+            scope, depth=0, loop=False, n=self.r.randint(1, 6), tail=tail
+        )
         return K.Func(name, params, ret, K.Block(tuple(stmts)))
 
     def fresh(self):
@@ -376,7 +472,11 @@ class Gen:
         return sorted(out, key=lambda x: x[0])
 
     def visible(self, name):
-        return name not in self.dead and name not in self.hidden and name not in self.stmt_hidden
+        return (
+            name not in self.dead
+            and name not in self.hidden
+            and name not in self.stmt_hidden
+        )
 
     def vars_of(self, scope, pred, write=False):
         """(name, referent type, writable) of visible variables."""
@@ -419,7 +519,11 @@ class Gen:
                     self.begin_stmt()
                     with self.fr259_stream():
                         out.append(self.fr259_stmt(scope))
-                if self.closures and not self.in_closure and self.cr.random() < CLOSURE_RATE:
+                if (
+                    self.closures
+                    and not self.in_closure
+                    and self.cr.random() < CLOSURE_RATE
+                ):
                     # FR-252: an EXTRA closure and its calls
                     with self.closure_stream():
                         out.extend(self.closure_group(scope, depth))
@@ -443,8 +547,22 @@ class Gen:
     def stmt(self, scope, depth, loop):
         self.begin_stmt()
         r = self.r
-        kinds = ["let", "let", "assign", "compound", "print", "call", "nlet", "nlet", "vecop", "vecop",
-                 "strop", "strop", "strop", "store"]
+        kinds = [
+            "let",
+            "let",
+            "assign",
+            "compound",
+            "print",
+            "call",
+            "nlet",
+            "nlet",
+            "vecop",
+            "vecop",
+            "strop",
+            "strop",
+            "strop",
+            "store",
+        ]
         if self.sdefs:
             # (one more `nlet` keeps FR-251's move coverage undiluted)
             kinds += ["mcall", "mcall", "mcall", "store", "slet", "nlet"]
@@ -474,7 +592,13 @@ class Gen:
         if k == "assign":
             vs = self.vars_of(scope, lambda t, m: not isinstance(t, K.PtrT), write=True)
             if not vs:
-                return self.stmt(scope, depth, loop) if r.random() < 0.5 else K.Break() if loop else self.print_(scope)
+                return (
+                    self.stmt(scope, depth, loop)
+                    if r.random() < 0.5
+                    else K.Break()
+                    if loop
+                    else self.print_(scope)
+                )
             name, t, _ = self.choice(vs)
             self.stmt_seen.add(name)
             self.stmt_hidden.add(name)  # `x = f(&mut x)`-style aliasing stays out
@@ -486,7 +610,9 @@ class Gen:
             name, t, _ = self.choice(vs)
             self.stmt_seen.add(name)
             self.stmt_hidden.add(name)
-            ops = list(K.ARITH_OPS if t in K.ARITH_INT else ("add", "sub", "mul", "div"))
+            ops = list(
+                K.ARITH_OPS if t in K.ARITH_INT else ("add", "sub", "mul", "div")
+            )
             if t in K.ARITH_INT:
                 ops += list(K.BIT_OPS + K.SHIFT_OPS)
             op = self.choice(ops)
@@ -500,7 +626,9 @@ class Gen:
         if k == "print":
             return self.print_(scope)
         if k == "call":
-            name, params, ret = self.choice([c for c in self.callable_sigs() if not c[0].endswith("::new")])
+            name, params, ret = self.choice(
+                [c for c in self.callable_sigs() if not c[0].endswith("::new")]
+            )
             try:
                 return K.ExprStmt(self.call(name, params, scope, 2))
             except _NoCall:
@@ -535,8 +663,17 @@ class Gen:
                 els = K.Block(tuple(self.stmts(scope.child(), depth + 1, loop, 1)))
                 if not isinstance(els.stmts[0], K.If):
                     self.begin_stmt()
-                    els = K.Block((K.If(self.expr(K.BOOL, scope, 2), self.block(scope, depth, loop),
-                                        self.block(scope, depth, loop) if r.random() < 0.5 else None),))
+                    els = K.Block(
+                        (
+                            K.If(
+                                self.expr(K.BOOL, scope, 2),
+                                self.block(scope, depth, loop),
+                                self.block(scope, depth, loop)
+                                if r.random() < 0.5
+                                else None,
+                            ),
+                        )
+                    )
             else:
                 els = self.block(scope, depth, loop)
             return K.If(cond, then, els)
@@ -573,8 +710,16 @@ class Gen:
         hi = None
         frozen = None
         if t == K.USIZE and r.random() < 0.35:
-            places = [p for p in self.places(scope, lambda tt: isinstance(tt, K.VecT) or tt == K.STRING, 1,
-                                             index_ok=False) if TC.base_var(p) not in lo_hidden]
+            places = [
+                p
+                for p in self.places(
+                    scope,
+                    lambda tt: isinstance(tt, K.VecT) or tt == K.STRING,
+                    1,
+                    index_ok=False,
+                )
+                if TC.base_var(p) not in lo_hidden
+            ]
             if places:
                 pl = self.choice(places)
                 hi = K.Len(pl)
@@ -592,8 +737,13 @@ class Gen:
                 self.frozen.discard(frozen)
         if hi is None:
             assigned = TC.assigned_names(body, self.sig_map())
-            cands = [v for v in self.vars_of(scope, lambda tt, m: tt == t)
-                     if v[0] not in assigned and not self.is_ref(scope, v[0]) and v[0] not in lo_hidden]
+            cands = [
+                v
+                for v in self.vars_of(scope, lambda tt, m: tt == t)
+                if v[0] not in assigned
+                and not self.is_ref(scope, v[0])
+                and v[0] not in lo_hidden
+            ]
             if cands and r.random() < 0.5:
                 hi = K.Var(self.choice(cands)[0])
             else:
@@ -602,7 +752,9 @@ class Gen:
 
     def sig_map(self):
         if self._sigmap is None:
-            sm = TC.Sigs({n: (tuple(p.ty for p in ps), ret) for n, ps, ret in self.sigs})
+            sm = TC.Sigs(
+                {n: (tuple(p.ty for p in ps), ret) for n, ps, ret in self.sigs}
+            )
             for mp, params, ret, recv, owner in self.msigs:
                 sm[mp] = (tuple(p.ty for p in params), ret)
                 sm.recv[mp] = recv
@@ -660,13 +812,23 @@ class Gen:
         if isinstance(t, K.PtrT):
             # FR-261: `p[i]`, `*p`, `p->f` (the pointer itself is no place
             # the value generators may pick)
-            return [(("[]",) + st, tt) for st, tt in self.access_paths(name, t.inner, depth) if "[]" not in st]
+            return [
+                (("[]",) + st, tt)
+                for st, tt in self.access_paths(name, t.inner, depth)
+                if "[]" not in st
+            ]
         if isinstance(t, K.VecT):
-            out += [(("[]",) + st, tt) for st, tt in self.access_paths(name, t.elem, depth - 1)
-                    if "[]" not in st]
+            out += [
+                (("[]",) + st, tt)
+                for st, tt in self.access_paths(name, t.elem, depth - 1)
+                if "[]" not in st
+            ]
         elif isinstance(t, K.StructT) and t.path in self.sd_by:
             for f in self.sd_by[t.path].fields:
-                out += [((f.name,) + st, tt) for st, tt in self.access_paths(name, f.ty, depth - 1)]
+                out += [
+                    ((f.name,) + st, tt)
+                    for st, tt in self.access_paths(name, f.ty, depth - 1)
+                ]
         return out
 
     def place_of(self, name, steps, idx):
@@ -681,24 +843,36 @@ class Gen:
         generators keep their distributions), True -- any, 'only' -- only
         places through a pointer."""
         is_ptr = isinstance(t, K.PtrT)
-        return (ptr == "only" and is_ptr) or (ptr is True) or (ptr is False and not is_ptr)
+        return (
+            (ptr == "only" and is_ptr) or (ptr is True) or (ptr is False and not is_ptr)
+        )
 
     def write_places(self, scope, pred, depth, ptr=False):
         """Writable places (Var, element, FR-257 data member) whose type
         satisfies pred."""
         out = []
         for name, t, w in self.vars_of(scope, lambda t, m: True):
-            if name in self.stmt_seen or name in self.frozen or not self.ptr_root_ok(t, ptr):
+            if (
+                name in self.stmt_seen
+                or name in self.frozen
+                or not self.ptr_root_ok(t, ptr)
+            ):
                 continue
             if isinstance(t, K.PtrT):
                 w = t.mutable  # FR-261: writes through a pointer need a `T*`
             if not w:
                 continue
-            for steps, tt in self.access_paths(name, t, depth + (1 if self.sdefs else 0)):
+            for steps, tt in self.access_paths(
+                name, t, depth + (1 if self.sdefs else 0)
+            ):
                 if steps and "[]" in steps and depth <= 0 and not isinstance(t, K.PtrT):
                     continue
                 if pred(tt):
-                    out.append(self.place_of(name, steps, lambda n=name: self.ptr_index(scope, n, t)))
+                    out.append(
+                        self.place_of(
+                            name, steps, lambda n=name: self.ptr_index(scope, n, t)
+                        )
+                    )
         return out
 
     def ptr_index(self, scope, base, t):
@@ -723,17 +897,31 @@ class Gen:
         for name, t, w in self.vars_of(scope, lambda t, m: True):
             if not self.ptr_root_ok(t, ptr):
                 continue
-            for steps, tt in self.access_paths(name, t, depth + (1 if self.sdefs else 0)):
-                if "[]" in steps and (not index_ok or depth <= 0) and not isinstance(t, K.PtrT):
+            for steps, tt in self.access_paths(
+                name, t, depth + (1 if self.sdefs else 0)
+            ):
+                if (
+                    "[]" in steps
+                    and (not index_ok or depth <= 0)
+                    and not isinstance(t, K.PtrT)
+                ):
                     continue
                 if pred(tt):
                     # the root is SEEN before its index is drawn: an index may
                     # read it but never modify it (`v[f(&mut v)]`, `v[v.m()]`)
                     self.stmt_seen.add(name)
-                    idx = (lambda n=name: self.index_for(scope, n)) if hide_root else \
-                        (lambda: self.expr(K.USIZE, scope, 1))
-                    if isinstance(t, K.PtrT) and (not index_ok or self.pr.random() < 0.5):
-                        idx = (lambda: K.IntLit(0, K.USIZE))
+                    idx = (
+                        (lambda n=name: self.index_for(scope, n))
+                        if hide_root
+                        else (lambda: self.expr(K.USIZE, scope, 1))
+                    )
+                    if isinstance(t, K.PtrT) and (
+                        not index_ok or self.pr.random() < 0.5
+                    ):
+
+                        def idx():
+                            return K.IntLit(0, K.USIZE)
+
                     out.append(self.place_of(name, steps, idx))
         for p in out:
             for n in K.walk(p):
@@ -761,14 +949,18 @@ class Gen:
             return K.Pop(tgt)
         if k == "clear":
             return K.Clear(tgt)
-        return K.Resize(tgt, self.expr(K.USIZE, scope, 1), self.value(el, scope, 2, "copy"))
+        return K.Resize(
+            tgt, self.expr(K.USIZE, scope, 1), self.value(el, scope, 2, "copy")
+        )
 
     def strop(self, scope):
         places = self.write_places(scope, lambda tt: tt == K.STRING, 1)
         if not places:
             return self.print_(scope)
         tgt = self.target(places)
-        k = self.choice(("push_str", "push_str", "push_lit", "push_byte", "push_byte", "clear"))
+        k = self.choice(
+            ("push_str", "push_str", "push_lit", "push_byte", "push_byte", "clear")
+        )
         if k == "push_str":
             return K.PushStr(tgt, self.value(K.STRING, scope, 2, "borrow"))
         if k == "push_lit":
@@ -778,17 +970,27 @@ class Gen:
         return K.Clear(tgt)
 
     def store(self, scope):
-        places = [p for p in self.write_places(scope, lambda tt: True, 1) if isinstance(p, (K.Index, K.Field))]
+        places = [
+            p
+            for p in self.write_places(scope, lambda tt: True, 1)
+            if isinstance(p, (K.Index, K.Field))
+        ]
         if not places:
             return self.print_(scope)
         tgt = self.choice(places)
         self.stmt_seen.add(TC.base_var(tgt))
         el = self.ty(tgt, scope)
         if el in K.ARITH and self.r.random() < 0.5:
-            op = self.choice(("add", "sub", "mul") + (("band", "bor", "bxor") if el in K.ARITH_INT else ()))
+            op = self.choice(
+                ("add", "sub", "mul")
+                + (("band", "bor", "bxor") if el in K.ARITH_INT else ())
+            )
             self.stmt_hidden.add(TC.base_var(tgt))
-            if (K.is_unsigned(el) and op in K.WRAPPING_OPS
-                    and any(isinstance(n, K.Call) for n in K.walk(tgt))):
+            if (
+                K.is_unsigned(el)
+                and op in K.WRAPPING_OPS
+                and any(isinstance(n, K.Call) for n in K.walk(tgt))
+            ):
                 # the subset's rule: Rust would evaluate the index twice
                 return K.Store(tgt, self.value(el, scope, 2, "consume"))
             if self.r.random() < 0.3 and el in K.ARITH_INT and op in ("add", "sub"):
@@ -804,7 +1006,11 @@ class Gen:
         segs = []
         for _ in range(r.randint(0, 4)):
             if r.random() < 0.5:
-                segs.append(K.Text("".join(self.choice(TEXT_POOL) for _ in range(r.randint(1, 5)))))
+                segs.append(
+                    K.Text(
+                        "".join(self.choice(TEXT_POOL) for _ in range(r.randint(1, 5)))
+                    )
+                )
                 continue
             kind = self.choice("dddfcss")
             if kind == "d":
@@ -815,14 +1021,26 @@ class Gen:
                     flag = self.choice(["", "-", "0"])
                 segs.append(K.Spec("d", self.expr(t, scope, 2), flag, width, None))
             elif kind == "f":
-                segs.append(K.Spec("f", self.expr(K.F64, scope, 2), "", None, self.choice([0, 1, 2, 3, 6, 10])))
+                segs.append(
+                    K.Spec(
+                        "f",
+                        self.expr(K.F64, scope, 2),
+                        "",
+                        None,
+                        self.choice([0, 1, 2, 3, 6, 10]),
+                    )
+                )
             elif kind == "c":
                 segs.append(K.Spec("c", self.expr(K.I32, scope, 1), "", None, None))
             elif r.random() < 0.5:
                 s = "".join(self.choice(TEXT_POOL) for _ in range(r.randint(0, 4)))
                 segs.append(K.Spec("s", K.StrLit(s), "", None, None))
             else:
-                segs.append(K.Spec("s", self.value(K.STRING, scope, 2, "borrow"), "", None, None))
+                segs.append(
+                    K.Spec(
+                        "s", self.value(K.STRING, scope, 2, "borrow"), "", None, None
+                    )
+                )
         return K.Print(tuple(segs))
 
     # -------------------------------------------------------------- exprs
@@ -858,8 +1076,13 @@ class Gen:
                     raise _NoCall()
                 continue
             if isinstance(p.ty, K.RefT) and p.ty.mutable:
-                vs = [v for v in self.vars_of(scope, lambda t, m: t == p.ty.inner, write=True)
-                      if v[0] not in self.stmt_seen]
+                vs = [
+                    v
+                    for v in self.vars_of(
+                        scope, lambda t, m: t == p.ty.inner, write=True
+                    )
+                    if v[0] not in self.stmt_seen
+                ]
                 if not vs:
                     raise _NoCall()
                 vn = self.choice(vs)[0]
@@ -932,7 +1155,9 @@ class Gen:
 
     def pv_var(self, scope, T, mut):
         cands = []
-        for name, t, w in self.vars_of(scope, lambda t, m: isinstance(t, K.PtrT) and t.inner == T):
+        for name, t, w in self.vars_of(
+            scope, lambda t, m: isinstance(t, K.PtrT) and t.inner == T
+        ):
             if mut and (not t.mutable or name in self.frozen or name in self.stmt_seen):
                 continue
             cands.append(name)
@@ -949,8 +1174,16 @@ class Gen:
         if not K.elem_ok(T):
             return None
         pred = lambda tt: tt == K.VecT(T)  # noqa: E731
-        pl = self.write_places(scope, pred, 1, ptr=True) if mut else self.places(scope, pred, 1, ptr=True)
-        pl = [p for p in pl if not any(isinstance(n, (K.Call, K.MethodCall)) for n in K.walk(p))]
+        pl = (
+            self.write_places(scope, pred, 1, ptr=True)
+            if mut
+            else self.places(scope, pred, 1, ptr=True)
+        )
+        pl = [
+            p
+            for p in pl
+            if not any(isinstance(n, (K.Call, K.MethodCall)) for n in K.walk(p))
+        ]
         if not pl:
             return None
         base = self.pr.choice(pl)
@@ -958,15 +1191,33 @@ class Gen:
         self.stmt_seen.add(root)
         if self.pr.random() < 0.5:
             return K.Offset(base, None)
-        return K.Offset(base, self.index_for(scope, root) if mut else self.expr(K.USIZE, scope, 1))
+        return K.Offset(
+            base, self.index_for(scope, root) if mut else self.expr(K.USIZE, scope, 1)
+        )
 
     def pv_addr(self, scope, T, mut):
         me = scope.lookup("self")
-        if (me is not None and K.deref(me[0]) == T and self.visible("self") and self.pr.random() < 0.8
-                and (not mut or (me[0].mutable and "self" not in self.frozen and "self" not in self.stmt_seen))):
+        if (
+            me is not None
+            and K.deref(me[0]) == T
+            and self.visible("self")
+            and self.pr.random() < 0.8
+            and (
+                not mut
+                or (
+                    me[0].mutable
+                    and "self" not in self.frozen
+                    and "self" not in self.stmt_seen
+                )
+            )
+        ):
             return K.AddrOf(K.Var("self"))  # `this`
         pred = lambda tt: tt == T  # noqa: E731
-        pl = self.write_places(scope, pred, 1, ptr=True) if mut else self.places(scope, pred, 1, ptr=True)
+        pl = (
+            self.write_places(scope, pred, 1, ptr=True)
+            if mut
+            else self.places(scope, pred, 1, ptr=True)
+        )
         if not pl:
             return None
         p = self.pr.choice(pl)
@@ -983,8 +1234,20 @@ class Gen:
         """A pointer local (`T* q = ..;`), a re-slice (`p += k;`), a store
         through a pointer (`*p = e;` / `p[i] op= e;`), a push or a member
         call through one (`p->push_back(e);`, `p->m(..);`)."""
-        k = self.pr.choice(("plet", "plet", "pslice", "pstore", "pstore", "pvec", "pvec", "pmcall", "pmcall",
-                            "pmcall"))
+        k = self.pr.choice(
+            (
+                "plet",
+                "plet",
+                "pslice",
+                "pstore",
+                "pstore",
+                "pvec",
+                "pvec",
+                "pmcall",
+                "pmcall",
+                "pmcall",
+            )
+        )
         if k == "pmcall":
             for _ in range(4):
                 try:
@@ -993,11 +1256,15 @@ class Gen:
                     self.begin_stmt()
             return None
         if k == "pvec":
-            places = self.write_places(scope, lambda tt: isinstance(tt, K.VecT), 1, ptr="only")
+            places = self.write_places(
+                scope, lambda tt: isinstance(tt, K.VecT), 1, ptr="only"
+            )
             if not places:
                 return None
             tgt = self.target(places)
-            return K.Push(tgt, self.value(self.ty(tgt, scope).elem, scope, 2, "consume"))
+            return K.Push(
+                tgt, self.value(self.ty(tgt, scope).elem, scope, 2, "consume")
+            )
         if k == "plet":
             e = None
             pool = self.scope_types(scope)
@@ -1028,8 +1295,13 @@ class Gen:
             self.declare(scope, name, want, mut)
             return K.Let(name, want, mut, e)
         if k == "pslice":
-            cands = [(n, t) for n, t, w in self.vars_of(scope, lambda t, m: isinstance(t, K.PtrT), write=True)
-                     if n not in self.stmt_seen]
+            cands = [
+                (n, t)
+                for n, t, w in self.vars_of(
+                    scope, lambda t, m: isinstance(t, K.PtrT), write=True
+                )
+                if n not in self.stmt_seen
+            ]
             if not cands:
                 return None
             name, t = self.pr.choice(cands)
@@ -1037,16 +1309,29 @@ class Gen:
             self.stmt_hidden.add(name)
             if self.pr.random() < 0.4:
                 return K.CompoundAssign("add", name, K.IntLit(1, K.USIZE))  # `++p;`
-            return K.CompoundAssign("add", name, self.index_for(scope, name) if t.mutable else self.expr(K.USIZE, scope, 1))
-        places = [p for p in self.write_places(scope, lambda tt: True, 1, ptr="only")
-                  if isinstance(p, (K.Index, K.Field))]
+            return K.CompoundAssign(
+                "add",
+                name,
+                self.index_for(scope, name)
+                if t.mutable
+                else self.expr(K.USIZE, scope, 1),
+            )
+        places = [
+            p
+            for p in self.write_places(scope, lambda tt: True, 1, ptr="only")
+            if isinstance(p, (K.Index, K.Field))
+        ]
         if not places:
             return None
         tgt = self.choice(places)
         self.stmt_seen.add(TC.base_var(tgt))
         self.stmt_hidden.add(TC.base_var(tgt))
         el = self.ty(tgt, scope)
-        if el in K.ARITH_INT and self.pr.random() < 0.4 and not any(isinstance(n, K.Call) for n in K.walk(tgt)):
+        if (
+            el in K.ARITH_INT
+            and self.pr.random() < 0.4
+            and not any(isinstance(n, K.Call) for n in K.walk(tgt))
+        ):
             return K.CompoundStore("add", tgt, K.IntLit(1, el))
         return K.Store(tgt, self.value(el, scope, 2, "consume"))
 
@@ -1061,8 +1346,13 @@ class Gen:
         anywhere else in the statement (and not by the arguments, which also
         rules out `v[0].m(v[1])` E0502 and `s.m(&s)`); a const one's is not
         MODIFIED by the arguments (they may read it)."""
-        cands = [m for m in self.msigs if m[3] in ("ref", "mut") and (want is None or m[2] == want)
-                 and self.types_visible([K.StructT(m[4])] + [p.ty for p in m[1]] + [m[2]])]
+        cands = [
+            m
+            for m in self.msigs
+            if m[3] in ("ref", "mut")
+            and (want is None or m[2] == want)
+            and self.types_visible([K.StructT(m[4])] + [p.ty for p in m[1]] + [m[2]])
+        ]
         if not cands:
             raise _NoCall()
         self.count_call()
@@ -1075,7 +1365,11 @@ class Gen:
         if not places:
             raise _NoCall()
         fields = [p for p in places if isinstance(p, K.Field)]
-        rv = self.choice(fields) if fields and self.r.random() < 0.5 else self.choice(places)
+        rv = (
+            self.choice(fields)
+            if fields and self.r.random() < 0.5
+            else self.choice(places)
+        )
         b = TC.base_var(rv)
         self.stmt_seen.add(b)
         if recv == "mut":
@@ -1091,9 +1385,13 @@ class Gen:
         r = self.r
         roll = r.random()
         if pos == "consume":
-            movable = [v for v in self.vars_of(scope, lambda tt, m: tt == t, write=True)
-                       if not self.is_ref(scope, v[0]) and v[0] not in self.stmt_seen
-                       and (is_return or self.decl_depth.get(v[0], 0) == self.loop_depth)]
+            movable = [
+                v
+                for v in self.vars_of(scope, lambda tt, m: tt == t, write=True)
+                if not self.is_ref(scope, v[0])
+                and v[0] not in self.stmt_seen
+                and (is_return or self.decl_depth.get(v[0], 0) == self.loop_depth)
+            ]
             if movable and roll < 0.4:
                 name = self.choice(movable)[0]
                 self.dead.add(name)
@@ -1113,7 +1411,9 @@ class Gen:
     def temp(self, t, scope, depth):
         r = self.r
         d = depth - 1
-        fs = [s for s in self.callable_sigs() if s[2] == t and not s[0].endswith("::new")]
+        fs = [
+            s for s in self.callable_sigs() if s[2] == t and not s[0].endswith("::new")
+        ]
         if fs and depth > 1 and r.random() < 0.2:
             try:
                 name, params, _ = self.choice(fs)
@@ -1133,10 +1433,16 @@ class Gen:
                     return self.call(ctor[0], ctor[1], scope, max(d, 0))
                 except _NoCall:
                     pass
-            return K.StructLit(t.path, tuple(self.value(f.ty, scope, max(d, 0), "consume") for f in sd.fields))
+            return K.StructLit(
+                t.path,
+                tuple(self.value(f.ty, scope, max(d, 0), "consume") for f in sd.fields),
+            )
         if t == K.STRING:
-            k = self.choice(("new", "from", "from", "to_string", "substr", "add", "add") if depth > 0
-                            else ("new", "from"))
+            k = self.choice(
+                ("new", "from", "from", "to_string", "substr", "add", "add")
+                if depth > 0
+                else ("new", "from")
+            )
             if k == "new":
                 return K.StrNew()
             if k == "from":
@@ -1144,22 +1450,38 @@ class Gen:
             if k == "to_string":
                 return K.ToStr(self.expr(self.choice(K.ARITH_INT), scope, d))
             if k == "substr":
-                return K.Substr(self.value(K.STRING, scope, d, "borrow"), self.expr(K.USIZE, scope, 1),
-                                self.expr(K.USIZE, scope, 1) if r.random() < 0.5 else None)
+                return K.Substr(
+                    self.value(K.STRING, scope, d, "borrow"),
+                    self.expr(K.USIZE, scope, 1),
+                    self.expr(K.USIZE, scope, 1) if r.random() < 0.5 else None,
+                )
             lhs = self.value(K.STRING, scope, d, "consume")
-            rhs = K.StrLit(self.ascii()) if r.random() < 0.3 else self.value(K.STRING, scope, d, "borrow")
+            rhs = (
+                K.StrLit(self.ascii())
+                if r.random() < 0.3
+                else self.value(K.STRING, scope, d, "borrow")
+            )
             return K.Binary("add", lhs, rhs)
         el = t.elem
         k = self.choice(("lit", "lit", "fill", "empty") if depth > 0 else ("empty",))
         if k == "empty":
             return K.VecLit(el, ())
         if k == "fill":
-            return K.VecFill(self.value(el, scope, d, "copy"), self.expr(K.USIZE, scope, 1))
-        return K.VecLit(el, tuple(self.value(el, scope, d, "copy") for _ in range(r.randint(1, 3))))
+            return K.VecFill(
+                self.value(el, scope, d, "copy"), self.expr(K.USIZE, scope, 1)
+            )
+        return K.VecLit(
+            el, tuple(self.value(el, scope, d, "copy") for _ in range(r.randint(1, 3)))
+        )
 
     def expr(self, t, scope, depth):
         r = self.r
-        if self.fr259 and t in K.ALL_PRIMS and depth > 0 and self.fr.random() < FR259_RATE:
+        if (
+            self.fr259
+            and t in K.ALL_PRIMS
+            and depth > 0
+            and self.fr.random() < FR259_RATE
+        ):
             # FR-259: `c ? a : b` / an increment used as a value (own stream)
             with self.fr259_stream():
                 e = self.fr259_expr(t, scope, depth - 1)
@@ -1193,7 +1515,9 @@ class Gen:
         if self.sdefs:
             opts += ["field", "mcall"]
             if t == K.BOOL:
-                opts += ["slcmp"]  # keeps FR-251's string-literal comparison coverage undiluted
+                opts += [
+                    "slcmp"
+                ]  # keeps FR-251's string-literal comparison coverage undiluted
         k = self.choice(opts)
         if k == "slcmp":
             a = self.value(K.STRING, scope, d, "borrow")
@@ -1201,7 +1525,11 @@ class Gen:
             op = self.choice(("eq", "ne"))
             return K.Binary(op, lit, a) if r.random() < 0.5 else K.Binary(op, a, lit)
         if k == "field":
-            pl = [p for p in self.places(scope, lambda tt: tt == t, 1) if isinstance(p, K.Field)]
+            pl = [
+                p
+                for p in self.places(scope, lambda tt: tt == t, 1)
+                if isinstance(p, K.Field)
+            ]
             if pl:
                 return self.choice(pl)
             return self.lit(t)
@@ -1234,36 +1562,55 @@ class Gen:
         if k == "rem":
             return K.Binary("rem", self.expr(t, scope, d), self.expr(t, scope, d))
         if k == "bit":
-            return K.Binary(self.choice(K.BIT_OPS), self.expr(t, scope, d), self.expr(t, scope, d))
+            return K.Binary(
+                self.choice(K.BIT_OPS), self.expr(t, scope, d), self.expr(t, scope, d)
+            )
         if k == "shift":
-            return K.Binary(self.choice(K.SHIFT_OPS), self.expr(t, scope, d),
-                            self.expr(self.choice(K.ARITH_INT), scope, d))
+            return K.Binary(
+                self.choice(K.SHIFT_OPS),
+                self.expr(t, scope, d),
+                self.expr(self.choice(K.ARITH_INT), scope, d),
+            )
         if k == "cmp":
             ot = self.choice(K.ARITH)
-            return K.Binary(self.choice(K.CMP_OPS), self.expr(ot, scope, d), self.expr(ot, scope, d))
+            return K.Binary(
+                self.choice(K.CMP_OPS), self.expr(ot, scope, d), self.expr(ot, scope, d)
+            )
         if k == "logic":
-            return K.Binary(self.choice(K.LOGIC_OPS), self.expr(t, scope, d), self.expr(t, scope, d))
+            return K.Binary(
+                self.choice(K.LOGIC_OPS), self.expr(t, scope, d), self.expr(t, scope, d)
+            )
         if k == "ncmp":
             if r.random() < 0.6:
                 op = self.choice(K.CMP_OPS)
                 a = self.value(K.STRING, scope, d, "borrow")
                 if op in ("eq", "ne") and r.random() < 0.6:
                     lit = K.StrLit(self.ascii())
-                    return K.Binary(op, lit, a) if r.random() < 0.5 else K.Binary(op, a, lit)
+                    return (
+                        K.Binary(op, lit, a)
+                        if r.random() < 0.5
+                        else K.Binary(op, a, lit)
+                    )
                 return K.Binary(op, a, self.value(K.STRING, scope, d, "borrow"))
             vt = self.choice(NC_TYPES[2:])
-            return K.Binary(self.choice(("eq", "ne")), self.value(vt, scope, d, "borrow"),
-                            self.value(vt, scope, d, "borrow"))
+            return K.Binary(
+                self.choice(("eq", "ne")),
+                self.value(vt, scope, d, "borrow"),
+                self.value(vt, scope, d, "borrow"),
+            )
         if k in ("len", "empty"):
             bt = self.choice(NC_TYPES)
             b = self.value(bt, scope, d, "borrow")
             return K.Len(b) if k == "len" else K.IsEmpty(b)
         if k == "byte":
-            return K.ByteAt(self.value(K.STRING, scope, d, "borrow"), self.expr(K.USIZE, scope, 1))
+            return K.ByteAt(
+                self.value(K.STRING, scope, d, "borrow"), self.expr(K.USIZE, scope, 1)
+            )
         if k == "index":
-            return K.Index(self.value(K.VecT(t), scope, d, "borrow"), self.expr(K.USIZE, scope, 1))
+            return K.Index(
+                self.value(K.VecT(t), scope, d, "borrow"), self.expr(K.USIZE, scope, 1)
+            )
         raise AssertionError(k)
-
 
     # ------------------------------------------------ FR-259
     @contextlib.contextmanager
@@ -1279,7 +1626,11 @@ class Gen:
         yet) a mutable counter `T c = lit;` for later statements to use."""
         r = self.r
         t = r.choice(K.ARITH_INT)
-        vs = [v for v in self.vars_of(scope, lambda tt, m: tt == t, write=True) if v[0] not in self.stmt_seen]
+        vs = [
+            v
+            for v in self.vars_of(scope, lambda tt, m: tt == t, write=True)
+            if v[0] not in self.stmt_seen
+        ]
         name = self.fresh()
         if not vs:
             self.declare(scope, name, t, True)
@@ -1300,14 +1651,19 @@ class Gen:
         rest of it -- or None."""
         r = self.r
         if t in K.ARITH_INT and r.random() < 0.8:
-            vs = [v for v in self.vars_of(scope, lambda tt, m: tt == t, write=True) if v[0] not in self.stmt_seen]
+            vs = [
+                v
+                for v in self.vars_of(scope, lambda tt, m: tt == t, write=True)
+                if v[0] not in self.stmt_seen
+            ]
             if vs:
                 name = r.choice(vs)[0]
                 self.stmt_seen.add(name)
                 self.stmt_hidden.add(name)
                 return K.IncDec(K.Var(name), r.choice(K.INCDEC_OPS), r.random() < 0.5)
-        return K.Cond(self.expr(K.BOOL, scope, d), self.expr(t, scope, d), self.expr(t, scope, d))
-
+        return K.Cond(
+            self.expr(K.BOOL, scope, d), self.expr(t, scope, d), self.expr(t, scope, d)
+        )
 
     # ------------------------------------------------ FR-252 closures
     @contextlib.contextmanager
@@ -1322,8 +1678,11 @@ class Gen:
         r = self.r
         self.begin_stmt()
         move = r.random() < 0.5
-        cands = [v for v in self.vars_of(scope, lambda t, m: t in self.prims)
-                 if not (move and self.is_ref(scope, v[0]))]
+        cands = [
+            v
+            for v in self.vars_of(scope, lambda t, m: t in self.prims)
+            if not (move and self.is_ref(scope, v[0]))
+        ]
         caps = r.sample(cands, min(len(cands), r.randint(0, 2)))
         cs = TC.Scope()
         for name, _, _ in caps:
@@ -1343,21 +1702,29 @@ class Gen:
         try:
             tail = None
             if ret != K.UNIT:
+
                 def tail():
                     self.begin_stmt()
                     return K.Return(self.value(ret, cs, 3, "consume", is_return=True))
+
             bs = cs.child()
             pre = []
             for cname, dt, w in caps:
                 # use every capture: modify it (FnMut; C++ `mutable` when by
                 # copy) or read it into a local
                 if w and dt in K.ARITH and r.random() < 0.5:
-                    pre.append(K.CompoundAssign(self.choice(("add", "sub", "mul")), cname, self.lit(dt)))
+                    pre.append(
+                        K.CompoundAssign(
+                            self.choice(("add", "sub", "mul")), cname, self.lit(dt)
+                        )
+                    )
                 else:
                     v = self.fresh()
                     self.declare(bs, v, dt, False)
                     pre.append(K.Let(v, dt, False, K.Var(cname)))
-            body = pre + self.stmts(bs, min(depth + 1, 2), False, r.randint(0, 3), tail=tail)
+            body = pre + self.stmts(
+                bs, min(depth + 1, 2), False, r.randint(0, 3), tail=tail
+            )
         finally:
             self.ret, self.loop_depth, self.in_closure = saved
         name = self.fresh()
@@ -1365,13 +1732,17 @@ class Gen:
         out = [clo]
         ft = K.FnT(tuple(p.ty for p in params), ret)
         scope.declare(name, ft, False)
-        self.dead.add(name)  # only the calls below mention it (its live range ends with them)
+        self.dead.add(
+            name
+        )  # only the calls below mention it (its live range ends with them)
         hide = set() if move else {c[0] for c in caps} - self.hidden
         self.hidden |= hide
         try:
             for _ in range(r.randint(1, 3)):
                 self.begin_stmt()
-                call = K.ClosureCall(name, tuple(self.expr(p.ty, scope, 2) for p in params))
+                call = K.ClosureCall(
+                    name, tuple(self.expr(p.ty, scope, 2) for p in params)
+                )
                 if ret == K.UNIT or r.random() < 0.3:
                     out.append(K.ExprStmt(call))
                 else:
@@ -1388,5 +1759,15 @@ class _NoCall(Exception):
     pass
 
 
-def gen_program(seed, nfuncs, prefix="f", namespaces=True, pointers=False, fr259=False, closures=False):
-    return Gen(seed, namespaces, pointers=pointers, fr259=fr259, closures=closures).program(nfuncs, prefix)
+def gen_program(
+    seed,
+    nfuncs,
+    prefix="f",
+    namespaces=True,
+    pointers=False,
+    fr259=False,
+    closures=False,
+):
+    return Gen(
+        seed, namespaces, pointers=pointers, fr259=fr259, closures=closures
+    ).program(nfuncs, prefix)

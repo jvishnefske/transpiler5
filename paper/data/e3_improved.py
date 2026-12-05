@@ -6,13 +6,16 @@ where `--incremental` alone emitted none (`builds` 0 -> 1), or ports strictly
 more items.  "Regressed" = the mirror image.  Both are computed from
 e3_search.csv, which has one `mode=off` and one `mode=on` row per project.
 """
+
 import csv
 import sys
 from collections import defaultdict
 from pathlib import Path
 
-S = Path("/tmp/claude-1000/-home-j-src-transpiler5/"
-         "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad")
+S = Path(
+    "/tmp/claude-1000/-home-j-src-transpiler5/"
+    "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
+)
 
 
 def num(x):
@@ -48,10 +51,12 @@ def analyse(d):
     return by, improved, regressed
 
 
-for d in (sys.argv[1:] or ["paper-data-v2", "paper-data-v3"]):
+for d in sys.argv[1:] or ["paper-data-v2", "paper-data-v3"]:
     by, imp, reg = analyse(d)
-    print("\n### %s   projects=%d  improved=%d  regressed=%d"
-          % (d, len(by), len(imp), len(reg)))
+    print(
+        "\n### %s   projects=%d  improved=%d  regressed=%d"
+        % (d, len(by), len(imp), len(reg))
+    )
     for (c, p), why, probes in imp:
         print("  + %-14s %-46s %-22s probes=%s" % (c, p, why, probes))
     for (c, p), why, probes in reg:
