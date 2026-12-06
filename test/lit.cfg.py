@@ -92,6 +92,24 @@ tools = [
     "emitrust-clang",
 ]
 
+
+# FR-265: emitrust-gx is a Rust crate, but meson builds it into the same tool
+# directory as the C++ tools, so it needs no bespoke substitution the way
+# %emitrust-bx does -- only its token in `tools`. It is conditional because the
+# root meson.build adds the rust language with required:false: a checkout
+# without rustc has no binary, and the gx tests gate on this feature rather
+# than failing. ToolSubst's default post="-." refuses a match followed by `-`,
+# so the `emitrust-gx` substitution cannot corrupt `emitrust-gx-unittests`.
+# %gx_src is the tool's source dir, the way %bx_src is for emitrust-bx; the
+# differential tests reach include/ghidra.h (the pseudo-C prelude) through it.
+_gx_tools = ["emitrust-gx", "emitrust-gx-unittests"]
+if all(shutil.which(t, path=config.emitrust_tools_dir) for t in _gx_tools):
+    config.available_features.add("emitrust-gx")
+    tools += _gx_tools
+config.substitutions.append((
+    "%gx_src", os.path.join(config.emitrust_src_root, "tools", "emitrust-gx"),
+))
+
 llvm_config.add_tool_substitutions(tools, tool_dirs)
 
 # FR-250: emitrust-bx is a standalone Python tool (no build step), run with

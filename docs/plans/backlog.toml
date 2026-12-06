@@ -1835,3 +1835,25 @@ title = "Emitter aborts on a garbage string length when the heap is poisoned"
 summary = "Opened 2026-12-05 from FR-270's coverage job. Instrumented at -O2, eleven tests (two Driver prelude-shadow, nine EndToEnd malloc/flexible-array/prelude-shadow) abort with `std::length_error: basic_string::append` out of RustEmitter::claimName <- emitDropOrCapture <- emitBlockBody <- emitFunc (run 47576116512); at -O0 four tests SIGSEGV on an 8M stack overflow under capturedPrec (run 47572923162); at -O3 with the same instrumentation the full suite passes (run 47582095483). LEAD, not a finding: a length_error from append means the length is not a live string's, and meson test exports a random MALLOC_PERTURB_ that poisons freed chunks -- a StringRef outliving its backing store would behave exactly this way, which also explains the sensitivity to optimization level and the grouping around CLAIMED (not generated) names. -O3 is lucky, not immune, and the same read could produce a wrong name instead of an abort. FIRST STEPS: reproduce with MALLOC_PERTURB_=238 on test/Driver/prelude-shadow-qualify.c at -O2, audit every StringRef passed into claimName/assignName for backing-store lifetime, run one case under ASan. ACCEPTANCE: located cause, a regression test that fails without the fix under a fixed MALLOC_PERTURB_, and the coverage tree back at -O0 with the suite green."
 blocked_by = []
 anchor = "FR-271 (opened 2026-12-05, from FR-270's coverage job): **THE EMITTER"
+
+[[items]]
+id = "FR-264"
+kind = "tooling"
+status = "spiked"
+rank = 72
+size = "L"
+title = "emitrust-gx umbrella: bijective Ghidra-pseudo-C <=> safe-Rust path, a Rust crate over a checked flat arena"
+summary = "Spike GO x3 2026-11-27. S4 (decisive): a flat checked arena at the binary's REAL PT_LOAD addresses reproduces native stdout byte-for-byte over 11 input configs incl. a 32-bit store read back as two 16-bit halves, 0 unsafe (negative control) and 0 deps (fresh CARGO_HOME). S2: ghidra-bin 12.1.2 decompiles byte-identically across 3 runs (69s realize, 1.83GB/108 paths), so no snapshot fallback. S1: meson native rust links in a cpp-only project. Corrections: NIX_HARDENING_ENABLE= is mandatory or stackprotector+fortify poison every function; HOME needs XDG_CONFIG_HOME+XDG_CACHE_HOME; emitted shim needs args_os not args; addr-independence detector needs SUB-PAGE bases or it false-negatives; FS segment required; DAT_ never appears once symbols survive. S3 (law-3b denominator) pending. Expected TRACTOR +0."
+blocked_by = []
+anchor = "FR-264 (opened 2026-11-27): **EMITRUST-GX"
+
+[[items]]
+id = "FR-265"
+kind = "feature"
+status = "open"
+rank = 73
+size = "M"
+title = "GX build and test wiring: meson native rust executable(), lit feature + %gx_src, ghidra.h, located-refusal skeleton"
+summary = "meson native rust (not cargo): both binaries land in build/tools/, zero deps, forbid(unsafe_code). Loud guard turns S1's silent have_rust=false degradation into rc=1 (verified by reproducing it). Skeleton refuses every input LOCATED with no output file. Defects found by running it: no CARGO_PKG_VERSION under meson; args_os not args. Expected TRACTOR +0."
+blocked_by = ["FR-264"]
+anchor = "FR-265 (opened 2026-11-27, child of FR-264): **GX BUILD AND TEST WIRING"

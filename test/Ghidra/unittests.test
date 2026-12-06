@@ -1,0 +1,8 @@
+# FR-265: runs emitrust-gx's own #[cfg(test)] suite inside the fast lit tier.
+# It pins the bijection laws as PROPERTIES over generated Kernel terms (from
+# FR-267) plus per-module unit tests. This is the analogue of
+# test/BX/pytest.test, and strictly cheaper: no interpreter and no cargo, so it
+# is unconditional in the gate wherever rustc exists. --test-threads=1 keeps
+# failure output deterministic for FileCheck-free diffing.
+# REQUIRES: emitrust-gx
+# RUN: emitrust-gx-unittests --test-threads=1

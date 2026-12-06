@@ -65,3 +65,43 @@ emitrust_clang = executable('emitrust-clang',
 
 emitrust_tools = [emitrust_opt, emitrust_translate, emitrust_import_c,
                   emitrust_cc, emitrust_clang]
+
+
+# FR-265: emitrust-gx -- the bijective Ghidra-pseudo-C <=> safe-Rust path. A
+# RUST crate; the sibling emitrust-bx is Python. Meson takes the FIRST .rs as
+# the crate root and resolves the rest through `mod` via rustc --emit=dep-info.
+# MEASURED (FR-264 S1): the non-first sources get NO ninja build-order edge --
+# they arrive only through the discovered depfile -- so this list must stay
+# static files(); a GENERATED .rs here would race. main.rs MUST remain first.
+#
+# -C overflow-checks=on is deliberate in a release build: the repo's rule is
+# that silently wrong is never acceptable, and release-mode Rust wraps silently.
+# User rust_args land LAST, so this correctly overrides meson's
+# -C overflow-checks=no (and -C debug-assertions=on overrides b_ndebug's =no on
+# the test binary, where buildtype=release would otherwise compile out every
+# debug_assert!). #![forbid(unsafe_code)] in src/main.rs is the in-source twin,
+# so the TOOL has zero unsafe, not only its output.
+#
+# The unit-test hook is a SECOND executable() with --test, not `cargo test`:
+# meson's own rust.test() returns no handle, so its executable could not join
+# emitrust_tools and lit could not depend on it. Consequence: the property
+# suites live in #[cfg(test)] modules inside src/, not in tests/.
+if have_rust
+  gx_sources = files(
+    'emitrust-gx/src/main.rs',   # crate root -- MUST be first
+    'emitrust-gx/src/loc.rs',
+  )
+  gx_rust_args = ['-C', 'overflow-checks=on', '-D', 'unsafe_code']
+
+  emitrust_gx = executable('emitrust-gx', gx_sources,
+    rust_args: gx_rust_args,
+    override_options: ['rust_std=2021'],
+    install: true)
+
+  gx_unittests = executable('emitrust-gx-unittests', gx_sources,
+    rust_args: gx_rust_args + ['--test', '-C', 'debug-assertions=on'],
+    override_options: ['rust_std=2021'],
+    install: false)
+
+  emitrust_tools += [emitrust_gx, gx_unittests]
+endif

@@ -141,5 +141,29 @@ subdir('include/EmitRust')
 tblgen_dep = declare_dependency(sources: emitrust_tablegen)
 
 subdir('lib')
+
+# FR-265: emitrust-gx is a Rust crate. Meson's native rust support builds it as
+# an ordinary executable() into <builddir>/tools/, so lit's
+# add_tool_substitutions treats it exactly like the five C++ tools and no cargo
+# or registry is involved (the crate is std-only, deliberately: offline and
+# hermetic by construction -- the one in-repo Cargo.toml that pulls crates.io
+# builds solely off ambient ~/.cargo state, which the pre-commit gate must not
+# rest on). required:false rather than a project() language so a checkout
+# without rustc still CONFIGURES.
+have_rust = add_languages('rust', required: false, native: false)
+
+# FR-264 S1 measured: `add_languages('rust')` resolves its LINKER through
+# detect_c_compiler(), independent of the languages project() declares -- so the
+# real prerequisite is a C COMPILER on PATH, and with none present rust silently
+# goes missing while setup still exits 0. Left unguarded, both gx executables
+# would vanish from the build and the suite would still report green with
+# emitrust-gx absent: exactly the stale-or-missing-binary oracle weakening that
+# ruled out a lit substitution in the first place. Fail loudly instead.
+if not have_rust and find_program('rustc', required: false).found()
+  error('rustc is on PATH but meson could not enable the rust language; a C ' \
+      + 'compiler (cc/gcc/clang) must also be present. Fix the toolchain ' \
+      + 'rather than silently dropping emitrust-gx from the build.')
+endif
+
 subdir('tools')
 subdir('test')
