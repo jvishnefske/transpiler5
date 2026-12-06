@@ -1813,3 +1813,25 @@ title = "BX print order: unsequenced printing calls refused"
 summary = "Two calls that may print, unsequenced in one statement, have two legal C++ outputs (g++ vs clang); refused, located, both directions. Expected TRACTOR +0."
 blocked_by = ["FR-252"]
 anchor = "FR-263 (opened 2026-11-01, from FR-252's verification): **BX PRINT ORDER"
+
+[[items]]
+id = "FR-270"
+kind = "tooling"
+status = "landed"
+rank = 70
+size = "L"
+title = "Merge gates: coverage floor, format and lint beside the test tiers"
+summary = "Opened 2026-12-05. main was red before this and not visibly: meson resolved LLVM through `dependency('llvm', method: 'config-tool')`, whose search keeps the highest llvm-config on PATH, so ubuntu-latest's new LLVM 22 headers compiled against nix clang 21.1.8 and ImportC stopped building (run 47570413956; the weekly Ratchets had failed on it since 2026-11-09). Fixed by deriving include/lib from $LLVM_DIR like MLIR_DIR and Clang_DIR. GATES, four named jobs: Tests (both lit tiers plus pytest web/tests, 72 tests never run in CI); Coverage (gcovr --fail-under-line 87 over the full suite in an instrumented build, pytest-cov --cov-fail-under=88 over emitrust_bx and web/server); Format (clang-format over lib/include/tools, never test/, plus ruff format, cargo fmt, nixfmt); Lint (the build at -Dwerror=true, ruff check, shellcheck, clippy -D warnings, statix, deadnix). Tools all come from the dev shell, so flake.lock pins the gate. MEASURED on run 47582095483: C++ lines 87.5% (29143/33291), functions 97.3%, branches 72.3%; python 88.85% (9347/10520). Floors rounded down, ratchets. The instrumented tree had to be -O3 because -O0 and -O2 abort in the emitter (FR-271). Gate findings fixed at the cause: 24 -Wcomment, 55 of 92 C++ files reformatted, 96 of 106 python files plus 137 ruff violations, clippy/statix/deadnix/rustfmt/nixfmt; two one-line suppressions, each with its reason. The reformat moved check-rejection-ledger.py's five line anchors and its own gate caught it. Also cherry-picked ci/bx-pytest-shard: the BX pytest lit test timed out at random against the 600s cap. ACCEPTANCE: four jobs green on the PR, then required status checks on main."
+blocked_by = []
+anchor = "FR-270 (opened 2026-12-05): **MERGE GATES"
+
+[[items]]
+id = "FR-271"
+kind = "defect"
+status = "open"
+rank = 71
+size = "M"
+title = "Emitter aborts on a garbage string length when the heap is poisoned"
+summary = "Opened 2026-12-05 from FR-270's coverage job. Instrumented at -O2, eleven tests (two Driver prelude-shadow, nine EndToEnd malloc/flexible-array/prelude-shadow) abort with `std::length_error: basic_string::append` out of RustEmitter::claimName <- emitDropOrCapture <- emitBlockBody <- emitFunc (run 47576116512); at -O0 four tests SIGSEGV on an 8M stack overflow under capturedPrec (run 47572923162); at -O3 with the same instrumentation the full suite passes (run 47582095483). LEAD, not a finding: a length_error from append means the length is not a live string's, and meson test exports a random MALLOC_PERTURB_ that poisons freed chunks -- a StringRef outliving its backing store would behave exactly this way, which also explains the sensitivity to optimization level and the grouping around CLAIMED (not generated) names. -O3 is lucky, not immune, and the same read could produce a wrong name instead of an abort. FIRST STEPS: reproduce with MALLOC_PERTURB_=238 on test/Driver/prelude-shadow-qualify.c at -O2, audit every StringRef passed into claimName/assignName for backing-store lifetime, run one case under ASan. ACCEPTANCE: located cause, a regression test that fails without the fix under a fixed MALLOC_PERTURB_, and the coverage tree back at -O0 with the suite green."
+blocked_by = []
+anchor = "FR-271 (opened 2026-12-05, from FR-270's coverage job): **THE EMITTER"

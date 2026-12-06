@@ -228,10 +228,10 @@ jobs:
       - name: Run the full suite under instrumentation
         run: nix develop -c meson test -C build-cov --print-errorlogs
 
-      # THE C++ FLOOR. MEASURE-ME: this run reports the number; the floor
-      # lands in the next commit, set to the measured value rounded DOWN to
-      # a whole percent. It is a ratchet: raise it when coverage rises,
-      # never lower it to make a red run green.
+      # THE C++ FLOOR: 87, from the 87.5% (29143 of 33291 lines) this job
+      # measured over the full suite, rounded DOWN to a whole percent. It is
+      # a ratchet: raise it when coverage rises, never lower it to make a
+      # red run green.
       #
       # --filter keeps the report to first-party sources: the MLIR/clang
       # headers from /nix/store compile into these objects too and would
@@ -242,10 +242,11 @@ jobs:
           --filter 'lib/' --filter 'include/' --filter 'tools/'
           --exclude-unreachable-branches
           --print-summary --txt coverage-cpp.txt
-          --fail-under-line 0
+          --fail-under-line 87
           build-cov
 
-      # THE PYTHON FLOOR. MEASURE-ME, same as above; measured over the two python
+      # THE PYTHON FLOOR: 88, from a measured 88.85% (9347 of 10520
+      # statements), rounded down the same way. Measured over the two python
       # packages that have test suites of their own: emitrust_bx (the
       # bijective C++/Rust path, whose pytest suite also runs inside the
       # fast lit tier) and web/server (the FastAPI service). The paper's
@@ -258,7 +259,7 @@ jobs:
           nix develop -c python3 -m pytest -q
           --cov=tools/emitrust-bx/emitrust_bx --cov=web/server
           --cov-report=term-missing:skip-covered
-          --cov-fail-under=0
+          --cov-fail-under=88
           tools/emitrust-bx/tests web/tests
 
       - name: Coverage summary
