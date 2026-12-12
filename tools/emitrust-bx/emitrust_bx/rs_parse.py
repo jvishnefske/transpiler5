@@ -739,8 +739,11 @@ class _Parser:
                 v = self.expr()
                 self.expect(";")
                 return K.Return(v, t.loc)
-            if kw in ("print", "println") and self.peek().text == "!":
-                return self.print_(kw == "println")
+            if (
+                kw in ("print", "println", "eprint", "eprintln")
+                and self.peek().text == "!"
+            ):
+                return self.print_(kw.endswith("ln"), kw[0] == "e")
             if self.peek().text == "!":
                 self.unsupported(t, "macro `%s!`" % kw)
             if self.peek().kind == "punct" and self.peek().text == "=":
@@ -961,7 +964,7 @@ class _Parser:
         body = self.block()
         return K.For(var.text, lo, hi, body, t.loc)
 
-    def print_(self, newline):
+    def print_(self, newline, err=False):
         t = self.next()
         self.expect("!")
         self.expect("(")
@@ -1003,7 +1006,7 @@ class _Parser:
                     aloc, "unsupported: width on a non-integer print! argument"
                 )
             segs.append(K.Spec(kind, arg, flag, width, prec))
-        return K.Print(tuple(segs), t.loc)
+        return K.Print(tuple(segs), t.loc, err)
 
     def take_crate_bx(self):
         """FR-260: `crate::bx::` leaves the cursor on `bx`; a bare `bx::`

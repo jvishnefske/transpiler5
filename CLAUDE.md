@@ -42,8 +42,11 @@ anchor resolution, and runs in the fast lit tier, so drift fails the
 pre-commit gate.
 
 MERGE REPLAY for a branch that still edits the pre-split design.md:
-`python3 docs/plans/plan.py join > design.md`, apply their design.md
-patch, then `python3 scripts/split-ledger.py --write`.
+`python3 docs/plans/plan.py join > /tmp/ledger.md && cp /tmp/ledger.md design.md`,
+apply their design.md patch, then `python3 scripts/split-ledger.py --write`.
+Never redirect `join` straight onto design.md: the shell truncates it
+before `join` reads the preamble from it, and the re-split then silently
+loses a chapter (FR-285 reproduced this on a pristine origin/main).
 
 **Treat an existing entry's prose as a HYPOTHESIS, not a finding.** In one
 session, six of eight increments corrected the entry that launched them, and

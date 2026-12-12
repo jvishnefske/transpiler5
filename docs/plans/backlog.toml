@@ -1940,3 +1940,13 @@ title = "The C++ subset, defined and executable: --check-subset, docs/design/cpp
 summary = "subset.py + emitrust-bx --check-subset (canonical / accepted-not-canonical / outside / tool-defect, with exit statuses); a chapter with a 28-row construct table, a complete index of the 52 reject tests and the Scylla-class trap table, doc-tested; scripts/bx-validate-subset.py runs 148 samples (118 C++, 30 Rust) through rustc and clang++ under ASan/UBSan against a two-way ratchet ledger. FOUND on origin/main: 2 silent UB-INPUT/RUST-RUNS (f64->int cast saturates, pop on empty is a no-op) and 1 loud (s[s.size()] panics) -- repaired by spelling bx::f64_to_T / v.pop().unwrap() / bx::byte_at; the brief's four Scylla miscompiles do not reproduce. 0 defects now. TRACTOR +0."
 blocked_by = []
 anchor = "FR-284 (opened and LANDED 2026-12-12, owner request \"define the subset of C++\""
+
+[[items]]
+id = "FR-285"
+kind = "record"
+status = "landed"
+size = "L"
+title = "The normalizer, measured before it was extended: R1..R6 tabulated, a closure-counted census on three corpora, R5 typedef elimination, R6 statement comma, stderr print"
+summary = "docs/design/cpp-subset.md section 7: the rule table (pattern, guard, rewrite, why sound, tests), refusal reasons ranked by functions blocked with transitive callees counted (scripts/bx-census-closure.py), and the corpora staged reproducibly (scripts/bx-stage-c-corpus.py: zlib 1.3.2 + bzip2 1.0.8 as C++). EMIT per function: zlib+bzip2 1 -> 19 of 196 (closure-clean 1 -> 6; R5 +17, stderr print +0 -- exposes %s of char*, R6 +1); woff2+brunsli 19 plain, 19 -> 31 with --normalize (the existing R1..R3, never measured before; the new rules +0); local 158 programs 50 -> 50. The charybdis passes (switch, hoisting, state) are NOT added: sole-blocker counts 0 on every corpus. Three zlib functions validated end to end (verbatim, byte-identical, zero unsafe); the other 16 are census-only. TRACTOR +0."
+blocked_by = []
+anchor = "FR-285 (opened and LANDED 2026-12-12, owner request \"convert superset C++ into"

@@ -476,6 +476,16 @@ def _off(locobj):
     return locobj.get("offset")
 
 
+class _NoFile:
+    """A ``with`` that changes nothing (the main file is already current)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
 class _FileTracker:
     """Replays clang's print order to know each location's file."""
 
@@ -536,6 +546,8 @@ class CxxImporter:
         self.decl_main = {}  # decl id -> bool (declared in main file)
         self.decl_info = {}  # decl id -> node
         self.libc_printf = set()
+        self.libc_fprintf = set()  # FR-285: libc fprintf / stderr decl ids (system
+        self.libc_stderr = set()  # headers; `fprintf(stderr, ..)` is `eprint!`)
         self.user_funcs = {}  # decl id -> name
         self.locals = {}  # decl id -> name
         self.poisoned = set()  # ids of local decls that became residuals
@@ -584,6 +596,7 @@ class CxxImporter:
         self.consts = []  # (node, ns, internal) main-file const VarDecls
         self.const_ids = {}  # VarDecl id -> absolute path
         self.const_tys = {}  # absolute path -> Prim
+        self.td_decls = {}  # FR-285 R5: decl id -> (node, file), every named typedef/record/enum
 
     # -------------------------------------------------------------- utils
     def is_main(self, f):
@@ -721,13 +734,36 @@ class CxxImporter:
                         and x.get("name") == "printf"
                     ):
                         self.libc_printf.add(x["id"])
+                    if (
+                        not in_main
+                        and x.get("kind") == "FunctionDecl"
+                        and x.get("name") == "fprintf"
+                    ):
+                        self.libc_fprintf.add(x["id"])
+                    if (
+                        not in_main
+                        and x.get("kind") == "VarDecl"
+                        and x.get("name") == "stderr"
+                    ):
+                        self.libc_stderr.add(x["id"])
                     if x.get("name") in INT_TYPEDEFS:
                         self.typedef_seen(x)
+                    if (
+                        x.get("name")
+                        and not x.get("isImplicit")
+                        and (
+                            x.get("kind") in NZ.RECORD_KINDS
+                            or (x.get("kind") in NZ.TYPEDEF_KINDS and "type" in x)
+                        )
+                    ):
+                        self.td_decls.setdefault(x["id"], (x, f))
 
             visit(n, trk.cur)
             trk.node(rest, visit)
             if in_main and not n.get("isImplicit"):
                 mains.append(n)
+        if self.normalize:
+            mains = self.eliminate_typedefs(top, mains)
         # FR-260: every namespace decl (any file) -> (path, internal)
         self.ns_index = {}
         for n in top:
@@ -812,6 +848,52 @@ class CxxImporter:
             )
         )
         return K.Program(tuple(items))
+
+    # -------------------------------------------------------------- FR-285 R5
+    def in_project(self, f):
+        """Is clang's file spelling ``f`` this TU's own file or a PROJECT
+        header (under --project-root, else the main file's directory)?  A
+        system header is neither: its typedefs are N20's or stay refused."""
+        if f is None:
+            return False
+        if self.is_main(f):
+            return True
+        root = self.project_root or os.path.dirname(self.real)
+        r = os.path.realpath(f)
+        return r.startswith(root.rstrip(os.sep) + os.sep)
+
+    def eliminate_typedefs(self, top, mains):
+        """R5 (normalize.typedef_plan): rewrite the TU's scalar typedef names
+        to their definitions in every type spelling, drop the main-file
+        declarations (returned list), note each one."""
+
+        def scalar(q):
+            t = parse_cxx_type(q, None, True)[0]
+            return isinstance(t, K.Prim) and t != K.UNIT
+
+        known, done = NZ.typedef_plan(
+            list(self.td_decls.values()),
+            {n.get("id") for n in top},
+            self.in_project,
+            scalar,
+            resolve_typedefs,
+            INT_TYPEDEFS,
+        )
+        if not known:
+            return mains
+        NZ.substitute_types(self.ast, known)
+        gone = set()
+        for node, f in done:
+            gone.add(node["id"])
+            with self.in_file(f) if not self.is_main(f) else _NoFile():
+                self.notes.append(
+                    (
+                        self.loc(node),
+                        "normalized: typedef '%s' -> '%s'"
+                        % (node["name"], known[node["name"]]),
+                    )
+                )
+        return [n for n in mains if n.get("id") not in gone]
 
     # -------------------------------------------------------------- FR-254 R4
     def in_file(self, f):
@@ -1917,6 +1999,10 @@ class CxxImporter:
             r = self.post_incdec(n)
             if r is not None:
                 return r
+            parts = NZ.comma_parts(n)
+            if parts is not None:  # FR-285 R6: `a, b;` is `a; b;`
+                self.notes.append((L, "normalized: comma-stmt"))
+                return self.stmt(parts[0]) + self.stmt(parts[1])
         if k == "DeclStmt":
             out = []
             for d in n.get("inner", []):
@@ -2014,6 +2100,8 @@ class CxxImporter:
             c = self.callee(n)
             if c == "printf":
                 return [self.printf(n)]
+            if c == "fprintf":
+                return [self.printf(n, True)]
             st = self.alg_stmt(n)  # FR-253
             if st is not None:
                 return [st]
@@ -2422,7 +2510,24 @@ class CxxImporter:
         rid = c.get("referencedDecl", {}).get("id")
         if rid in self.libc_printf:
             return "printf"
+        if rid in self.libc_fprintf:
+            return "fprintf"
         return None
+
+    def is_stderr(self, a):
+        """FR-285: is argument ``a`` the libc `stderr` stream?"""
+        a = self.strip(a)
+        while (
+            isinstance(a, dict)
+            and a.get("kind") == "ImplicitCastExpr"
+            and a.get("castKind") in ("LValueToRValue", "NoOp")
+        ):
+            a = self.strip(a["inner"][0])
+        return (
+            isinstance(a, dict)
+            and a.get("kind") == "DeclRefExpr"
+            and a.get("referencedDecl", {}).get("id") in self.libc_stderr
+        )
 
     def string_lit(self, n):
         n = self.strip(n)
@@ -2438,9 +2543,15 @@ class CxxImporter:
             return n
         return None
 
-    def printf(self, n):
+    def printf(self, n, stream=False):
+        """`printf(..)`; FR-285: with ``stream`` a `fprintf(stderr, ..)`
+        (any other stream keeps the library-call refusal the census keys on)."""
         L = self.loc(n)
         args = n.get("inner", [])[1:]
+        if stream:
+            if not args or not self.is_stderr(args[0]):
+                return self.rstmt(n, "call to library function 'fprintf'")
+            args = args[1:]
         if not args:
             return self.rstmt(n, "printf without a format")
         lit = self.string_lit(args[0])
@@ -2512,7 +2623,7 @@ class CxxImporter:
                 segs.append(K.Spec("f", e, "", None, prec))
             else:
                 segs.append(K.Spec("c", e))
-        return K.Print(tuple(segs), L)
+        return K.Print(tuple(segs), L, stream)
 
     # -------------------------------------------------------------- exprs
     def truthy(self, e):
@@ -2673,6 +2784,8 @@ class CxxImporter:
         if k == "CallExpr":
             if self.callee(n) == "printf":
                 return self.rexpr(n, "printf result used as a value")
+            if self.callee(n) == "fprintf":
+                return self.rexpr(n, "call to library function 'fprintf'")
             c = self.strip(n["inner"][0])
             while (
                 c.get("kind") == "ImplicitCastExpr"

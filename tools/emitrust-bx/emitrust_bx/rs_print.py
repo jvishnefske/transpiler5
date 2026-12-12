@@ -853,7 +853,13 @@ class _Printer:
                     a = self.bxp + "chr(%s)" % a
                 args.append(a)
             self.emit(
-                d, 'print!("%s"%s);' % ("".join(text), "".join(", " + a for a in args))
+                d,
+                '%sprint!("%s"%s);'
+                % (
+                    "e" if s.err else "",
+                    "".join(text),
+                    "".join(", " + a for a in args),
+                ),
             )
         elif isinstance(s, K.If):
             self.if_chain(s, scope, d, "if")

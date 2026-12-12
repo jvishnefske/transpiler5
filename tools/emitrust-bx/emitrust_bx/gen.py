@@ -153,6 +153,7 @@ class Gen:
         self.namespaces = namespaces
         self.nsr = random.Random(seed * 7919 + 17)  # FR-260's own stream
         self.sr = random.Random(seed * 104729 + 31)  # FR-257's own stream
+        self.er = random.Random(seed * 86028121 + 5)  # FR-285's own stream (stderr)
         self.structs_on = structs
         self.meta = {}  # path -> (ns, leaf, internal)
         self.cur_ns = ()
@@ -1041,7 +1042,7 @@ class Gen:
                         "s", self.value(K.STRING, scope, 2, "borrow"), "", None, None
                     )
                 )
-        return K.Print(tuple(segs))
+        return K.Print(tuple(segs), None, self.er.random() < 0.15)
 
     # -------------------------------------------------------------- exprs
     def lit(self, t):

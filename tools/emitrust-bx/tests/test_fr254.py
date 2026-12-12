@@ -282,13 +282,30 @@ def test_r1_condition_variable_is_refused(tmp_path):
 
 @needs_clang
 def test_r1_unrepresentable_step_keeps_its_own_located_refusal(tmp_path):
+    # a comma used as a VALUE in the step is not a statement (FR-285's R6
+    # splits only a statement-level comma), so the rewritten loop keeps the
+    # importer's own refusal -- R1 never masks a residual
     _, es, notes = imp(
+        tmp_path,
+        "int f(int n) {\n    int s = 0;\n    for (int i = 0; i < n; i += (s += 1, 2)) {\n"
+        "        s += i;\n    }\n    return s;\n}\n",
+    )
+    assert notes == [(3, 5, "normalized: for->while")]
+    assert es == [(3, 34, "unsupported: comma operator")]
+
+
+@needs_clang
+def test_r1_comma_step_is_split_by_r6(tmp_path):
+    prog, es, notes = imp(
         tmp_path,
         "int f(int n) {\n    int s = 0;\n    for (int i = 0; i < n; i += 1, s += 2) {\n"
         "        s += i;\n    }\n    return s;\n}\n",
     )
-    assert notes == [(3, 5, "normalized: for->while")]
-    assert es == [(3, 28, "unsupported: comma operator")]
+    assert es == []
+    assert notes == [
+        (3, 5, "normalized: for->while"),
+        (3, 28, "normalized: comma-stmt"),
+    ]
 
 
 # ------------------------------------------------------------- R2
