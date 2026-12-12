@@ -3,7 +3,7 @@
 // clang++ byte-diff). Pins String::new / String::from <=> std::string,
 // `a.clone() + &b` / `+ "lit"` <=> `a + b`, push_str <=> `+=`,
 // bx::push_byte <=> push_back (the helper PANICS on a byte >= 0x80: every
-// String stays ASCII), `s.as_bytes()[i] as i8` <=> `s[i]` (signed char),
+// String stays ASCII), `bx::byte_at(&s, i)` <=> `s[i]` (signed char; 0 at `i == len`),
 // bx::substr / bx::substr_from <=> substr(p, n) / substr(p) with the n
 // clamp exercised, comparisons, `x.to_string()` <=> std::to_string, and a
 // tokenizer that splits on spaces. Distinct values at every call site.
@@ -17,7 +17,7 @@ fn split(s: &String) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut start: usize = 0usize;
     for i in 0usize..s.len() {
-        if ((s.as_bytes()[i] as i8) as i32) == 32 {
+        if (bx::byte_at(s, i) as i32) == 32 {
             if i > start {
                 out.push(bx::substr(s, start, i.wrapping_sub(start)));
             }
@@ -35,7 +35,7 @@ fn reversed(s: &String) -> String {
     let mut i: usize = s.len();
     while i > 0usize {
         i = i.wrapping_sub(1usize);
-        bx::push_byte(&mut out, s.as_bytes()[i] as i8);
+        bx::push_byte(&mut out, bx::byte_at(s, i));
     }
     return out;
 }
@@ -43,7 +43,7 @@ fn reversed(s: &String) -> String {
 fn upper(s: &String) -> String {
     let mut out: String = String::new();
     for i in 0usize..s.len() {
-        let c: i8 = s.as_bytes()[i] as i8;
+        let c: i8 = bx::byte_at(s, i);
         if (c as i32) >= 97 && (c as i32) <= 122 {
             bx::push_byte(&mut out, ((c as i32) - 32i32) as i8);
         } else {
@@ -72,7 +72,7 @@ fn main() {
            bx::substr_from(&c, 14usize), bx::substr_from(&c, c.len()));
     let e: String = String::new();
     print!("[{}] {} {}\n", e, e.is_empty() as i32, (e < a) as i32);
-    let code: i32 = (c.as_bytes()[0usize] as i8) as i32;
+    let code: i32 = bx::byte_at(&c, 0usize) as i32;
     print!("{}\n", code);
 }
 
@@ -81,6 +81,13 @@ mod bx {
         let b: u8 = c as u8;
         assert!(b < 128, "bx::push_byte: a byte >= 0x80 would break the String ASCII invariant");
         s.push(b as char);
+    }
+
+    pub fn byte_at(s: &str, i: usize) -> i8 {
+        if i == s.len() {
+            return 0;
+        }
+        s.as_bytes()[i] as i8
     }
 
     pub fn substr(s: &str, pos: usize, n: usize) -> String {

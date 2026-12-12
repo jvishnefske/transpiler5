@@ -1,0 +1,26 @@
+# FR-284: `emitrust-bx --check-subset` answers "is this file in the subset?"
+# with ONE stdout line, every located reason on stderr, and an exit status
+# that is a function of the verdict alone (pinned numerically by tools/emitrust-bx/tests/test_fr284.py; here `not` only requires non-zero): 0 canonical, 3 accepted but not
+# canonical (the importer's normal forms apply), 1 outside the subset (or not
+# C++ clang accepts), 2 a round-trip-law failure -- a soundness bug of the
+# TOOL, which must never share a status with an ordinary "outside". The four
+# fixtures are samples of test/BX/Inputs/subset, whose ledger
+# (subset-ledger-*.test) pins what each one does when run.
+# RUN: %emitrust-bx --check-subset %S/Inputs/subset/div_negative.cpp | FileCheck --check-prefix=IN %s
+# RUN: not %emitrust-bx --check-subset %S/Inputs/subset/bool_arith.cpp > %t.nf.out 2> %t.nf.err
+# RUN: FileCheck --check-prefix=NF %s --input-file=%t.nf.out
+# RUN: FileCheck --check-prefix=NFERR %s --input-file=%t.nf.err
+# RUN: not %emitrust-bx --check-subset %S/Inputs/subset/global_mutable.cpp > %t.out.out 2> %t.out.err
+# RUN: FileCheck --check-prefix=OUT %s --input-file=%t.out.out
+# RUN: FileCheck --check-prefix=OUTERR %s --input-file=%t.out.err
+# RUN: not %emitrust-bx --check-subset %S/Inputs/subset/compare_chain.cpp 2>&1 | FileCheck --check-prefix=CLANG %s
+# RUN: not %emitrust-bx --check-subset --emit=rust %S/Inputs/subset/div_negative.cpp 2>&1 | FileCheck --check-prefix=MODE %s
+# IN: div_negative.cpp: in the subset (canonical)
+# NF: bool_arith.cpp: accepted, not canonical
+# NFERR: bool_arith.cpp:7:13: note: the canonical spelling has 'static_cast' where this file has 'a'
+# OUT: global_mutable.cpp: outside the subset (3 located reasons)
+# OUTERR: global_mutable.cpp:4:1: error: unsupported: global variable
+# OUTERR: global_mutable.cpp:7:5: error: unsupported: compound assignment to something other than a local variable
+# OUTERR: global_mutable.cpp:13:25: error: unsupported: global variable
+# CLANG: compare_chain.cpp: not C++ that clang accepts
+# MODE: error: --check-subset only answers in/out

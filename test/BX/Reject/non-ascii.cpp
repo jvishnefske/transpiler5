@@ -1,5 +1,5 @@
 // FR-251: the String ASCII invariant. Every String in the subset is ASCII,
-// so byte indexing (`s.as_bytes()[i] as i8`) and substr never split a UTF-8
+// so byte indexing (`bx::byte_at(&s, i)`) and substr never split a UTF-8
 // character and a C++ char is exactly a Rust byte. A non-ASCII literal --
 // initializer, `+=`, a char literal, a std::string temporary -- is the
 // nearest out-of-subset neighbour and a LOCATED residual (bytes pushed at

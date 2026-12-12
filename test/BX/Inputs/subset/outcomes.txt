@@ -1,0 +1,156 @@
+# test/BX/Inputs/subset/outcomes.txt -- the subset validation ledger.
+# One line per sample in this directory: name, verdict, detail
+# (tab separated). Written by `scripts/bx-validate-subset.py --update`, which
+# refuses to record a defect (MISCOMPILED, UB-INPUT/RUST-RUNS, IMAGE-UB,
+# RUSTC-REFUSED, CLANG-REFUSED-IMAGE, ROUNDTRIP-FAIL). A `diverges-loud` line
+# is the one kind written BY HAND: its detail must start with `KNOWN:` and
+# say why the run-time refusal stands. The verdicts are explained at the top
+# of the script and in docs/design/cpp-subset.md.
+alias_method_self.cpp	refused:1	16:5: unsupported: 'b' is passed by reference to 'add_from', a non-const member function called on it (aliasing)
+alias_ptr_overlap.cpp	refused:1	13:5: unsupported: 'v' is passed to 'copy' as a mutable pointer and also used by another argument of the same call (aliasing: a second borrow in Rust)
+alias_ref_args.cpp	refused:1	11:5: unsupported: 'n' is passed to 'both' by non-const reference and also used by another argument of the same call (aliasing)
+alias_ref_local.cpp	refused:2	6:5: unsupported: variable of type 'int &'
+alias_two_mut.cpp	refused:1	12:5: unsupported: 'n' is passed to 'swap2' by non-const reference and also used by another argument of the same call (aliasing)
+alias_vec_elem.cpp	refused:1	12:5: unsupported: 'v' is passed to 'add' by non-const reference and also used by another argument of the same call (aliasing)
+assign_as_value.cpp	refused:2	7:14: unsupported: assignment used as a value
+bool_arith.cpp	normal-form	'2 1 0\n'
+bool_from_int.cpp	normal-form	'11 0\n'
+char_sign.cpp	normal-form	'-56 200 1\n'
+comma_operator.cpp	refused:1	6:14: unsupported: comma operator
+compare_chain.cpp	clang-refused	chained comparison 'X < Y < Z' does not behave the same as a mathematical expression [-Wparentheses]
+copy_then_mutate.cpp	normal-form	'2 3 9 1\n'
+dangling_closure.cpp	refused:1	12:5: unsupported: 'total' is used while closure 'add', which modifies it through a by-reference capture, is still called later (a second borrow in Rust)
+dangling_iter_loop.cpp	refused:1	7:5: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
+dangling_ptr_realloc.cpp	refused:1	8:5: unsupported: 'v' is modified or moved while 'p', a pointer into it, is in scope (a borrow conflict in Rust)
+dangling_ptr_return.cpp	refused:2	4:12: unsupported: return type 'const int *'
+dangling_ptr_scope.cpp	refused:2	5:20: unsupported: null pointer (the subset's pointers always point into an object)
+dangling_ref_elem.cpp	refused:1	12:5: unsupported: 'v' is passed to 'grow_and_set' by non-const reference and also used by another argument of the same call (aliasing)
+dangling_ref_return.cpp	refused:2	4:12: unsupported: function returning a reference
+div_by_zero.cpp	ub-input/rust-panics	
+div_min_minus_one.cpp	ub-input/rust-panics	
+div_negative.cpp	canonical	'-3 -1 -3 1\n'
+exception_throw.cpp	refused:1	7:9: unsupported: throw-expression
+exit_call.cpp	refused:1	7:5: unsupported: call to library function 'exit'
+float_div_zero.cpp	canonical	'inf -inf\n'
+float_to_int_range.cpp	ub-input/rust-panics	
+for_bound_changes.cpp	refused:1	7:5: unsupported: counting loop body assigns or shadows the bound 'n'
+for_continue_step.cpp	refused:1	6:5: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
+for_signed_bound_wrap.cpp	refused:1	6:5: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
+for_size_bound_push.cpp	refused:1	7:5: unsupported: counting loop body modifies or shadows 'v', whose size is the bound
+for_var_after.cpp	refused:1	6:5: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
+global_const.cpp	canonical	'6\n'
+global_const_array.cpp	refused:2	4:1: unsupported: constant of non-kernel type 'const int[3]'
+global_init_order.cpp	refused:1	8:15: unsupported: constant initializer is not a constant expression
+global_mutable.cpp	refused:3	4:1: unsupported: global variable
+global_static.cpp	refused:3	4:1: unsupported: global variable
+goto_stmt.cpp	refused:2	6:1: unsupported: label
+loop_unsigned_down.cpp	normal-form	'3 4294967295\n'
+main_return_nonzero.cpp	refused:1	6:5: unsupported: return inside main other than the final `return 0;`
+mixed_sign_arith.cpp	normal-form	'0 4294967295 4294967295\n'
+mixed_sign_compare.cpp	normal-form	'0\n'
+mixed_sign_div.cpp	normal-form	'2147483644 1\n'
+mixed_width_long.cpp	normal-form	'4000000000 6000000000\n'
+moved_const.cpp	refused:1	8:26: unsupported: std::move of a const object (it copies)
+moved_from_reassign.cpp	refused:2	8:26: unsupported: 'v' is used after it is moved (std::move(v) <=> v requires no later mention of v)
+moved_from_string.cpp	refused:1	8:21: unsupported: 's' is used after it is moved (std::move(s) <=> s requires no later mention of s)
+moved_from_use.cpp	refused:1	8:26: unsupported: 'v' is used after it is moved (std::move(v) <=> v requires no later mention of v)
+moved_in_loop.cpp	refused:1	14:18: unsupported: move of 'v' inside a loop it was declared outside of
+narrowing_float.cpp	normal-form	'-2 3 -2.0 1000000000000000\n'
+narrowing_implicit.cpp	normal-form	'705032704 44 4464 4294967295\n'
+null_pointer_arg.cpp	refused:1	12:29: unsupported: null pointer (the subset's pointers always point into an object)
+null_pointer_test.cpp	refused:2	5:9: unsupported: null pointer (the subset's pointers always point into an object)
+null_pointer_truthy.cpp	refused:1	5:9: unsupported: null pointer (the subset's pointers always point into an object)
+oob_array.cpp	refused:2	5:5: unsupported: variable of type 'int[3]'
+oob_back_empty.cpp	normal-form	'1 1\n'
+oob_pointer.cpp	ub-input/rust-panics	
+oob_pointer_negative.cpp	refused:1	6:14: unsupported: signed pointer offset (C++ allows a negative offset into the middle of an array; a Rust suffix slice cannot go backwards)
+oob_pop_empty.cpp	ub-input/rust-panics	
+oob_string.cpp	canonical	'0\n'
+oob_vector.cpp	ub-input/rust-panics	
+oob_vector_at.cpp	refused:1	7:25: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[])
+optional_test.cpp	refused:5	5:28: unsupported: parameter of type 'std::optional<int>'
+order_args_effects.cpp	refused:1	15:30: unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+order_args_print.cpp	refused:1	14:38: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+order_assign_index_call.cpp	refused:1	12:12: unsupported: 'v' is passed to 'grow' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+order_binary_print.cpp	refused:1	10:28: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+order_compound_assign.cpp	refused:1	11:10: unsupported: 'x' is passed to 'bump' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+order_compound_index.cpp	normal-form	'11 2 1\n'
+order_incdec_twice.cpp	refused:1	6:19: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
+order_logical_short.cpp	canonical	'note1 note3 0 1\n'
+order_member_init.cpp	refused:1	15:26: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+order_ternary.cpp	canonical	'say1 1\n'
+param_by_value_mutation.cpp	canonical	'3 2\n'
+printf_d_unsigned.cpp	refused:1	6:25: unsupported: printf argument of type 'unsigned int' for '%d'
+printf_hex.cpp	refused:1	6:5: unsupported: printf conversion '%x'
+printf_mismatch.cpp	refused:1	6:25: unsupported: printf argument of type 'long long' for '%d'
+printf_u_signed.cpp	refused:1	6:25: unsupported: printf argument of type 'int' for '%u'
+promo_bitnot_u8.cpp	normal-form	'-2\n'
+promo_bitnot_u8_narrow.cpp	normal-form	'254\n'
+promo_char_arith.cpp	normal-form	'-124 132\n'
+promo_i8_shift_right.cpp	normal-form	'-64 -128\n'
+promo_u16_mul.cpp	normal-form	'180000 48928\n'
+promo_u8_add.cpp	normal-form	'300 44\n'
+promo_u8_compare.cpp	normal-form	'0 1\n'
+promo_u8_incr_wrap.cpp	normal-form	'3 255\n'
+promo_u8_shift.cpp	normal-form	'258 2 64\n'
+recursion.cpp	canonical	'3628800\n'
+rem_by_zero.cpp	ub-input/rust-panics	
+rem_min_minus_one.cpp	ub-input/rust-panics	
+return_missing.cpp	refused:1	4:5: unsupported: function 'f' may reach its end without returning a value
+rs_as_bytes_refused.rs	refused:1	4:19: unsupported: `.as_bytes()` (the subset reads a string's byte as `bx::byte_at(&s, i)`: C++ defines `s[s.size()]` as the terminating '\0', a Rust slice index panics there)
+rs_byte_at_len.rs	canonical	'0\n'
+rs_byte_past_len.rs	rust-panics/image-stops	
+rs_chr_non_ascii.rs	rust-panics/image-runs	c++ prints '�\n'
+rs_div_by_zero.rs	rust-panics/image-stops	
+rs_div_min_minus_one.rs	rust-panics/image-stops	
+rs_float_as_refused.rs	refused:1	3:14: unsupported: `as i32` of an f64 (Rust saturates an out-of-range value, C++ leaves it undefined; the subset spells the conversion `bx::f64_to_i32(..)`, which panics there)
+rs_float_cast_in_range.rs	canonical	'-2 2147483647 0\n'
+rs_float_cast_range.rs	rust-panics/image-stops	
+rs_index_past_end.rs	rust-panics/image-stops	
+rs_max_of_empty.rs	rust-panics/image-stops	
+rs_move_in_loop.rs	refused:1	10:32: unsupported: move of 'v' inside a loop it was declared outside of
+rs_neg_min.rs	rust-panics/image-stops	
+rs_non_ascii.rs	refused:1	3:21: unsupported: non-ASCII string literal (every String is ASCII so byte indexing never splits a character)
+rs_order_args_effects.rs	refused:1	13:25: unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+rs_order_args_print.rs	refused:1	12:33: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+rs_order_binary_print.rs	refused:1	8:27: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+rs_order_compound_assign.rs	refused:1	9:10: unsupported: 'x' is passed to 'bump' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+rs_order_index_assign.rs	refused:1	10:12: unsupported: 'v' is passed to 'grow' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+rs_order_struct_literal.rs	refused:1	14:34: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+rs_pop_bare_refused.rs	refused:1	4:7: unsupported: `.pop()` without `.unwrap()` (popping an empty Vec is a silent no-op in Rust and undefined behaviour in C++; the subset spells it `v.pop().unwrap();`)
+rs_pop_empty.rs	rust-panics/image-stops	
+rs_range_bound_push.rs	refused:1	4:5: unsupported: counting loop body modifies or shadows 'v', whose size is the bound
+rs_reslice_past_end.rs	rust-panics/image-runs	c++ prints '3\n'
+rs_shift_by_width.rs	rust-panics/image-stops	
+rs_signed_overflow.rs	rust-panics/image-stops	
+rs_slice_past_end.rs	rust-panics/image-stops	
+rs_substr_past_end.rs	rust-panics/image-stops	
+rs_unsigned_div_by_zero.rs	rust-panics/image-stops	
+rs_vec_fill_huge.rs	rust-panics/image-stops	
+shadow_inner.cpp	normal-form	'3 1\n'
+shadow_self_init.cpp	refused:1	7:17: unsupported: global variable
+shift_by_width.cpp	ub-input/rust-panics	
+shift_count_negative.cpp	ub-input/rust-panics	
+shift_signed_negative.cpp	canonical	'-8 -4\n'
+signed_overflow_add.cpp	ub-input/rust-panics	
+signed_overflow_incr.cpp	ub-input/rust-panics	
+signed_overflow_mul.cpp	ub-input/rust-panics	
+signed_overflow_neg.cpp	ub-input/rust-panics	
+size_t_underflow.cpp	normal-form	'1 -1\n'
+static_local.cpp	refused:2	5:5: unsupported: static local variable
+static_local_const.cpp	refused:1	5:5: unsupported: static local variable
+string_char_high.cpp	diverges-loud	KNOWN: a std::string byte >= 0x80 is defined in C++; the subset String is ASCII, so bx::push_byte PANICS on it (rust-to-cpp-rules.md, RC strings). Loud (exit 101), never a silent wrong answer.
+string_compare.cpp	canonical	'1 0\n'
+struct_copy_semantics.cpp	normal-form	'2 3 7 8\n'
+switch_default.cpp	refused:2	4:5: unsupported: function 'kind' may reach its end without returning a value
+switch_fallthrough.cpp	refused:1	6:5: unsupported: switch statement
+switch_no_default.cpp	refused:1	6:5: unsupported: switch statement
+uninit_default_member.cpp	refused:7	4:1: unsupported: struct with members outside the subset
+uninit_member_ctor.cpp	refused:1	7:5: unsupported: constructor whose body is not a member-initializer list of every data member
+uninit_read.cpp	refused:2	5:5: unsupported: declaration without an initializer
+uninit_scalar.cpp	refused:2	5:5: unsupported: declaration without an initializer
+uninit_struct.cpp	refused:3	10:5: unsupported: struct variable without an initializer (default-initialized data members)
+uninit_struct_partial.cpp	refused:1	10:11: unsupported: aggregate initialization that omits data members
+uninit_vector_sized.cpp	refused:1	6:5: unsupported: std::vector(n) without a fill value
+unsigned_wrap.cpp	normal-form	'3705032704 4294967295 3410065408 18446744073709551615\n'
+vector_bool.cpp	refused:2	6:5: unsupported: variable of type 'std::vector<bool>' (std::vector<bool> is a bit-packed proxy container)

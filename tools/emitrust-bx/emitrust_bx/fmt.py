@@ -92,6 +92,17 @@ BX_HELPERS = {
         "        s.push(b as char);\n"
         "    }\n"
     ),
+    # FR-284.  std::string::operator[](pos) is DEFINED at pos == size():
+    # it reads the terminating '\\0'.  Only pos > size() is undefined, and
+    # only there does the helper panic (a slice index would panic one early).
+    "byte_at": (
+        "    pub fn byte_at(s: &str, i: usize) -> i8 {\n"
+        "        if i == s.len() {\n"
+        "            return 0;\n"
+        "        }\n"
+        "        s.as_bytes()[i] as i8\n"
+        "    }\n"
+    ),
     # std::string::substr(pos, n): n is clamped to size() - pos; pos >
     # size() throws std::out_of_range in C++ (an uncaught exception
     # terminates, exit 134) -- the helper panics (exit 101): both loud,
@@ -294,17 +305,48 @@ BX_HELPERS = {
         "    }\n"
     ),
 }
+
+# FR-284.  static_cast<T>(double) truncates toward zero and is UNDEFINED
+# when the truncated value does not fit T (NaN included); Rust's `x as T`
+# saturates instead.  One helper per integer type panics exactly where C++
+# is undefined, so no accepted program has a defined Rust answer for an
+# input its C++ has no answer for.  `const fn`: a namespace-scope constant
+# may be initialized by one (the panic is then a compile error).  The
+# bounds are exact in f64: [lo, hi) with hi = 2**bits (unsigned) or
+# 2**(bits-1) (signed).
+F64_TO_BOUNDS = {
+    "i8": ("-128.0", "128.0"),
+    "u8": ("0.0", "256.0"),
+    "i16": ("-32768.0", "32768.0"),
+    "u16": ("0.0", "65536.0"),
+    "i32": ("-2147483648.0", "2147483648.0"),
+    "u32": ("0.0", "4294967296.0"),
+    "i64": ("-9223372036854775808.0", "9223372036854775808.0"),
+    "u64": ("0.0", "18446744073709551616.0"),
+    "usize": ("0.0", "18446744073709551616.0"),
+}
+F64_TO = tuple("f64_to_" + t for t in F64_TO_BOUNDS)
+for _t, (_lo, _hi) in F64_TO_BOUNDS.items():
+    BX_HELPERS["f64_to_" + _t] = (
+        "    pub const fn f64_to_%s(x: f64) -> %s {\n"
+        "        let t: f64 = x.trunc();\n"
+        '        assert!(t >= %s && t < %s, "bx::f64_to_%s: the value does not fit (undefined behaviour in C++)");\n'
+        "        t as %s\n"
+        "    }\n" % (_t, _t, _lo, _hi, _t, _t)
+    )
+
 BX_ORDER = (
     "fmt_f",
     "chr",
     "push_byte",
+    "byte_at",
     "substr",
     "substr_from",
     "count",
     "count_if",
     "transform",
     "sort_by_less",
-)
+) + F64_TO
 
 
 def bx_module(used):

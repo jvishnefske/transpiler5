@@ -203,6 +203,18 @@ from dataclasses import fields, is_dataclass
 from . import kernel as K
 
 
+# FR-284 (Rust surface): the f64 -> integer conversion
+F64_AS = (
+    "unsupported: `as %s` of an f64 (Rust saturates an out-of-range value, C++ leaves "
+    "it undefined; the subset spells the conversion `bx::f64_to_%s(..)`, which panics "
+    "there)"
+)
+F64_HELPER_OPERAND = (
+    "unsupported: `bx::f64_to_%s` of an operand that is not an f64 (every other "
+    "conversion is spelled `as`)"
+)
+
+
 class KernelTypeError(Exception):
     def __init__(self, loc, msg):
         Exception.__init__(self, msg)
@@ -2045,6 +2057,8 @@ class _Checker:
                     L,
                     "unsupported: indexing a pointer expression other than a pointer variable",
                 )
+            if isinstance(e, K.ByteAt):
+                self.rs_ref(e.base, scope, False, "`bx::byte_at`")
             self.wf(e.base, scope, "borrow")
             self.wf(e.index, scope, "value")
         elif isinstance(e, K.Offset):
@@ -2097,6 +2111,7 @@ class _Checker:
                     "indexing never splits a character)",
                 )
         elif isinstance(e, K.Substr):
+            self.rs_ref(e.base, scope, False, "`bx::substr`")
             self.wf(e.base, scope, "borrow")
             self.wf(e.pos, scope, "value")
             if e.count is not None:
@@ -2548,12 +2563,18 @@ class _Checker:
             elif isinstance(n, K.Unary) and n.op == "neg":
                 t = type_of(n.operand, scope, self.sigs)
                 self._spelled(n, t, "neg")
-            elif (
-                isinstance(n, K.Substr)
-                and isinstance(n.base, K.Borrow)
-                and not n.base.mutable
-            ):
-                self.borrow_ok.add(id(n.base))
+            elif isinstance(n, K.Cast) and n.spelling:
+                # FR-284: f64 -> integer is `bx::f64_to_T(e)`, every other
+                # conversion `e as T`
+                try:
+                    from_f64 = type_of(n.operand, scope, self.sigs) == K.F64
+                except KernelTypeError:
+                    continue  # reported by the type check
+                to_int = n.ty in K.INT_TYPES
+                if from_f64 and to_int and n.spelling == "as":
+                    self.err(n.loc, F64_AS % (n.ty, n.ty))
+                elif n.spelling == "helper" and not from_f64:
+                    self.err(n.loc, F64_HELPER_OPERAND % n.ty)
 
     def _spelled(self, n, t, op):
         sym = {"add": "+", "sub": "-", "mul": "*", "neg": "-"}[op]
@@ -4539,7 +4560,7 @@ class _Normalizer:
             inner = self.expr(e.operand, scope)
             T = e.ty
             if self.keep:
-                return K.Cast(T, inner, e.loc)
+                return K.Cast(T, inner, e.loc, e.spelling)
             t = self.ty(inner, scope)
             if t == T:
                 return inner  # N1

@@ -71,7 +71,7 @@ int main() {
 // CHECK-EMPTY:
 // CHECK-NEXT:     pub const kSqrt2: f64 = 1.414213562;
 // CHECK-EMPTY:
-// CHECK-NEXT:     pub const kSqrt2FixedPoint: i32 = (kSqrt2 * (kPrec as f64)) as i32;
+// CHECK-NEXT:     pub const kSqrt2FixedPoint: i32 = crate::bx::f64_to_i32(kSqrt2 * (kPrec as f64));
 // CHECK-EMPTY:
 // CHECK-NEXT:     pub const kMaxBypassHeaderSize: usize = (5i32 * 6i32) as usize;
 // CHECK-EMPTY:

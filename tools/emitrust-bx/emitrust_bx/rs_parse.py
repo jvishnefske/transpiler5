@@ -12,7 +12,7 @@ FR-251: `Vec<T>`, `String`, `&T`, `&mut T`; `&e` / `&mut e` parse to a
 SURFACE ``Borrow`` and `*x` to ``Var(x, spelling='deref')`` -- the
 checker (surface='rust') verifies they sit exactly where the canonical
 spelling puts them, and normalize drops them.  Statement-only methods
-(`.push`, `.pop`, `.clear`, `.resize`, `.push_str`, `bx::push_byte`) and
+(`.push`, `.pop().unwrap()`, `.clear`, `.resize`, `.push_str`, `bx::push_byte`) and
 the range-for iterator adaptors (`.iter()`, `.iter_mut()`,
 `.iter().copied()`, `.iter().cloned()`) parse to private markers that
 are only legal in their statement / `for` position.
@@ -104,6 +104,17 @@ COMPOUND = {
     ">>=": "shr",
 }
 WRAPPING_METHODS = {"wrapping_add": "add", "wrapping_sub": "sub", "wrapping_mul": "mul"}
+
+# FR-284: Rust spellings whose behaviour is DEFINED where the C++ image is
+# undefined (or the reverse) are refused in favour of the form that agrees.
+AS_BYTES = (
+    "`.as_bytes()` (the subset reads a string's byte as `bx::byte_at(&s, i)`: C++ "
+    "defines `s[s.size()]` as the terminating '\\0', a Rust slice index panics there)"
+)
+POP_BARE = (
+    "`.pop()` without `.unwrap()` (popping an empty Vec is a silent no-op in Rust and "
+    "undefined behaviour in C++; the subset spells it `v.pop().unwrap();`)"
+)
 
 
 @dataclass(frozen=True)
@@ -583,7 +594,10 @@ class _Parser:
         self.expect("{")
         while not self.at("}"):
             t = self.tok
-            name = self.peek(2).text if self.at("pub") else None
+            name = None
+            if self.at("pub"):
+                # `pub fn NAME` / `pub const fn NAME` (FR-284's conversions)
+                name = self.peek(3 if self.peek().text == "const" else 2).text
             if name not in fmt.BX_HELPERS:
                 raise ParseError(
                     t.loc,
@@ -1100,7 +1114,7 @@ class _Parser:
             t = self.next()
             ty = self.type_()
             self.no_inferred_literal(e)
-            e = K.Cast(ty, e, t.loc)
+            e = K.Cast(ty, e, t.loc, "as")
         return e
 
     @staticmethod
@@ -1307,23 +1321,22 @@ class _Parser:
             if name == "to_string":
                 return K.ToStr(recv, m.loc)
             if name == "as_bytes":
-                lb = self.tok
-                if not self.at("["):
-                    self.unsupported(
-                        m, "`.as_bytes()` other than `s.as_bytes()[i] as i8`"
-                    )
-                self.next()
-                idx = self.expr()
-                self.expect("]")
-                if not self.at("as") or self.peek().text != "i8":
-                    self.unsupported(
-                        lb,
-                        "byte read other than `s.as_bytes()[i] as i8` (std::string's "
-                        "char is signed)",
-                    )
+                self.unsupported(m, AS_BYTES)
+            if name == "pop":
+                # FR-284: `v.pop().unwrap();` -- the form that panics on an
+                # empty vector, where C++'s pop_back is undefined
+                if not (
+                    self.at(".")
+                    and self.peek().text == "unwrap"
+                    and self.peek(2).text == "("
+                    and self.peek(3).text == ")"
+                ):
+                    self.unsupported(m, POP_BARE)
                 self.next()
                 self.next()
-                return K.ByteAt(recv, idx, m.loc)
+                self.next()
+                self.next()
+                return _MStmt(name, recv, (), m.loc)
             if name == "iter":
                 if (
                     self.at(".")
@@ -1498,6 +1511,22 @@ class _Parser:
                 args[0],
                 (args[1],),
                 t.loc,
+            )
+        if path == "bx::byte_at":
+            # FR-284: `s[i]` on a std::string, 0 at i == len like C++
+            self.bx_uses.append((m.text, t))
+            args = self.call_args()
+            if len(args) != 2:
+                self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
+            return K.ByteAt(args[0], args[1], t.loc)
+        if path.startswith("bx::f64_to_") and m.text in fmt.F64_TO:
+            # FR-284: static_cast<T>(double), panicking where C++ is undefined
+            self.bx_uses.append((m.text, t))
+            args = self.call_args()
+            if len(args) != 1:
+                self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
+            return K.Cast(
+                RUST_TYPES[m.text[len("f64_to_") :]], args[0], t.loc, "helper"
             )
         if path in ("bx::substr", "bx::substr_from", "bx::push_byte"):
             self.bx_uses.append((m.text, t))

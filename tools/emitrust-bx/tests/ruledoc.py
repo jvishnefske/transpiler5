@@ -45,6 +45,7 @@ MODULES = (
     "rs_lex",
     "rs_parse",
     "rs_print",
+    "subset",
     "typecheck",
 )
 ANCHOR = re.compile(r"`(%s):([A-Za-z_][\w.]*)`" % "|".join(MODULES))

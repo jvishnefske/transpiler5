@@ -44,7 +44,7 @@ fn main() {
     let n: usize = 2usize;
     print!("{} {} {}\n", sign(-12i64), sign(0i64), sign(77i64));
     print!("{} {} {}\n", lazy(true, 5), lazy(false, 8), lazy(true, -2));
-    print!("{} {}\n", (mix(true, 40u32, 1.5, 70i8) * 1000.0) as i64, (mix(false, 3u32, -2.25, 10i8) * 1000.0) as i64);
+    print!("{} {}\n", bx::f64_to_i64(mix(true, 40u32, 1.5, 70i8) * 1000.0), bx::f64_to_i64(mix(false, 3u32, -2.25, 10i8) * 1000.0));
     let pick: i32 = v[if n > 1usize { 2usize } else { 0usize }];
     let mut s: i32 = 0;
     if if pick > 10 { v[0usize] > 3 } else { false } {
@@ -52,4 +52,12 @@ fn main() {
     }
     s += 7 * (if s > 50 { 2 } else { 3 });
     print!("{} {} {}\n", pick, s, if pick % 2 == 0 { pick / 2 } else { (3 * pick) + 1 });
+}
+
+mod bx {
+    pub const fn f64_to_i64(x: f64) -> i64 {
+        let t: f64 = x.trunc();
+        assert!(t >= -9223372036854775808.0 && t < 9223372036854775808.0, "bx::f64_to_i64: the value does not fit (undefined behaviour in C++)");
+        t as i64
+    }
 }

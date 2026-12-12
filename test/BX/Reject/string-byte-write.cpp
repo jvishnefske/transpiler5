@@ -1,5 +1,5 @@
 // FR-251: `s[i]` on a std::string is READ-ONLY in the subset (<=>
-// `s.as_bytes()[i] as i8`); a write through it -- plain or compound -- is
+// `bx::byte_at(&s, i)`); a write through it -- plain or compound -- is
 // the nearest out-of-subset neighbour and a LOCATED residual: Rust has no
 // safe byte write into a String (it could break UTF-8), and emitting one
 // would need `unsafe`, which the rubric scores. The read on the line before

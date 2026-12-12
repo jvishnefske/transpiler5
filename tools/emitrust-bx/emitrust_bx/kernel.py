@@ -393,11 +393,20 @@ class Binary:
 
 @dataclass(frozen=True)
 class Cast:
-    """Explicit conversion: C++ static_cast<T>(e), Rust `e as T`."""
+    """Explicit conversion: C++ static_cast<T>(e), Rust `e as T`.
+
+    FR-284: an f64 -> integer conversion is spelled `bx::f64_to_T(e)` in
+    Rust, a helper that PANICS when the truncated value does not fit T --
+    exactly where C++ is undefined.  (Rust's own `as` SATURATES there, so
+    `e as T` would give a defined, silent answer to a program whose C++
+    image has no defined behaviour.)  ``spelling`` (compare=False) is the
+    Rust surface -- 'as' or 'helper' -- checked against the operand's type.
+    """
 
     ty: Prim
     operand: "Expr"
     loc: Optional[Loc] = _loc()
+    spelling: str = field(default="", compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -454,11 +463,14 @@ class Index:
 
 @dataclass(frozen=True)
 class ByteAt:
-    """Read-only `s[i]` on a std::string (char, i8) <=> `s.as_bytes()[i] as i8`.
+    """Read-only `s[i]` on a std::string (char, i8) <=> `bx::byte_at(&s, i)`.
 
-    C++ defines `s[s.size()]` as '\\0'; Rust panics there (a LOUD
-    divergence, never a silent one) -- tests keep indices below size().
-    A write through `s[i]` is not in the subset (no safe String byte write).
+    C++ DEFINES `s[s.size()]`: it reads the terminating '\\0'.  A Rust
+    slice index panics there, so until FR-284 the Rust spelling
+    (`s.as_bytes()[i] as i8`) stopped a defined C++ program; the helper
+    returns 0 at `i == s.len()` and panics only past it, where C++ is
+    undefined.  A write through `s[i]` is not in the subset (no safe String
+    byte write).
     """
 
     base: "Expr"
@@ -917,7 +929,9 @@ class Push:
 
 @dataclass(frozen=True)
 class Pop:
-    """`v.pop_back();` <=> `v.pop();` (pop on empty is UB in C++: excluded)."""
+    """`v.pop_back();` <=> `v.pop().unwrap();`.  pop_back on an empty vector
+    is undefined in C++; Rust's bare `v.pop()` returns None there -- a
+    silent no-op -- so the subset spells the form that panics (FR-284)."""
 
     target: Expr
     loc: Optional[Loc] = _loc()
