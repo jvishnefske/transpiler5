@@ -106,9 +106,12 @@ _gx_tools = ["emitrust-gx", "emitrust-gx-unittests"]
 if all(shutil.which(t, path=config.emitrust_tools_dir) for t in _gx_tools):
     config.available_features.add("emitrust-gx")
     tools += _gx_tools
-config.substitutions.append((
-    "%gx_src", os.path.join(config.emitrust_src_root, "tools", "emitrust-gx"),
-))
+config.substitutions.append(
+    (
+        "%gx_src",
+        os.path.join(config.emitrust_src_root, "tools", "emitrust-gx"),
+    )
+)
 
 llvm_config.add_tool_substitutions(tools, tool_dirs)
 
