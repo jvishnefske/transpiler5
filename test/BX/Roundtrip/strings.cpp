@@ -27,7 +27,7 @@
 // CHECK-NEXT:     let mut a: String = String::from("abc");
 // CHECK-NEXT:     let mut b: String = a.clone() + "d";
 // CHECK-NEXT:     let mut c: String = String::from("<") + &a + &b + ">";
-// CHECK-NEXT:     let mut ch: i8 = c.as_bytes()[1usize] as i8;
+// CHECK-NEXT:     let mut ch: i8 = bx::byte_at(&c, 1usize);
 // CHECK-NEXT:     let mut sub: String = bx::substr(&c, 1usize, 3usize);
 // CHECK-NEXT:     let mut tail: String = bx::substr_from(&c, 4usize);
 // CHECK-NEXT:     let mut lt: bool = a < b;

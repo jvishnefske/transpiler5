@@ -48,7 +48,7 @@ int main() {
 // CHECK-NEXT:     u = u.wrapping_mul(2654435761u32).wrapping_add(7u32);
 // CHECK-NEXT:     w = w.wrapping_sub(u as u64);
 // CHECK-NEXT:     z %= 7usize;
-// CHECK-NEXT:     let mut t: i32 = d as i32;
+// CHECK-NEXT:     let mut t: i32 = bx::f64_to_i32(d);
 // CHECK-NEXT:     u ^= !u >> 3;
 // CHECK-NEXT:     return u.wrapping_add(t as u32).wrapping_add(w as u32).wrapping_add(z as u32);
 // CHECK-NEXT: }

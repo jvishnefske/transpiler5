@@ -71,7 +71,7 @@ int main() {
 // CHECK-EMPTY:
 // CHECK-NEXT: const kScale: f64 = 1.414213562;
 // CHECK-EMPTY:
-// CHECK-NEXT: const kFixed: i32 = (kScale * ((1i32 << 13i32) as f64)) as i32;
+// CHECK-NEXT: const kFixed: i32 = bx::f64_to_i32(kScale * ((1i32 << 13i32) as f64));
 // CHECK-EMPTY:
 // CHECK-NEXT: const kLen: usize = 1usize << 15usize.wrapping_sub(9usize);
 // CHECK-EMPTY:

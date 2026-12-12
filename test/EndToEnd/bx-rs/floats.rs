@@ -33,8 +33,8 @@ fn main() {
     let inf: f64 = scale(1e+300, 5);
     print!("{} {}\n", bx::fmt_f(inf, 2), bx::fmt_f(-inf, 0));
     let t: f64 = -7.9;
-    print!("{} {} {}\n", t as i32, (t * 1000000000.0) as i64, (((t as i32) as f64) / 4.0 > -2.0) as i32);
-    print!("{}|{:6}|{:<6}|\n", bx::fmt_f(1.0 / 7.0, 10), (harmonic(5) * 10.0) as i32, -3);
+    print!("{} {} {}\n", bx::f64_to_i32(t), bx::f64_to_i64(t * 1000000000.0), ((bx::f64_to_i32(t) as f64) / 4.0 > -2.0) as i32);
+    print!("{}|{:6}|{:<6}|\n", bx::fmt_f(1.0 / 7.0, 10), bx::f64_to_i32(harmonic(5) * 10.0), -3);
 }
 
 mod bx {
@@ -46,5 +46,17 @@ mod bx {
             return String::from("nan");
         }
         format!("{:.*}", prec, x)
+    }
+
+    pub const fn f64_to_i32(x: f64) -> i32 {
+        let t: f64 = x.trunc();
+        assert!(t >= -2147483648.0 && t < 2147483648.0, "bx::f64_to_i32: the value does not fit (undefined behaviour in C++)");
+        t as i32
+    }
+
+    pub const fn f64_to_i64(x: f64) -> i64 {
+        let t: f64 = x.trunc();
+        assert!(t >= -9223372036854775808.0 && t < 9223372036854775808.0, "bx::f64_to_i64: the value does not fit (undefined behaviour in C++)");
+        t as i64
     }
 }

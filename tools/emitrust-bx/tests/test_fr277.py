@@ -184,7 +184,7 @@ def test_wrapping_and_narrowing_spellings(tmp_path):
         "const kN: u8 = 300i32 as u8;",
         "const kM: i8 = 200i32 as i8;",
         "const kBig: u8 = ((kN as i32) + 300i32) as u8;",
-        "const kFP: i32 = (kS2 * (kPrec as f64)) as i32;",
+        "const kFP: i32 = bx::f64_to_i32(kS2 * (kPrec as f64));",
         "const kUsz: usize = 1usize << 15usize.wrapping_sub(9usize);",
         "const kTern: i32 = if kFP > 3 { kFP } else { -kFP };",
     ):
