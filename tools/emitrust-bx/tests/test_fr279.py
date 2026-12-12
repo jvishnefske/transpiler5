@@ -31,8 +31,12 @@ import pytest
 
 from emitrust_bx import cli
 
-needs_clang = pytest.mark.skipif(shutil.which("clang++") is None, reason="clang++ not on PATH")
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+needs_clang = pytest.mark.skipif(
+    shutil.which("clang++") is None, reason="clang++ not on PATH"
+)
+REPO = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
 USE = "unsupported: use of a rejected struct '%s'"
 
 
@@ -62,47 +66,65 @@ struct Bad {
 
 # ------------------------------------------------------------------ the defect
 
+
 @needs_clang
 def test_motivating_example_user_is_not_a_phantom(tmp_path):
-    src = ("struct S { int get() const; int x; int* p; };\n"
-           "int S::get() const { return x; }\n"
-           "int user(const S& s) { return s.get() + s.x; }\n"
-           "int main() { return 0; }\n")
+    src = (
+        "struct S { int get() const; int x; int* p; };\n"
+        "int S::get() const { return x; }\n"
+        "int user(const S& s) { return s.get() + s.x; }\n"
+        "int main() { return 0; }\n"
+    )
     prog, errs = imp(tmp_path, src)
     assert prog is None
     # the parameter, the method call and the field read, each at its use
-    assert lines(errs, USE % "S") == [(3, 19, USE % "S"), (3, 31, USE % "S"), (3, 41, USE % "S")], errs
+    assert lines(errs, USE % "S") == [
+        (3, 19, USE % "S"),
+        (3, 31, USE % "S"),
+        (3, 41, USE % "S"),
+    ], errs
     # the root causes are unchanged
     assert (1, 1, "unsupported: struct with members outside the subset") in lines(errs)
-    assert (2, 1, "unsupported: member function of a struct with members outside the subset") in lines(errs)
+    assert (
+        2,
+        1,
+        "unsupported: member function of a struct with members outside the subset",
+    ) in lines(errs)
 
 
 # ------------------------------------------------------------------ use shapes
 
+
 @needs_clang
-@pytest.mark.parametrize("body, where", [
-    # parameter by value / const& / & / vector element / vector&
-    ("int f(Bad b) { return 0; }\n", [(9, 11)]),
-    ("int f(const Bad& b) { return 0; }\n", [(9, 18)]),
-    ("int f(Bad& b) { return 0; }\n", [(9, 12)]),
-    ("int f(std::vector<Bad> v) { return 0; }\n", [(9, 24)]),
-    ("int f(const std::vector<Bad>& v) { return 0; }\n", [(9, 31)]),
-    # return type
-    ("Bad f(int k) { Bad b = {k, k}; return b; }\n", [(9, 5), (9, 16), (9, 24)]),
-    # local by value, initialized from an aggregate
-    ("int f(int k) { Bad b = {k, k}; return k; }\n", [(9, 16), (9, 24)]),
-    # local vector of the rejected struct
-    ("int f(int k) { std::vector<Bad> v; return k; }\n", [(9, 16)]),
-    # method call, field read, field write through a parameter
-    ("int f(Bad& b) {\n    b.x = 3;\n    return b.get();\n}\n", [(9, 12), (10, 5), (11, 12)]),
-    # static member function call
-    ("int f(int k) { return Bad::zero() + k; }\n", [(9, 23)]),
-])
+@pytest.mark.parametrize(
+    "body, where",
+    [
+        # parameter by value / const& / & / vector element / vector&
+        ("int f(Bad b) { return 0; }\n", [(9, 11)]),
+        ("int f(const Bad& b) { return 0; }\n", [(9, 18)]),
+        ("int f(Bad& b) { return 0; }\n", [(9, 12)]),
+        ("int f(std::vector<Bad> v) { return 0; }\n", [(9, 24)]),
+        ("int f(const std::vector<Bad>& v) { return 0; }\n", [(9, 31)]),
+        # return type
+        ("Bad f(int k) { Bad b = {k, k}; return b; }\n", [(9, 5), (9, 16), (9, 24)]),
+        # local by value, initialized from an aggregate
+        ("int f(int k) { Bad b = {k, k}; return k; }\n", [(9, 16), (9, 24)]),
+        # local vector of the rejected struct
+        ("int f(int k) { std::vector<Bad> v; return k; }\n", [(9, 16)]),
+        # method call, field read, field write through a parameter
+        (
+            "int f(Bad& b) {\n    b.x = 3;\n    return b.get();\n}\n",
+            [(9, 12), (10, 5), (11, 12)],
+        ),
+        # static member function call
+        ("int f(int k) { return Bad::zero() + k; }\n", [(9, 23)]),
+    ],
+)
 def test_every_use_shape_is_located(tmp_path, body, where):
     prog, errs = imp(tmp_path, BAD + body + "int main() { return 0; }\n")
     assert prog is None
     got = lines(errs, USE % "Bad")
-    assert [(l, c) for l, c, _ in got] == where, errs
+    assert [(ln, c) for ln, c, _ in got] == where, errs
 
 
 @needs_clang
@@ -111,8 +133,10 @@ def test_own_members_of_a_rejected_struct_get_no_use_residual(tmp_path):
     # class-level residual, as before FR-279
     prog, errs = imp(tmp_path, BAD + "int main() { return 0; }\n")
     assert prog is None
-    assert lines(errs) == [(3, 1, "unsupported: struct with members outside the subset"),
-                           (5, 17, "unsupported: mutable data member")], errs
+    assert lines(errs) == [
+        (3, 1, "unsupported: struct with members outside the subset"),
+        (5, 17, "unsupported: mutable data member"),
+    ], errs
 
 
 @needs_clang
@@ -130,81 +154,102 @@ def test_use_residual_is_additive_and_hides_no_blocker(tmp_path):
     # (`std::vector::resize without a fill value` vanished from a woff2
     # function): the use is one MORE residual, the expression is imported
     # exactly as before
-    src = ("#include <vector>\n"
-           "struct Bad {\n    std::vector<int> v;\n    mutable int m;\n};\n"   # 2-5
-           "void f(Bad& b) {\n"            # 6
-           "    b.v.resize(3);\n"          # 7
-           "    Bad c = {b.v, 1};\n"       # 8
-           "}\n"
-           "int main() { return 0; }\n")
+    src = (
+        "#include <vector>\n"
+        "struct Bad {\n    std::vector<int> v;\n    mutable int m;\n};\n"  # 2-5
+        "void f(Bad& b) {\n"  # 6
+        "    b.v.resize(3);\n"  # 7
+        "    Bad c = {b.v, 1};\n"  # 8
+        "}\n"
+        "int main() { return 0; }\n"
+    )
     prog, errs = imp(tmp_path, src)
     got = lines(errs)
-    for want in [(6, 13, USE % "Bad"),
-                 (7, 5, "unsupported: std::vector::resize without a fill value"),
-                 (7, 5, USE % "Bad"),
-                 (8, 5, USE % "Bad"),
-                 (8, 13, "unsupported: aggregate initialization of a struct with rejected data members"),
-                 (8, 13, USE % "Bad")]:
+    for want in [
+        (6, 13, USE % "Bad"),
+        (7, 5, "unsupported: std::vector::resize without a fill value"),
+        (7, 5, USE % "Bad"),
+        (8, 5, USE % "Bad"),
+        (
+            8,
+            13,
+            "unsupported: aggregate initialization of a struct with rejected data members",
+        ),
+        (8, 13, USE % "Bad"),
+    ]:
         assert want in got, (want, errs)
 
 
 # ------------------------------------------------------------------ containing structs
 
+
 @needs_clang
 def test_struct_holding_a_rejected_struct_by_value_is_rejected(tmp_path):
-    src = BAD + ("struct Outer {\n"            # 9
-                 "    Bad b;\n"                 # 10
-                 "    int y;\n"                 # 11
-                 "};\n"                         # 12
-                 "struct Holder {\n"            # 13
-                 "    std::vector<Bad> v;\n"    # 14
-                 "};\n"                         # 15
-                 "struct Deep {\n"              # 16
-                 "    Outer o;\n"               # 17
-                 "};\n"                         # 18
-                 "int use(const Outer& o) { return o.y; }\n"  # 19
-                 "int main() { return 0; }\n")
+    src = BAD + (
+        "struct Outer {\n"  # 9
+        "    Bad b;\n"  # 10
+        "    int y;\n"  # 11
+        "};\n"  # 12
+        "struct Holder {\n"  # 13
+        "    std::vector<Bad> v;\n"  # 14
+        "};\n"  # 15
+        "struct Deep {\n"  # 16
+        "    Outer o;\n"  # 17
+        "};\n"  # 18
+        "int use(const Outer& o) { return o.y; }\n"  # 19
+        "int main() { return 0; }\n"
+    )
     prog, errs = imp(tmp_path, src)
     assert prog is None
     got = lines(errs)
-    for want in [(9, 1, "unsupported: struct with members outside the subset"),
-                 (10, 9, USE % "Bad"),
-                 (13, 1, "unsupported: struct with members outside the subset"),
-                 (14, 22, USE % "Bad"),
-                 (16, 1, "unsupported: struct with members outside the subset"),
-                 (17, 11, USE % "Outer"),
-                 (19, 22, USE % "Outer"),
-                 (19, 34, USE % "Outer")]:
+    for want in [
+        (9, 1, "unsupported: struct with members outside the subset"),
+        (10, 9, USE % "Bad"),
+        (13, 1, "unsupported: struct with members outside the subset"),
+        (14, 22, USE % "Bad"),
+        (16, 1, "unsupported: struct with members outside the subset"),
+        (17, 11, USE % "Outer"),
+        (19, 22, USE % "Outer"),
+        (19, 34, USE % "Outer"),
+    ]:
         assert want in got, (want, errs)
 
 
 # ------------------------------------------------------------------ accepted input untouched
 
+
 @needs_clang
 def test_accepted_struct_and_its_users_are_untouched(tmp_path):
-    src = ("#include <cstdio>\n#include <vector>\n"
-           "struct Good {\n    int x;\n    int get() const { return x; }\n};\n"
-           "struct Wrap {\n    Good g;\n    std::vector<Good> gs;\n};\n"
-           "int user(const Good& g, Wrap& w) { w.g.x = g.get(); return w.g.x + g.x; }\n"
-           "int main() {\n    Good g = {1};\n    Wrap w = {g, {g}};\n"
-           "    std::printf(\"%d\\n\", user(g, w));\n    return 0;\n}\n")
+    src = (
+        "#include <cstdio>\n#include <vector>\n"
+        "struct Good {\n    int x;\n    int get() const { return x; }\n};\n"
+        "struct Wrap {\n    Good g;\n    std::vector<Good> gs;\n};\n"
+        "int user(const Good& g, Wrap& w) { w.g.x = g.get(); return w.g.x + g.x; }\n"
+        "int main() {\n    Good g = {1};\n    Wrap w = {g, {g}};\n"
+        '    std::printf("%d\\n", user(g, w));\n    return 0;\n}\n'
+    )
     prog, errs = imp(tmp_path, src)
     assert errs == [] and prog is not None
 
 
 @needs_clang
 def test_accepted_struct_next_to_a_rejected_one_is_untouched(tmp_path):
-    src = BAD + ("struct Good {\n    int x;\n};\n"   # 9-11
-                 "int user(const Good& g) { return g.x; }\n"  # 12
-                 "int main() { return 0; }\n")
+    src = BAD + (
+        "struct Good {\n    int x;\n};\n"  # 9-11
+        "int user(const Good& g) { return g.x; }\n"  # 12
+        "int main() { return 0; }\n"
+    )
     prog, errs = imp(tmp_path, src)
-    assert [l for l, _, _ in lines(errs)] == [3, 5], errs
+    assert [ln for ln, _, _ in lines(errs)] == [3, 5], errs
 
 
 # ------------------------------------------------------------------ census
 
+
 def _census():
-    spec = importlib.util.spec_from_file_location("bx_census_fr279", os.path.join(REPO, "scripts", "bx-census.py"))
+    spec = importlib.util.spec_from_file_location(
+        "bx_census_fr279", os.path.join(REPO, "scripts", "bx-census.py")
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -212,8 +257,16 @@ def _census():
 
 def test_census_classifies_the_use_as_a_cascade():
     c = _census()
-    assert c.classify(USE % "Bad") == ("struct: use of a rejected struct (cascade)", "struct:Bad", True)
-    assert c.classify(USE % "a::Bad") == ("struct: use of a rejected struct (cascade)", "struct:a::Bad", True)
+    assert c.classify(USE % "Bad") == (
+        "struct: use of a rejected struct (cascade)",
+        "struct:Bad",
+        True,
+    )
+    assert c.classify(USE % "a::Bad") == (
+        "struct: use of a rejected struct (cascade)",
+        "struct:a::Bad",
+        True,
+    )
 
 
 SPLIT = {
@@ -248,10 +301,8 @@ SPLIT = {
     "member function call on a temporary": "struct: member function call on a temporary",
     "static member function called through an object": "struct: static member function called through an object",
     "aggregate initialization that omits data members": "struct: aggregate initialization that omits data members",
-    "aggregate initialization of a struct with rejected data members":
-        "struct: aggregate initialization of a struct with rejected data members (cascade)",
-    "struct variable without an initializer (default-initialized data members)":
-        "struct: struct variable without an initializer",
+    "aggregate initialization of a struct with rejected data members": "struct: aggregate initialization of a struct with rejected data members (cascade)",
+    "struct variable without an initializer (default-initialized data members)": "struct: struct variable without an initializer",
     "delegating or base-class constructor initializer": "struct: delegating or base-class constructor initializer",
     "ObjCIvarDecl inside a class": "struct: other member inside a class",
 }
@@ -269,16 +320,20 @@ def test_census_splits_struct_member_per_reason(reason, tag):
 def test_census_does_not_count_the_user_as_emit(tmp_path):
     c = _census()
     p = tmp_path / "c.cpp"
-    p.write_text("struct S { int get() const; int x; int* p; };\n"
-                 "int S::get() const { return x; }\n"
-                 "int user(const S& s) { return s.get() + s.x; }\n"
-                 "int other(int k) { return k + 1; }\n"
-                 "int main() { return 0; }\n")
+    p.write_text(
+        "struct S { int get() const; int x; int* p; };\n"
+        "int S::get() const { return x; }\n"
+        "int user(const S& s) { return s.get() + s.x; }\n"
+        "int other(int k) { return k + 1; }\n"
+        "int main() { return 0; }\n"
+    )
     bx = os.path.join(REPO, "tools", "emitrust-bx", "emitrust-bx.py")
     rec = c.analyze((str(p), bx, "clang++", 120))
     assert rec["status"] == "BLOCKED", rec
     fns = {f["name"]: f for f in rec["functions"]}
-    clean = sorted(n for n, f in fns.items() if not f["diags"] and not f["container_diags"])
+    clean = sorted(
+        n for n, f in fns.items() if not f["diags"] and not f["container_diags"]
+    )
     assert clean == ["main", "other"], clean
     tags = {rec["diags"][i]["tag"] for i in fns["user"]["diags"]}
     assert tags == {"struct: use of a rejected struct (cascade)"}, tags

@@ -1331,8 +1331,13 @@ def dump(node, indent=0):
         s += "".join("%s  field %s: %s\n" % (pad, f.name, f.ty) for f in node.fields)
         return s + "".join(dump(m, indent + 1) for m in node.methods)
     if isinstance(node, ConstItem):
-        return "%sconst %s%s: %s = %s\n" % (pad, "internal " if node.internal else "", node.path, node.ty,
-                                           dump_expr(node.value))
+        return "%sconst %s%s: %s = %s\n" % (
+            pad,
+            "internal " if node.internal else "",
+            node.path,
+            node.ty,
+            dump_expr(node.value),
+        )
     if isinstance(node, Block):
         return pad + "block\n" + "".join(dump(s, indent + 1) for s in node.stmts)
     if isinstance(node, Let):
