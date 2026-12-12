@@ -1405,7 +1405,10 @@ def table_counts(prog_sets, func_sets, events):
 def render(records, corpus, notes, B, args):
     out = []
     w = out.append
-    w("emitrust-bx census (bx = %s)" % args.bx)
+    w(
+        "emitrust-bx census (bx = %s; bx args = %s)"
+        % (args.bx, args.bx_extra_args or "none: the plain subset")
+    )
     w("=" * 78)
     w(LOWER_BOUND_BANNER)
     w(
@@ -1641,9 +1644,13 @@ def main(argv=None):
         args.bx = os.path.abspath(args.bx)
     os.makedirs(args.out, exist_ok=True)
 
+    # FR-286: which rules the numbers are for must travel with them (a run's
+    # output directory name is the only other record, and was all there was)
+    args.bx_extra_args = os.environ.get("BX_EXTRA_ARGS", "").strip()
     if args.from_json:
         with open(args.from_json) as fh:
             data = json.load(fh)
+        args.bx_extra_args = data.get("bx_extra_args", "")
         records, corpus, notes = (
             data["records"],
             [tuple(x) for x in data["corpus"]],
@@ -1683,6 +1690,7 @@ def main(argv=None):
             json.dump(
                 {
                     "bx": args.bx,
+                    "bx_extra_args": args.bx_extra_args,
                     "caveat": LOWER_BOUND_BANNER,
                     "corpus": corpus,
                     "notes": notes,

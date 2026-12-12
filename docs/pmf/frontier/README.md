@@ -87,6 +87,15 @@ nix develop -c python3 scripts/bx-frontier.py \
     --out  <private out dir> -j 4 --probe-erase-namespaces
 ```
 
+**The routine run is normalized (FR-286).** `scripts/bx-frontier.py` passes
+`--normalize` to emitrust-bx by default, because measured on these two modules
+it is worth 19 -> 31 EMIT functions of 392 (R1..R3; R5 and R6 add nothing here).
+Add `--plain` for the baseline, the subset exactly as `--check-subset` states
+it. The report title, the file name (`-normalize` / `-plain`) and
+`meta.bx_args` in the JSON say which one a run was, and numbers from the two
+are never put in one column without that label. The evidence is under
+`docs/pmf/renormalize-2026-12-12/`.
+
 `--fetch` shallow-fetches exactly the pinned SHAs: woff2, brunsli and the
 brotli headers, about 95 MB in all. If an existing checkout is at any other
 commit, the script refuses to run. Downloaded code is treated as data. No

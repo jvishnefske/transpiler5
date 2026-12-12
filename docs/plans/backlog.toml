@@ -1947,6 +1947,16 @@ kind = "record"
 status = "landed"
 size = "L"
 title = "The normalizer, measured before it was extended: R1..R6 tabulated, a closure-counted census on three corpora, R5 typedef elimination, R6 statement comma, stderr print"
-summary = "docs/design/cpp-subset.md section 7: the rule table (pattern, guard, rewrite, why sound, tests), refusal reasons ranked by functions blocked with transitive callees counted (scripts/bx-census-closure.py), and the corpora staged reproducibly (scripts/bx-stage-c-corpus.py: zlib 1.3.2 + bzip2 1.0.8 as C++). EMIT per function: zlib+bzip2 1 -> 19 of 196 (closure-clean 1 -> 6; R5 +17, stderr print +0 -- exposes %s of char*, R6 +1); woff2+brunsli 19 plain, 19 -> 31 with --normalize (the existing R1..R3, never measured before; the new rules +0); local 158 programs 50 -> 50. The charybdis passes (switch, hoisting, state) are NOT added: sole-blocker counts 0 on every corpus. Three zlib functions validated end to end (verbatim, byte-identical, zero unsafe); the other 16 are census-only. TRACTOR +0."
+summary = "docs/design/cpp-subset.md section 7: the rule table (pattern, guard, rewrite, why sound, tests), refusal reasons ranked by functions blocked with transitive callees counted (scripts/bx-census-closure.py), and the corpora staged reproducibly (scripts/bx-stage-c-corpus.py: zlib 1.3.2 + bzip2 1.0.8 as C++). EMIT per function: zlib+bzip2 1 -> 19 of 196 (closure-clean 1 -> 6; R5 +17, stderr print +0 -- exposes %s of char*, +1 credited to R6 but needing R2 as well: FR-286); woff2+brunsli 19 plain, 19 -> 31 with --normalize (the existing R1..R3, never measured before; the new rules +0); local 158 programs 50 -> 50. The charybdis passes (switch, hoisting, state) are NOT added: sole-blocker counts 0 on every corpus. Three zlib functions validated end to end (verbatim, byte-identical, zero unsafe); the other 16 are census-only. TRACTOR +0."
 blocked_by = []
 anchor = "FR-285 (opened and LANDED 2026-12-12, owner request \"convert superset C++ into"
+
+[[items]]
+id = "FR-286"
+kind = "record"
+status = "landed"
+size = "M"
+title = "Every rule set re-measured on three corpora; the routine frontier run is normalized (--plain is the baseline)"
+summary = "docs/design/cpp-subset.md section 7.6, evidence docs/pmf/renormalize-2026-12-12/. Five rule sets (plain, R1..R3, R5+R6 only via a throwaway snapshot patch, all, plain at the old revision) on zlib+bzip2, the local 158 programs and woff2+brunsli. zlib+bzip2 own-clean 1 / 1 / 18 / 19 of 196 (closure 1 / 1 / 5 / 6): stacking adds exactly bi_reverse, a do-while ending in a comma statement that needs R2 AND R6 (FR-285 credited R6 alone: corrected). local 50 / 50 / 50 / 50 of 2,034, the same 50 functions. woff2+brunsli 19 / 31 / 19 / 31 of 392: R5+R6 add +0 on top of R1..R3, and the FR-285 'after' run already carried them. R5 and R6 sit under --normalize, so 'R5+R6 alone' is not a CLI configuration. No new blocker from stacking; the next is printf %s of a non-literal (7 bzip2 functions). DECISION: scripts/bx-frontier.py passes --normalize by default, --plain is the labelled baseline (meta.bx_args, title, file name); bx-census.py records its BX_EXTRA_ARGS. TRACTOR +0."
+blocked_by = []
+anchor = "FR-286 (opened and LANDED 2026-12-12, owner request \"renormalize the bx frontier"

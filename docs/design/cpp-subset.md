@@ -508,7 +508,9 @@ Reading it: (1) **the existing rules R1..R3 were worth +12 EMIT functions on wof
 and +0 elsewhere, and the weekly frontier had never measured them** because it runs plain; the
 Step 3 rules are worth +0 there. (2) On real C (B) the Step 3 rules take 1 function to 19, in
 three increments: R5 +17 (zlib's `uLong`, `Bytef`, `z_size_t` and bzip2's `Int32`, `UChar` in
-every signature), the stderr print +0, R6 +1 (`bi_reverse`). (3) The stderr print is the
+every signature), the stderr print +0, and +1 that was credited to R6 (`bi_reverse`) and is not
+R6's alone: it is a `do-while` whose body ends in a comma statement, so it needs R2 AND R6
+(section 7.6 measured each half alone, and neither clears it). (3) The stderr print is the
 "+0 that is an emit-stage win": the 7 bzip2 functions whose only blocker was `fprintf`
 (`panic`, `crcError`, `mySignalCatcher`, `outOfMemory`, `license`, `usage`, `redundant`) now stop at the next one, `printf %s of something other than a
 string literal`, because they print a `const char*` parameter. The census said this would
@@ -593,7 +595,7 @@ functions 196: no residual of their own 19, whole closure clean 6, hidden in a r
 | Candidate (charybdis pass) | Functions blocked, closure (B / A) | Sole blocker (B / A) | Decision |
 |---|---|---|---|
 | typedef names (not a charybdis pass; the census's top sole blocker on real C) | n/a | n/a (measured: R5 took B from 1 to 18 functions) | **R5, added** |
-| comma statements (not a charybdis pass; the step R1 itself refuses) | `comma operator` 2 / n/a | 0 / n/a (measured: R6 took B from 18 to 19, `bi_reverse`) | **R6, added** |
+| comma statements (not a charybdis pass; the step R1 itself refuses) | `comma operator` 2 / n/a | 0 / n/a (measured: R6 took B from 18 to 19, `bi_reverse`, but only together with R2: section 7.6) | **R6, added** |
 | diagnostic I/O (`io.rs`, which lowers `printf` to a runtime) | `call to library function` 100 / 85 | 2 / 3 | **added as subset growth** (`eprint!`), not a rewrite: bx has a real `eprint!`, no runtime to lower to. Yield +0 (exposes `%s` of a `char*`) |
 | switch normalization (`switches.rs`) | `switch statement` 22 / 2 | **0 / 0** | **not added.** The pass would be sound with charybdis' guards (every path ends in `break`, a default is appended), but on neither corpus does any function's closure hold a `switch` and nothing else, so it clears nothing alone; the importer keeps its located refusal |
 | side-effect hoisting (`hoist.rs`) | `increment/decrement used as a value` 28 / 6, `assignment used as a value` 3 / 4 | **0 / 0** | **not added** beyond R3 (which already hoists a postfix `x++` with its guards); no function is blocked by these alone |
@@ -610,3 +612,72 @@ census row above. R5 and R6 are the two rules the census found that pay with a s
 The next increments, ranked by this chapter's own numbers (each an upper bound; halve it):
 `%s` of a `const char*` parameter (7 bzip2 functions that now stop there), a `const char*`
 return (2), a struct-pointer parameter model (4 sole, 100+ in the closures), `switch` (22).
+
+#### 7.6 Every rule set, re-measured (FR-286)
+
+FR-285 reported its numbers as "before" (the tool at FR-284) and "after" (this change), both
+with `--normalize`. That left two questions the chapter had not answered: does stacking the
+old rules (R1..R3) on the new ones (R5, R6) move a corpus further than the new ones do alone,
+and does adding the new ones to woff2 + brunsli move it past 31? Everything below was run for
+this section, on the three corpora of 7.2, with one private output directory per run and the
+command recorded in `docs/pmf/renormalize-2026-12-12/README.md`.
+
+**A premise of the question was false, and it matters for reading 7.2.** R5 and R6 are not
+behind a flag of their own: both sit under `--normalize` (`cxx_import.py`, `eliminate_typedefs`
+and the `comma_parts` branch of `stmt`), together with R1..R3. There is no way to ask the tool
+for "R5 and R6 alone". The "R5+R6 alone" column was therefore produced by a throwaway
+patch of a frozen snapshot that turns R1..R3 off (`r5-6-spike.patch`, kept beside the
+evidence, never merged), and the "R1..R3 only" column by the tool as of FR-284. Each corpus
+was run plain at both revisions as well: the plain numbers are identical (50 / 1 / 19), so
+the plain run is still byte-stable.
+
+| Corpus | Measure | Plain | R1..R3 only | R5 + R6 only | All rules |
+|---|---|---:|---:|---:|---:|
+| A local | functions with no residual of their own (of 2,034) | 50 | 50 | 50 | 50 |
+| A local | functions whose whole closure is clean | 42 | 42 | 42 | 42 |
+| A local | programs fully in the subset (of 148) | 10 | 10 | 10 | 10 |
+| B zlib + bzip2 | functions with no residual of their own (of 196) | 1 | 1 | 18 | **19** |
+| B zlib + bzip2 | functions whose whole closure is clean | 1 | 1 | 5 | **6** |
+| C woff2 + brunsli | EMIT functions (of 392) | 19 | **31** | 19 | **31** |
+
+Reading it:
+
+1. **Stacking moves exactly one function, on one corpus: zlib's `bi_reverse`.** R5 + R6
+   alone give 18 (closure 5), all rules give 19 (closure 6). The function is a `do-while`
+   whose body ends in the statement `code >>= 1, res <<= 1;`. R1..R3 alone stop at the
+   comma (`unsupported: comma operator`); R5 + R6 alone stop at the loop (`unsupported:
+   do-while loop`); the pair clears it. FR-285 credited that function to R6. It is not R6's:
+   **marginal yield is a property of the SET** (CLAUDE.md section 3), and here the set is
+   {R2, R6}. R1..R3 are worth +0 on zlib + bzip2 alone and +1 once typedefs are gone.
+2. **Adding R5 and R6 to woff2 + brunsli moves nothing: 31 with and without them.** The two
+   reports are identical down to the set-cover tables except one tie at +0 (the last row of
+   the TU cover). The FR-285 "after" run for this corpus already carried R5 and R6 (it is the
+   bx `final-norm` run), so no earlier run lacked them; the R1..R3-only column here is the
+   tool as of FR-284. The +12 over plain is R1..R3 and nothing else. Why R5 and R6 find
+   nothing here was not investigated.
+3. **Corpus A does not move under any rule set**, and not because the rules do not fire:
+   the same 50 functions are clean in all five runs (checked as a set, not as a count), but
+   the per-tag table shifts: `typedef` blocks 23 programs plain and 12 after; `non-canonical
+   for loop` (24 programs, 53 functions) and `do-while loop` go to 0; and what the rewritten
+   loops then say is `increment of something other than a local variable` (1 -> 16 programs,
+   1 -> 36 functions) and `assignment to something other than a local variable` (29 -> 41
+   programs). The rules clear a first blocker in those functions and expose the next, as the
+   census always said they would.
+4. **No new blocker appears from stacking.** The next blocker of the zlib + bzip2 functions
+   is the one FR-285 named: `printf format feature` (`printf %s of something other than a
+   string literal`) is the ONLY own tag of 7 functions (`panic`, `crcError`,
+   `mySignalCatcher`, `outOfMemory`, `license`, `usage`, `redundant`) and appears in 14
+   more alongside other tags. After it come `parameter of non-kernel type` (4 sole) and `call
+   to library function` (3), `return of non-kernel type` (3). These are lower bounds like
+   every census set.
+
+**Decision: the routine frontier run is normalized.** `scripts/bx-frontier.py` now passes
+`--normalize` unless `--plain` is given (`resolve_bx_args`; `tools/emitrust-bx/tests/
+test_fr286_frontier.py`). Why: the weekly corpus is woff2 + brunsli, the rules move it by
++12 of 31 (a plain run reports 19 where the importer with its own rewrites reaches 31), and
+on the corpus they do not move (A) they measured +0, so there is no corpus of the three for
+which the plain number is the better headline. `--plain` stays as the labelled
+baseline, because a normalized number must never be compared to a plain one without saying so
+(the report title, the file name and `meta.bx_args` all say which run it was). `bx-census.py`
+keeps its plain default and now records its `BX_EXTRA_ARGS` in its output; it is the ranking
+instrument for refusal reasons, where the plain run is what names the tag a rule would clear.
