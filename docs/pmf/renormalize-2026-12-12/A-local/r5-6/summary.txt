@@ -1,0 +1,464 @@
+emitrust-bx census (bx = /tmp/renorm/snap-r56/tools/emitrust-bx/emitrust-bx.py)
+==============================================================================
+CAVEAT: every blocker set below is a LOWER BOUND and every yield an UPPER BOUND.
+emitrust-bx does not re-report cascades (uses of a rejected decl) and does not
+descend into rejected constructs (a rejected class/namespace/template hides every
+member; a non-canonical `for`/try hides its body; an expression residual such as
+`?:` or an overloaded-operator call does not inspect its operands; uses of a
+rejected local are silent). Supporting a tag WILL expose more tags.
+The corpus is test/benchmark code (llvm-test-suite, conformance inputs), NOT
+industrial code.
+
+*OPAQUE marks a tag whose construct bx rejects whole WITHOUT inspecting its contents; its yield is the most optimistic in any table.
+
+
+(0) CORPUS -- one PROGRAM = one source file; a file in two sources counts in each row
+source                              files     IN_SUBSET       BLOCKED NOT_A_PROGRAM       TIMEOUT      BX_CRASH  CENSUS_ERROR
+Cpp17Suite/Inputs                      35             6            29             0             0             0             0
+CppStdSuite/candidates                 65             4            61             0             0             0             0
+llvm-test-suite/SingleSource          123             4           109            10             0             0             0
+ALL (dedup by realpath)               158            10           138            10             0             0             0
+
+(a) FULLY INSIDE THE SUBSET
+  programs analyzed: 148   in subset: 10
+  main-file function definitions: 2034   no residual of their own: 50
+  ... and transitively clean (every same-file callee also clean; name-based, APPROXIMATE): 42
+  functions whose ONLY blockers come from an enclosing rejected class/namespace/template: 1152
+  OBSERVED functions (bx actually inspected the body): 1003, of which clean: 50
+  functions HIDDEN inside a rejected container or rejected whole as an out-of-line method (bx never looked at their bodies; their blocker sets are pure lower bounds): 1031
+  function CONCENTRATION (programs with the most function definitions; hidden in parens):
+     1254 (  874 hidden)  third_party/llvm-test-suite/SingleSource/Benchmarks/Misc-C++-EH/spirit.cpp
+       50 (   48 hidden)  third_party/llvm-test-suite/SingleSource/Benchmarks/CoyoteBench/fftbench.cpp
+       39 (   13 hidden)  third_party/llvm-test-suite/SingleSource/Benchmarks/Misc-C++/stepanov_v1p2.cpp
+       37 (   16 hidden)  third_party/llvm-test-suite/SingleSource/Benchmarks/Misc-C++/oopack_v1p8.cpp
+       30 (    0 hidden)  third_party/llvm-test-suite/SingleSource/Benchmarks/Misc-C++/Large/sphereflake.cpp
+       28 (   11 hidden)  third_party/llvm-test-suite/SingleSource/Benchmarks/Adobe-C++/stepanov_abstraction.cpp
+  programs fully in subset (check whether they are trivial / preprocessed out):
+    test/Cpp17Suite/Inputs/00102.cpp  [1 function definitions]
+    test/Cpp17Suite/Inputs/00301.cpp  [1 function definitions]
+    test/Cpp17Suite/Inputs/00302.cpp  [1 function definitions]
+    test/Cpp17Suite/Inputs/00701.cpp  [1 function definitions]
+    test/Cpp17Suite/Inputs/00702.cpp  [1 function definitions]
+    test/Cpp17Suite/Inputs/00903.cpp  [1 function definitions]
+    third_party/llvm-test-suite/SingleSource/UnitTests/block-byref-cxxobj-test.cpp  [1 function definitions]
+    third_party/llvm-test-suite/SingleSource/UnitTests/block-copied-in-cxxobj-1.cpp  [1 function definitions]
+    third_party/llvm-test-suite/SingleSource/UnitTests/block-copied-in-cxxobj.cpp  [1 function definitions]
+    third_party/llvm-test-suite/SingleSource/UnitTests/matrix-types-spec.cpp  [1 function definitions]
+
+(b) PER TAG (138 tags). Columns: PROGRAMS blocked | programs whose ONLY tag it is | FUNCTIONS blocked | functions whose only tag it is | RAW EVENTS (least trustworthy: counts sites, not programs)
+ progs soleP  funcs soleF  events  tag
+    63     1     83     4     283  local variable of non-kernel type
+    54     0     84     1     108  parameter of non-kernel type
+    52     0     75     3     665  call to library function
+    49     0    304    62     126  struct: has members outside the subset
+    45     0     45     0      45  main with parameters
+    40     0     90    10     267  struct: use of a rejected struct (cascade)
+    39     0     73     1     116  overloaded operator call
+    36     1     33     3     251  global variable
+    29     0     32     1     115  assignment to something other than a local variable
+    27     0     41     2      41  struct: constructor body
+    26     0     31     0      72  cascade: use of a rejected declaration
+    25     0     47     0      67  declaration without an initializer
+    25     0     43     0      43  struct: user-declared destructor
+    24     0     53     2      72  non-canonical for loop  *OPAQUE
+    21     1     38    28      67  try block  *OPAQUE
+    18     0    103     5      64  struct: inheritance
+    18     0     42     9      53  throw-expression
+    17     1     17     3      19  return inside main other than the final `return 0;`
+    16     0    103   103     118  function template  *OPAQUE
+    16     0     22     0      24  struct: struct variable without an initializer
+    15     0     15     0     216  other: call of a rejected function template
+    14     0     36     0      36  return of non-kernel type
+    14     0     31     0     100  struct: private or protected member
+    13     0     40     0      40  struct: delegating or base-class constructor initializer
+    12     0    518   494     358  class template  *OPAQUE
+    12     0     27     0      31  struct: operator overload
+    12     0     20     0      34  member access through a pointer
+    12     0     14     2      30  array subscript
+    12     0      0     0      60  typedef
+    11     1    210   210     340  closure: callable parameter form
+    11     0     25     0      57  explicit cast to non-kernel type
+    10     0     30     0      33  typing: return form
+    10     0     22     1      35  struct: use of a rejected data member (cascade)
+    10     0     11     0      22  struct: virtual member function
+    10     1     10     1      19  other: copy of something other than a variable or element
+     9     0     15     0      18  printf format feature
+     9     0     11     0      53  implicit conversion
+     8     0     15     0      16  struct: overloaded constructor
+     8     0     10     0      10  struct: user-declared copy or move constructor
+     7     0      7     0       7  local typedef
+     6     0     23    23      23  struct: definition of a rejected member
+     6     0      9     0      17  pointer: compare/subtract (R4)
+     6     0      8     0      20  member access
+     6     0      7     0      10  unnamed parameter
+     6     0      6     0      11  delete-expression
+     6     0      0     0      11  TypeAliasTemplateDecl
+     5     0     10     3      10  operator overload definition
+     5     0      6     0       6  increment/decrement used as a value
+     5     0      6     0      12  static local variable
+     5     0      6     0       9  struct: use of a rejected member function (cascade)
+     5     0      5     0       7  compound assignment to something other than a local variable
+     5     0      5     0       9  member function call
+     5     0      5     0      10  new-expression
+     5     0      5     0      24  sizeof/alignof
+     5     0      5     0      21  typing: counting-loop canonical form
+     5     0      0     0       7  struct: data member of non-kernel type
+     4     0      8     0      12  other: construction of '_'
+     4     0      6     0       6  conditional operator `?:`
+     4     0      6     1       4  struct: name clash
+     4     0      4     0       7  other: std::vector(n) without a fill value
+     4     0      4     0       6  pointer: backwards (R3)
+     4     0      4     0       4  typing: may fall off end of non-void function
+     3     0     98    98      98  member function  *OPAQUE
+     3     0     69    45     223  ClassTemplatePartialSpecializationDecl  *OPAQUE
+     3     0      5     2       6  indirect call
+     3     0      5     0       5  non-copy initialization
+     3     0      4     0       4  CXXTemporaryObjectExpr
+     3     0      4     1      10  enumerator
+     3     0      3     0       3  assignment used as a value
+     3     0      3     0       3  local DecompositionDecl
+     3     0      3     0       3  other: function returning a reference
+     3     0      3     0       9  reference to BindingDecl
+     3     0      3     0      19  string literal outside a printf argument
+     3     0      0     0      48  constant of non-kernel type
+     3     0      0     0       3  enum
+     3     0      0     0       7  struct: bit-field
+     2     0    202   202      33  namespace: name not representable  *OPAQUE
+     2     0     56     0      58  struct: member function template
+     2     0     30    30      30  CXXConstructorDecl  *OPAQUE
+     2     0     12     0      12  function defined twice (overloading)
+     2     0      5     5       5  CXXDestructorDecl  *OPAQUE
+     2     0      4     0       5  dereference
+     2     0      3     0       3  ?: of non-scalar type
+     2     0      3     1       5  reference to member function
+     2     0      2     0       6  GCCAsmStmt  *OPAQUE
+     2     0      2     0       2  identifier: Rust keyword
+     2     0      2     0       2  identifier: reserved by canonical spelling
+     2     0      2     0       2  if with an init-statement or condition variable  *OPAQUE
+     2     0      2     0       3  literal of non-kernel type
+     2     0      2     0       3  other: argument N of '_' binds a non-const reference to something other than a variable or element
+     2     0      2     0       2  struct: conversion operator
+     2     0      2     0       3  typing: argument count mismatch
+     2     0      2     0       2  typing: operation on kernel type
+     2     0      0     0       2  extern "C" declaration
+     2     0      0     0      18  struct: friend declaration
+     2     0      0     0       2  struct: member function declared but not defined
+     2     0      0     0       2  struct: static data member
+     1     0      5     5     305  ClassTemplateSpecializationDecl  *OPAQUE
+     1     0      4     0       5  goto
+     1     0      4     0       5  label  *OPAQUE
+     1     0      2     0       2  algorithm: free iterators (normalizer)
+     1     0      2     0       1  class/struct definition  *OPAQUE
+     1     0      2     0       2  identifier: leading underscore
+     1     0      2     0       3  object construction
+     1     0      2     2       2  other: member function '_' defined twice
+     1     0      2     0       2  pointer: null (R6)
+     1     0      2     0       3  statement expression  *OPAQUE
+     1     0      1     0       7  array-to-pointer decay
+     1     0      1     0       2  conversion to non-kernel type
+     1     0      1     0       1  default argument
+     1     0      1     0      20  do-while loop  *OPAQUE
+     1     0      1     0       1  exception specification
+     1     0      1     0       7  function pointer
+     1     0      1     0       3  increment of something other than a local variable
+     1     0      1     0       1  local class/struct definition  *OPAQUE
+     1     0      1     0       1  local enum
+     1     0      1     0       1  other: std::string::reserve
+     1     1      1     1       1  other: std::vector::at (bounds-checked access that throws; the subset has operator[])
+     1     0      1     0       1  other: std::vector::end (iterators and pointers are outside the subset)
+     1     0      1     0       2  other: std::vector::resize without a fill value
+     1     0      1     0       2  pointer: argument aliasing (R1)
+     1     0      1     0       1  pointer: arithmetic form
+     1     0      1     0       3  pointer: expression form
+     1     0      1     0       1  pointer: root used while borrowed (R2)
+     1     0      1     0       1  reinterpret_cast
+     1     0      1     0       1  struct: receiver aliasing
+     1     0      1     0       1  switch statement  *OPAQUE
+     1     0      1     0       2  typing: argument type mismatch
+     1     0      1     0       1  typing: call to undeclared function (cascade)
+     1     0      0     0       1  EmptyDecl
+     1     0      0     0       1  function declared but not defined
+     1     0      0     0       2  struct: default member initializer
+     1     0      0     0       1  struct: defaulted or deleted member function
+     1     0      0     0       1  struct: enum inside a class
+     1     0      0     0      24  struct: member typedef
+     1     0      0     0       3  struct: nested class
+     1     0      0     0      30  struct: other member inside a class
+     1     0      0     0       1  struct: union  *OPAQUE
+
+(c1) GREEDY SET COVER over PROGRAMS (tag granularity) -- THE RANKING COLUMN. 'marginal' = programs newly fully-in-subset if this tag were fully supported, given every tag above it. UPPER BOUND. Baseline clean: 10/148
+step marginal   fracW    cum  tag
+   1        1   12.91     11  local variable of non-kernel type
+   2        5    8.51     16  cascade: use of a rejected declaration
+   3        1    5.30     17  try block  *OPAQUE
+   4        2    6.33     19  throw-expression
+   5        4    8.63     23  overloaded operator call
+   6        3    5.56     26  return inside main other than the final `return 0;`
+   7        1    5.49     27  global variable
+   8        1    7.00     28  assignment to something other than a local variable
+   9        4   10.76     32  call to library function
+  10        1    3.72     33  struct: struct variable without an initializer
+  11        1    3.01     34  class template  *OPAQUE
+  12        1    2.77     35  closure: callable parameter form
+  13        1    2.31     36  other: copy of something other than a variable or element
+  14        1    1.97     37  array subscript
+  15        1    1.55     38  member access
+  16        1    1.22     39  ClassTemplatePartialSpecializationDecl  *OPAQUE
+  17        1    1.13     40  member function  *OPAQUE
+  18        1    1.00     41  other: std::vector::at (bounds-checked access that throws; the subset has operator[])
+  19        1    1.00     42  local class/struct definition  *OPAQUE
+  20        1    1.00     43  EmptyDecl
+  21        0    9.98     43  parameter of non-kernel type
+  22        4   12.26     47  main with parameters
+  23        2    2.41     49  unnamed parameter
+  24        1    1.74     50  static local variable
+  25        1    1.71     51  member function call
+  26        1    1.12     52  reference to member function
+  27        0    8.52     52  struct: has members outside the subset
+  28        0    8.51     52  struct: use of a rejected struct (cascade)
+  29        5    9.38     57  struct: user-declared destructor
+  30        3    7.97     60  struct: constructor body
+  31        2    3.81     62  struct: user-declared copy or move constructor
+  32        2    5.03     64  struct: inheritance
+  33        1    6.06     65  non-canonical for loop  *OPAQUE
+  34        2    7.09     67  declaration without an initializer
+  35        1    3.69     68  struct: delegating or base-class constructor initializer
+  36        2    4.56     70  member access through a pointer
+  37        1    2.75     71  implicit conversion
+  38        1    3.58     72  local typedef
+  39        3    3.08     75  other: std::vector(n) without a fill value
+  40        2    3.56     77  struct: operator overload
+
+(c2) GREEDY SET COVER over ALL FUNCTIONS (tag granularity). Baseline clean: 50/2034. 'progs' = distinct PROGRAMS the newly-clean functions come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)
+step marginal progs   fracW    cum  key
+   1      494    12  506.00    544  class template  *OPAQUE
+   2      210    11  210.00    754  closure: callable parameter form
+   3      202     2  202.00    956  namespace: name not representable  *OPAQUE
+   4      103    16  103.00   1059  function template  *OPAQUE
+   5       98     3   98.00   1157  member function  *OPAQUE
+   6       69     3   69.00   1226  ClassTemplatePartialSpecializationDecl  *OPAQUE
+   7       62    15  174.74   1288  struct: has members outside the subset
+   8       36     2   46.00   1324  struct: member function template
+   9       36    24   39.50   1360  struct: user-declared destructor
+  10       30     4   62.17   1390  struct: inheritance
+  11       38    13   38.83   1428  struct: delegating or base-class constructor initializer
+  12       32    22   36.50   1460  struct: constructor body
+  13       30     2   30.00   1490  CXXConstructorDecl  *OPAQUE
+  14       28    14   31.87   1518  try block  *OPAQUE
+  15       27     4   29.00   1545  struct: private or protected member
+  16       27    10   27.00   1572  struct: operator overload
+  17       23     6   23.00   1595  struct: definition of a rejected member
+  18       15     8   15.00   1610  struct: overloaded constructor
+  19       14     9   39.13   1624  struct: use of a rejected struct (cascade)
+  20       13     7   18.76   1637  global variable
+  21       12    11   25.78   1649  throw-expression
+  22       24     6   35.58   1673  overloaded operator call
+  23       11     7   11.00   1684  struct: virtual member function
+  24       10     3   13.03   1694  member access through a pointer
+  25       10    10   33.20   1704  local variable of non-kernel type
+  26       11     3   15.33   1715  struct: use of a rejected data member (cascade)
+  27       10    10   16.31   1725  cascade: use of a rejected declaration
+  28       10     5   14.25   1735  struct: struct variable without an initializer
+  29       10     8   10.00   1745  struct: user-declared copy or move constructor
+  30        8     4   27.03   1753  call to library function
+  31        8     8   16.00   1761  assignment to something other than a local variable
+  32        8     8   10.12   1769  other: call of a rejected function template
+  33        7     7   31.42   1776  parameter of non-kernel type
+  34       12    12   22.70   1788  main with parameters
+  35       11    11   13.42   1799  return inside main other than the final `return 0;`
+  36        5     4    8.20   1804  array subscript
+  37        5     5    7.17   1809  other: copy of something other than a variable or element
+  38        6     3    7.58   1815  operator overload definition
+  39        6     5    6.50   1821  unnamed parameter
+  40        5     3    8.10   1826  printf format feature
+
+(c3) GREEDY SET COVER over OBSERVED FUNCTIONS only (tag granularity) -- functions NOT inside a rejected class/namespace/template, i.e. bodies emitrust-bx actually inspected. Hidden functions' sets are just the container tag, so THIS is the honest function ranking. Baseline clean: 50/1003. 'progs' = distinct PROGRAMS the newly-clean functions come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)
+step marginal progs   fracW    cum  key
+   1      210    11  210.00    260  closure: callable parameter form
+   2       62    15  174.74    322  struct: has members outside the subset
+   3       36     2   46.00    358  struct: member function template
+   4       36    24   39.50    394  struct: user-declared destructor
+   5       30     4   62.17    424  struct: inheritance
+   6       38    13   38.83    462  struct: delegating or base-class constructor initializer
+   7       32    22   36.50    494  struct: constructor body
+   8       28    14   31.87    522  try block  *OPAQUE
+   9       27     4   29.00    549  struct: private or protected member
+  10       27    10   27.00    576  struct: operator overload
+  11       15     8   15.00    591  struct: overloaded constructor
+  12       14     9   39.13    605  struct: use of a rejected struct (cascade)
+  13       13     7   17.76    618  global variable
+  14       12    11   25.78    630  throw-expression
+  15       24     6   35.58    654  overloaded operator call
+  16       11     7   11.00    665  struct: virtual member function
+  17       10     3   13.03    675  member access through a pointer
+  18       10    10   33.20    685  local variable of non-kernel type
+  19       11     3   15.33    696  struct: use of a rejected data member (cascade)
+  20       10    10   16.31    706  cascade: use of a rejected declaration
+  21       10     5   14.25    716  struct: struct variable without an initializer
+  22       10     8   10.00    726  struct: user-declared copy or move constructor
+  23        8     4   27.03    734  call to library function
+  24        8     8   16.00    742  assignment to something other than a local variable
+  25        8     8   10.12    750  other: call of a rejected function template
+  26        7     7   31.42    757  parameter of non-kernel type
+  27       12    12   22.70    769  main with parameters
+  28       11    11   13.42    780  return inside main other than the final `return 0;`
+  29        5     4    8.20    785  array subscript
+  30        5     5    7.17    790  other: copy of something other than a variable or element
+  31        6     3    7.58    796  operator overload definition
+  32        6     5    6.50    802  unnamed parameter
+  33        5     3    8.10    807  printf format feature
+  34        5     2    5.33    812  struct: name clash
+  35        4     3    5.58    816  other: construction of '_'
+  36        4     4   24.40    820  non-canonical for loop  *OPAQUE
+  37       27    10   33.83    847  declaration without an initializer
+  38        4     4    5.28    851  member access
+  39        4     2    4.67    855  conditional operator `?:`
+  40        3     2   14.17    858  return of non-kernel type
+
+(c3b) GREEDY SET COVER over OBSERVED FUNCTIONS (fine granularity: tag [sub-tag]). Baseline clean: 50/1003. 'progs' = distinct PROGRAMS the newly-clean functions come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)
+step marginal progs   fracW    cum  key
+   1      192     7  192.00    242  closure: callable parameter form [form:parameter of type '_' in a function template]
+   2       62    15  174.49    304  struct: has members outside the subset
+   3       36     2   46.00    340  struct: member function template
+   4       36    24   39.50    376  struct: user-declared destructor
+   5       30     4   62.17    406  struct: inheritance
+   6       38    13   38.83    444  struct: delegating or base-class constructor initializer
+   7       32    22   36.50    476  struct: constructor body
+   8       28    14   31.87    504  try block  *OPAQUE
+   9       27     4   29.00    531  struct: private or protected member
+  10       27    10   27.00    558  struct: operator overload
+  11       18     6   18.00    576  closure: callable parameter form [form:callable parameter taken by value `_` (normalizer: take it as `_`, or `_` for a closure that modifies state -- C++ copies a by-value closure and its state, Rust would borrow it)]
+  12       15     8   15.00    591  struct: overloaded constructor
+  13       12    11   25.03    603  throw-expression
+  14       22     6   33.31    625  overloaded operator call
+  15       12     6   17.12    637  global variable
+  16       11     7   11.00    648  struct: virtual member function
+  17       10     8   10.00    658  struct: user-declared copy or move constructor
+  18        7     7    9.70    665  return inside main other than the final `return 0;`
+  19        6     2   10.68    671  member access through a pointer
+  20        5     3   11.70    676  struct: use of a rejected data member (cascade)
+  21        5     3   13.76    681  local variable of non-kernel type [type:<user>]
+  22        5     5   12.70    686  cascade: use of a rejected declaration
+  23        5     5    5.63    691  local variable of non-kernel type [type:float]
+  24        4     2    4.75    695  struct: name clash
+  25        4     3    6.95    699  array subscript
+  26        3     3   17.49    702  non-canonical for loop  *OPAQUE
+  27       12     3   21.23    714  declaration without an initializer
+  28        4     2    7.33    718  parameter of non-kernel type [type:int*]
+  29        3     1    4.62    721  printf format feature [form:printf conversion '_']
+  30        3     3   11.46    724  assignment to something other than a local variable
+  31        3     3    4.17    727  parameter of non-kernel type [type:<user>]
+  32        3     1    3.96    730  struct: use of a rejected struct (cascade) [struct:v_t]
+  33        3     3    3.33    733  local variable of non-kernel type [type:std::array]
+  34        3     2    3.00    736  struct: use of a rejected struct (cascade) [struct:Tracer]
+  35        2     2    6.92    738  struct: use of a rejected struct (cascade) [struct:A]
+  36        6     4   11.63    744  struct: struct variable without an initializer
+  37        6     5    6.58    750  struct: use of a rejected struct (cascade) [struct:C]
+  38        2     1    3.77    752  other: construction of '_'
+  39        2     2    3.07    754  conditional operator `?:`
+  40        2     2    2.54    756  indirect call
+
+(c4) GREEDY SET COVER over PROGRAMS (fine granularity)
+step marginal   fracW    cum  tag [sub]
+   1        1    4.86     11  try block  *OPAQUE
+   2        2    5.55     13  throw-expression
+   3        2    4.83     15  return inside main other than the final `return 0;`
+   4        1    6.49     16  overloaded operator call
+   5        4    4.57     20  local variable of non-kernel type [type:float]
+   6        1    5.13     21  global variable
+   7        1    5.64     22  assignment to something other than a local variable
+   8        1    3.23     23  struct: struct variable without an initializer
+   9        1    2.10     24  other: copy of something other than a variable or element
+  10        1    1.72     25  array subscript
+  11        1    1.34     26  closure: callable parameter form [form:callable parameter taken by value `_` (normalizer: take it as `_`, or `_` for a closure that modifies state -- C++ copies a by-value closure and its state, Rust would borrow it)]
+  12        1    1.00     27  other: std::vector::at (bounds-checked access that throws; the subset has operator[])
+  13        1    1.00     28  local variable of non-kernel type [type:std::ofstream]
+  14        1    1.00     29  EmptyDecl
+  15        0    6.62     29  struct: has members outside the subset
+  16        0    6.19     29  parameter of non-kernel type [type:char*]
+  17        1    8.00     30  main with parameters
+  18        2    5.68     32  call to library function [libfn:atoi]
+  19        1    1.69     33  unnamed parameter
+  20        1    1.51     34  static local variable
+  21        0    6.35     34  cascade: use of a rejected declaration
+  22        3    3.33     37  local variable of non-kernel type [type:std::array]
+  23        1    1.00     38  local variable of non-kernel type [type:std::thread]
+  24        1    1.00     39  local variable of non-kernel type [type:std::string_view]
+  25        0    4.92     39  struct: user-declared destructor
+  26        1    5.50     40  struct: constructor body
+  27        1    2.88     41  struct: use of a rejected struct (cascade) [struct:C]
+  28        2    3.08     43  struct: use of a rejected struct (cascade) [struct:A]
+  29        1    3.09     44  struct: user-declared copy or move constructor
+  30        1    4.72     45  non-canonical for loop  *OPAQUE
+  31        1    5.18     46  declaration without an initializer
+  32        1    3.88     47  struct: inheritance
+  33        1    2.81     48  struct: delegating or base-class constructor initializer
+  34        1    1.33     49  struct: use of a rejected struct (cascade) [struct:Tracer]
+  35        1    1.00     50  struct: use of a rejected struct (cascade) [struct:X]
+  36        1    1.00     51  struct: use of a rejected struct (cascade) [struct:D]
+  37        1    1.00     52  call to library function [libfn:putchar]
+  38        0    4.75     52  local variable of non-kernel type [type:<user>]
+  39        2    3.95     54  class template  *OPAQUE
+  40        1    1.22     55  ClassTemplatePartialSpecializationDecl  *OPAQUE
+
+(d) FAN-OUT: raw events 5473 / distinct (program, tag) pairs 1094 = 5.0x ; / distinct (function, tag) pairs 3146 = 1.7x (container rejections are shared by every member, so the function ratio can be < 1)
+
+(e) `other` BUCKET (reasons no mapping rule matched): 267 raw events, 16 distinct reasons, 35 programs touched
+    216  unsupported: call of a rejected function template
+     19  unsupported: copy of something other than a variable or element
+      7  unsupported: std::vector(n) without a fill value
+      6  unsupported: construction of 'v_t'
+      3  unsupported: function returning a reference
+      2  unsupported: member function 'Counter::add' defined twice
+      2  unsupported: std::vector::resize without a fill value
+      2  unsupported: argument 3 of 'Benchmark::time_one' binds a non-const reference to something other than a variable or element
+      2  unsupported: construction of 'list<int>'
+      2  unsupported: construction of 'foo'
+      1  unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[])
+      1  unsupported: construction of 'parser_id'
+      1  unsupported: construction of 'const ray_t'
+      1  unsupported: std::vector::end (iterators and pointers are outside the subset)
+      1  unsupported: std::string::reserve
+      1  unsupported: argument 1 of 'foo' binds a non-const reference to something other than a variable or element
+
+Top sub-tags by PROGRAMS (fine granularity):
+     49  struct: has members outside the subset
+     45  parameter of non-kernel type [type:char*]
+     45  main with parameters
+     39  overloaded operator call
+     36  global variable
+     29  assignment to something other than a local variable
+     27  struct: constructor body
+     26  cascade: use of a rejected declaration
+     25  struct: user-declared destructor
+     25  declaration without an initializer
+     24  local variable of non-kernel type [type:<user>]
+     24  call to library function [libfn:atoi]
+     24  non-canonical for loop
+     21  try block
+     18  struct: inheritance
+     18  throw-expression
+     17  return inside main other than the final `return 0;`
+     16  struct: struct variable without an initializer
+     15  function template [form:function template (the subset's templates take exactly one type parameter, a callable)]
+     15  other: call of a rejected function template
+     14  struct: private or protected member
+     13  struct: delegating or base-class constructor initializer
+     12  class template
+     12  member access through a pointer
+     12  typedef
+     12  struct: operator overload
+     12  array subscript
+     10  struct: use of a rejected data member (cascade)
+     10  typing: return form
+     10  struct: virtual member function
+     10  other: copy of something other than a variable or element
+      9  local variable of non-kernel type [type:float]
+      9  local variable of non-kernel type [type:<function/function-pointer>]
+      8  struct: user-declared copy or move constructor
+      8  struct: overloaded constructor
+      8  struct: use of a rejected struct (cascade) [struct:A]
+      7  closure: callable parameter form [form:parameter of type '_' in a function template]
+      7  local variable of non-kernel type [type:char[]]
+      7  local typedef
+      7  struct: use of a rejected struct (cascade) [struct:C]

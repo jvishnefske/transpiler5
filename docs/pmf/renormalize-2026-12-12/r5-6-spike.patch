@@ -1,0 +1,24 @@
+--- a/tools/emitrust-bx/emitrust_bx/cxx_import.py	2026-12-12 10:39:57.000000000 -0600
++++ b/tools/emitrust-bx/emitrust_bx/cxx_import.py	2026-12-12 10:53:39.055573162 -0600
+@@ -1996,7 +1996,7 @@
+         if k == "NullStmt":
+             return []
+         if self.normalize:
+-            r = self.post_incdec(n)
++            r = None if os.environ.get('SPIKE_NO_R123') else self.post_incdec(n)
+             if r is not None:
+                 return r
+             parts = NZ.comma_parts(n)
+@@ -2058,10 +2058,10 @@
+             ]
+         if k == "ForStmt":
+             s = self.for_(n)
+-            if self.normalize and isinstance(s, K.ResidualStmt) and s.reason == FOR_BAD:
++            if self.normalize and not os.environ.get('SPIKE_NO_R123') and isinstance(s, K.ResidualStmt) and s.reason == FOR_BAD:
+                 return self.rewrite(n, NZ.FOR_TO_WHILE)
+             return [s]
+-        if k == "DoStmt" and self.normalize:
++        if k == "DoStmt" and self.normalize and not os.environ.get("SPIKE_NO_R123"):
+             return self.rewrite(n, NZ.DO_WHILE)
+         if k == "CXXForRangeStmt":
+             return [self.range_for(n)]

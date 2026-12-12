@@ -43,7 +43,14 @@ FROZEN snapshot of the tool:
     nix develop -c python3 scripts/bx-frontier.py \\
         --manifest docs/pmf/frontier/modules.toml --src SRC --fetch \\
         --bx SNAP/tools/emitrust-bx/emitrust-bx.py --bx-rev $(git rev-parse --short HEAD) \\
-        --out OUT -j 4 [--probe-erase-namespaces]
+        --out OUT -j 4 [--probe-erase-namespaces] [--plain]
+
+THE ROUTINE RUN IS NORMALIZED (FR-286).  `--normalize` is passed to emitrust-bx
+unless `--plain` is given: measured on woff2 + brunsli it is worth 19 -> 31 EMIT
+functions, and `--plain` is the baseline that keeps that gap visible.  The flag
+is recorded in the JSON (`meta.bx_args`), the report title and the file name
+(`-normalize` / `-plain`), so the two kinds of run cannot be mistaken for one
+another.
 """
 
 import argparse
@@ -511,6 +518,28 @@ def render_md(data, top):
 # ------------------------------------------------------------------ main
 
 
+NORMALIZE = "--normalize"
+
+
+def resolve_bx_args(bx_arg, plain):
+    """The emitrust-bx arguments of a run (FR-286).
+
+    THE ROUTINE FRONTIER IS A NORMALIZED FRONTIER: `--normalize` is on unless
+    the caller passes `--plain`.  Measured (docs/pmf/renormalize-2026-12-12/):
+    the normalizer is worth +12 EMIT functions on woff2 + brunsli (19 -> 31)
+    and +18 on zlib + bzip2 (1 -> 19), and +0 anywhere it does not apply, so a
+    plain run understates what the importer can reach with its own rewrites.
+    `--plain` is the BASELINE (the subset exactly as `--check-subset` states
+    it), kept so the two can still be told apart; a run that asks for both is
+    a contradiction and is refused rather than resolved silently.
+    """
+    if plain and NORMALIZE in bx_arg:
+        raise SystemExit("error: --plain contradicts --bx-arg=--normalize")
+    if plain or NORMALIZE in bx_arg:
+        return list(bx_arg)
+    return [NORMALIZE] + list(bx_arg)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -544,7 +573,14 @@ def main(argv=None):
         "--bx-arg",
         action="append",
         default=[],
-        help="extra emitrust-bx argument, e.g. --bx-arg=--normalize (repeatable; recorded in the JSON)",
+        help="extra emitrust-bx argument (repeatable; recorded in the JSON). "
+        "--normalize is ALWAYS added unless --plain is given",
+    )
+    ap.add_argument(
+        "--plain",
+        action="store_true",
+        help="BASELINE: do not pass --normalize (the plain subset). The routine "
+        "frontier is normalized by default (FR-286)",
     )
     ap.add_argument(
         "--keep-records",
@@ -554,6 +590,7 @@ def main(argv=None):
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     args = ap.parse_args(argv)
     args.bx = os.path.abspath(args.bx)
+    args.bx_arg = resolve_bx_args(args.bx_arg, args.plain)
     os.environ["BX_EXTRA_ARGS"] = " ".join(args.bx_arg)
     args.out = os.path.abspath(args.out)
     src = os.path.abspath(args.src)
@@ -605,7 +642,7 @@ def main(argv=None):
     name = "frontier-%s-%s%s" % (
         args.date,
         args.bx_rev,
-        "-normalize" if "--normalize" in args.bx_arg else "",
+        "-normalize" if NORMALIZE in args.bx_arg else "-plain",
     )
     with open(os.path.join(args.out, name + ".json"), "w") as fh:
         json.dump(data, fh, indent=1, sort_keys=False)

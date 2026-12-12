@@ -1,0 +1,355 @@
+emitrust-bx census (bx = /tmp/renorm/snap-old/tools/emitrust-bx/emitrust-bx.py)
+==============================================================================
+CAVEAT: every blocker set below is a LOWER BOUND and every yield an UPPER BOUND.
+emitrust-bx does not re-report cascades (uses of a rejected decl) and does not
+descend into rejected constructs (a rejected class/namespace/template hides every
+member; a non-canonical `for`/try hides its body; an expression residual such as
+`?:` or an overloaded-operator call does not inspect its operands; uses of a
+rejected local are silent). Supporting a tag WILL expose more tags.
+The corpus is test/benchmark code (llvm-test-suite, conformance inputs), NOT
+industrial code.
+
+*OPAQUE marks a tag whose construct bx rejects whole WITHOUT inspecting its contents; its yield is the most optimistic in any table.
+
+
+(0) CORPUS -- one PROGRAM = one source file; a file in two sources counts in each row
+source                              files     IN_SUBSET       BLOCKED NOT_A_PROGRAM       TIMEOUT      BX_CRASH  CENSUS_ERROR
+explicit                               23             0            19             4             0             0             0
+ALL (dedup by realpath)                23             0            19             4             0             0             0
+
+(a) FULLY INSIDE THE SUBSET
+  programs analyzed: 19   in subset: 0
+  main-file function definitions: 196   no residual of their own: 1
+  ... and transitively clean (every same-file callee also clean; name-based, APPROXIMATE): 1
+  functions whose ONLY blockers come from an enclosing rejected class/namespace/template: 0
+  OBSERVED functions (bx actually inspected the body): 196, of which clean: 1
+  functions HIDDEN inside a rejected container or rejected whole as an out-of-line method (bx never looked at their bodies; their blocker sets are pure lower bounds): 0
+  function CONCENTRATION (programs with the most function definitions; hidden in parens):
+       44 (    0 hidden)  ../../../../tmp/renorm/corpus-c/bzip2/bzip2.cpp
+       30 (    0 hidden)  ../../../../tmp/renorm/corpus-c/zlib/deflate.cpp
+       21 (    0 hidden)  ../../../../tmp/renorm/corpus-c/zlib/inflate.cpp
+       21 (    0 hidden)  ../../../../tmp/renorm/corpus-c/zlib/trees.cpp
+       15 (    0 hidden)  ../../../../tmp/renorm/corpus-c/zlib/gzread.cpp
+       13 (    0 hidden)  ../../../../tmp/renorm/corpus-c/zlib/crc32.cpp
+  programs fully in subset (check whether they are trivial / preprocessed out):
+
+(b) PER TAG (57 tags). Columns: PROGRAMS blocked | programs whose ONLY tag it is | FUNCTIONS blocked | functions whose only tag it is | RAW EVENTS (least trustworthy: counts sites, not programs)
+ progs soleP  funcs soleF  events  tag
+    17     0    126     0     683  assignment to something other than a local variable
+    16     0    156     5     238  parameter of non-kernel type
+    16     0     98     0     232  declaration without an initializer
+    15     0     91     0     154  local variable of non-kernel type
+    15     0     24     0     116  compound assignment to something other than a local variable
+    13     0    103     0    1010  member access
+    13     0     55     0     120  pointer: null (R6)
+    12     0     82     6     290  call to library function
+    12     0     50     0     261  array subscript
+     9     0     55     2      55  return of non-kernel type
+     9     0     51     0     139  typing: return form
+     8     0     35     0     141  increment of something other than a local variable
+     8     0     13     0      25  dereference
+     7     0     15     0      33  explicit cast to non-kernel type
+     7     0     13     0      19  switch statement  *OPAQUE
+     7     0     12     0      16  pointer: compare/subtract (R4)
+     6     0     11     0      42  increment/decrement used as a value
+     5     0     18     0      72  normalize: incdec operand
+     5     2     14     0     106  global variable
+     5     0      8     0       8  cast to void
+     5     0      8     0      11  label  *OPAQUE
+     4     0      7     0      13  indirect call
+     4     0      7     0      10  normalize: continue blocks loop rewrite
+     4     0      5     0      10  sizeof/alignof
+     4     0      4     0       7  static local variable
+     4     0      0     0      12  constant of non-kernel type
+     3     0     13     0      36  enumerator
+     3     0      9     1      15  comma operator
+     3     0      7     0      25  array-to-pointer decay
+     3     0      5     0      32  goto
+     3     0      3     0       4  cascade: use of a rejected declaration
+     3     0      3     0       3  typing: operation on kernel type
+     3     0      3     0       3  typing: void call used as a value
+     3     0      0     0       5  struct: data member of non-kernel type
+     3     0      0     0       3  struct: has members outside the subset
+     3     0      0     0      14  typedef
+     2     0     23     0      23  typing: expression type mismatch
+     2     0      6     0      14  ?: of non-scalar type
+     2     0      4     0       7  struct: use of a rejected data member (cascade)
+     2     0      3     0       3  identifier: reserved by canonical spelling
+     2     0      3     0       3  implicit conversion
+     2     0      2     0       3  compound assignment in non-kernel type
+     2     0      2     0       3  identifier: Rust keyword
+     1     0      6     0       6  identifier: leading underscore
+     1     0      6     0      10  string literal outside a printf argument
+     1     0      2     0       2  assignment used as a value
+     1     0      2     0       3  member access through a pointer
+     1     0      2     0       3  struct: use of a rejected struct (cascade)
+     1     0      2     0       2  typing: argument type mismatch
+     1     0      1     0       1  main not returning int
+     1     0      1     0       1  main with parameters
+     1     0      1     0       1  pointer: backwards (R3)
+     1     0      1     0       1  pointer: expression form
+     1     0      1     0       1  return inside main other than the final `return 0;`
+     1     0      1     0       1  variadic function
+     1     0      0     0       1  class/struct definition  *OPAQUE
+     1     0      0     0       1  enum
+
+(c1) GREEDY SET COVER over PROGRAMS (tag granularity) -- THE RANKING COLUMN. 'marginal' = programs newly fully-in-subset if this tag were fully supported, given every tag above it. UPPER BOUND. Baseline clean: 0/19
+step marginal   fracW    cum  tag
+   1        2    2.18      2  global variable
+   2        0    1.28      2  assignment to something other than a local variable
+   3        0    1.33      2  parameter of non-kernel type
+   4        0    1.34      2  local variable of non-kernel type
+   5        0    1.44      2  declaration without an initializer
+   6        0    1.52      2  compound assignment to something other than a local variable
+   7        0    1.57      2  call to library function
+   8        0    1.71      2  member access
+   9        1    2.27      3  pointer: null (R6)
+  10        0    1.53      3  array subscript
+  11        1    1.60      4  increment of something other than a local variable
+  12        0    1.24      4  typing: return form
+  13        0    1.51      4  return of non-kernel type
+  14        0    1.70      4  dereference
+  15        1    1.08      5  typing: void call used as a value
+  16        0    1.26      5  increment/decrement used as a value
+  17        1    1.05      6  compound assignment in non-kernel type
+  18        0    1.16      6  explicit cast to non-kernel type
+  19        1    1.00      7  typing: argument type mismatch
+  20        0    1.00      7  switch statement  *OPAQUE
+  21        0    1.03      7  label  *OPAQUE
+  22        0    1.13      7  pointer: compare/subtract (R4)
+  23        1    1.55      8  goto
+  24        1    1.56      9  normalize: incdec operand
+  25        0    1.12      9  cast to void
+  26        1    1.06     10  ?: of non-scalar type
+  27        0    0.73     10  static local variable
+  28        0    0.80     10  indirect call
+  29        0    0.88     10  sizeof/alignof
+  30        1    1.33     11  identifier: Rust keyword
+  31        0    0.91     11  enumerator
+  32        1    1.26     12  constant of non-kernel type
+  33        0    0.69     12  array-to-pointer decay
+  34        1    1.09     13  typing: expression type mismatch
+  35        0    0.65     13  normalize: continue blocks loop rewrite
+  36        0    0.75     13  implicit conversion
+  37        1    1.19     14  cascade: use of a rejected declaration
+  38        0    0.62     14  comma operator
+  39        0    0.64     14  identifier: reserved by canonical spelling
+  40        1    1.00     15  variadic function
+
+(c2) GREEDY SET COVER over ALL FUNCTIONS (tag granularity). Baseline clean: 1/196. 'progs' = distinct PROGRAMS the newly-clean functions come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)
+step marginal progs   fracW    cum  key
+   1        6     1   18.95      7  call to library function
+   2        8     5   36.26     15  parameter of non-kernel type
+   3        4     1    5.52     19  global variable
+   4        3     2   23.29     22  member access
+   5        4     3   10.85     26  array subscript
+   6        3     2    6.14     29  normalize: incdec operand
+   7        5     1    5.20     34  identifier: leading underscore
+   8        2     1   16.31     36  return of non-kernel type
+   9       14     4   23.13     50  typing: return form
+  10        2     2    2.10     52  typing: void call used as a value
+  11        2     1    2.00     54  typing: argument type mismatch
+  12        1     1   31.83     55  assignment to something other than a local variable
+  13        6     5   33.11     61  declaration without an initializer
+  14        8     4   16.44     69  increment of something other than a local variable
+  15        7     4   35.58     76  local variable of non-kernel type
+  16       16     6   28.06     92  pointer: null (R6)
+  17        9     2   15.83    101  typing: expression type mismatch
+  18        9     6   14.08    110  compound assignment to something other than a local variable
+  19        9     6   10.33    119  dereference
+  20        6     5    6.83    125  cast to void
+  21        5     4    8.48    130  explicit cast to non-kernel type
+  22        4     1    7.03    134  enumerator
+  23        4     4    6.95    138  pointer: compare/subtract (R4)
+  24        5     3    5.83    143  indirect call
+  25        3     3    5.44    146  switch statement  *OPAQUE
+  26        3     3    4.48    149  normalize: continue blocks loop rewrite
+  27        4     1    5.92    153  comma operator
+  28        3     2    4.50    156  ?: of non-scalar type
+  29        5     2    7.50    161  increment/decrement used as a value
+  30        3     2    3.17    164  struct: use of a rejected data member (cascade)
+  31        3     2    3.00    167  implicit conversion
+  32        2     2    3.20    169  sizeof/alignof
+  33        2     2    2.50    171  typing: operation on kernel type
+  34        2     2    2.50    173  identifier: reserved by canonical spelling
+  35        2     2    2.50    175  cascade: use of a rejected declaration
+  36        2     2    2.00    177  compound assignment in non-kernel type
+  37        1     1    2.92    178  array-to-pointer decay
+  38        1     1    2.83    179  string literal outside a printf argument
+  39        1     1    2.33    180  static local variable
+  40        1     1    4.50    181  label  *OPAQUE
+
+(c3) GREEDY SET COVER over OBSERVED FUNCTIONS only (tag granularity) -- functions NOT inside a rejected class/namespace/template, i.e. bodies emitrust-bx actually inspected. Hidden functions' sets are just the container tag, so THIS is the honest function ranking. Baseline clean: 1/196. 'progs' = distinct PROGRAMS the newly-clean functions come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)
+step marginal progs   fracW    cum  key
+   1        6     1   18.95      7  call to library function
+   2        8     5   36.26     15  parameter of non-kernel type
+   3        4     1    5.52     19  global variable
+   4        3     2   23.29     22  member access
+   5        4     3   10.85     26  array subscript
+   6        3     2    6.14     29  normalize: incdec operand
+   7        5     1    5.20     34  identifier: leading underscore
+   8        2     1   16.31     36  return of non-kernel type
+   9       14     4   23.13     50  typing: return form
+  10        2     2    2.10     52  typing: void call used as a value
+  11        2     1    2.00     54  typing: argument type mismatch
+  12        1     1   31.83     55  assignment to something other than a local variable
+  13        6     5   33.11     61  declaration without an initializer
+  14        8     4   16.44     69  increment of something other than a local variable
+  15        7     4   35.58     76  local variable of non-kernel type
+  16       16     6   28.06     92  pointer: null (R6)
+  17        9     2   15.83    101  typing: expression type mismatch
+  18        9     6   14.08    110  compound assignment to something other than a local variable
+  19        9     6   10.33    119  dereference
+  20        6     5    6.83    125  cast to void
+  21        5     4    8.48    130  explicit cast to non-kernel type
+  22        4     1    7.03    134  enumerator
+  23        4     4    6.95    138  pointer: compare/subtract (R4)
+  24        5     3    5.83    143  indirect call
+  25        3     3    5.44    146  switch statement  *OPAQUE
+  26        3     3    4.48    149  normalize: continue blocks loop rewrite
+  27        4     1    5.92    153  comma operator
+  28        3     2    4.50    156  ?: of non-scalar type
+  29        5     2    7.50    161  increment/decrement used as a value
+  30        3     2    3.17    164  struct: use of a rejected data member (cascade)
+  31        3     2    3.00    167  implicit conversion
+  32        2     2    3.20    169  sizeof/alignof
+  33        2     2    2.50    171  typing: operation on kernel type
+  34        2     2    2.50    173  identifier: reserved by canonical spelling
+  35        2     2    2.50    175  cascade: use of a rejected declaration
+  36        2     2    2.00    177  compound assignment in non-kernel type
+  37        1     1    2.92    178  array-to-pointer decay
+  38        1     1    2.83    179  string literal outside a printf argument
+  39        1     1    2.33    180  static local variable
+  40        1     1    4.50    181  label  *OPAQUE
+
+(c3b) GREEDY SET COVER over OBSERVED FUNCTIONS (fine granularity: tag [sub-tag]). Baseline clean: 1/196. 'progs' = distinct PROGRAMS the newly-clean functions come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)
+step marginal progs   fracW    cum  key
+   1        4     1    9.42      5  call to library function [libfn:fprintf]
+   2        5     2   20.04     10  parameter of non-kernel type [type:<user>*]
+   3        3     3   14.58     13  parameter of non-kernel type [type:<user>]
+   4        3     1    4.75     16  global variable
+   5        2     2   20.66     18  member access
+   6        3     2    5.71     21  normalize: incdec operand
+   7        4     1    4.70     25  identifier: leading underscore
+   8        2     2    8.77     27  array subscript
+   9        2     2    3.76     29  call to library function [libfn:memcpy]
+  10        2     1    2.11     31  return of non-kernel type [type:char*]
+  11        2     1    2.00     33  typing: argument type mismatch
+  12        2     1    2.00     35  call to library function [libfn:perror]
+  13        1     1   25.80     36  assignment to something other than a local variable
+  14        3     3   24.55     39  declaration without an initializer
+  15        3     3   12.19     42  increment of something other than a local variable
+  16        4     3    8.19     46  compound assignment to something other than a local variable
+  17        3     3    5.33     49  dereference
+  18        2     1    4.04     51  comma operator
+  19        2     1    3.42     53  explicit cast to non-kernel type [type:<user>*]
+  20        2     1    3.40     55  normalize: continue blocks loop rewrite
+  21        1     1   10.06     56  local variable of non-kernel type [type:<user>]
+  22        2     2    3.79     58  call to library function [libfn:memset]
+  23        1     1    3.63     59  local variable of non-kernel type [type:<user>[]]
+  24        3     2    4.33     62  call to library function [libfn:BZ2_bz__AssertH__fail]
+  25        2     1   16.41     64  local variable of non-kernel type [type:<user>*]
+  26        6     2   13.33     70  typing: expression type mismatch
+  27        6     2   20.28     76  pointer: null (R6)
+  28        3     2    8.50     79  call to library function [libfn:gz_error]
+  29        4     4    5.42     83  cast to void
+  30        3     1    5.33     86  enumerator
+  31        3     2    4.67     89  indirect call
+  32        3     2    5.92     92  pointer: compare/subtract (R4)
+  33        3     3    4.33     95  explicit cast to non-kernel type [type:<user>]
+  34        2     1    4.55     97  increment/decrement used as a value
+  35        2     2    3.41     99  call to library function [libfn:free]
+  36        2     2    3.08    101  sizeof/alignof
+  37        2     2    2.50    103  identifier: reserved by canonical spelling
+  38        2     2    2.50    105  cascade: use of a rejected declaration
+  39        2     2    2.00    107  call to library function [libfn:inflateEnd]
+  40        2     1    2.00    109  call to library function [libfn:_tr_flush_bits]
+
+(c4) GREEDY SET COVER over PROGRAMS (fine granularity)
+step marginal   fracW    cum  tag [sub]
+   1        2    2.15      2  global variable
+   2        0    1.15      2  assignment to something other than a local variable
+   3        0    1.09      2  declaration without an initializer
+   4        0    1.12      2  compound assignment to something other than a local variable
+   5        0    0.96      2  member access
+   6        0    1.03      2  pointer: null (R6)
+   7        0    0.98      2  parameter of non-kernel type [type:<user>*]
+   8        0    0.97      2  array subscript
+   9        0    0.97      2  local variable of non-kernel type [type:<user>]
+  10        0    0.99      2  parameter of non-kernel type [type:<user>]
+  11        0    0.93      2  dereference
+  12        0    0.98      2  typing: return form
+  13        0    1.20      2  return of non-kernel type [type:<user>]
+  14        0    1.00      2  increment/decrement used as a value
+  15        1    1.03      3  compound assignment in non-kernel type [type:<user>*]
+  16        0    0.89      3  local variable of non-kernel type [type:<user>*]
+  17        0    0.92      3  increment of something other than a local variable
+  18        0    0.75      3  local variable of non-kernel type [type:<user>[]]
+  19        1    1.20      4  call to library function [libfn:BZ2_bz__AssertH__fail]
+  20        0    0.80      4  label  *OPAQUE
+  21        0    0.85      4  goto
+  22        1    1.32      5  pointer: compare/subtract (R4)
+  23        0    0.81      5  normalize: incdec operand
+  24        1    1.02      6  call to library function [libfn:fprintf]
+  25        0    0.72      6  switch statement  *OPAQUE
+  26        0    0.60      6  explicit cast to non-kernel type [type:<user>*]
+  27        0    0.57      6  call to library function [libfn:inflateEnd]
+  28        1    1.00      7  typing: argument type mismatch
+  29        0    0.56      7  typing: void call used as a value
+  30        1    1.00      8  call to library function [libfn:deflateEnd]
+  31        0    0.51      8  cast to void
+  32        0    0.51      8  call to library function [libfn:free]
+  33        0    0.59      8  return of non-kernel type [type:char*]
+  34        1    1.04      9  ?: of non-scalar type [type:<user>]
+  35        0    0.51      9  static local variable
+  36        0    0.50      9  call to library function [libfn:gzclose_w]
+  37        1    1.00     10  call to library function [libfn:gzclose_r]
+  38        0    0.45     10  identifier: Rust keyword
+  39        0    0.49     10  enumerator
+  40        0    0.54     10  constant of non-kernel type [type:char[]]
+
+(d) FAN-OUT: raw events 4053 / distinct (program, tag) pairs 288 = 14.1x ; / distinct (function, tag) pairs 1173 = 3.5x (container rejections are shared by every member, so the function ratio can be < 1)
+
+(e) `other` BUCKET (reasons no mapping rule matched): 0 raw events, 0 distinct reasons, 0 programs touched
+
+Top sub-tags by PROGRAMS (fine granularity):
+     17  assignment to something other than a local variable
+     16  declaration without an initializer
+     15  compound assignment to something other than a local variable
+     13  member access
+     13  pointer: null (R6)
+     12  array subscript
+     11  parameter of non-kernel type [type:<user>*]
+     10  local variable of non-kernel type [type:<user>]
+      9  local variable of non-kernel type [type:<user>*]
+      9  return of non-kernel type [type:<user>]
+      9  typing: return form
+      9  parameter of non-kernel type [type:<user>]
+      8  increment of something other than a local variable
+      8  dereference
+      7  switch statement
+      7  pointer: compare/subtract (R4)
+      6  increment/decrement used as a value
+      5  global variable
+      5  normalize: incdec operand
+      5  label
+      5  cast to void
+      5  call to library function [libfn:memcpy]
+      4  local variable of non-kernel type [type:<user>[]]
+      4  normalize: continue blocks loop rewrite
+      4  explicit cast to non-kernel type [type:<user>*]
+      4  call to library function [libfn:free]
+      4  sizeof/alignof
+      4  indirect call
+      4  static local variable
+      3  goto
+      3  array-to-pointer decay
+      3  typing: void call used as a value
+      3  struct: has members outside the subset
+      3  typedef
+      3  constant of non-kernel type [type:<user>[]]
+      3  cascade: use of a rejected declaration
+      3  comma operator
+      3  call to library function [libfn:memset]
+      3  enumerator
+      3  explicit cast to non-kernel type [type:<user>]
