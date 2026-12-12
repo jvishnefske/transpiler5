@@ -22,7 +22,7 @@ jobs:
       # No submodules: the epoch-pinned corpus both evaluators measure is
       # in-repo (test/EndToEnd), and skipping the ~2G llvm-test-suite
       # checkout keeps this job's preamble cheap.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: DeterminateSystems/nix-installer-action@v16
 
@@ -42,7 +42,7 @@ jobs:
       # (measured on this workflow's first dispatch). Same disease and
       # same cure as ci.yml's FR-62 tokio warm step: cache the registry
       # and fetch exactly the manifest the probe declares.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload ratchet reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ratchet-reports
           path: |
