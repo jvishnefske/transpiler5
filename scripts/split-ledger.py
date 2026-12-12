@@ -54,6 +54,10 @@ CHAPTERS = [
     ("## RFC: Actor-model emission — deferred", 1, "rfc-actor-emission"),
     ("## Validation", 1, "validation"),
     ("## Performance baseline", 1, "performance-baseline"),
+    # FR-283: a chapter written after the split. It is listed here so the
+    # MERGE-REPLAY round trip (join, patch, re-split) reproduces its file
+    # instead of folding it into the chapter before it.
+    ("# Rust to C++: the rules emitrust-bx applies", 1, "rust-to-cpp-rules"),
 ]
 
 
