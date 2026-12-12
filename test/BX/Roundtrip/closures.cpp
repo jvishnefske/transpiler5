@@ -48,7 +48,7 @@
 // CHECK-NEXT:     push(apply(&add, c));
 // CHECK-NEXT:     let mut s: String = String::from("ab");
 // CHECK-NEXT:     let own = move |mut i: usize| -> i8 {
-// CHECK-NEXT:         return s.as_bytes()[i] as i8;
+// CHECK-NEXT:         return bx::byte_at(&s, i);
 // CHECK-NEXT:     };
 // CHECK-NEXT:     return acc + (own(1usize) as i32);
 // CHECK-NEXT: }

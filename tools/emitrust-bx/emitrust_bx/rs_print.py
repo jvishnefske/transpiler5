@@ -14,7 +14,9 @@ accepts it and a few trivially-equivalent ones):
   `.wrapping_mul`, `.wrapping_neg()`; / % are plain (they cannot wrap).
 * compound assignment: `x op= e;` except unsigned + - *, which is
   `x = x.wrapping_add(e);` (Kernel normal form N5 makes that unambiguous).
-* casts: `e as T`; the operand is parenthesized unless it is a literal,
+* casts: `e as T` -- except f64 -> integer, `bx::f64_to_T(e)` (FR-284: it
+  panics where C++ is undefined; `as` saturates); the operand is
+  parenthesized unless it is a literal,
   variable, call or method call, and a cast that is an operand of a binary
   operator is parenthesized (`(x as i64) < y` -- `x as i64 < y` is a
   rustc parse error).
@@ -50,10 +52,11 @@ style lint, not a typing rule):
   (typed by the context) and `Vec::<T>::new()` everywhere else, where
   rustc could not infer T (`Vec::new().len()` is E0282); `vec![a, b]`, `vec![x; n]`,
   `String::new()`, `String::from("..")`, `x.len()`, `x.is_empty()`,
-  `s.as_bytes()[i] as i8` (std::string's char is SIGNED), `x.to_string()`,
+  `bx::byte_at(&s, i)` (std::string's char is SIGNED; 0 at `i == len`,
+  like C++'s terminator), `x.to_string()`,
   `bx::substr(&s, p, n)`, `bx::substr_from(&s, p)`,
   `bx::push_byte(&mut s, c)` (panics on a byte >= 0x80: the ASCII
-  invariant), `s.push_str(..)`, `v.push(..)`, `v.pop();`, `v.clear();`,
+  invariant), `s.push_str(..)`, `v.push(..)`, `v.pop().unwrap();`, `v.clear();`,
   `v.resize(n, x);`, `for x in v.iter().copied()` (`.cloned()` for a
   non-Copy element; `for mut x` when the C++ copy is non-const),
   `for x in v.iter()`, `for x in v.iter_mut()`.
@@ -239,6 +242,7 @@ class _Printer:
                 K.StrLit,
                 K.Clone,
                 K.Index,
+                K.ByteAt,
                 K.Len,
                 K.IsEmpty,
                 K.VecLit,
@@ -254,6 +258,8 @@ class _Printer:
             ),
         ):
             return True
+        if self.f64_cast(e, scope):
+            return True  # FR-284: `bx::f64_to_T(..)` is a call
         if isinstance(e, K.Alg):
             return e.op not in (
                 "max_element",
@@ -268,6 +274,14 @@ class _Printer:
         ):
             return True
         return False
+
+    def f64_cast(self, e, scope):
+        """FR-284: is ``e`` an f64 -> integer conversion (`bx::f64_to_T`)?"""
+        return (
+            isinstance(e, K.Cast)
+            and e.ty in K.INT_TYPES
+            and self.ty(e.operand, scope) == K.F64
+        )
 
     def is_wrapping(self, e, scope):
         return e.op in K.WRAPPING_OPS and K.is_unsigned(self.ty(e.lhs, scope))
@@ -337,6 +351,18 @@ class _Printer:
             saved, self.in_cast = self.in_cast, 0
             try:
                 return self.alg(e, scope)
+            finally:
+                self.in_cast = saved
+        if self.f64_cast(e, scope):
+            # FR-284: the helper panics where C++ is undefined (`as` would
+            # saturate); its argument is a call argument, not a cast operand
+            saved, self.in_cast = self.in_cast, 0
+            try:
+                self.used.add("f64_to_" + e.ty.name)
+                return self.bxp + "f64_to_%s(%s)" % (
+                    e.ty.name,
+                    self.expr(e.operand, scope),
+                )
             finally:
                 self.in_cast = saved
         if isinstance(e, K.Cast):
@@ -607,8 +633,10 @@ class _Printer:
         if isinstance(e, K.Index):
             return "%s[%s]" % (self.recv(e.base, scope), self.expr(e.index, scope))
         if isinstance(e, K.ByteAt):
-            return "%s.as_bytes()[%s] as i8" % (
-                self.recv(e.base, scope),
+            # FR-284: C++ defines `s[s.size()]` ('\\0'); the helper does too
+            self.used.add("byte_at")
+            return self.bxp + "byte_at(%s, %s)" % (
+                self.borrow(e.base, scope, False),
                 self.expr(e.index, scope),
             )
         if isinstance(e, K.Len):
@@ -647,7 +675,9 @@ class _Printer:
 
     def operand(self, parent, child, scope, is_lhs, consume=False):
         s = self.expr(child, scope)
-        if isinstance(child, (K.Cast, K.ByteAt, K.Cond, K.IncDec)):
+        if self.f64_cast(child, scope):
+            return s
+        if isinstance(child, (K.Cast, K.Cond, K.IncDec)):
             return "(" + s + ")"
         if isinstance(child, K.Binary) and not self.is_wrapping(child, scope):
             same = child.op == parent.op and is_lhs and parent.op not in K.CMP_OPS
@@ -757,7 +787,9 @@ class _Printer:
                 % (self.recv(s.target, scope), self.consume(s.value, scope)),
             )
         elif isinstance(s, K.Pop):
-            self.emit(d, "%s.pop();" % self.recv(s.target, scope))
+            # FR-284: `.unwrap()` panics on an empty vector, where C++'s
+            # pop_back is undefined (a bare `.pop()` would be a silent no-op)
+            self.emit(d, "%s.pop().unwrap();" % self.recv(s.target, scope))
         elif isinstance(s, K.Clear):
             self.emit(d, "%s.clear();" % self.recv(s.target, scope))
         elif isinstance(s, K.Resize):

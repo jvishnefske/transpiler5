@@ -45,9 +45,9 @@ fn kinds(n: i64) -> i64 {
     let h: f64 = half(n + 3i64);
     let big: i32 = if is_big(n + 1i64) { 1 } else { 0 };
     let small: i32 = if is_big(n - 1i64) { 1 } else { 0 };
-    print!("kinds: {} {} {} {} {}\n", (h * 100.0) as i64, big, small, letter(2) as i32,
+    print!("kinds: {} {} {} {} {}\n", bx::f64_to_i64(h * 100.0), big, small, letter(2) as i32,
            wide(18446744073709551615u64));
-    return (half(n) * 10.0) as i64;
+    return bx::f64_to_i64(half(n) * 10.0);
 }
 
 fn search(v: &Vec<i32>, want: i32) -> i32 {
@@ -92,3 +92,10 @@ fn main() {
     print!("main: {} {} {} {}\n", a, b, c, d);
 }
 
+mod bx {
+    pub const fn f64_to_i64(x: f64) -> i64 {
+        let t: f64 = x.trunc();
+        assert!(t >= -9223372036854775808.0 && t < 9223372036854775808.0, "bx::f64_to_i64: the value does not fit (undefined behaviour in C++)");
+        t as i64
+    }
+}

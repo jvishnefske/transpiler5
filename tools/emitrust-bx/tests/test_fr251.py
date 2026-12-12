@@ -329,8 +329,10 @@ def test_canonical_rust_spellings():
             "fn main() {\n    let s: String = String::new();\n    let c: u8 = s.as_bytes()[0usize];\n}\n",
             [
                 (
-                    "3:29",
-                    "unsupported: byte read other than `s.as_bytes()[i] as i8` (std::string's char is signed)",
+                    "3:19",
+                    "unsupported: `.as_bytes()` (the subset reads a string's byte as "
+                    "`bx::byte_at(&s, i)`: C++ defines `s[s.size()]` as the "
+                    "terminating '\\0', a Rust slice index panics there)",
                 )
             ],
         ),

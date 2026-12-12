@@ -36,9 +36,9 @@ fn eval(prog: &Vec<i64>) -> i64 {
             stack.push(op);
         } else if stack.len() >= 2usize {
             let b: i64 = stack[stack.len().wrapping_sub(1usize)];
-            stack.pop();
+            stack.pop().unwrap();
             let a: i64 = stack[stack.len().wrapping_sub(1usize)];
-            stack.pop();
+            stack.pop().unwrap();
             if op == -1i64 {
                 stack.push(a + b);
             } else if op == -2i64 {
@@ -82,7 +82,7 @@ fn main() {
     v.resize(7usize, -6);
     show(&v);
     v.resize(3usize, 0);
-    v.pop();
+    v.pop().unwrap();
     show(&v);
     let w: Vec<i32> = vec![104, 27];
     print!("{} {}\n", (v == w) as i32, (v != w) as i32);

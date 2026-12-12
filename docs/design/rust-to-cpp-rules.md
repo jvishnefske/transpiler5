@@ -44,10 +44,11 @@ program on every execution in which the Rust program does not panic when
 built with overflow checks on (`rustc -C overflow-checks=on`, the debug
 default). On an execution where Rust would panic, the C++ image has
 undefined behaviour or aborts; it is never guaranteed to stop. Section 4
-lists each such case with what was measured. Two cases fall outside even
-that contract today, and are open items there: `v.pop()` on an empty vector
-and a float-to-integer `as` cast of an out-of-range value are both defined
-and silent in Rust and undefined in the C++ image.
+lists each such case with what was measured. Two cases fell outside
+even that contract when this document was first written (a bare `v.pop()` on an
+empty vector and a float-to-integer `as` cast of an out-of-range value were
+defined and silent in Rust and undefined in the C++ image); FR-284 changed the
+Rust spelling of both so that Rust panics where C++ is undefined (X77, X79).
 
 **Platform.** The mapping assumes LP64 with a signed `char` (x86-64 Linux,
 clang 21, libstdc++ 15): `i8` is `char`, `i64` is `long long`, `usize` is
@@ -495,14 +496,14 @@ RC10's example constructs vectors all three ways.
 | `v[i]`, `v[i] = e;`, `v[i] += e;` | `v[i]`, `v[i] = e;`, `v[i] += e;` |
 | `v.len()`, `v.is_empty()` | `v.size()`, `v.empty()` |
 | `v.push(e);` | `v.push_back(e);` |
-| `v.pop();` | `v.pop_back();` |
+| `v.pop().unwrap();` | `v.pop_back();` |
 | `v.clear();` | `v.clear();` |
 | `v.resize(n, x);` | `v.resize(n, x);` |
 
 | | |
 |---|---|
 | Conditions | The index is `usize`. `push` consumes its argument (RC14). The methods are statements; a method outside this table (`insert`, `remove`, `iter().sum()`, ..) is refused. An element is not passed by `&mut` in a call that also names its vector. |
-| Carried by | Nothing checks the index in C++: `v[i]` past the end is undefined where Rust panics (section 4). `v.pop()` on an empty vector is a no-op in Rust and undefined in C++ (section 4, open). |
+| Carried by | Nothing checks the index in C++: `v[i]` past the end is undefined where Rust panics (section 4). `v.pop().unwrap();` panics on an empty vector where `pop_back` is undefined (FR-284); the bare `v.pop();`, a silent no-op in Rust, is refused (X77). |
 | Code | `rs_parse:_Parser.postfix`, `rs_parse:_Parser.method`, `rs_parse:_Parser.method_stmt`, `kernel:Index`, `kernel:Store`, `kernel:CompoundStore`, `kernel:Len`, `kernel:IsEmpty`, `kernel:Push`, `kernel:Pop`, `kernel:Clear`, `kernel:Resize` |
 | Tests | `test/EndToEnd/bx-rs/vectors.rs` |
 
@@ -516,7 +517,7 @@ fn main() {
     v[1usize] += 1;
     let w: Vec<u8> = vec![7u8; 3usize];
     let z: Vec<i64> = vec![1i64, 2i64];
-    v.pop();
+    v.pop().unwrap();
     v.resize(4usize, -1);
     let e: bool = w.is_empty();
     print!("{} {} {} {} {}\n", v[0usize], v[3usize], v.len(), z[1usize], e as i32);
@@ -569,7 +570,7 @@ int main() {
 | `String::new()`, `String::from("lit")` | `std::string s;` / `std::string{}`, `std::string s = "lit";` / `std::string("lit")` |
 | `s.push_str(&t);`, `s.push_str("lit");` | `s += t;`, `s += "lit";` |
 | `a + &t`, `a + "lit"` | `a + t`, `a + "lit"` |
-| `s.as_bytes()[i] as i8` | `s[i]` |
+| `bx::byte_at(&s, i)` | `s[i]` |
 | `bx::push_byte(&mut s, c);` | `s.push_back(c);` |
 | `bx::substr(&s, p, n)`, `bx::substr_from(&s, p)` | `s.substr(p, n)`, `s.substr(p)` |
 | `x.to_string()` (integer `x`) | `std::to_string(x)` |
@@ -578,7 +579,7 @@ int main() {
 | | |
 |---|---|
 | Conditions | Every string is ASCII: a non-ASCII literal is refused, and `bx::push_byte` panics on a byte above 0x7F. This is what makes a byte index a character index on both sides. There is no write through `s[i]`. The left operand of `+` is consumed (RC14). |
-| Carried by | The ASCII invariant is checked on literals when parsed and at run time in the Rust helper; the C++ side checks nothing, so a hand-written `s.push_back(char(200))` breaks the invariant silently. `s.as_bytes()[s.len()]` panics where C++ `s[s.size()]` is a defined `'\0'`. `substr` past the end panics in Rust and throws `std::out_of_range` in C++ (both stop). |
+| Carried by | The ASCII invariant is checked on literals when parsed and at run time in the Rust helper; the C++ side checks nothing, so a hand-written `s.push_back(char(200))` breaks the invariant silently. `bx::byte_at(&s, s.len())` is `0`, as C++ `s[s.size()]` is the defined `'\0'` (FR-284; the slice index `s.as_bytes()[s.len()]` it replaces panicked there, and is refused, X78); past `len` it panics where C++ is undefined. `substr` past the end panics in Rust and throws `std::out_of_range` in C++ (both stop). |
 | Code | `rs_parse:_Parser.method`, `rs_parse:_Parser.path_expr`, `kernel:StrT`, `kernel:StrNew`, `kernel:StrFrom`, `kernel:PushStr`, `kernel:PushByte`, `kernel:ByteAt`, `kernel:Substr`, `kernel:ToStr`, `fmt:bx_module` |
 | Tests | `test/EndToEnd/bx-rs/strings.rs`, `test/BX/Reject/non-ascii.cpp` |
 
@@ -590,7 +591,7 @@ fn main() {
     let t: String = String::from(" world");
     s.push_str(&t);
     let u: String = s.clone() + &t + "!";
-    let c: i8 = s.as_bytes()[1usize] as i8;
+    let c: i8 = bx::byte_at(&s, 1usize);
     bx::push_byte(&mut s, 33i8);
     let sub: String = bx::substr(&u, 6usize, 5usize);
     let tail: String = bx::substr_from(&u, 11usize);
@@ -1100,10 +1101,10 @@ int main() {
 
 | | |
 |---|---|
-| Rust | `e as T` for scalar `T` (integer, `f64`; `bool` only as a source) |
+| Rust | `e as T` for scalar `T` (integer, `f64`; `bool` only as a source); `bx::f64_to_T(e)` when `e` is an `f64` and `T` an integer |
 | C++ | `static_cast<T>(e)` |
 | Conditions | An integer literal inside the operand of a cast carries its suffix (`300i32 as u8`): rustc types an unsuffixed literal from the cast target, C++ does not. There are no implicit conversions in the image: where C++ would convert, the Kernel has a cast, and a cast to the operand's own type does not exist. |
-| Carried by | Integer-to-integer casts truncate or sign-extend identically. `bool as i32` is 0 or 1 on both sides. Integer-to-`f64` rounds identically. `f64`-to-integer truncates toward zero on both sides for values in range; out of range or NaN, Rust saturates and C++ is undefined (section 4, open). |
+| Carried by | Integer-to-integer casts truncate or sign-extend identically. `bool as i32` is 0 or 1 on both sides. Integer-to-`f64` rounds identically. `f64`-to-integer truncates toward zero on both sides for values in range; out of range or NaN, Rust's `as` saturates and C++ is undefined, so the subset spells that one conversion `bx::f64_to_T(e)`, which panics exactly there (FR-284); `e as T` of an `f64` is refused (X77). |
 | Code | `rs_parse:_Parser.cast`, `rs_parse:_Parser.no_inferred_literal`, `kernel:Cast`, `cxx_print:_Printer.expr` |
 | Tests | `test/BX/Roundtrip/scalars.cpp`, `test/EndToEnd/bx-floats.cpp` |
 
@@ -1115,7 +1116,7 @@ fn main() {
     let c: u8 = 300i32 as u8;
     let d: i64 = b as i64;
     let e: f64 = 2.75;
-    let f: i32 = e as i32;
+    let f: i32 = bx::f64_to_i32(e);
     let g: bool = a < 0;
     let h: usize = g as usize;
     print!("{} {} {} {} {}\n", b, c as i32, d, f, h);
@@ -2136,12 +2137,12 @@ optimizer cannot fold.
 | `p[2]` on a 2-element slice | panics | panics | undefined; -O0 printed 0, -O2 printed garbage | panic |
 | `&v[4usize..]` on 3 elements | panics | panics | forms a pointer past the end (undefined), runs on | panic |
 | `*v.iter().max().unwrap()` on an empty vector | panics | panics | undefined; SIGSEGV | panic |
-| `s.as_bytes()[s.len()]` | panics | panics | defined: reads `'\0'`, prints 0 | panic in Rust, DEFINED in C++ |
+| `bx::byte_at(&s, s.len())` (was `s.as_bytes()[s.len()]`, which panicked) | prints 0 | prints 0 | defined: reads `'\0'`, prints 0 | agree (FR-284) |
 | `bx::substr(&s, 5, 1)` on a 2-byte string | panics | panics | throws `std::out_of_range`, aborts | both stop |
 | `vec![0; n]` with `n = -1 as usize` | panics (capacity overflow) | panics | throws `std::length_error`, aborts | both stop |
 | `bx::chr(200)` | panics | panics | writes the byte 0xC8 | panic in Rust, DEFINED in C++ |
-| **`v.pop()` on an empty vector** | **prints len 0** | **prints len 0** | **undefined; -O0 libstdc++ assertion, -O2 SIGSEGV** | **OPEN: defined and silent in Rust** |
-| **`3e10 as i32`** | **saturates: 2147483647** | **2147483647** | **undefined; -O0 printed -2147483648, -O2 printed garbage** | **OPEN: defined and silent in Rust** |
+| `v.pop().unwrap()` on an empty vector (was bare `v.pop()`, a silent no-op) | panics | panics | undefined; -O0 libstdc++ assertion, -O2 SIGSEGV | panic in Rust (FR-284); bare `v.pop();` refused (X77) |
+| `bx::f64_to_i32(3e10)` (was `3e10 as i32`, which saturates) | panics | panics | undefined; -O0 printed -2147483648, -O2 printed garbage | panic in Rust (FR-284); `3e10 as i32` refused (X79) |
 
 The dev shell's clang wrapper compiles with `-fno-strict-overflow` (nix
 hardening), under which clang wraps signed overflow and UBSan stays silent;
@@ -2155,11 +2156,13 @@ signed type, every `/`, every shift, every `[]` and every `*std::max_element`
 in the image as carrying an unwritten precondition that the Rust program
 checked at run time.
 
-The two rows marked OPEN are outside the contract: the Rust program is
-defined, does not panic in any build, and its C++ image is undefined. Both
-are tracked in the ledger entry of this document; the rule for them is that
-the Rust side must spell an operation that panics exactly where C++ is
-undefined, or the importer must refuse.
+The last two rows were marked OPEN when this document was written: the
+Rust program was defined, did not panic in any build, and its C++ image was
+undefined. FR-284 applied the rule stated for them: the Rust side now spells
+an operation that panics exactly where C++ is undefined (`v.pop().unwrap()`,
+`bx::f64_to_T(e)`), and the old spellings are refusals (X77, X79). The
+`bx::byte_at` row is the opposite repair: C++ is defined at `s[s.size()]`,
+so the Rust spelling now agrees with it instead of panicking.
 
 ## 5. Rust that is not covered
 
@@ -2250,8 +2253,11 @@ the census has no lexical detector for it.
 | X74 | non-ASCII string | `let s: String = String::from("é");` | `unsupported: non-ASCII string literal (every String is ASCII so byte indexing never splits a character)` | - |
 | X75 | two printing calls in one statement | `fn say(a: i32) -> i32 { print!("{}", a); return a; } fn main() { let s: i32 = say(1) - say(2); }` | `unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)` | - |
 | X76 | `&mut` argument used twice in a statement | `fn inc(x: &mut i32) -> i32 { *x += 1; return *x; } fn main() { let mut x: i32 = 0; let s: i32 = inc(&mut x) + inc(&mut x); }` | `unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)` | - |
+| X77 | `v.pop();` without `.unwrap()` | `let mut v: Vec<i32> = vec![1]; v.pop();` | `` unsupported: `.pop()` without `.unwrap()` (popping an empty Vec is a silent no-op in Rust and undefined behaviour in C++; the subset spells it `v.pop().unwrap();`) `` | - |
+| X78 | `s.as_bytes()` | `let s: String = String::new(); let c: i8 = s.as_bytes()[0usize] as i8;` | `` unsupported: `.as_bytes()` (the subset reads a string's byte as `bx::byte_at(&s, i)`: C++ defines `s[s.size()]` as the terminating '\0', a Rust slice index panics there) `` | - |
+| X79 | `as` from an `f64` to an integer | `let e: f64 = 2.5; let f: i32 = e as i32;` | `` unsupported: `as i32` of an f64 (Rust saturates an out-of-range value, C++ leaves it undefined; the subset spells the conversion `bx::f64_to_i32(..)`, which panics there) `` | - |
 
-X73, X75 and X76 are valid Rust that rustc accepts and the tool refuses
+X73, X75..X79 are valid Rust that rustc accepts and the tool refuses
 because the C++ image would not be faithful (RC13, RC38); the refusal is
 the tool saying so, not a missing feature. X18 and X19 are the same kind
 (RC6).
@@ -2349,8 +2355,10 @@ row predicts how many files would be accepted if it were supported.
 
 ## 7. Open items
 
-1. `v.pop()` on an empty vector and an out-of-range `f64 as` integer cast
-   are defined in Rust and undefined in the C++ image (section 4).
+1. (closed by FR-284) `v.pop()` on an empty vector and an out-of-range
+   `f64 as` integer cast were defined in Rust and undefined in the C++
+   image; the subset now spells them `v.pop().unwrap()` and
+   `bx::f64_to_T(e)`, which panic exactly there, and refuses the old forms.
 2. The platform assumptions (LP64, signed `char`) are not asserted in the
    printed C++; on a target with an unsigned `char` (AArch64 Linux) the
    `i8 <=> char` row is wrong.

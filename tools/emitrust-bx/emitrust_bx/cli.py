@@ -1,7 +1,8 @@
 """emitrust-bx command line (FR-250).
 
     emitrust-bx [--from=cpp|rust] [--emit=kernel|rust|cpp|crate] [-o OUT]
-                [--build] [--check-roundtrip] [--normalize] [--clang=clang++] SRC
+                [--build] [--check-roundtrip] [--check-subset] [--normalize]
+                [--clang=clang++] SRC
 
 Every construct outside the subset is reported as one located line
 `SRC:line:col: error: unsupported: <construct>` on stderr (ALL of them,
@@ -33,6 +34,7 @@ from . import cxx_print as CP
 from . import kernel as K
 from . import rs_parse as RP
 from . import rs_print as RSP
+from . import subset
 from . import typecheck as TC
 from .cxx_import import ClangError, cxx_import
 
@@ -223,6 +225,31 @@ def check_roundtrip(prog, clang):
     return fails
 
 
+def check_subset(path, lang, clang):
+    """FR-284: answer "is ``path`` in the subset?" -- one stdout line, every
+    located reason (or the first differing token) on stderr, and the exit
+    status subset.EXIT gives the verdict (0 canonical, 3 accepted but not
+    canonical, 1 outside, 2 a round-trip-law failure of the tool itself)."""
+    try:
+        v = subset.check(path, lang, clang)
+    except OSError as ex:
+        sys.stderr.write("error: %s\n" % ex)
+        return 1
+    sys.stdout.write(subset.summary(path, v) + "\n")
+    if v.status in (subset.OUT, subset.CLANG):
+        report(path, v.errs)
+    elif v.status == subset.LAW:
+        for _, f in v.errs:
+            sys.stderr.write("error: round-trip law failed: " + f + "\n")
+    elif v.status == subset.NORMAL_FORM:
+        line, col, found, canon = v.diff
+        sys.stderr.write(
+            "%s:%d:%d: note: the canonical spelling has %r where this file has %r\n"
+            % (path, line, col, canon, found)
+        )
+    return subset.EXIT[v.status]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="emitrust-bx")
     ap.add_argument("--from", dest="src_lang", choices=["cpp", "rust"])
@@ -230,6 +257,7 @@ def main(argv=None):
     ap.add_argument("-o", dest="out")
     ap.add_argument("--build", action="store_true")
     ap.add_argument("--check-roundtrip", action="store_true")
+    ap.add_argument("--check-subset", action="store_true")
     ap.add_argument("--normalize", action="store_true")
     ap.add_argument("--project-root", dest="project_root")
     ap.add_argument("--clang", default="clang++")
@@ -249,9 +277,18 @@ def main(argv=None):
     if a.project_root is not None and not a.normalize:
         sys.stderr.write("error: --project-root needs --normalize\n")
         return 1
+    if a.check_subset and (a.normalize or a.emit or a.out or a.build):
+        sys.stderr.write(
+            "error: --check-subset only answers in/out; it takes no "
+            "--normalize/--emit/-o/--build\n"
+        )
+        return 1
     if emit == "crate" and not a.out:
         sys.stderr.write("error: --emit=crate needs -o DIR\n")
         return 1
+
+    if a.check_subset:
+        return check_subset(a.src, lang, a.clang)
 
     notes = []
     try:

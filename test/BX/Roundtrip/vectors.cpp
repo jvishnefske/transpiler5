@@ -33,7 +33,7 @@
 // CHECK-NEXT:     let mut f: Vec<f64> = vec![0.5; 2usize];
 // CHECK-NEXT:     let mut g: Vec<Vec<i32>> = vec![vec![1], vec![2, 3]];
 // CHECK-NEXT:     v.push(1);
-// CHECK-NEXT:     v.pop();
+// CHECK-NEXT:     v.pop().unwrap();
 // CHECK-NEXT:     v.resize(5usize, 9);
 // CHECK-NEXT:     let mut i: i32 = 1;
 // CHECK-NEXT:     v[i as usize] = v[0usize] + v[0usize] + v[v.len().wrapping_sub(1usize)];
