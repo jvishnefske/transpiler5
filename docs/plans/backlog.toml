@@ -1920,3 +1920,13 @@ title = "BX doc comments no longer reject the class, constant or namespace they 
 summary = "clang's FullComment children were read as content; now dropped at AST load. Regression test fails on the old code. bx-frontier EMIT 35 -> 35, only 'struct: other member inside a class' 2 -> 0. TRACTOR +0."
 blocked_by = []
 anchor = "FR-282 (opened and LANDED 2026-11-03, found by FR-279's census split): **BX DOC"
+
+[[items]]
+id = "FR-283"
+kind = "record"
+status = "landed"
+size = "M"
+title = "BX rules, Rust first: docs/design/rust-to-cpp-rules.md states the 40 Rust -> C++ rules and runs every example"
+summary = "40 rules (37 with a doc-tested example: canonical Rust, byte-exact C++, same Kernel through clang, identical stdout under rustc and clang++), 76 located refusal rows, a completeness test over the Kernel's closed sums, and scripts/bx-rust-census.py. REFUTED: bc.hpp carries no guarantee in the image (the printer never emits it); borrows, moves and evaluation order are Kernel checks only. FOUND: v.pop() on an empty Vec and an out-of-range f64-as-int cast are defined in Rust and UB in the C++ image (left open for FR-284). CENSUS: rs_parse accepts 0 of 319 files emitrust-cc emits. Tool behaviour unchanged; TRACTOR +0."
+blocked_by = []
+anchor = "FR-283 (opened and LANDED 2026-12-12, owner request \"consider Rust as a subset of"

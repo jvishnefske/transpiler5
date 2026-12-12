@@ -1,0 +1,47 @@
+# scripts/bx-rust-census.py is the instrument behind the "Files" column of
+# docs/design/rust-to-cpp-rules.md section 5. This pins its three counting
+# rules on a two-file fixture: (1) it counts FILES, not occurrences (the
+# fixture's `Shape::` enum is used four times and is one file); (2) the
+# construct table is lexical over text with comments and string literals
+# stripped, so `trait` and `unsafe`, which occur only in a comment and a
+# string, are 0 -- while `{:?}`, which can only occur inside a string, is
+# found in the raw text; (3) the parser table reports accepted files and the
+# FIRST refusal of each other file, labelled as a first-failure reading.
+# The emitted-corpus mode is pinned too: the translation of hello.c is the
+# baseline, so translating hello.c itself leaves NO construct behind -- every
+# row is 0 -- although the whole file is still refused by the parser.
+# RUN: %python %S/../../scripts/bx-rust-census.py --corpus fix=%S/Inputs/rust-census --json %t.json | FileCheck %s
+# RUN: FileCheck --check-prefix=JSON %s --input-file=%t.json
+# RUN: rm -rf %t.src %t.out && mkdir -p %t.src && cp %S/Inputs/rust-census/hello.c %t.src/
+# RUN: %python %S/../../scripts/bx-rust-census.py --emit-from %t.src --emitrust-cc emitrust-cc --emit-out %t.out --emit-baseline %S/Inputs/rust-census/hello.c | FileCheck --check-prefix=EMIT %s
+# RUN: not %python %S/../../scripts/bx-rust-census.py 2>&1 | FileCheck --check-prefix=NOCORPUS %s
+# RUN: not %python %S/../../scripts/bx-rust-census.py --corpus oops 2>&1 | FileCheck --check-prefix=BADSPEC %s
+# RUN: not %python %S/../../scripts/bx-rust-census.py --emit-from %t.src 2>&1 | FileCheck --check-prefix=NEEDS %s
+# RUN: not %python %S/../../scripts/bx-rust-census.py --corpus fix=%S/Inputs/rust-census --emit-baseline x.c 2>&1 | FileCheck --check-prefix=BASE %s
+
+# CHECK: Corpora (FILES): fix 2
+# CHECK: | Row | fix |
+# CHECK-DAG: | X1 | 1 |
+# CHECK-DAG: | X34 | 1 |
+# CHECK-DAG: | X42 | 1 |
+# CHECK-DAG: | X47 | 1 |
+# CHECK-DAG: | X50 | 1 |
+# CHECK-DAG: | X57 | 1 |
+# CHECK-DAG: | X2 | 0 |
+# CHECK-DAG: | X58 | 0 |
+# CHECK: fix: rs_parse accepts 1 of 2 files; FIRST refusal of each other file (a first-failure reading: it ranks nothing):
+# CHECK-NEXT: {{^}}     1  unsupported: item `_`{{$}}
+
+# JSON: "accepted": 1,
+# JSON: "files": 2,
+
+# EMIT: Corpora (FILES): emitted 1
+# EMIT-NEXT: emitted: 1 of 1 sources under {{.*}} translated by emitrust-cc (0 refused)
+# EMIT-NEXT: emitted: the construct table ignores the {{[0-9]+}} lines shared with the translation of test/BX/Inputs/rust-census/hello.c
+# EMIT-NOT: | X{{[0-9]+}} | {{[1-9]}}
+# EMIT: emitted: rs_parse accepts 0 of 1 files
+
+# NOCORPUS: no corpus: pass --tracked, --emit-from or --corpus NAME=PATH
+# BADSPEC: --corpus wants NAME=PATH, got 'oops'
+# NEEDS: --emit-from needs --emitrust-cc and --emit-out
+# BASE: --emit-baseline needs --emit-from
