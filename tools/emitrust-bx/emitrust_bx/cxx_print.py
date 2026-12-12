@@ -732,8 +732,12 @@ class _Printer:
                     args.append(self.expr(sg.arg, scope))
             self.emit(
                 d,
-                'std::printf("%s"%s);'
-                % ("".join(text), "".join(", " + a for a in args)),
+                'std::%s"%s"%s);'
+                % (
+                    "fprintf(stderr, " if s.err else "printf(",
+                    "".join(text),
+                    "".join(", " + a for a in args),
+                ),
             )
         elif isinstance(s, K.If):
             self.emit(d, "if (%s) {" % self.expr(s.cond, scope))

@@ -2035,6 +2035,7 @@ say1 say2 -1
 | Rust | C++ |
 |---|---|
 | `print!("text {} {}\n", a, b);` | `std::printf("text %d %s\n", a, b.c_str());` |
+| `eprint!("text {}\n", a);` (FR-285) | `std::fprintf(stderr, "text %d\n", a);` |
 | `{}` of an integer | `%d`, `%u`, `%lld`, `%llu`, `%zu` by the argument's type |
 | `{:5}`, `{:<5}`, `{:05}` | `%5d`, `%-5d`, `%05d` |
 | `{}` of `bx::fmt_f(x, N)` | `%.Nf` (`%f` for N = 6) |
@@ -2044,10 +2045,10 @@ say1 say2 -1
 
 | | |
 |---|---|
-| Conditions | The format is a literal. Only these placeholders; `{:?}`, named and positional arguments are refused. A small integer is cast before printing (RC19). `println!` is accepted and printed back as `print!` with `\n`. All output is `print!` to stdout: there is no `eprint!`, no `format!`, no file. |
-| Carried by | `bx::fmt_f` reproduces glibc's `%.Nf` including `nan` / `-nan` / `inf`; `bx::chr` panics on a non-ASCII byte, where C++ would write the raw byte. Rust's stdout is line-buffered and C's is fully buffered when not a terminal; both flush at exit, and nothing else writes to the stream. |
+| Conditions | The format is a literal. Only these placeholders; `{:?}`, named and positional arguments are refused. A small integer is cast before printing (RC19). `println!` is accepted and printed back as `print!` with `\n`; `eprint!` / `eprintln!` (FR-285) are the same with stderr, and the two streams are never merged. There is no `format!` and no file: `fprintf(fp, ..)`, `fprintf(stdout, ..)` and a printf-family result used as a value are refused. |
+| Carried by | `bx::fmt_f` reproduces glibc's `%.Nf` including `nan` / `-nan` / `inf`; `bx::chr` panics on a non-ASCII byte, where C++ would write the raw byte. Rust's stdout is line-buffered and C's is fully buffered when not a terminal; both flush at exit, and nothing else writes to the stream. stderr is unbuffered on both sides, so a diagnostic is never reordered relative to another diagnostic, but a console that shows both streams may order a stdout line and a stderr line differently on the two sides: the oracle compares the streams separately. `eprint!` panics if stderr is closed where `fprintf` returns an error silently (a loud divergence, as for `print!` on a closed stdout). |
 | Code | `rs_parse:_Parser.print_`, `kernel:Print`, `kernel:Spec`, `kernel:Text`, `kernel:StrLit`, `fmt:parse_rust_format`, `fmt:c_spec_text`, `typecheck:_Checker.print_` |
-| Tests | `test/EndToEnd/bx-printf.cpp`, `test/BX/Roundtrip/printf.cpp` |
+| Tests | `test/EndToEnd/bx-printf.cpp`, `test/EndToEnd/bx-eprint.cpp`, `test/BX/Roundtrip/printf.cpp` |
 
 <!-- bx-rule: RC39 -->
 ```rust
@@ -2057,6 +2058,7 @@ fn main() {
     let s: String = String::from("str");
     print!("{:5}|{:<5}|{:05}|{}|{}|{}|{{}}%\n", a, a, a, u, bx::chr(a), s);
     print!("{} {}\n", "lit", bx::fmt_f(1.0 / 3.0, 6));
+    eprint!("diagnostic {} {}\n", a, s);
 }
 ```
 ```cpp
@@ -2069,6 +2071,7 @@ int main() {
     const std::string s = "str";
     std::printf("%5d|%-5d|%05d|%llu|%c|%s|{}%%\n", a, a, a, u, a, s.c_str());
     std::printf("%s %f\n", "lit", 1.0 / 3.0);
+    std::fprintf(stderr, "diagnostic %d %s\n", a, s.c_str());
     return 0;
 }
 ```

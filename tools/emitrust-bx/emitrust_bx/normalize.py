@@ -59,8 +59,37 @@ R3 post-incdec  an expression statement, a single-variable declaration or a
    lead suspected one): in ``a[(*p)++] = f()`` C++17 sequences ``f()``
    before the whole left side, so ``a[*p] = f(); ++*p;`` reads ``*p`` at
    the same point (and Rust evaluates an assignment's value first, too).
+R5 typedef     ``typedef T N;`` / ``using N = T;`` at TRANSLATION-UNIT scope with
+   ``T`` a Kernel scalar (after resolving earlier eliminated typedefs and the
+   <cstdint> names): every written type spelling of ``N`` -- in the whole
+   AST, headers included -- becomes ``T`` and the declaration is dropped.
+   Sound because a typedef introduces no new type, only a name for one, so
+   substituting the definition cannot change any conversion, overload or
+   layout; the guards are about the NAME, not the type: the name is declared
+   exactly once in the TU (a record or enum of the same name, or a second
+   typedef of a different type -- legal in another scope -- keeps every
+   use), it is not one of the <cstdint> names (N20 owns those), the
+   declaration is the TU's own or a PROJECT header's (never a system
+   header's), and ``T`` is a scalar, never a pointer, array, function or
+   record: `const PB` of ``typedef unsigned char *PB`` is NOT `const unsigned
+   char *`, and a struct typedef keeps its own refusal.  The census calls
+   the cascade `typing: return form` that an unresolved return type causes
+   the same root cause, and it disappears with it.
+R6 comma-stmt  a comma expression in STATEMENT position, ``a, b;``, is ``a; b;``
+   (nested left to right: ``a, b, c;`` is ``(a, b), c;``).  Sound because the
+   comma operator sequences its left operand completely -- value computation
+   and side effects -- before its right (C++17 [expr.comma]), and in a
+   statement both values are discarded, which is exactly what two statements
+   do; there is no operand to be unsequenced against and nothing to guard.  It
+   covers every place the importer sees a statement, in particular the step
+   of a rewritten ``for`` (R1 emits the step as a statement of the while body:
+   ``for (..; ..; i++, j--)``) and the body of an ``if`` without braces.  A
+   comma used as a VALUE (an argument, a condition, an initializer) is not a
+   statement and keeps its refusal; so does an overloaded ``operator,`` (a
+   call, not a BinaryOperator).
 """
 
+import re
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
@@ -529,3 +558,99 @@ DO_WHILE = Rule("do-while", "DoStmt", do_guard, do_apply)
 # apply(n, u, fresh, vid) (the importer finds ``u`` and owns the fresh name)
 POST_INCDEC = Rule("post-incdec", "Stmt", incdec_guard, incdec_apply)
 RULES = (FOR_TO_WHILE, DO_WHILE, POST_INCDEC)
+
+
+# ------------------------------------------------------------------ R5
+TYPEDEF_KINDS = ("TypedefDecl", "TypeAliasDecl")
+RECORD_KINDS = ("CXXRecordDecl", "RecordDecl", "EnumDecl")
+# no identifier character, scope operator, path separator or dot on either
+# side: a type spelling can hold a file name (`(lambda at /a/Byte/f.cpp:3:5)`)
+_NOT_BEFORE = r"(?<![\w:/.\-])"
+_NOT_AFTER = r"(?![\w/.\-])"
+
+
+def typedef_plan(decls, top_ids, in_project, scalar, resolve, reserved=()):
+    """R5's decision.  ``decls`` is every NAMED typedef / alias / record /
+    enum declaration of the translation unit in AST order, as ``(node, file)``;
+    ``top_ids`` the ids of the nodes directly under the TU; ``in_project(file)``
+    says whether a declaration's file is the main file or a project header;
+    ``scalar(text)`` whether a resolved spelling is a Kernel scalar; ``resolve``
+    the <cstdint> resolution of a spelling; ``reserved`` names left to it.
+
+    Returns ``(known, done)``: ``known`` maps each eliminated name to its fully
+    resolved scalar spelling, ``done`` lists its declarations ``(node, file)``
+    in AST order (a redeclaration of the same type is listed too)."""
+    seen = {}
+    for node, _f in decls:
+        name = node.get("name")
+        if not name:
+            continue
+        if node.get("kind") in TYPEDEF_KINDS:
+            what = ("typedef", (node.get("type") or {}).get("qualType"))
+        else:
+            what = ("record", node.get("kind"))
+        seen.setdefault(name, set()).add(what)
+    known, done = {}, []
+    for node, f in decls:
+        name = node.get("name")
+        if (
+            node.get("kind") not in TYPEDEF_KINDS
+            or node.get("id") not in top_ids
+            or not name
+            or name in reserved
+            or not in_project(f)
+            or len(seen[name]) != 1
+        ):
+            continue
+        text = (node.get("type") or {}).get("qualType")
+        if not isinstance(text, str):
+            continue
+        text = resolve(substitute_text(text, known))
+        if not scalar(text):
+            continue
+        known[name] = text
+        done.append((node, f))
+    return known, done
+
+
+def substitute_text(text, known):
+    """``text`` with every whole-identifier use of a name in ``known``
+    replaced by its spelling."""
+    if not known or not isinstance(text, str):
+        return text
+    rx = re.compile(
+        _NOT_BEFORE
+        + "(?:%s)"
+        % "|".join(re.escape(k) for k in sorted(known, key=len, reverse=True))
+        + _NOT_AFTER
+    )
+    return rx.sub(lambda m: known[m.group(0)], text)
+
+
+def substitute_types(ast, known):
+    """Apply ``known`` to every ``qualType`` / ``desugaredQualType`` in
+    ``ast`` (in place)."""
+    if not known:
+        return
+    stack = [ast]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, list):
+            stack.extend(x)
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("qualType", "desugaredQualType") and isinstance(v, str):
+                    x[k] = substitute_text(v, known)
+                elif isinstance(v, (dict, list)):
+                    stack.append(v)
+
+
+# ------------------------------------------------------------------ R6
+def comma_parts(n):
+    """R6: ``(a, b)`` when statement ``n`` is the comma expression ``a, b``,
+    else None."""
+    if n.get("kind") == "BinaryOperator" and n.get("opcode") == ",":
+        inner = n.get("inner", [])
+        if len(inner) == 2:
+            return inner[0], inner[1]
+    return None

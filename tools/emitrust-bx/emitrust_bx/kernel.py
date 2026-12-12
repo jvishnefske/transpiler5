@@ -837,8 +837,15 @@ class ExprStmt:
 
 @dataclass(frozen=True)
 class Print:
+    """`print!(..)` <=> `std::printf(..)`.  FR-285: with ``err`` the stream is
+    stderr, `eprint!(..)` <=> `std::fprintf(stderr, ..)` (a charybdis
+    "diagnostic I/O" blocker: bzip2 and zlib report errors this way).  The
+    two streams are never merged by anything the tool does, so the byte-diff
+    oracle compares them separately."""
+
     segs: Tuple[Seg, ...]
     loc: Optional[Loc] = _loc()
+    err: bool = False
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ tests that pin it, and records what happened when the definition was run against
 translator on 148 samples that each isolate one trap. The Rust-first derivation is
 `docs/design/rust-to-cpp-rules.md` (the rules RC1..RC40 and the refusal rows X1..X79);
 the rewrite rules that move C++ outside the subset into it
-(`normalize.py`, R1..R4) are the subject of FR-285 and are not tabulated here.
+(`normalize.py`, R1..R6) are section 7.
 
 Nothing here is a proposal. The definition is executable
 (`emitrust-bx --check-subset FILE`), the samples are run by
@@ -121,7 +121,7 @@ the ranking instrument").
 
 ### 3. Index of the reject tests
 
-`test/BX/Reject` holds 52 files. Each pins located refusals with `CHECK` lines (389 in all);
+`test/BX/Reject` holds 54 files. Each pins located refusals with `CHECK` lines (398 in all);
 a `.rs` file is the Rust side of the same fence. The index is complete: the doc-test fails
 if a file is added without a row here.
 
@@ -144,9 +144,11 @@ if a file is added without a row here.
 | `test/BX/Reject/method-into.cpp` | FR-261 | a member named `into` / `try_into` (shadows the Rust prelude; was accepted and unbuildable) |
 | `test/BX/Reject/multi.cpp` | FR-250 | the importer reports every residual, sorted by location, not the first |
 | `test/BX/Reject/non-ascii.cpp` | FR-251 | the String ASCII invariant: a non-ASCII literal |
+| `test/BX/Reject/normalize-comma-guards.cpp` | FR-285 | R6's guards: a comma used as a value (initializer, assignment, condition, argument) is not a statement |
 | `test/BX/Reject/normalize-guards.cpp` | FR-254 | the guards of R1 / R2 under `--normalize` (a bound `continue`, a condition variable) |
 | `test/BX/Reject/normalize-header-reject.cpp` | FR-254 | R4's refusals: a header function judged by the ordinary rules, located in the header |
 | `test/BX/Reject/normalize-incdec-guards.cpp` | FR-254 | R3's guards: another mention of the incremented variable, a closure call, `&&` / `?:` |
+| `test/BX/Reject/normalize-typedef-guards.cpp` | FR-285 | R5's guards: a pointer, struct, namespace-scope or clashing typedef is not eliminated (the scalar beside them is) |
 | `test/BX/Reject/ns-anon-named.cpp` | FR-260 | a named namespace nested in an anonymous one |
 | `test/BX/Reject/ns-anon-outside.cpp` | FR-260 | an anonymous-namespace member named from outside its namespace |
 | `test/BX/Reject/ns-inline.cpp` | FR-260 | `inline namespace` (two spellings for one function) |
@@ -436,3 +438,175 @@ The full table, generated from the samples and the ledger by
 | `unsigned_wrap.cpp` | unsigned arithmetic | wraps by definition in C++; the Rust must wrap too, never panic. | normal-form | both print '3705032704 4294967295 3410065408 18446744073709551615\n' |
 | `vector_bool.cpp` | library | std::vector<bool> is a bit-packed proxy container. | refused:2 | 6:5: unsupported: variable of type 'std::vector<bool>' (std::vector<bool> is a bit-packed proxy container) |
 <!-- /bx-probes -->
+
+### 7. Superset C++ into the subset: the normalizer
+
+The subset (section 2) is what the importer accepts; most real C++ is outside it. The
+normalizer (`emitrust-bx --normalize`, `normalize:RULES` and the importer hooks below) is a
+set of small source-to-source rules that move C++ outside the subset INTO it. It is opt-in
+(without the flag every refusal is byte-identical, which the Reject goldens and the census
+needles key on), each application is a located `note: normalized: <rule>`, and its output is
+canonical subset C++: `--normalize --emit=cpp` prints it and that text re-imports WITHOUT the
+flag to the same Kernel (`cli:check_roundtrip`). Every rule has the same three legs: unit
+cases with the guards, a seeded generator compiled natively before and as the emitted Rust
+after (stdout byte-identical), and an EndToEnd lit test.
+
+**What a rule must be.** A pattern, a guard that refuses with a located reason where the
+rewrite is not provably meaning-preserving, a rewrite, and a reason it is sound. A rule whose
+guard cannot be made sound is not added (the last table of this section records what was not
+added and why). A rule fires only where the subset refuses, so it never moves a golden.
+
+#### 7.1 The rules
+
+| Rule | Pattern | Guard (refuses, located, when) | Rewrite | Why it is sound | Tests |
+|---|---|---|---|---|---|
+| R1 `for->while` | a `for` outside the canonical counting form | a `continue` bound to the loop (the `for` runs the step, the `while` would skip it); a condition variable | `{ I; while (C) { B S; } }` (`C` absent is `true`; a body that declares a name `S` uses stays a nested block `{ B } S;`) | `break` and `return` skip the step in both forms; the guards remove the two cases where they differ; the nested block prevents capturing a name | `tools/emitrust-bx/tests/test_fr254.py`, `test/BX/Roundtrip/normalize-loops.cpp`, `test/BX/Reject/normalize-guards.cpp`, `test/EndToEnd/bx-normalize-loops.cpp` |
+| R2 `do-while` | `do B while (C);` | a `continue` bound to the loop (C++ jumps to the test, the `while (true)` form would skip it) | `while (true) { B if (!(C)) { break; } }` | same as R1: the only behaviours that differ are the guarded ones | `tools/emitrust-bx/tests/test_fr254.py`, `test/BX/Roundtrip/normalize-loops.cpp`, `test/BX/Reject/normalize-guards.cpp`, `test/EndToEnd/bx-normalize-loops.cpp` |
+| R3 `post-incdec` | one postfix `x++` / `*p++` used as a value in a statement, declaration or `return` | another mention of `x` in the statement; a closure or indirect call in it; the site under `&&`, `\|\|`, `?:` or `,`; a `return` of a non-scalar | read the old value in place, then `++x;` after the statement (`return E;` through a fresh `const T t = E;`) | the only difference is WHEN the side effect lands, and the guards make that unobservable (nothing else can name the object; no unevaluated site) | `tools/emitrust-bx/tests/test_fr254_r3.py`, `test/BX/Roundtrip/normalize-incdec.cpp`, `test/BX/Reject/normalize-incdec-guards.cpp`, `test/EndToEnd/bx-normalize-incdec.cpp` |
+| R4 `header-inline` | an `inline` / `constexpr` / `static` free function defined in a project header and reachable from the main file (and, FR-277, a header constant) | the function is judged by the ordinary rules; each residual is located IN THE HEADER and every call of a rejected header function is refused at the call site | the definition is imported into one unity translation unit, callees first | a header function is the same function wherever it is textually; the call-site refusal means the caller is never counted clean on a callee the importer rejected | `tools/emitrust-bx/tests/test_fr254_r4.py`, `test/BX/Roundtrip/normalize-header.cpp`, `test/BX/Roundtrip/normalize-header-consts.cpp`, `test/BX/Reject/normalize-header-reject.cpp`, `test/EndToEnd/bx-normalize-header.cpp` |
+| R5 `typedef` (FR-285) | `typedef T N;` / `using N = T;` at translation-unit scope, `T` a Kernel scalar | the name is declared more than once with a different meaning (a record, an enum, another typedef) anywhere in the TU; it is a `<cstdint>` name (N20 owns those); the declaration is in a system header; `T` is a pointer, array, function or record; the typedef is inside a namespace or a function | every written spelling of `N`, in the whole AST headers included, becomes `T`; the declaration is dropped | a typedef introduces a name for a type, not a type, so substituting the definition changes no conversion, overload or layout; every guard is about the NAME or about `T` not being a scalar (`const PB` of `typedef unsigned char *PB` is not `const unsigned char *`) | `tools/emitrust-bx/tests/test_fr285_r5.py`, `test/BX/Roundtrip/normalize-typedef.cpp`, `test/BX/Reject/normalize-typedef-guards.cpp`, `test/EndToEnd/bx-normalize-typedef.cpp` |
+| R6 `comma-stmt` (FR-285) | a comma expression in statement position, `a, b;` | none needed; a comma used as a VALUE (argument, condition, initializer, index) is not a statement and keeps its refusal | `a; b;` | the comma operator sequences its left operand completely before its right and a statement discards both values: exactly two statements; it also cleans the step of an R1 loop (`i++, j--`) | `tools/emitrust-bx/tests/test_fr285_comma.py`, `test/BX/Reject/normalize-comma-guards.cpp`, `test/EndToEnd/bx-normalize-comma.cpp` |
+
+One addition is not a rewrite but growth of the subset, and is listed apart so it is not
+mistaken for one: **`std::fprintf(stderr, ..)` <=> `eprint!(..)`** (`cxx_import:CxxImporter.printf`,
+rule RC39 of `rust-to-cpp-rules.md`; `tools/emitrust-bx/tests/test_fr285_eprint.py`,
+`test/EndToEnd/bx-eprint.cpp`, which compares stdout and stderr separately). Any other stream
+keeps the library-call refusal, worded as before.
+
+#### 7.2 The census
+
+Three corpora, three instruments, never mixed. Stage is **EMIT** throughout: a function counts
+when the importer reports no residual in it (and, for the closure figure, in nothing it calls
+in the same file, by name). That is not "translated and verified" (CLAUDE.md section 3): every
+blocker set is a lower bound, every yield an upper bound, and removing a blocker exposes the
+next one. Both properties showed up (below).
+
+* **A, local** (`scripts/bx-census.py`): 158 programs of `test/Cpp17Suite`, `test/CppStdSuite`
+  and llvm-test-suite `SingleSource`; 148 are programs clang accepts alone. Mostly C++-heavy
+  benchmarks: 1,484 of its 2,034 functions sit inside a rejected class or template and bx never
+  read their bodies.
+* **B, zlib 1.3.2 and bzip2 1.0.8 as C++** (`scripts/bx-stage-c-corpus.py`, the two projects
+  charybdis pinned): 23 library files compile as C++17 unchanged; 19 are analysed (4 do not
+  stand alone), 196 functions. These are the real-C numbers.
+* **C, the PMF frontier** (`scripts/bx-frontier.py`, woff2 and brunsli: 42 translation
+  units, 392 functions).
+
+Before is the tool at the end of Step 2 (FR-284); after is this change, both with
+`--normalize` where stated. R4 needs `--project-root`, which neither the census nor the frontier
+passes, so it is outside every number here (its own tests measure it). The evidence is under `docs/pmf/normalizer-2026-12-12/`.
+
+| Corpus | Measure | Before, plain | Before, `--normalize` (R1..R3) | After, `--normalize` (R1..R3, R5, R6, stderr) |
+|---|---|---:|---:|---:|
+| A local | programs fully in the subset | 10 of 148 | 10 | 10 |
+| A local | functions with no residual of their own | 50 of 2,034 | 50 | 50 |
+| A local | functions whose whole closure is clean | 42 | 42 | 42 |
+| B zlib + bzip2 | functions with no residual of their own | 1 of 196 | 1 | **19** |
+| B zlib + bzip2 | functions whose whole closure is clean | 1 | 1 | **6** |
+| C woff2 + brunsli | EMIT functions | 19 of 392 (4.8%) | **31** (7.9%) | 31 |
+
+Reading it: (1) **the existing rules R1..R3 were worth +12 EMIT functions on woff2 and brunsli
+and +0 elsewhere, and the weekly frontier had never measured them** because it runs plain; the
+Step 3 rules are worth +0 there. (2) On real C (B) the Step 3 rules take 1 function to 19, in
+three increments: R5 +17 (zlib's `uLong`, `Bytef`, `z_size_t` and bzip2's `Int32`, `UChar` in
+every signature), the stderr print +0, R6 +1 (`bi_reverse`). (3) The stderr print is the
+"+0 that is an emit-stage win": the 7 bzip2 functions whose only blocker was `fprintf`
+(`panic`, `crcError`, `mySignalCatcher`, `outOfMemory`, `license`, `usage`, `redundant`) now stop at the next one, `printf %s of something other than a
+string literal`, because they print a `const char*` parameter. The census said this would
+happen. (4) The default (plain) run is byte-stable: C's 19 of 392 is identical before and
+after. (5) Corpus A does not move at all: after R5 and R6 the programs in it are blocked by
+classes, templates and operators, not by anything a source-to-source rule reaches.
+
+**Validated, not only counted.** The 19 functions of B are census-EMIT. Three of them were
+taken verbatim from zlib 1.3.2 (`compressBound_z`, `compressBound` from `compress.c`,
+`bi_reverse` from `trees.c`), emitted, built with cargo, run and byte-diffed against clang++
+(`test/EndToEnd/bx-zlib-slice.cpp`): identical output, zero `unsafe`, including the
+wrap-around row (`compressBound(UINT64_MAX)`). The other 16 are not validated.
+
+#### 7.3 Refusal reasons ranked by functions blocked, closure counted
+
+`scripts/bx-census-closure.py` takes a function as blocked by a tag when the tag occurs in the
+function or in anything it reaches in its file. "Sole" is the number of functions whose whole
+closure holds only that tag: an upper bound on what supporting the tag alone could clear.
+Corpus B, before (the real-C ranking):
+
+functions 196: no residual of their own 1, whole closure clean 1, hidden in a rejected container 0
+
+| Tag | Functions blocked (closure) | Sole blocker |
+|---|---|---|
+| parameter of non-kernel type | 156 | 0 |
+| assignment to something other than a local variable | 143 | 0 |
+| declaration without an initializer | 139 | 0 |
+| local variable of non-kernel type | 126 | 0 |
+| member access | 116 | 0 |
+| pointer: null (R6) | 105 | 0 |
+| call to library function | 103 | 1 |
+| return of non-kernel type | 73 | 2 |
+| typing: return form | 70 | 0 |
+| do-while loop | 68 | 1 |
+
+Corpus A, before:
+
+functions 2034: no residual of their own 50, whole closure clean 42, hidden in a rejected container 1484
+
+| Tag | Functions blocked (closure) | Sole blocker |
+|---|---|---|
+| member function | 105 | 98 |
+| parameter of non-kernel type | 96 | 1 |
+| local variable of non-kernel type | 92 | 1 |
+| overloaded operator call | 89 | 0 |
+| struct: use of a rejected struct (cascade) | 88 | 9 |
+| call to library function | 84 | 3 |
+| throw-expression | 77 | 9 |
+| non-canonical for loop | 62 | 0 |
+| declaration without an initializer | 56 | 0 |
+| main with parameters | 45 | 0 |
+
+The two rankings disagree, which is the point of keeping them apart (CLAUDE.md section 3: a
+zero measured over one corpus is a claim about that corpus). On real C the blockers are
+pointers to structs (`parameter of non-kernel type`, `member access`, `assignment to something
+other than a local variable`: `s->f = v`), uninitialized declarations, and library calls; on
+the C++ corpus they are classes, templates, overloaded operators and exceptions. No tag of
+either table is the sole blocker of more than a few functions, so by the census **no single
+source-to-source rule moves the frontier much on real code**; the 17 functions R5 gained came
+from one rule clearing a blocker that was the ONLY remaining one for them, in a project that
+spells every scalar through a typedef.
+
+After the Step 3 rules, corpus B (`docs/pmf/normalizer-2026-12-12/closure-zlib-bzip2-after-normalize.md`):
+
+functions 196: no residual of their own 19, whole closure clean 6, hidden in a rejected container 0
+
+| Tag | Functions blocked (closure) | Sole blocker |
+|---|---|---|
+| assignment to something other than a local variable | 159 | 0 |
+| declaration without an initializer | 139 | 0 |
+| parameter of non-kernel type | 122 | 0 |
+| local variable of non-kernel type | 121 | 0 |
+| member access | 116 | 0 |
+| pointer: null (R6) | 105 | 0 |
+| call to library function | 100 | 2 |
+| compound assignment to something other than a local variable | 61 | 0 |
+| array subscript | 60 | 0 |
+| explicit cast to non-kernel type | 53 | 0 |
+
+#### 7.4 Charybdis passes: ported or not, with the measured reason
+
+| Candidate (charybdis pass) | Functions blocked, closure (B / A) | Sole blocker (B / A) | Decision |
+|---|---|---|---|
+| typedef names (not a charybdis pass; the census's top sole blocker on real C) | n/a | n/a (measured: R5 took B from 1 to 18 functions) | **R5, added** |
+| comma statements (not a charybdis pass; the step R1 itself refuses) | `comma operator` 2 / n/a | 0 / n/a (measured: R6 took B from 18 to 19, `bi_reverse`) | **R6, added** |
+| diagnostic I/O (`io.rs`, which lowers `printf` to a runtime) | `call to library function` 100 / 85 | 2 / 3 | **added as subset growth** (`eprint!`), not a rewrite: bx has a real `eprint!`, no runtime to lower to. Yield +0 (exposes `%s` of a `char*`) |
+| switch normalization (`switches.rs`) | `switch statement` 22 / 2 | **0 / 0** | **not added.** The pass would be sound with charybdis' guards (every path ends in `break`, a default is appended), but on neither corpus does any function's closure hold a `switch` and nothing else, so it clears nothing alone; the importer keeps its located refusal |
+| side-effect hoisting (`hoist.rs`) | `increment/decrement used as a value` 28 / 6, `assignment used as a value` 3 / 4 | **0 / 0** | **not added** beyond R3 (which already hoists a postfix `x++` with its guards); no function is blocked by these alone |
+| explicit state for globals and statics (`state.rs`) | `global variable` 28 / 29, `static local variable` 5 / 11 | 1 / 3 and 0 / 0 | **not added.** It threads a state parameter through every caller (every signature changes) and needs the owner of the state to be explicit; charybdis' own miscompile (a pass turning a function-local `static` into a per-call local) is the reason the importer REFUSES a `static` local and a mutable global today. A rule that is only sound with whole-program knowledge of who calls the function is not a local rewrite |
+| `for` with `continue` (`loops.rs`, copies the step before each `continue`) | `normalize: continue blocks loop rewrite` (A and B) | n/a | **not added.** R1 refuses where charybdis rewrites. The copy-the-step form is sound only while the step does not declare anything the body shadows; R1's guard is simpler and refuses; no function is blocked by it alone |
+
+#### 7.5 What the normalizer does not do
+
+It does not reach structs behind pointers (`s->f = v`, the largest real-C blocker), the
+C-string model (`%s` of a `char*`, a `const char*` return), `exit`, `switch`, arrays or
+library calls (`strlen`, `memcpy`): each is a Kernel feature, not a rewrite, and each has a
+census row above. R5 and R6 are the two rules the census found that pay with a sound guard.
+
+The next increments, ranked by this chapter's own numbers (each an upper bound; halve it):
+`%s` of a `const char*` parameter (7 bzip2 functions that now stop there), a `const char*`
+return (2), a struct-pointer parameter model (4 sole, 100+ in the closures), `switch` (22).

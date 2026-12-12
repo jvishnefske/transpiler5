@@ -4739,7 +4739,7 @@ class _Normalizer:
                     ):
                         kind = "s"  # N10: `{}` of a String is %s
                     segs.append(K.Spec(kind, a, sg.flag, sg.width, sg.prec))
-            return K.Print(tuple(segs), s.loc)
+            return K.Print(tuple(segs), s.loc, s.err)
         if isinstance(s, K.If):
             return K.If(
                 self.expr(s.cond, scope),

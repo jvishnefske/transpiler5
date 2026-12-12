@@ -3,9 +3,9 @@
 // different program. A `continue` bound to the rewritten loop is refused (in
 // C++ it runs the `for`'s step, or jumps to the do-while's test; in the
 // `while` form either would be skipped); a `continue` bound to a NESTED loop
-// is fine. A `for` with a condition variable has no rule. A step that is not
-// a Kernel statement (the comma operator) keeps the importer's own located
-// refusal inside the rewritten loop. The OFF run pins that without
+// is fine. A `for` with a condition variable has no rule. A step that is a
+// comma expression was refused inside the rewritten loop until FR-285's R6
+// split it into statements; it is rewritten now. The OFF run pins that without
 // --normalize the same loops keep the pre-FR-254 refusals byte-for-byte.
 // RUN: not %emitrust-bx --normalize %s -o %t.rs 2> %t.err
 // RUN: FileCheck %s --input-file=%t.err
@@ -13,7 +13,7 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck --check-prefix=OFF %s
-// COUNT: {{^}}4{{$}}
+// COUNT: {{^}}3{{$}}
 #include <cstdio>
 
 int f(int n) {
@@ -41,10 +41,11 @@ int f(int n) {
         s += r;
     }
     // the `continue` is bound to the nested canonical `for`: this loop IS
-    // rewritten, and its step's comma operator is refused inside the result
+    // rewritten, and (FR-285 R6) its step's comma operator is split into two
+    // statements, so nothing is refused here under --normalize any more
     // NOTE: normalize-guards.cpp:[[@LINE+4]]:5: note: normalized: for->while
+    // NOTE-NEXT: normalize-guards.cpp:[[@LINE+3]]:28: note: normalized: comma-stmt
     // NOTE-NOT: note:
-    // CHECK-NEXT: normalize-guards.cpp:[[@LINE+2]]:28: error: unsupported: comma operator
     // OFF-NEXT: normalize-guards.cpp:[[@LINE+1]]:5: error: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
     for (int i = 0; i < n; i += 1, s += 2) {
         for (int j = 0; j < 3; ++j) {
