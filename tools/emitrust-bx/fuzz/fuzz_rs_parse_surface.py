@@ -16,7 +16,7 @@ with atheris.instrument_imports(include=["emitrust_bx"]):
     from emitrust_bx.kernel import Loc
 
 
-def TestOneInput(data):
+def test_one_input(data):
     src = data.decode("utf-8", "replace")
     try:
         RP.rs_parse_surface(src)
@@ -25,7 +25,7 @@ def TestOneInput(data):
 
 
 def main():
-    atheris.Setup(sys.argv, TestOneInput)
+    atheris.Setup(sys.argv, test_one_input)
     atheris.Fuzz()
 
 

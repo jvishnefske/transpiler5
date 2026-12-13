@@ -45,7 +45,7 @@ def check_tokens(src):
             assert isinstance(t.value, float), t
 
 
-def TestOneInput(data):
+def test_one_input(data):
     text = data.decode("utf-8", "replace")
     check_tokens(text)
     try:
@@ -57,7 +57,7 @@ def TestOneInput(data):
 
 
 def main():
-    atheris.Setup(sys.argv, TestOneInput)
+    atheris.Setup(sys.argv, test_one_input)
     atheris.Fuzz()
 
 

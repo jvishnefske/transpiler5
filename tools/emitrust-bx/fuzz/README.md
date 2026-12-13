@@ -18,7 +18,7 @@ hand-written escapes, numbers and clang type spellings.
 ## Running
 
 ```sh
-pip install atheris==3.1.0
+pip install --only-binary :all: --require-hashes -r tools/emitrust-bx/fuzz/requirements.txt
 make py-fuzz                      # every target, FUZZ_SECONDS=60 each
 make py-fuzz FUZZ_TARGETS=rs_parse FUZZ_SECONDS=600
 ```

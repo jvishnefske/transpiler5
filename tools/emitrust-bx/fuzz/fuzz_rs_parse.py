@@ -20,7 +20,7 @@ with atheris.instrument_imports(include=["emitrust_bx"]):
     from emitrust_bx.kernel import Loc
 
 
-def TestOneInput(data):
+def test_one_input(data):
     src = data.decode("utf-8", "replace")
     prog, errs = RP.rs_parse_all(src)
     if prog is None:
@@ -35,7 +35,7 @@ def TestOneInput(data):
 
 
 def main():
-    atheris.Setup(sys.argv, TestOneInput)
+    atheris.Setup(sys.argv, test_one_input)
     atheris.Fuzz()
 
 

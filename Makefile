@@ -14,7 +14,7 @@ verify: build
 	nix develop -c meson test -C build --print-errorlogs
 
 # atheris fuzz targets for the emitrust-bx Python front end
-# (tools/emitrust-bx/fuzz/README.md). Needs `pip install atheris`.
+# (tools/emitrust-bx/fuzz/README.md). Needs atheris (tools/emitrust-bx/fuzz/requirements.txt).
 FUZZ_SECONDS ?= 60
 FUZZ_TARGETS ?= lex rs_parse_surface rs_parse cxx_type
 PYTHON ?= python3
