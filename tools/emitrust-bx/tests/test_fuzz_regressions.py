@@ -59,7 +59,8 @@ def test_non_ascii_digits_are_not_number_literals():
 def _located_error(src):
     prog, errs = RP.rs_parse_all(src)
     assert prog is None
-    assert errs and all(isinstance(loc, Loc) for loc, _ in errs)
+    assert errs
+    assert all(isinstance(loc, Loc) for loc, _ in errs)
     return errs[0][1]
 
 
