@@ -360,6 +360,10 @@ def bx_module(used):
 # ---------------------------------------------------------------- C side
 
 
+# ASCII only: str.isdigit also accepts '²', which int() rejects.
+DIGITS = "0123456789"
+
+
 class FormatError(Exception):
     pass
 
@@ -392,7 +396,7 @@ def parse_c_format(text):
             flags += text[i]
             i += 1
         width = ""
-        while i < n and text[i].isdigit():
+        while i < n and text[i] in DIGITS:
             width += text[i]
             i += 1
         if i < n and text[i] == "*":
@@ -401,7 +405,7 @@ def parse_c_format(text):
         if i < n and text[i] == ".":
             i += 1
             p = ""
-            while i < n and text[i].isdigit():
+            while i < n and text[i] in DIGITS:
                 p += text[i]
                 i += 1
             if i < n and text[i] == "*":
@@ -599,7 +603,7 @@ def parse_rust_format(text):
                     flag, body = "-", body[1:]
                 elif body[0] == "0" and len(body) > 1:
                     flag, body = "0", body[1:]
-                if not body.isdigit() or body.startswith("0"):
+                if not body or body.strip(DIGITS) or body.startswith("0"):
                     raise FormatError("print! placeholder `{%s}`" % inner)
                 width = int(body)
                 if not (1 <= width <= 99):

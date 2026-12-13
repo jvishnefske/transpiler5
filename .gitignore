@@ -72,3 +72,7 @@ __pycache__/
 # systemd probe (branch probe/systemd): read-only copies of the main tree's
 # built tools, used to measure a third-party project without building here
 probe-tools/
+
+# atheris fuzzing (tools/emitrust-bx/fuzz/README.md)
+tools/emitrust-bx/fuzz/work/
+tools/emitrust-bx/fuzz/artifacts/

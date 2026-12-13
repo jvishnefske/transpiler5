@@ -58,7 +58,7 @@ types, and a bare call `f(..)` of a closure or callable parameter in scope
 ClosureCall; any other `|..|` is a located error.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Optional, Tuple
 
 from . import fmt
@@ -79,6 +79,14 @@ RUST_TYPES = {
     "f64": K.F64,
     "bool": K.BOOL,
 }
+
+# Bounds on nesting, so that a deeply nested program is a located error
+# rather than a RecursionError from the recursive-descent parser or from the
+# recursive typecheck / normalize passes.  Each level of parser nesting
+# (a parenthesis, block, type argument or prefix operator) costs about a
+# dozen Python frames, each level of Kernel tree about three.
+MAX_NESTING = 48
+MAX_TREE_DEPTH = 200
 
 BIN_LEVELS = [
     {"||": "or"},
@@ -220,6 +228,7 @@ class _Parser:
         self.closures = [
             set()
         ]  # FR-252: closure / callable-parameter names per block scope
+        self.nesting = 0  # parser recursion depth; see MAX_NESTING
 
     # -------------------------------------------------------------- helpers
     @property
@@ -278,6 +287,15 @@ class _Parser:
         return self.expect(">")
 
     def type_(self):
+        self.nesting += 1
+        try:
+            if self.nesting > MAX_NESTING:
+                raise ParseError(self.tok.loc, "program nested too deeply")
+            return self._type_()
+        finally:
+            self.nesting -= 1
+
+    def _type_(self):
         t = self.tok
         if t.kind == "ident" and t.text in RUST_TYPES:
             self.next()
@@ -684,6 +702,15 @@ class _Parser:
 
     # -------------------------------------------------------------- stmts
     def block(self):
+        self.nesting += 1
+        try:
+            if self.nesting > MAX_NESTING:
+                raise ParseError(self.tok.loc, "program nested too deeply")
+            return self._block()
+        finally:
+            self.nesting -= 1
+
+    def _block(self):
         start = self.expect("{")
         stmts = []
         self.closures.append(set())
@@ -1075,6 +1102,15 @@ class _Parser:
 
     # -------------------------------------------------------------- exprs
     def expr(self):
+        self.nesting += 1
+        try:
+            if self.nesting > MAX_NESTING:
+                raise ParseError(self.tok.loc, "program nested too deeply")
+            return self._expr()
+        finally:
+            self.nesting -= 1
+
+    def _expr(self):
         return self.binary(0)
 
     def cond_expr(self):
@@ -1150,22 +1186,32 @@ class _Parser:
                     [n.then, n.els]
                 )  # (the arms take the cast's expectation too)
 
+    def _prefix_operand(self):
+        """The operand of a prefix operator (`-`, `!`, `&`, `*`)."""
+        self.nesting += 1
+        try:
+            if self.nesting > MAX_NESTING:
+                raise ParseError(self.tok.loc, "program nested too deeply")
+            return self.unary()
+        finally:
+            self.nesting -= 1
+
     def unary(self):
         t = self.tok
         if t.kind == "punct":
             if t.text == "-":
                 self.next()
-                return K.Unary("neg", self.unary(), t.loc, "plain")
+                return K.Unary("neg", self._prefix_operand(), t.loc, "plain")
             if t.text == "!":
                 self.next()
-                return K.Unary("not", self.unary(), t.loc, "plain")
+                return K.Unary("not", self._prefix_operand(), t.loc, "plain")
             if t.text == "&":
                 self.next()
                 mut = False
                 if self.at("mut"):
                     self.next()
                     mut = True
-                e = self.unary()
+                e = self._prefix_operand()
                 if isinstance(e, _SliceIdx):
                     # FR-261: `&p[k..]` / `&mut v[..]` is a re-slice
                     return K.Offset(
@@ -1179,7 +1225,7 @@ class _Parser:
                 self.unsupported(t, "reference `&&`")
             if t.text == "*":
                 self.next()
-                e = self.unary()
+                e = self._prefix_operand()
                 if isinstance(e, _Unwrap):
                     return K.Alg(
                         e.op, e.recv, (), t.loc
@@ -1889,6 +1935,13 @@ def _resolve_ty(t, structs):
     if isinstance(t, K.PtrT):
         e = _resolve_ty(t.inner, structs)
         return t if e is t.inner else K.PtrT(e, t.mutable)
+    if isinstance(t, K.FnT):
+        # a struct named in a callable parameter's signature is resolved
+        # too, so the typecheck that rejects it never sees a _RawPath
+        ps = tuple(_resolve_ty(p, structs) for p in t.params)
+        r = _resolve_ty(t.ret, structs)
+        same = r is t.ret and all(a is b for a, b in zip(ps, t.params))
+        return t if same else K.FnT(ps, r)
     return t
 
 
@@ -1928,6 +1981,26 @@ def _resolve_calls(node, ns, funcs, structs=frozenset(), consts=frozenset()):
     return replace(node, **changes) if changes else node
 
 
+def _check_tree_depth(prog):
+    """Raise a located ParseError if the Kernel tree is deeper than
+    MAX_TREE_DEPTH.  The parser builds `a + b + ...` and `x.f().g()...`
+    chains with loops, so a shallow parse can still yield a tree too deep
+    for the recursive passes after it."""
+    stack = [(prog, 0, None)]
+    while stack:
+        node, depth, loc = stack.pop()
+        if isinstance(node, (tuple, list)):
+            stack.extend((x, depth, loc) for x in node)
+            continue
+        if not is_dataclass(node) or isinstance(node, (type, Loc)):
+            continue
+        loc = getattr(node, "loc", None) or loc
+        if depth > MAX_TREE_DEPTH:
+            raise ParseError(loc or Loc(1, 1), "program nested too deeply")
+        for f in fields(node):
+            stack.append((getattr(node, f.name), depth + 1, loc))
+
+
 def rs_parse_surface(src):
     """Parse Rust source to an UN-normalized Kernel (raises ParseError)."""
     try:
@@ -1936,6 +2009,7 @@ def rs_parse_surface(src):
         raise ParseError(ex.loc, ex.msg)
     parser = _Parser(toks)
     prog = parser.program()
+    _check_tree_depth(prog)
     prog = _attach_impls(prog, parser.impls)
     funcs = {f.path for f in prog.all_funcs()}
     structs = {sd.path for sd in prog.structs()}
@@ -1957,7 +2031,7 @@ def rs_parse_surface(src):
             items.append(
                 K.ConstItem(
                     it.name,
-                    it.ty,
+                    _resolve_ty(it.ty, structs),
                     _resolve_calls(it.value, it.ns, funcs, structs, consts),
                     it.loc,
                     it.ns,

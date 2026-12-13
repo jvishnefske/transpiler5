@@ -12,3 +12,17 @@ build:
 	nix develop -c meson compile -C build
 verify: build
 	nix develop -c meson test -C build --print-errorlogs
+
+# atheris fuzz targets for the emitrust-bx Python front end
+# (tools/emitrust-bx/fuzz/README.md). Needs `pip install atheris`.
+FUZZ_SECONDS ?= 60
+FUZZ_TARGETS ?= lex rs_parse_surface rs_parse cxx_type
+PYTHON ?= python3
+.PHONY: py-fuzz
+py-fuzz:
+	cd tools/emitrust-bx && for t in $(FUZZ_TARGETS); do \
+	  mkdir -p fuzz/work/$$t fuzz/artifacts && \
+	  $(PYTHON) fuzz/fuzz_$$t.py -max_total_time=$(FUZZ_SECONDS) \
+	    -max_len=4096 -timeout=25 -artifact_prefix=fuzz/artifacts/$$t- \
+	    fuzz/work/$$t fuzz/corpus/$$t || exit 1; \
+	done
