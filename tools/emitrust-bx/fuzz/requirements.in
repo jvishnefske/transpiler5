@@ -1,0 +1,2 @@
+# The fuzz job's only dependency (.github/workflows/fuzz.yml).
+atheris==3.1.0
