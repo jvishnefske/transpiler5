@@ -187,6 +187,11 @@ def resolve_typedefs(q):
     return _INT_TYPEDEF_RE.sub(lambda m: INT_TYPEDEFS.get(m.group(0), m.group(0)), q)
 
 
+# Deeper template / pointer nesting than this is outside the subset (None),
+# rather than a RecursionError from the recursive descent below.
+MAX_TYPE_NESTING = 64
+
+
 def parse_cxx_type(q, struct=None, typedefs=True):
     """A clang type spelling -> (Kernel type or None, top-level const).
 
@@ -195,7 +200,11 @@ def parse_cxx_type(q, struct=None, typedefs=True):
     FR-259: with ``typedefs`` the <cstdint>/<cstddef> names are resolved
     (normal form N20).
     """
-    if q is None:
+    return _parse_cxx_type(q, struct, typedefs, 0)
+
+
+def _parse_cxx_type(q, struct, typedefs, depth):
+    if q is None or depth > MAX_TYPE_NESTING:
         return None, False
     q = q.strip()
     if typedefs:
@@ -203,7 +212,7 @@ def parse_cxx_type(q, struct=None, typedefs=True):
     if q.endswith("&&"):
         return None, False
     if q.endswith("&"):
-        inner, const = parse_cxx_type(q[:-1], struct, typedefs)
+        inner, const = _parse_cxx_type(q[:-1], struct, typedefs, depth + 1)
         if inner is None or isinstance(inner, (K.RefT, K.PtrT)):
             return None, False
         return K.RefT(inner, not const), False
@@ -221,7 +230,7 @@ def parse_cxx_type(q, struct=None, typedefs=True):
         bare = body[len("const ") :].strip() if bconst else body
         if bare.endswith(" const"):
             bconst, bare = True, bare[: -len(" const")].strip()
-        inner, iconst = parse_cxx_type(bare, struct, typedefs)
+        inner, iconst = _parse_cxx_type(bare, struct, typedefs, depth + 1)
         if (
             inner is None
             or inner == K.UNIT
@@ -254,7 +263,7 @@ def parse_cxx_type(q, struct=None, typedefs=True):
             return None, const
         if len(args) not in (1, 2):
             return None, const
-        el, econst = parse_cxx_type(args[0], struct, typedefs)
+        el, econst = _parse_cxx_type(args[0], struct, typedefs, depth + 1)
         if el is None or econst or isinstance(el, K.RefT):
             return None, const
         return K.VecT(el), const

@@ -98,6 +98,38 @@ INT_SUFFIXES = (
 )
 
 
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
+
+def is_digit(c):
+    """True for an ASCII decimal digit: the only digits a Rust literal has.
+
+    str.isdigit also accepts '²' and '٣', which int() then rejects or reads
+    as a number Rust would not.
+    """
+    return "0" <= c <= "9"
+
+
+def _unicode_escape(digits, loc):
+    """The character of the body of a \\u{...} escape, as Rust reads it.
+
+    One to six hex digits (underscores allowed, not first) naming a Unicode
+    scalar value: at most 10FFFF and not a surrogate.
+    """
+    hexits = digits.replace("_", "")
+    if (
+        not hexits
+        or digits.startswith("_")
+        or len(hexits) > 6
+        or any(ch not in _HEX_DIGITS for ch in hexits)
+    ):
+        raise LexError(loc, "bad \\u escape")
+    value = int(hexits, 16)
+    if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
+        raise LexError(loc, "invalid unicode character escape")
+    return chr(value)
+
+
 def unescape_rust_str(body, loc):
     out = []
     i = 0
@@ -138,7 +170,7 @@ def unescape_rust_str(body, loc):
             j = body.find("}", i)
             if body[i + 1 : i + 2] != "{" or j < 0:
                 raise LexError(loc, "bad \\u escape")
-            out.append(chr(int(body[i + 2 : j].replace("_", ""), 16)))
+            out.append(_unicode_escape(body[i + 2 : j], loc))
             i = j + 1
         elif e == "\n":
             # line continuation: skip the newline and leading whitespace
@@ -201,24 +233,24 @@ def lex(src):
             toks.append(Tok("ident", src[i:j], loc))
             adv(j - i)
             continue
-        if c.isdigit():
+        if is_digit(c):
             j = i
-            while j < n and (src[j].isdigit() or src[j] == "_"):
+            while j < n and (is_digit(src[j]) or src[j] == "_"):
                 j += 1
             is_float = False
-            if j < n and src[j] == "." and j + 1 < n and src[j + 1].isdigit():
+            if j < n and src[j] == "." and j + 1 < n and is_digit(src[j + 1]):
                 is_float = True
                 j += 1
-                while j < n and (src[j].isdigit() or src[j] == "_"):
+                while j < n and (is_digit(src[j]) or src[j] == "_"):
                     j += 1
             if j < n and src[j] in "eE":
                 k = j + 1
                 if k < n and src[k] in "+-":
                     k += 1
-                if k < n and src[k].isdigit():
+                if k < n and is_digit(src[k]):
                     is_float = True
                     j = k
-                    while j < n and (src[j].isdigit() or src[j] == "_"):
+                    while j < n and (is_digit(src[j]) or src[j] == "_"):
                         j += 1
             num = src[i:j]
             # suffix
