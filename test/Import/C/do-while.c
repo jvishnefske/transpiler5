@@ -44,11 +44,16 @@ int with_break_continue(int n) {
 // CHECK-LABEL: func.func @with_break_continue
 // SCF-LABEL: func.func @with_break_continue
 
+// The constant-false `do { ... } while (0)` body runs exactly once. Real
+// code spells it through a statement macro, so the input does too.
+#define BUMP(x) \
+  do {          \
+    (x)++;      \
+  } while (0)
+
 int runs_once(void) {
   int c = 0;
-  do {
-    c++;
-  } while (0);
+  BUMP(c);
   return c;
 }
 

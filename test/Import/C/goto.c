@@ -79,15 +79,17 @@ int into_loop(void) {
 // SCF-LABEL: func.func @into_loop
 // SCF-NOT: cf.br
 
-unsigned skip_init(void) {
-  goto skip;
+unsigned skip_init(int jump) {
+  if (jump)
+    goto skip;
   unsigned u = 9u;
 skip:
   u = 3u;
   return u;
 }
 
-// A goto over a declaration must not leave the later use undominated: in a
+// A goto over a declaration (taken when `jump` is set) must not leave the
+// later use undominated on that path: in a
 // function with labels the emitrust.variable place is hoisted to the entry
 // block, before any branch.
 // CHECK-LABEL: func.func @skip_init

@@ -46,9 +46,16 @@ int expect_bang_bang(int g) {
 // CHECK: arith.cmpi eq
 // CHECK: return
 
+// A compile-time configuration switch guarding a tracing hook, the way the
+// 00214 shape (and kernel `unlikely(CONFIG_...)` code) reaches a constant
+// hint: the macros expand to the literal 0 and an ordinary assignment, so the
+// importer folds exactly the `!!(0)` condition and elides the same arm.
+#define CONFIG_TRACE 0
+#define TRACE_SCALE(v) ((v) = (v) * 31)
+
 int expect_const_dead(int r) {
-  if (__builtin_expect(!!(0), 0)) {
-    r = r * 31;
+  if (__builtin_expect(!!(CONFIG_TRACE), 0)) {
+    TRACE_SCALE(r);
   }
   return r;
 }
