@@ -76,6 +76,7 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Support/ErrorHandling.h"
 
 #include <functional>
 #include <string>
@@ -233,10 +234,11 @@ private:
         return true;
     return false;
   }
-  clang::Expr *makeLValueRef(const clang::VarDecl *decl, clang::QualType type,
+  clang::Expr *makeLValueRef(clang::VarDecl *decl, clang::QualType type,
                              clang::SourceLocation loc);
-  clang::Expr *makeRValueRef(const clang::VarDecl *decl,
-                             clang::SourceLocation loc);
+  clang::Expr *makeRValueRef(clang::VarDecl *decl, clang::SourceLocation loc);
+  void collectOwnedVars(clang::FunctionDecl *definition,
+                        clang::CompoundStmt *body);
   void fail() { ok = false; }
 
   clang::ASTContext &context;
@@ -269,6 +271,12 @@ private:
       forwardEdges;
   /// The declarations every binding read; none of them may be modified.
   llvm::DenseSet<const clang::VarDecl *> sourceDecls;
+  /// The definition being rewritten's own variables (its parameters and its
+  /// top-level declarations), reached through the mutable body this pass
+  /// owns and keyed by the const pointers the analysis recorded. A binding's
+  /// source is always one of them: it has local storage and is in scope at
+  /// a top-level statement.
+  llvm::DenseMap<const clang::VarDecl *, clang::VarDecl *> ownedVars;
 
   /// The synthesized member parameters, keyed by (canonical function,
   /// original parameter index, member index).
@@ -630,20 +638,19 @@ void BundleScalarizer::solveUsedMembers() {
   }
 }
 
-clang::Expr *BundleScalarizer::makeLValueRef(const clang::VarDecl *decl,
+clang::Expr *BundleScalarizer::makeLValueRef(clang::VarDecl *decl,
                                              clang::QualType type,
                                              clang::SourceLocation loc) {
   // The ASTContext-owned factory, not a placement new: the node lives in
   // the context's arena for the AST's lifetime, and the factory is the API
   // that states that ownership.
   return clang::DeclRefExpr::Create(
-      context, clang::NestedNameSpecifierLoc(), clang::SourceLocation(),
-      const_cast<clang::VarDecl *>(decl),
+      context, clang::NestedNameSpecifierLoc(), clang::SourceLocation(), decl,
       /*RefersToEnclosingVariableOrCapture=*/false, loc, type,
       clang::VK_LValue);
 }
 
-clang::Expr *BundleScalarizer::makeRValueRef(const clang::VarDecl *decl,
+clang::Expr *BundleScalarizer::makeRValueRef(clang::VarDecl *decl,
                                              clang::SourceLocation loc) {
   clang::QualType type = decl->getType();
   clang::Expr *ref = makeLValueRef(decl, type, loc);
@@ -759,7 +766,11 @@ clang::Expr *BundleScalarizer::expandedArgument(const clang::Expr *argument,
       unary && unary->getOpcode() == clang::UO_AddrOf) {
     const clang::VarDecl *instance = bareVarRef(unary->getSubExpr());
     const InstanceFacts &facts = instances.find(instance)->second;
-    return makeRValueRef(facts.sources[member], loc);
+    clang::VarDecl *source = ownedVars.lookup(facts.sources[member]);
+    if (!source) // Unreachable by the gate's scoping; never emit a guess.
+      llvm::report_fatal_error(
+          "borrow-bundle source is not a parameter or top-level local");
+    return makeRValueRef(source, loc);
   }
   const auto *param = llvm::cast<clang::ParmVarDecl>(bareVarRef(stripped));
   const BundleParamKey &key = bundleParams.find(param)->second;
@@ -832,11 +843,25 @@ clang::Stmt *BundleScalarizer::rewriteStmt(clang::Stmt *stmt) {
   return stmt;
 }
 
+void BundleScalarizer::collectOwnedVars(clang::FunctionDecl *definition,
+                                        clang::CompoundStmt *body) {
+  ownedVars.clear();
+  for (clang::ParmVarDecl *param : definition->parameters())
+    ownedVars[param] = param;
+  for (clang::Stmt *child : body->body())
+    if (auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(child))
+      for (clang::Decl *decl : declStmt->decls())
+        if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+          ownedVars[var] = var;
+}
+
 void BundleScalarizer::rewriteBodies() {
   for (clang::FunctionDecl *definition : definitions) {
     auto *body = llvm::dyn_cast<clang::CompoundStmt>(definition->getBody());
     if (!body)
       continue;
+    // Collected before the erasure below rewrites any top-level statement.
+    collectOwnedVars(definition, body);
     // Erase the instance declarations and their member-binding stores; a
     // null statement keeps the body's shape without emitting anything.
     for (clang::Stmt *&child : body->body()) {
