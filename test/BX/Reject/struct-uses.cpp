@@ -16,7 +16,7 @@
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
-// COUNT: {{^}}16{{$}}
+// COUNT: {{^}}17{{$}}
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -55,9 +55,12 @@ int main() {
     P p = {2, "p"};
     // CHECK: struct-uses.cpp:[[@LINE+1]]:21: error: unsupported: std::move of something other than a variable
     std::string t = std::move(p.s);
-    // `d.x` is indeterminate here, so only the default-constructed `d.s` is read.
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: struct variable without an initializer (default-initialized data members)
     P d;
+    // `d.x` starts indeterminate, so it is set before the read below; the
+    // set is itself a located use of the refused declaration.
+    // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: use of a rejected declaration
+    d.x = 0;
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:14: error: unsupported: value-initialized or default-initialized struct (`S()`, `S s;`)
     Pair z = Pair();
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:17: error: unsupported: aggregate initialization that omits data members
@@ -86,7 +89,7 @@ int main() {
     int k = bump(p) + p.x;
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: expression statement without effect
     Q(3);
-    std::printf("%d %d %d %d %d %d\n", y, w, s0, u, k, z.a + half.a + static_cast<int>(d.s.size()) + ptr->x);
+    std::printf("%d %d %d %d %d %d\n", y, w, s0, u, k, z.a + half.a + d.x + ptr->x);
     std::printf("%s\n", t.c_str());
     return 0;
 }
