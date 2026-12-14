@@ -633,10 +633,14 @@ void BundleScalarizer::solveUsedMembers() {
 clang::Expr *BundleScalarizer::makeLValueRef(const clang::VarDecl *decl,
                                              clang::QualType type,
                                              clang::SourceLocation loc) {
-  return new (context)
-      clang::DeclRefExpr(context, const_cast<clang::VarDecl *>(decl),
-                         /*RefersToEnclosingVariableOrCapture=*/false, type,
-                         clang::VK_LValue, loc);
+  // The ASTContext-owned factory, not a placement new: the node lives in
+  // the context's arena for the AST's lifetime, and the factory is the API
+  // that states that ownership.
+  return clang::DeclRefExpr::Create(
+      context, clang::NestedNameSpecifierLoc(), clang::SourceLocation(),
+      const_cast<clang::VarDecl *>(decl),
+      /*RefersToEnclosingVariableOrCapture=*/false, loc, type,
+      clang::VK_LValue);
 }
 
 clang::Expr *BundleScalarizer::makeRValueRef(const clang::VarDecl *decl,
@@ -783,9 +787,10 @@ clang::Stmt *BundleScalarizer::rebuildCall(clang::CallExpr *call) {
   // signature; a stale function type on the decay cast would be a lie the
   // importer is entitled to believe.
   clang::QualType fnType = callee->getType();
-  clang::Expr *fnRef = new (context) clang::DeclRefExpr(
-      context, callee, /*RefersToEnclosingVariableOrCapture=*/false, fnType,
-      clang::VK_LValue, call->getBeginLoc());
+  clang::Expr *fnRef = clang::DeclRefExpr::Create(
+      context, clang::NestedNameSpecifierLoc(), clang::SourceLocation(), callee,
+      /*RefersToEnclosingVariableOrCapture=*/false, call->getBeginLoc(), fnType,
+      clang::VK_LValue);
   clang::Expr *decayed = clang::ImplicitCastExpr::Create(
       context, context.getPointerType(fnType), clang::CK_FunctionToPointerDecay,
       fnRef, /*BasePath=*/nullptr, clang::VK_PRValue,
