@@ -1,25 +1,30 @@
 import json
 import subprocess
 import sys
+import os
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _spike_paths import FRONT_HEAD, FSRC
+
+S = str(FSRC)
 rows = json.load(open("rows.json"))
 paths = sorted({r["path"] for r in rows})
 inc = {
     "woff2": [
-        "-I/tmp/fr277/fsrc/woff2/include",
-        "-I/tmp/fr277/fsrc/woff2/src",
-        "-I/tmp/fr277/fsrc/brotli/c/include",
+        "-I" + S + "/woff2/include",
+        "-I" + S + "/woff2/src",
+        "-I" + S + "/brotli/c/include",
     ],
     "brunsli": [
-        "-I/tmp/fr277/fsrc/brunsli/c/include",
-        "-I/tmp/fr277/fsrc/brunsli/c",
-        "-I/tmp/fr277/fsrc/brotli/c/include",
-        "-I/tmp/fr277/front-head/generated/brunsli",
+        "-I" + S + "/brunsli/c/include",
+        "-I" + S + "/brunsli/c",
+        "-I" + S + "/brotli/c/include",
+        "-I" + str(FRONT_HEAD / "generated" / "brunsli"),
     ],
 }
 ext = {}
 for p in paths:
-    full = "/tmp/fr277/fsrc/" + p
+    full = S + "/" + p
     mod = p.split("/")[0]
     out = subprocess.run(
         ["clang++", "-std=c++17", "-fsyntax-only", "-Xclang", "-ast-dump=json"]

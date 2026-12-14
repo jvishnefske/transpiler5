@@ -4,8 +4,12 @@ import subprocess
 import glob
 import os
 import collections
+import sys
 
-SRC = "/tmp/fr277/fsrc"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _spike_paths import FSRC, SPIKE_ROOT
+
+SRC = str(FSRC)
 mods = {
     "woff2": (
         ["woff2/src/*.cc"],
@@ -190,6 +194,6 @@ json.dump(
         "enums": {k: v for k, v in enum_decls.items()},
         "uses": {"|".join(k): v for k, v in uses.items() if v},
     },
-    open("/tmp/enumspk/scan/scan.json", "w"),
+    open(SPIKE_ROOT / "enumspk" / "scan" / "scan.json", "w"),
     indent=1,
 )

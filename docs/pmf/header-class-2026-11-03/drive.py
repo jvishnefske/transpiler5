@@ -6,22 +6,25 @@ import subprocess
 import sys
 import multiprocessing
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _spike_paths import FRONT_HEAD, FSRC, HC_WORKTREE
+
 spec = importlib.util.spec_from_file_location(
-    "census", "/tmp/wt-hc-spike/scripts/bx-census.py"
+    "census", HC_WORKTREE / "scripts" / "bx-census.py"
 )
 census = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(census)
-S = "/tmp/fr277/fsrc"
+S = str(FSRC)
 INC = {
     "woff2": [S + "/woff2/include", S + "/woff2/src", S + "/brotli/c/include"],
     "brunsli": [
         S + "/brunsli/c/include",
-        "/tmp/fr277/front-head/generated/brunsli",
+        str(FRONT_HEAD / "generated" / "brunsli"),
         S + "/brotli/c/include",
     ],
 }
 NOTE_RX = re.compile(r"^(?P<path>.*?):(?P<line>\d+):(?P<col>\d+): note: (?P<msg>.*)$")
-BX = os.environ.get("BX", "/tmp/wt-hc-spike/tools/emitrust-bx/emitrust-bx.py")
+BX = os.environ.get("BX", str(HC_WORKTREE / "tools" / "emitrust-bx" / "emitrust-bx.py"))
 
 FK = ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl")
 
