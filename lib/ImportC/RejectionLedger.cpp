@@ -58,6 +58,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <functional>
 #include <string>
 #include <utility>
 
@@ -840,8 +841,9 @@ std::string mlir::emitrust::classifyBlocker(llvm::StringRef diagnostic,
   return "other";
 }
 
-std::map<std::string, unsigned> mlir::emitrust::RejectionLedger::tally() const {
-  std::map<std::string, unsigned> counts;
+std::map<std::string, unsigned, std::less<>>
+mlir::emitrust::RejectionLedger::tally() const {
+  std::map<std::string, unsigned, std::less<>> counts;
   for (const RejectedItem &item : items)
     ++counts[item.blockerTag];
   return counts;

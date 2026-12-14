@@ -29,6 +29,7 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -177,7 +178,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   // -- Graph indices for rule 1 and the free-function cell check.
   llvm::StringMap<std::string> addressTakenBy;  // target -> first taker
   llvm::StringMap<std::string> globalAddressBy; // global -> first taker
-  std::map<std::string, std::set<std::string>> callersOf;
+  std::map<std::string, std::set<std::string>, std::less<>> callersOf;
   for (const mlir::emitrust::ItemEdge &edge : graph.edges) {
     if (mlir::emitrust::edgeKindName(edge.kind) == "TakesAddressOf")
       addressTakenBy.try_emplace(edge.to, edge.from);
@@ -400,7 +401,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
 
   // -- Static cells: a non-const global outside the plan universe whose
   // every use sits in ONE top-level function.
-  std::set<std::string> planUniverse;
+  std::set<std::string, std::less<>> planUniverse;
   for (const auto &[symbol, actorIndex] : plan.actorOfGlobal)
     planUniverse.insert(symbol);
   llvm::StringMap<const ActorFunction *> planFn;

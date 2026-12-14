@@ -229,6 +229,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -380,14 +381,14 @@ public:
   const AdmissibilityVerdict *lookup(llvm::StringRef symbol) const;
 
   /// Every inadmissible item, ordered by symbol.
-  const std::map<std::string, AdmissibilityVerdict> &getVerdicts() const {
+  const std::map<std::string, AdmissibilityVerdict, std::less<>> &getVerdicts() const {
     return verdicts;
   }
 
 private:
   /// `std::map` rather than a `StringMap`: the container is ALREADY in the
   /// published order, so no unordered data ever exists to leak.
-  std::map<std::string, AdmissibilityVerdict> verdicts;
+  std::map<std::string, AdmissibilityVerdict, std::less<>> verdicts;
 };
 
 /// Runs the admissibility probe over already-parsed translation units.

@@ -281,10 +281,10 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
   // so the class must stay on the Phase-1b slice fallback. `wholeProgram` is
   // empty for a single-file import, where `soleTranslationUnit` is already
   // true and this helper is never consulted.
-  auto externalFnFullyVisible = [&](const clang::FunctionDecl *fn) -> bool {
+  auto externalFnFullyVisible = [&](const clang::FunctionDecl *fn) {
     std::string sym = mlirFuncName(fn);
     int seenTu = -1;
-    auto onlyOneTu = [&](const llvm::SmallVectorImpl<unsigned> &tus) -> bool {
+    auto onlyOneTu = [&](const llvm::SmallVectorImpl<unsigned> &tus) {
       for (unsigned tu : tus) {
         if (seenTu < 0)
           seenTu = static_cast<int>(tu);
@@ -460,10 +460,10 @@ void CImporter::planParamCursorReturns(const clang::TranslationUnitDecl *unit,
   // Same whole-program visibility helper as `planOwners` (W3.3 G3): an
   // externally visible function is admissible only when every reference
   // to it provably lives in one TU.
-  auto externalFnFullyVisible = [&](const clang::FunctionDecl *fn) -> bool {
+  auto externalFnFullyVisible = [&](const clang::FunctionDecl *fn) {
     std::string sym = mlirFuncName(fn);
     int seenTu = -1;
-    auto onlyOneTu = [&](const llvm::SmallVectorImpl<unsigned> &tus) -> bool {
+    auto onlyOneTu = [&](const llvm::SmallVectorImpl<unsigned> &tus) {
       for (unsigned tu : tus) {
         if (seenTu < 0)
           seenTu = static_cast<int>(tu);
@@ -2123,7 +2123,7 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
   // The (possibly cast-wrapped) plain read of a local variable a null test
   // names: `hsd == NULL` converts `hsd` to `void *` via an implicit BitCast,
   // which `asLoadedLocalVarRef` alone does not peel.
-  auto loadedLocal = [&](const clang::Expr *expr) -> const clang::VarDecl * {
+  auto loadedLocal = [&](const clang::Expr *expr) {
     const clang::Expr *e = stripTrivia(expr);
     while (true) {
       if (const clang::Expr *sub = peelPointerCast(ctx, e)) {
@@ -2504,7 +2504,7 @@ void CImporter::planFamLift(const clang::TranslationUnitDecl *unit) {
   // poison/rejections. The poison veto is applied at the USE sites via
   // `famOptionMemberPointee` (planOwners completed the set before this
   // planner runs).
-  auto peelValueCasts = [&](const clang::Expr *expr) -> const clang::Expr * {
+  auto peelValueCasts = [&](const clang::Expr *expr) {
     const clang::Expr *e = stripTrivia(expr);
     while (true) {
       if (const clang::Expr *sub = peelPointerCast(ctx, e)) {
@@ -3037,7 +3037,7 @@ void CImporter::planFnPtrAliases(const clang::TranslationUnitDecl *unit) {
   // address-taking use (the C decay model: the reference becomes a
   // function pointer value), so it joins the candidate set consulted by
   // `classifyFnPtrPointerResult`.
-  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
@@ -4111,7 +4111,7 @@ void CImporter::collectDeclTypeRecords(const clang::TranslationUnitDecl *unit) {
       if (const clang::RecordDecl *definition = record->getDefinition())
         declTypeUsedRecords.insert(definition);
   };
-  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
@@ -4153,7 +4153,7 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   llvm::SmallVector<std::pair<const clang::FieldDecl *, clang::QualType>, 4>
       readerCasts;
 
-  auto isCandidateField = [&](const clang::FieldDecl *field) -> bool {
+  auto isCandidateField = [&](const clang::FieldDecl *field) {
     if (!field)
       return false;
     clang::QualType type = field->getType().getCanonicalType();
@@ -4164,7 +4164,7 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   // and explicit casts (function-to-pointer decay, the void* conversion)
   // and the optional address-of.
   auto functionTarget =
-      [&](const clang::Expr *expr) -> const clang::FunctionDecl * {
+      [&](const clang::Expr *expr) {
     const clang::Expr *e = expr->IgnoreParenCasts();
     if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
       if (unary->getOpcode() == clang::UO_AddrOf)
@@ -4176,7 +4176,7 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   // Walks an aggregate initializer, recording (or disqualifying) every
   // value stored into a candidate member.
   auto walkInit = [&](auto &&self, clang::QualType type,
-                      const clang::Expr *init) -> void {
+                      const clang::Expr *init) {
     if (!init)
       return;
     const clang::Expr *e = init->IgnoreParenImpCasts();
@@ -4241,7 +4241,7 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   // Walks a function body: a candidate-member read under a cast to a
   // function-pointer type is the one admitted use; any other mention
   // disqualifies.
-  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt)) {

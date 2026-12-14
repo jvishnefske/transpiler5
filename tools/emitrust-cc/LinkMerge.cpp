@@ -172,7 +172,7 @@ struct TuTag {
 /// SCREAMING_SNAKE_CASE global. Shares that predicate's stated imprecision:
 /// a C identifier literally spelled `tu0_x` is indistinguishable from a
 /// tagged one and is treated as tagged.
-static std::optional<TuTag> parseTuTag(llvm::StringRef name) {
+std::optional<TuTag> parseTuTag(llvm::StringRef name) {
   bool upper;
   if (name.consume_front("tu"))
     upper = false;
@@ -225,7 +225,7 @@ static std::optional<TuTag> parseTuTag(llvm::StringRef name) {
 /// An unrecognized top-level op kind disables the sink for the whole shard
 /// (`sinkDisabled`): a new item kind is a new way for a name to escape, and
 /// the safe default is the historical link rejection.
-static llvm::StringMap<Operation *>
+llvm::StringMap<Operation *>
 collectNonSinkableRecords(ModuleOp shard, bool &sinkDisabled) {
   llvm::StringMap<Operation *> escapes;
   sinkDisabled = false;
@@ -360,7 +360,7 @@ collectNonSinkableRecords(ModuleOp shard, bool &sinkDisabled) {
 /// `OperationEquivalence` in slice 2; when debugging a surprising step-3
 /// verdict, comparing the two ops' `printOpToString` output is still the
 /// quickest way to see WHERE they diverge.)
-static std::string printOpToString(Operation *op) {
+std::string printOpToString(Operation *op) {
   std::string text;
   llvm::raw_string_ostream os(text);
   op->print(os);
@@ -376,7 +376,7 @@ static std::string printOpToString(Operation *op) {
 /// names denote well-typed functions of the same signature, so a table
 /// entry retargeted at the wrong one still compiles and just returns the
 /// wrong number.
-static std::string
+std::string
 renameIdentifiersInText(llvm::StringRef text,
                         const llvm::StringMap<std::string> &renames) {
   auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
@@ -429,7 +429,7 @@ renameIdentifiersInText(llvm::StringRef text,
 /// from a map keyed by ORIGINAL names after all symbol renames, so they
 /// cannot be captured by a name that became someone else's target in
 /// between.
-static LogicalResult renameShardTags(ModuleOp shard,
+LogicalResult renameShardTags(ModuleOp shard,
                                      llvm::ArrayRef<unsigned> ordinalMap) {
   for (size_t k = 1; k < ordinalMap.size(); ++k)
     if (ordinalMap[k] <= ordinalMap[k - 1])
@@ -520,7 +520,7 @@ static LogicalResult renameShardTags(ModuleOp shard,
 /// Measured over the 501-object systemd whole-program link: 3796 of 3796
 /// diverging declarations are exactly this shape, with zero arity and zero
 /// result differences.
-static std::optional<llvm::SmallVector<unsigned>>
+std::optional<llvm::SmallVector<unsigned>>
 sliceRefinedSlots(FunctionType declType, FunctionType defType) {
   if (declType.getNumInputs() != defType.getNumInputs() ||
       declType.getResults() != defType.getResults())
@@ -565,7 +565,7 @@ sliceRefinedSlots(FunctionType declType, FunctionType defType) {
 /// symbol tables (an FR-159 sunk `mod tu<N>` module is one) and reports
 /// "unknown" for operations it cannot classify, and a MISSED use here is
 /// exactly the silent wrong-type emission this guard exists to prevent.
-static Operation *findSliceRefinedSymbolEscape(ModuleOp shard,
+Operation *findSliceRefinedSymbolEscape(ModuleOp shard,
                                                llvm::StringRef name) {
   auto mentions = [&](llvm::StringRef text) {
     auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
@@ -610,7 +610,7 @@ static Operation *findSliceRefinedSymbolEscape(ModuleOp shard,
 /// directly. The LEADING `::` is load-bearing too -- FR-159 sinks items
 /// into `mod tu<N>`, where a relative `std::` can be shadowed by a
 /// TU-local item. Both spellings were measured, not chosen.
-static constexpr llvm::StringLiteral kSliceFromMutPath =
+constexpr llvm::StringLiteral kSliceFromMutPath =
     "::std::slice::from_mut";
 
 /// FR-161: proves that a DEFINITION's own pointer parameter touches only
@@ -761,7 +761,7 @@ private:
 /// Everything else keeps a LOCATED rejection: an argument the fence cannot
 /// clear, and a call whose arguments are remapped positionally by the
 /// `args` attribute (where operand index is not argument position).
-static LogicalResult
+LogicalResult
 adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
                        llvm::StringRef name, llvm::ArrayRef<unsigned> slots,
                        FunctionType declType, FunctionType defType,
@@ -860,10 +860,10 @@ adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
 /// True for the characters a Rust identifier is made of. Everything else in
 /// a file or directory name becomes `_`, so `hibernate-util.c` can name a
 /// module at all (`mod hibernate-util` is a parse error).
-static bool isModuleNameChar(char c) { return llvm::isAlnum(c) || c == '_'; }
+bool isModuleNameChar(char c) { return llvm::isAlnum(c) || c == '_'; }
 
 /// `text` with every non-identifier character replaced by `_`.
-static std::string sanitizeModuleWord(llvm::StringRef text) {
+std::string sanitizeModuleWord(llvm::StringRef text) {
   std::string out;
   out.reserve(text.size());
   for (char c : text)
@@ -876,7 +876,7 @@ static std::string sanitizeModuleWord(llvm::StringRef text) {
 /// `error: expected identifier, found keyword 'loop'`, and a reserved word
 /// becomes the same error the day the edition that reserves it arrives, so
 /// a shard whose file is named after one takes the ordinal fallback instead.
-static bool isUnspellableModuleName(llvm::StringRef name) {
+bool isUnspellableModuleName(llvm::StringRef name) {
   if (name.empty() || llvm::isDigit(name.front()))
     return true;
   return llvm::StringSwitch<bool>(name)
@@ -902,7 +902,7 @@ static bool isUnspellableModuleName(llvm::StringRef name) {
 /// fallback below, so the two naming schemes can never meet: a C file
 /// literally named `tu3.c` must not be able to claim shard 3's fallback
 /// name and leave two shards fighting over one module.
-static bool isOrdinalShapedName(llvm::StringRef name) {
+bool isOrdinalShapedName(llvm::StringRef name) {
   if (!name.consume_front("tu") || name.empty())
     return false;
   return llvm::all_of(name, [](char c) { return llvm::isDigit(c); });
@@ -913,7 +913,7 @@ static bool isOrdinalShapedName(llvm::StringRef name) {
 /// component. Climbing is what distinguishes `src/basic/mkdir.c` from
 /// `src/shared/mkdir.c` -- in systemd's 501 objects, four stems repeat and
 /// every one of them is separated by exactly ONE directory component.
-static llvm::SmallVector<std::string>
+llvm::SmallVector<std::string>
 buildModuleNameLadder(llvm::StringRef path) {
   llvm::SmallVector<llvm::StringRef> components;
   for (llvm::StringRef component : llvm::make_range(
@@ -963,7 +963,7 @@ buildModuleNameLadder(llvm::StringRef path) {
 /// The result depends only on (`sourcePaths`, `ordinals`, `reserved`) -- never
 /// on iteration order of a hash container -- so two links of the same objects
 /// emit the same crate.
-static llvm::SmallVector<std::string>
+llvm::SmallVector<std::string>
 computeShardModuleNames(llvm::ArrayRef<std::string> sourcePaths,
                         llvm::ArrayRef<unsigned> ordinals,
                         const llvm::StringSet<> &reserved) {
@@ -1044,7 +1044,7 @@ computeShardModuleNames(llvm::ArrayRef<std::string> sourcePaths,
 /// is deliberately over-broad -- it costs at most an ordinal fallback -- and
 /// it closes the whole "a C file named Vec.c" hazard without teaching this
 /// code to parse Rust use-trees.
-static llvm::StringSet<> collectReservedModuleNames(
+llvm::StringSet<> collectReservedModuleNames(
     llvm::MutableArrayRef<OwningOpRef<ModuleOp>> shards) {
   llvm::StringSet<> reserved;
   // FR-62's actor runtime is a `mod actor_rt` the emitter appends as a raw

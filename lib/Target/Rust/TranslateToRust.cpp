@@ -96,7 +96,7 @@ namespace {
 /// style choice: paths written inside a `mod` are module-relative, so a
 /// relative `tu0::add1` is rustc E0433 in precisely the position where it
 /// matters most -- an fn-ptr TABLE payload, which renders INSIDE the module.
-static StringRef itemModulePath(StringRef symbol) {
+StringRef itemModulePath(StringRef symbol) {
   if (!symbol.consume_front("crate::"))
     return StringRef();
   size_t leafSep = symbol.rfind("::");
@@ -113,7 +113,7 @@ static StringRef itemModulePath(StringRef symbol) {
 /// consults, every `SymbolTable` lookup -- keeps using the whole symbol, so
 /// a module item whose leaf collides with a root item's name (the entire
 /// point of the link-time sink) can never be mistaken for it.
-static StringRef itemLeafName(StringRef symbol) {
+StringRef itemLeafName(StringRef symbol) {
   size_t leafSep = symbol.rfind("::");
   return leafSep == StringRef::npos ? symbol : symbol.drop_front(leafSep + 2);
 }
@@ -132,7 +132,7 @@ static StringRef itemLeafName(StringRef symbol) {
 /// which is what keeps the va-cursor spelling `Some(0i64)` out, and any
 /// other punctuation still fails, which keeps FR-52's `Some(f::<E>)`
 /// requirement rewrite out.
-static bool isRustItemPath(StringRef text) {
+bool isRustItemPath(StringRef text) {
   if (text.empty())
     return false;
   while (true) {
@@ -168,7 +168,7 @@ enum class Prec : int {
 };
 
 /// The rank as a comparable integer.
-static constexpr int precValue(Prec p) { return static_cast<int>(p); }
+constexpr int precValue(Prec p) { return static_cast<int>(p); }
 
 /// FR-61d: the syntactic position an operand is rendered in. Every
 /// `emitOperand` call site names its position; the position plus the
@@ -200,13 +200,13 @@ struct ExprPos {
 /// FR-186: whether `p` is one of the bitwise-family ranks (`| ^ & << >>`).
 /// The complement among the infix ranks is the arithmetic family
 /// (`Prec::AddSub`, `Prec::MulDiv`); `Prec::Compare` is in neither.
-static constexpr bool isBitwiseFamily(Prec p) {
+constexpr bool isBitwiseFamily(Prec p) {
   return p == Prec::BitOr || p == Prec::BitXor || p == Prec::BitAnd ||
          p == Prec::Shift;
 }
 
 /// FR-186: whether `p` is one of the arithmetic-family ranks (`+ - * / %`).
-static constexpr bool isArithFamily(Prec p) {
+constexpr bool isArithFamily(Prec p) {
   return p == Prec::AddSub || p == Prec::MulDiv;
 }
 
@@ -238,7 +238,7 @@ static constexpr bool isArithFamily(Prec p) {
 /// that lint watches the `Stmt`/`Cond`/`Delimited` positions, which never
 /// parenthesize structurally, and rustc measurably does not consider
 /// parens around a binary OPERAND redundant.
-static constexpr bool mixesPrecedenceFamilies(Prec rank, Prec parent) {
+constexpr bool mixesPrecedenceFamilies(Prec rank, Prec parent) {
   return isBitwiseFamily(parent) && isArithFamily(rank);
 }
 
@@ -272,7 +272,7 @@ static constexpr bool mixesPrecedenceFamilies(Prec rank, Prec parent) {
 /// `argc - 1i32 & 3i32`. That is a fidelity rule -- the C author wrote the
 /// parentheses -- and it fires only in BinLhs/BinRhs, never in the three
 /// positions the denied `unused_parens` lint watches.
-static bool needsParens(Prec rank, bool endsInCast, ExprPos pos) {
+bool needsParens(Prec rank, bool endsInCast, ExprPos pos) {
   switch (pos.kind) {
   case ExprPos::Kind::Stmt:
   case ExprPos::Kind::Cond:

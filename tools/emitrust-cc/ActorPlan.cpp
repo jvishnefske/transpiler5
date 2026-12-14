@@ -25,6 +25,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <functional>
 #include <map>
 #include <set>
 
@@ -79,16 +80,16 @@ private:
 /// The merged access index over every unit's graphs, all containers
 /// deterministically ordered.
 struct AccessIndex {
-  std::map<std::string, bool> functions; // symbol -> has a definition
-  std::map<std::string, bool> globals;   // symbol -> has a definition
-  std::map<std::string, std::set<std::string>> calls; // function -> callees
-  std::set<std::string> indirect; // functions with a CallsIndirect edge
+  std::map<std::string, bool, std::less<>> functions; // symbol -> has a definition
+  std::map<std::string, bool, std::less<>> globals;   // symbol -> has a definition
+  std::map<std::string, std::set<std::string>, std::less<>> calls; // function -> callees
+  std::set<std::string, std::less<>> indirect; // functions with a CallsIndirect edge
   // function -> directly read / written globals; address-taking counts as
   // BOTH (the paired ReadsGlobal edge lands in `reads`, and the
   // AddressOfGlobal edge is folded into `writes` — the escaped pointer may
   // be stored through).
-  std::map<std::string, std::set<std::string>> reads;
-  std::map<std::string, std::set<std::string>> writes;
+  std::map<std::string, std::set<std::string>, std::less<>> reads;
+  std::map<std::string, std::set<std::string>, std::less<>> writes;
   // Global-to-global AddressOfGlobal pairs (pointer initializer): pointer
   // and pointee must share an actor.
   std::set<std::pair<std::string, std::string>> globalAddressPairs;
@@ -123,7 +124,7 @@ AccessIndex buildAccessIndex(llvm::ArrayRef<ActorUnit> units) {
       // source-mode graph already tags each TU's statics distinctly);
       // with several members each text is a single-TU artifact whose
       // `tu0_` tags would collide, so retag by the running ordinal.
-      std::map<std::string, std::string> rename;
+      std::map<std::string, std::string, std::less<>> rename;
       if (totalMembers > 1)
         for (const mlir::emitrust::ItemNode &node : parsed->nodes)
           if (node.linkage == mlir::emitrust::ItemLinkage::Internal)
@@ -133,7 +134,7 @@ AccessIndex buildAccessIndex(llvm::ArrayRef<ActorUnit> units) {
         auto it = rename.find(symbol);
         return it == rename.end() ? symbol : it->second;
       };
-      std::map<std::string, mlir::emitrust::ItemKind> kindOf;
+      std::map<std::string, mlir::emitrust::ItemKind, std::less<>> kindOf;
       for (const mlir::emitrust::ItemNode &node : parsed->nodes) {
         kindOf.emplace(node.symbol, node.kind);
         if (node.kind == mlir::emitrust::ItemKind::Function)
@@ -209,7 +210,7 @@ ActorPlan emitrustcc::planActors(
     auto it = index.functions.find(symbol);
     return it == index.functions.end() || !it->second;
   };
-  std::set<std::string> directStdout;
+  std::set<std::string, std::less<>> directStdout;
   for (const auto &[caller, callees] : index.calls)
     for (const std::string &callee : callees)
       if (isSinkCallee(callee))
@@ -218,7 +219,7 @@ ActorPlan emitrustcc::planActors(
   // The universe: every global node plus every access-edge target (edge
   // targets are authoritative even if a node line were missing), plus the
   // "@stdout" pseudo-global when some function calls a hosted sink.
-  std::set<std::string> universeSet;
+  std::set<std::string, std::less<>> universeSet;
   for (const auto &[symbol, isDef] : index.globals)
     universeSet.insert(symbol);
   for (const auto &[fn, targets] : index.reads)
@@ -245,7 +246,7 @@ ActorPlan emitrustcc::planActors(
     return result;
   };
   auto directWrite = [&](const std::string &fn) {
-    std::set<std::string> result;
+    std::set<std::string, std::less<>> result;
     if (auto it = index.writes.find(fn); it != index.writes.end())
       result.insert(it->second.begin(), it->second.end());
     if (directStdout.count(fn))
@@ -255,7 +256,7 @@ ActorPlan emitrustcc::planActors(
 
   // -- 1. Overrides pin universe elements to named actors: the LONGEST
   // matching prefix wins, first entry winning a length tie.
-  std::map<std::string, std::string> pinned;
+  std::map<std::string, std::string, std::less<>> pinned;
   for (const std::string &element : universe) {
     const std::pair<std::string, std::string> *best = nullptr;
     for (const auto &entry : overrides)
@@ -270,7 +271,7 @@ ActorPlan emitrustcc::planActors(
   // defined function's direct read|write|address-of footprint is one
   // cluster, and a pointer global joins its pointee's cluster.
   llvm::SmallVector<std::string> unpinned;
-  std::map<std::string, unsigned> unpinnedIndex;
+  std::map<std::string, unsigned, std::less<>> unpinnedIndex;
   for (const std::string &element : universe)
     if (!pinned.count(element)) {
       unpinnedIndex.emplace(element, unpinned.size());
@@ -299,7 +300,7 @@ ActorPlan emitrustcc::planActors(
 
   // -- 3. Initial assignment: pinned name, else the cluster's smallest
   // member symbol (the sorted index space makes the UF root exactly that).
-  std::map<std::string, std::string> actorOf;
+  std::map<std::string, std::string, std::less<>> actorOf;
   for (const std::string &element : unpinned)
     actorOf.emplace(element, unpinned[seeding.find(unpinnedIndex.at(element))]);
   for (const auto &[element, name] : pinned)
@@ -308,16 +309,16 @@ ActorPlan emitrustcc::planActors(
   // -- 4. Condensation over actor names; the smallest name survives.
   llvm::SmallVector<std::string> names;
   {
-    std::set<std::string> nameSet;
+    std::set<std::string, std::less<>> nameSet;
     for (const auto &[element, name] : actorOf)
       nameSet.insert(name);
     names.assign(nameSet.begin(), nameSet.end());
   }
-  std::map<std::string, unsigned> nameIndex;
+  std::map<std::string, unsigned, std::less<>> nameIndex;
   for (auto [i, name] : llvm::enumerate(names))
     nameIndex.emplace(name, i);
   UnionFind merged(names.size());
-  auto actorsOf = [&](const std::set<std::string> &elements) {
+  auto actorsOf = [&](const std::set<std::string, std::less<>> &elements) {
     std::set<std::string> roots;
     for (const std::string &element : elements) {
       auto it = actorOf.find(element);
@@ -347,9 +348,9 @@ ActorPlan emitrustcc::planActors(
   }
 
   // Calls-closures over defined functions, and the CallsIndirect poison.
-  std::map<std::string, std::set<std::string>> closure;
+  std::map<std::string, std::set<std::string, std::less<>>, std::less<>> closure;
   for (const std::string &fn : defined) {
-    std::set<std::string> seen{fn};
+    std::set<std::string, std::less<>> seen{fn};
     llvm::SmallVector<std::string> work{fn};
     while (!work.empty()) {
       std::string current = work.pop_back_val();
@@ -362,7 +363,7 @@ ActorPlan emitrustcc::planActors(
     }
     closure.emplace(fn, std::move(seen));
   }
-  std::set<std::string> poisoned;
+  std::set<std::string, std::less<>> poisoned;
   for (const std::string &fn : defined)
     for (const std::string &member : closure.at(fn))
       if (index.indirect.count(member)) {
@@ -370,11 +371,11 @@ ActorPlan emitrustcc::planActors(
         break;
       }
 
-  std::set<std::string> universeElems(universe.begin(), universe.end());
+  std::set<std::string, std::less<>> universeElems(universe.begin(), universe.end());
   auto readWriteFootprint = [&](const std::string &fn) {
     if (poisoned.count(fn))
       return universeElems;
-    std::set<std::string> footprint;
+    std::set<std::string, std::less<>> footprint;
     for (const std::string &member : closure.at(fn)) {
       std::set<std::string> direct = directReadWrite(member);
       footprint.insert(direct.begin(), direct.end());
@@ -393,9 +394,9 @@ ActorPlan emitrustcc::planActors(
   // closure footprint spans several actors, they merge. Iterative Tarjan,
   // roots and successors in sorted order for determinism.
   {
-    std::set<std::string> definedSet(defined.begin(), defined.end());
-    std::map<std::string, unsigned> order, low;
-    std::set<std::string> onStack;
+    std::set<std::string, std::less<>> definedSet(defined.begin(), defined.end());
+    std::map<std::string, unsigned, std::less<>> order, low;
+    std::set<std::string, std::less<>> onStack;
     llvm::SmallVector<std::string> stack;
     unsigned counter = 0;
     llvm::SmallVector<llvm::SmallVector<std::string>> components;
@@ -448,10 +449,10 @@ ActorPlan emitrustcc::planActors(
     }
     llvm::sort(components);
     for (const llvm::SmallVector<std::string> &component : components) {
-      std::set<std::string> footprint;
+      std::set<std::string, std::less<>> footprint;
       bool viaPoison = false;
       for (const std::string &member : component) {
-        std::set<std::string> fp = readWriteFootprint(member);
+        std::set<std::string, std::less<>> fp = readWriteFootprint(member);
         footprint.insert(fp.begin(), fp.end());
         viaPoison |= poisoned.count(member) != 0;
       }
@@ -473,12 +474,12 @@ ActorPlan emitrustcc::planActors(
   for (const std::string &fn : defined) {
     if (fn == "c_main")
       continue;
-    std::set<std::string> writeFootprint;
+    std::set<std::string, std::less<>> writeFootprint;
     if (poisoned.count(fn)) {
       writeFootprint = universeElems;
     } else {
       for (const std::string &member : closure.at(fn)) {
-        std::set<std::string> direct = directWrite(member);
+        std::set<std::string, std::less<>> direct = directWrite(member);
         writeFootprint.insert(direct.begin(), direct.end());
       }
     }
@@ -496,14 +497,14 @@ ActorPlan emitrustcc::planActors(
   }
 
   // -- 5. Final maps.
-  std::map<std::string, std::string> finalActorOf;
-  std::set<std::string> finalNames;
+  std::map<std::string, std::string, std::less<>> finalActorOf;
+  std::set<std::string, std::less<>> finalNames;
   for (const std::string &element : universe) {
     std::string name = names[merged.find(nameIndex.at(actorOf.at(element)))];
     finalNames.insert(name);
     finalActorOf.emplace(element, std::move(name));
   }
-  std::map<std::string, unsigned> finalIndex;
+  std::map<std::string, unsigned, std::less<>> finalIndex;
   for (const std::string &name : finalNames) {
     finalIndex.emplace(name, plan.actors.size());
     Actor actor;
@@ -532,7 +533,7 @@ ActorPlan emitrustcc::planActors(
       plan.actorOfFunction.push_back(std::move(assignment));
       continue;
     }
-    std::set<std::string> roots;
+    std::set<std::string, std::less<>> roots;
     for (const std::string &element : readWriteFootprint(fn)) {
       auto it = finalActorOf.find(element);
       if (it != finalActorOf.end())

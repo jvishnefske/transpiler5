@@ -16,6 +16,7 @@
 
 #include "mlir/IR/Location.h"
 
+#include <functional>
 #include <set>
 
 #include "llvm/ADT/STLExtras.h"
@@ -60,11 +61,11 @@ std::string
 emitrustcc::renderRejectionReport(llvm::ArrayRef<ShardFacts> shards) {
   struct TagFacts {
     unsigned items = 0;
-    std::set<std::string> tus;
-    std::map<std::string, unsigned> wordings;
+    std::set<std::string, std::less<>> tus;
+    std::map<std::string, unsigned, std::less<>> wordings;
     std::string firstLocation;
   };
-  std::map<std::string, TagFacts> byTag;
+  std::map<std::string, TagFacts, std::less<>> byTag;
   unsigned total = 0;
   unsigned rejectingShards = 0;
   for (const ShardFacts &shard : shards) {

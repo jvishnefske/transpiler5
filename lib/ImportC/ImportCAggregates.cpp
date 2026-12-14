@@ -2216,7 +2216,7 @@ CImporter::collectUnionOneSlot(const clang::RecordDecl *definition,
   // arms are width-checked type-level aliases whose accesses reject at
   // the access site).
   auto integerArrayArm =
-      [&](const clang::FieldDecl *arm) -> const clang::ConstantArrayType * {
+      [&](const clang::FieldDecl *arm) {
     const clang::ConstantArrayType *array =
         astContext().getAsConstantArrayType(arm->getType());
     return array && array->getElementType()->isIntegerType() ? array : nullptr;

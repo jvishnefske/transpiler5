@@ -1379,7 +1379,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   // Shape-P paired out-cursor positions (C99-43 slice 1b): a `&e`
   // argument there joins `e` into the co-argument's region.
   pointerRegions.pairedArgQuery = [this](const clang::FunctionDecl *callee,
-                                         unsigned index) -> int {
+                                         unsigned index) {
     const clang::FunctionDecl *definition = callee->getDefinition();
     if (!definition || index >= definition->getNumParams())
       return -1;
@@ -2396,7 +2396,7 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
   };
   // See the non-clone prologue above for the Shape-P join contract.
   pointerRegions.pairedArgQuery = [this](const clang::FunctionDecl *callee,
-                                         unsigned index) -> int {
+                                         unsigned index) {
     const clang::FunctionDecl *definition = callee->getDefinition();
     if (!definition || index >= definition->getNumParams())
       return -1;

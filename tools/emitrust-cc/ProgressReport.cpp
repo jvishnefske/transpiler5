@@ -25,6 +25,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -93,7 +94,7 @@ collapseRejections(llvm::ArrayRef<RejectedItem> rejected) {
 /// `std::map` is built rather than binary-searched because the same map is
 /// consulted once per item and once per off-graph item, and because the map
 /// makes the absence case (a symbol the coloring never saw) explicit.
-using ColorIndex = std::map<std::string, const ColoredItem *>;
+using ColorIndex = std::map<std::string, const ColoredItem *, std::less<>>;
 
 ColorIndex indexColoring(const ItemColoring *coloring) {
   ColorIndex index;
@@ -217,10 +218,10 @@ std::string jsonEscape(llvm::StringRef text) {
   for (char c : text) {
     switch (c) {
     case '"':
-      out += "\\\"";
+      out += R"(\")";
       break;
     case '\\':
-      out += "\\\\";
+      out += R"(\\)";
       break;
     case '\b':
       out += "\\b";
@@ -336,22 +337,22 @@ void renderRankingTable(
 void renderJsonItem(llvm::raw_ostream &os,
                     const emitrustcc::ProgressItem &item) {
   os << "    {\n"
-     << "      \"symbol\": \"" << jsonEscape(item.symbol) << "\",\n"
-     << "      \"kind\": \"" << jsonEscape(item.kind) << "\",\n"
-     << "      \"status\": \"" << emitrustcc::itemStatusName(item.status)
+     << R"(      "symbol": ")" << jsonEscape(item.symbol) << "\",\n"
+     << R"(      "kind": ")" << jsonEscape(item.kind) << "\",\n"
+     << R"(      "status": ")" << emitrustcc::itemStatusName(item.status)
      << "\",\n"
-     << "      \"color\": \"" << emitrustcc::itemStatusColor(item.status)
+     << R"(      "color": ")" << emitrustcc::itemStatusColor(item.status)
      << "\",\n"
-     << "      \"linkage\": \"" << jsonEscape(item.linkage) << "\",\n"
+     << R"(      "linkage": ")" << jsonEscape(item.linkage) << "\",\n"
      << "      \"tu\": " << item.tuIndex << ",\n"
-     << "      \"file\": \"" << jsonEscape(item.file) << "\",\n"
+     << R"(      "file": ")" << jsonEscape(item.file) << "\",\n"
      << "      \"line\": " << item.line << ",\n"
      << "      \"column\": " << item.column << ",\n"
-     << "      \"blocker\": \"" << jsonEscape(item.blockerTag) << "\",\n"
-     << "      \"diagnostic\": \"" << jsonEscape(item.diagnostic) << "\",\n"
-     << "      \"root_blocker\": \"" << jsonEscape(item.rootBlockerTag)
+     << R"(      "blocker": ")" << jsonEscape(item.blockerTag) << "\",\n"
+     << R"(      "diagnostic": ")" << jsonEscape(item.diagnostic) << "\",\n"
+     << R"(      "root_blocker": ")" << jsonEscape(item.rootBlockerTag)
      << "\",\n"
-     << "      \"attributed_via\": \"" << jsonEscape(item.attributedVia)
+     << R"(      "attributed_via": ")" << jsonEscape(item.attributedVia)
      << "\",\n"
      << "      \"blame_chain\": [";
   for (size_t index = 0, end = item.blameChain.size(); index != end; ++index)
@@ -374,8 +375,8 @@ void renderRankingJson(
   }
   os << "\n";
   for (size_t index = 0, end = ranking.size(); index != end; ++index)
-    os << "    { \"tag\": \"" << jsonEscape(ranking[index].first)
-       << "\", \"count\": " << ranking[index].second << " }"
+    os << R"(    { "tag": ")" << jsonEscape(ranking[index].first)
+       << R"(", "count": )" << ranking[index].second << " }"
        << (index + 1 == end ? "\n" : ",\n");
   os << "  ],\n";
 }
@@ -460,7 +461,7 @@ static std::vector<std::pair<std::string, unsigned>>
 rankTags(llvm::ArrayRef<ProgressItem> items,
          llvm::ArrayRef<ProgressItem> offGraphItems,
          std::string ProgressItem::*field) {
-  std::map<std::string, unsigned> counts;
+  std::map<std::string, unsigned, std::less<>> counts;
   for (llvm::ArrayRef<ProgressItem> bucket : {items, offGraphItems})
     for (const ProgressItem &item : bucket)
       if (!(item.*field).empty())
@@ -781,8 +782,8 @@ std::string renderProgressJson(const ProgressReport &report) {
 
   os << "{\n";
   os << "  \"schema\": \"emitrust-progress/1\",\n";
-  os << "  \"crate\": \"" << jsonEscape(report.crateName) << "\",\n";
-  os << "  \"denominator_source\": \""
+  os << R"(  "crate": ")" << jsonEscape(report.crateName) << "\",\n";
+  os << R"(  "denominator_source": ")"
      << (report.haveItemGraph ? "item-graph" : "ledger-only") << "\",\n";
   os << "  \"totals\": {\n"
      << "    \"graph_items\": " << report.portableItems() << ",\n"
