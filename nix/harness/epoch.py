@@ -77,6 +77,15 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER = os.path.join(HERE, "ledger.json")
 # Closure record. A FRESH document (immutable-by-default): closing an epoch
@@ -87,7 +96,7 @@ STATUS = os.path.join(HERE, "epoch-status.json")
 
 def _sha256_file(path):
     h = hashlib.sha256()
-    with open(path, "rb") as f:
+    with open(checked_path(path), "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -130,7 +139,7 @@ def read_path_list(path):
     Same convention as ``clippy_eval.py --file-list`` and the split slices, so
     a held-out list can be fed straight back in as an exclusion list.
     """
-    with open(path) as f:
+    with open(checked_path(path)) as f:
         return [
             ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")
         ]
@@ -190,7 +199,7 @@ def freeze(corpus, epoch_id, out=None, exts=None, recursive=False, exclude=()):
         "files": entries,
     }
     out = out or epoch_path(epoch_id)
-    with open(out, "w") as f:
+    with open(checked_path(out), "w") as f:
         json.dump(doc, f, indent=2)
         f.write("\n")
     print(
@@ -204,9 +213,10 @@ def freeze(corpus, epoch_id, out=None, exts=None, recursive=False, exclude=()):
 
 def load_epoch(epoch_id):
     p = epoch_path(epoch_id)
-    if not os.path.exists(p):
+    real = checked_path(p)
+    if not os.path.exists(real):
         raise SystemExit(f"no such epoch: {p} (freeze it first)")
-    with open(p) as f:
+    with open(real) as f:
         return json.load(f)
 
 
@@ -220,7 +230,7 @@ def drift(doc):
     """
     bad = []
     for e in doc["files"]:
-        if not os.path.exists(e["path"]):
+        if not os.path.exists(checked_path(e["path"])):
             bad.append((e["path"], "MISSING"))
         elif _sha256_file(e["path"]) != e["sha256"]:
             bad.append((e["path"], "CONTENT-CHANGED"))
@@ -427,10 +437,10 @@ def split(epoch_id, held_out_frac, seed):
         f"# epoch-{epoch_id} {{}} slice -- seed={seed} "
         f"held_out_frac={held_out_frac}\n# {doc['corpus_hash']}\n"
     )
-    with open(train_path, "w") as f:
+    with open(checked_path(train_path), "w") as f:
         f.write(header.format("TRAIN"))
         f.write("\n".join(train) + "\n")
-    with open(held_path, "w") as f:
+    with open(checked_path(held_path), "w") as f:
         f.write(header.format("HELD-OUT"))
         f.write("\n".join(held) + "\n")
     print(
@@ -460,7 +470,7 @@ def ledger_append(epoch_id, rev, metrics_path, note="", timestamp=None):
     # changed; it never looked at the files. Re-hash the population first, so
     # a trajectory can never be recorded over a corpus that has moved.
     doc = assert_comparable(epoch_id)
-    with open(metrics_path) as f:
+    with open(checked_path(metrics_path)) as f:
         metrics = json.load(f)
     ledger = load_ledger()
     key = str(epoch_id)

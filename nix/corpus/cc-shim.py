@@ -25,6 +25,16 @@ Environment (all set by the Nix derivation):
   EMITRUST_SHIM_CRATES       optional dir to keep emitted crates (else TMPDIR)
   EMITRUST_RESOURCE_DIR      clang resource dir, so emitrust's libclang finds
                              the SAME builtin headers as the shadow compile
+  EMITRUST_PATH_ROOTS        extra directories (os.pathsep-separated) that
+                             source and response files may live under; the
+                             working directory, the temporary directory and
+                             /nix/store are always allowed
+
+Every file the shim opens or hands on is resolved and required to stay under
+those roots, and flags that make a compiler load or run another program
+(plugins, a different linker or assembler search path) are refused rather than
+forwarded. This file is copied into the Nix store on its own (default.nix), so
+it carries its own copy of that check instead of importing scripts/_safe_paths.
 """
 
 import hashlib
@@ -32,6 +42,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 # Real compiler to shadow-build with, so a REAL project build keeps progressing
@@ -56,12 +67,57 @@ PROBE_MARKERS = (
 )
 
 
+# Flags that make the compiler load code or run a program the build did not
+# name as the compiler: a shim must not become a way to do either.
+REFUSED_FLAGS = (
+    "-fplugin",
+    "-fpass-plugin",
+    "-B",
+    "--ld-path",
+    "-fuse-ld",
+    "-specs",
+    "--specs",
+    "-wrapper",
+)
+
+
+def allowed_roots():
+    tmp = tempfile.gettempdir()
+    roots = [os.getcwd(), tmp, "/nix/store"]
+    if os.path.basename(tmp).startswith("nix-shell."):
+        roots.append(os.path.dirname(tmp))  # `nix develop`'s TMPDIR is a subdir
+    roots += [
+        r for r in os.environ.get("EMITRUST_PATH_ROOTS", "").split(os.pathsep) if r
+    ]
+    return tuple(os.path.realpath(r) for r in roots)
+
+
+def checked_path(value):
+    """The resolved form of ``value``; exits unless it is under a root."""
+    path = os.path.realpath(value)
+    roots = allowed_roots()
+    if not path.startswith(roots):
+        sys.exit("cc-shim: %r is outside the allowed roots" % value)
+    # startswith alone would also accept /src-other for the root /src
+    if not any(path == r or path.startswith(os.path.join(r, "")) for r in roots):
+        sys.exit("cc-shim: %r is outside the allowed roots" % value)
+    return path
+
+
+def checked_flags(argv):
+    """``argv`` unchanged; exits on a flag that loads or runs other code."""
+    for a in argv:
+        if a == "-load" or a.startswith(REFUSED_FLAGS):
+            sys.exit("cc-shim: refusing to forward %r" % a)
+    return argv
+
+
 def expand_response_files(argv):
     """Expand leading-@ response files (ninja/cmake use them on long links)."""
     out = []
     for a in argv:
         if a.startswith("@") and os.path.exists(a[1:]):
-            with open(a[1:], encoding="utf-8", errors="replace") as fh:
+            with open(checked_path(a[1:]), encoding="utf-8", errors="replace") as fh:
                 out.extend(fh.read().split())
         else:
             out.append(a)
@@ -118,11 +174,11 @@ def real_compile(argv):
     """Shadow-build with the real compiler, or None in sweep mode (no shadow)."""
     if not REAL_CC or REAL_CC == "none":
         return None
-    return subprocess.call([REAL_CC] + argv)
+    return subprocess.call([REAL_CC] + checked_flags(argv))
 
 
 def main():
-    argv = expand_response_files(sys.argv[1:])
+    argv = checked_flags(expand_response_files(sys.argv[1:]))
 
     sources = [
         a
@@ -135,14 +191,14 @@ def main():
         # link / probe / --version / assemble / multi-or-zero source: passthrough
         sys.exit(real_compile(argv) or 0)
 
-    src = sources[0]
-    norm = os.path.abspath(src).replace("\\", "/")
+    src = checked_path(sources[0])
+    norm = os.path.abspath(sources[0]).replace("\\", "/")
     if any(m in norm for m in PROBE_MARKERS):
         sys.exit(real_compile(argv) or 0)
 
     flags = keep_flags(argv)
     name = hashlib.sha1(norm.encode()).hexdigest()[:12]
-    crate_dir = CRATES or os.environ.get("TMPDIR", "/tmp")
+    crate_dir = CRATES or tempfile.gettempdir()
     out = os.path.join(crate_dir, name + ".crate")
 
     # emitrust-cc is an LLVM-CommandLine tool: clang flags (`-std=`, `-isystem
@@ -152,7 +208,7 @@ def main():
     extra = ["--extra-arg=" + f for f in flags]
     t0 = time.time()
     proc = subprocess.run(
-        [EMITRUST_CC, "--emit=crate", src, "-o", out] + extra,
+        [EMITRUST_CC, "--emit=crate", "-o", out] + extra + ["--", src],
         capture_output=True,
         text=True,
     )

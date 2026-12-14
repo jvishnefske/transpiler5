@@ -44,6 +44,10 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "scripts"))
+from _safe_paths import checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
@@ -117,17 +121,18 @@ def main():
 
     if not os.path.isfile(args.emitrust_cc):
         sys.exit("no emitrust-cc at %s (build first)" % args.emitrust_cc)
-    projects, skip = load_specs(args.specs)
-    known = load_ledger(args.ledger)
-    work = args.work or os.path.join(args.corpus, ".build-sweep")
+    projects, skip = load_specs(checked_path(args.specs))
+    known = load_ledger(checked_path(args.ledger))
+    corpus = checked_path(args.corpus)
+    work = checked_path(args.work or os.path.join(corpus, ".build-sweep"))
     os.makedirs(work, exist_ok=True)
 
     units = []
     for spec in projects:
-        srcdir = os.path.join(args.corpus, spec["sources"])
+        srcdir = checked_path(os.path.join(corpus, spec["sources"]))
         if not os.path.isdir(srcdir):
             continue
-        includes = [os.path.join(args.corpus, i) for i in spec["includes"]]
+        includes = [os.path.join(corpus, i) for i in spec["includes"]]
         for name in sorted(os.listdir(srcdir)):
             if not name.endswith(".c") or any(s in name for s in skip):
                 continue

@@ -8,11 +8,18 @@ supply -- which is NOT a translation limit and must never be conflated with
 one), plus the ranked reject blockers that are the actual demand signal.
 
 Usage: tabulate.py <report.jsonl> [corpus-name]
+
+The report must live under the working directory, the temporary directory,
+/nix/store (where the corpus derivations write it) or a directory listed in
+EMITRUST_PATH_ROOTS. This file is copied into the Nix store on its own, so it
+does not import scripts/_safe_paths.
 """
 
 import collections
 import json
+import os
 import sys
+import tempfile
 
 # Diagnostic fragments that mean "the AST could not be built" -- a config/
 # include gap, scored as PARSE_FAIL rather than a genuine translation REJECT.
@@ -39,8 +46,22 @@ def classify(rec):
     return "REJECT"
 
 
+def report_path(value):
+    """The resolved report path; exits unless it is under an allowed root."""
+    tmp = tempfile.gettempdir()
+    dirs = [os.getcwd(), tmp, "/nix/store"]
+    if os.path.basename(tmp).startswith("nix-shell."):
+        dirs.append(os.path.dirname(tmp))  # `nix develop`'s TMPDIR is a subdir
+    dirs += os.environ.get("EMITRUST_PATH_ROOTS", "").split(os.pathsep)
+    prefixes = tuple(os.path.join(os.path.realpath(d), "") for d in dirs if d)
+    path = os.path.realpath(value)
+    if not path.startswith(prefixes):
+        sys.exit("tabulate: %r is outside the allowed roots" % value)
+    return path
+
+
 def main():
-    path = sys.argv[1]
+    path = report_path(sys.argv[1])
     name = sys.argv[2] if len(sys.argv) > 2 else "corpus"
     rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
     tally = collections.Counter(classify(r) for r in rows)

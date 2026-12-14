@@ -48,6 +48,15 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS = os.path.abspath(os.path.join(HERE, "..", "harness"))
 if HARNESS not in sys.path:
@@ -191,9 +200,8 @@ def measure(corpus, file_list=None, per_file=None):
     if file_list is not None:
         files = sorted(file_list)
     else:
-        files = sorted(
-            os.path.join(corpus, x) for x in os.listdir(corpus) if x.endswith(".c")
-        )
+        names = os.listdir(checked_path(corpus))
+        files = sorted(os.path.join(corpus, x) for x in names if x.endswith(".c"))
     total = collections.Counter()
     linted = skipped = 0
     with tempfile.TemporaryDirectory() as wd:
@@ -298,8 +306,9 @@ def main():
     args = ap.parse_args()
 
     baseline = None
-    if os.path.exists(args.baseline):
-        with open(args.baseline) as f:
+    baseline_path = checked_path(args.baseline)
+    if os.path.exists(baseline_path):
+        with open(baseline_path) as f:
             baseline = json.load(f)
 
     file_list = None
@@ -343,7 +352,7 @@ def main():
         print(f"  {n:5d}  {lint}")
 
     if args.json:
-        with open(args.json, "w") as f:
+        with open(checked_path(args.json), "w") as f:
             json.dump(report, f, indent=2)
             f.write("\n")
         print(f"report written: {args.json}")
@@ -361,7 +370,7 @@ def main():
             return 2
         else:
             fresh = report
-        with open(args.baseline, "w") as f:
+        with open(baseline_path, "w") as f:
             json.dump(fresh, f, indent=2)
             f.write("\n")
         print(f"baseline written: {args.baseline}")

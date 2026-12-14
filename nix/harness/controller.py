@@ -36,6 +36,15 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)  # sibling harness modules resolve when imported too
@@ -91,7 +100,9 @@ def scan_emitted(files):
     ok = failed = 0
     for f in files:
         p = subprocess.run(
-            [EMITRUST_CC, "--emit=rust", f, "-o", "-"], capture_output=True, text=True
+            [EMITRUST_CC, "--emit=rust", "-o", "-", "--", checked_path(f)],
+            capture_output=True,
+            text=True,
         )
         if p.returncode != 0:
             failed += 1
@@ -164,12 +175,13 @@ def _measure_slice(corpus_root, file_list, tag):
     """Run clippy_eval over a file list, return its JSON report."""
     out = os.path.join(HERE, f".score-{tag}.json")
     env = dict(os.environ, EMITRUST_CC=EMITRUST_CC)
+    # clippy_eval runs in REPO, so relative names resolve there
     cmd = [
         sys.executable,
         CLIPPY_EVAL,
-        corpus_root,
+        checked_path(os.path.join(REPO, corpus_root)),
         "--file-list",
-        file_list,
+        checked_path(os.path.join(REPO, file_list)),
         "--json",
         out,
     ]
