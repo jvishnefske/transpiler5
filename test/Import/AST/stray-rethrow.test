@@ -1,0 +1,27 @@
+# A bare `throw;` with no active handler stays a rejection: there is no
+# caught payload to deliver onward. Static analysis reports a stray rethrow
+# in every legal spelling, so the probe builds the translation unit from
+# clang AST nodes instead of parsing it:
+#   int thrower(void) { throw 1; }     (gives the TU its payload type)
+#   int f(void) { throw; return 0; }
+#
+# The shape check compares the builder's thrower and rethrow node with what
+# clang parses for a legal rethrow inside a handler.
+RUN: emitrust-ast-probe --shape stray-rethrow | FileCheck %s --check-prefix=SHAPE
+RUN: not emitrust-ast-probe stray-rethrow 2>&1 | FileCheck %s --check-prefix=REJECT
+
+SHAPE:      case:
+SHAPE:      function 'f' 'int (void)'
+SHAPE-NEXT:   CompoundStmt
+SHAPE-NEXT:     CXXThrowExpr 'void' prvalue
+SHAPE-NEXT:     ReturnStmt
+SHAPE:      builder:
+SHAPE-NEXT: function 'thrower' 'int (void)'
+SHAPE:      CXXThrowExpr 'void' prvalue
+SHAPE-NEXT: IntegerLiteral 'int' prvalue 1
+SHAPE:      function 'f' 'int (void)'
+SHAPE:      clang:
+SHAPE:      shape: match
+
+REJECT: error: unsupported: rethrow outside a catch handler
+REJECT-NOT: module

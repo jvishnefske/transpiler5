@@ -63,8 +63,20 @@ emitrust_clang = executable('emitrust-clang',
   dependencies: [llvm_dep, mlir_dep, clang_dep, tblgen_dep],
   install: true)
 
+# Test-only: builds clang AST nodes for importer behaviours whose source
+# spelling static analysis reports in every legal form, and runs the importer
+# on them (test/Import/AST). It reaches the importer's internal CImporter
+# class, so it links the static ImportC library and is never installed.
+emitrust_ast_probe = executable('emitrust-ast-probe',
+  'emitrust-ast-probe/emitrust-ast-probe.cpp',
+  include_directories: emitrust_inc,
+  cpp_args: tool_link_args,
+  link_with: [lib_importc],
+  dependencies: [llvm_dep, mlir_dep, clang_dep, tblgen_dep],
+  install: false)
+
 emitrust_tools = [emitrust_opt, emitrust_translate, emitrust_import_c,
-                  emitrust_cc, emitrust_clang]
+                  emitrust_cc, emitrust_clang, emitrust_ast_probe]
 
 
 # FR-265: emitrust-gx -- the bijective Ghidra-pseudo-C <=> safe-Rust path. A
