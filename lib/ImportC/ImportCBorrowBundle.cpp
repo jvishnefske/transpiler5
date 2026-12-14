@@ -848,11 +848,14 @@ void BundleScalarizer::collectOwnedVars(clang::FunctionDecl *definition,
   ownedVars.clear();
   for (clang::ParmVarDecl *param : definition->parameters())
     ownedVars[param] = param;
-  for (clang::Stmt *child : body->body())
-    if (auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(child))
-      for (clang::Decl *decl : declStmt->decls())
-        if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-          ownedVars[var] = var;
+  for (clang::Stmt *child : body->body()) {
+    auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(child);
+    if (!declStmt)
+      continue;
+    for (clang::Decl *decl : declStmt->decls())
+      if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+        ownedVars[var] = var;
+  }
 }
 
 void BundleScalarizer::rewriteBodies() {
