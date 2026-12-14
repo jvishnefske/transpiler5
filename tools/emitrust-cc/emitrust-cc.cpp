@@ -119,6 +119,7 @@
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1517,7 +1518,12 @@ static void reimportFactStarvedGroups(
     result.push_back(std::move(shards[position]));
     ordinalMaps.push_back({position});
   }
-  shards = std::move(result);
+  // Move the elements through the SmallVectorImpl interface rather than
+  // assigning the concrete SmallVector into it: the same ownership transfer
+  // (LoadedShard is move-only), with no slicing of `result`.
+  shards.clear();
+  shards.append(std::make_move_iterator(result.begin()),
+                std::make_move_iterator(result.end()));
 }
 
 /// `loadLinkShards` + FR-57d surfacing + FR-58 selective re-import + the
@@ -2092,7 +2098,7 @@ probeSearchState(const mlir::emitrust::SearchInputs &inputs,
 /// is by construction usable, so the two paths agree on it.
 static std::string deducedCrateName(llvm::ArrayRef<std::string> inputs) {
   if (!crateNameOpt.empty() && emitrustcc::isUsableCrateName(crateNameOpt))
-    return crateNameOpt;
+    return crateNameOpt.getValue();
   llvm::StringRef stem = !crateNameOpt.empty() ? llvm::StringRef(crateNameOpt)
                          : inputs.size() == 1
                              ? llvm::sys::path::stem(inputs.front())
