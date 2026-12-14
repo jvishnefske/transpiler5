@@ -9,12 +9,14 @@
 // `snprintf` spelling, which keeps the input a defined program (no
 // unbounded buffer write); the shared checks fire identically for both.
 
-// The format must be an ordinary string literal, exactly like printf's.
+// The format must be an ordinary string literal, exactly like printf's: a
+// const pointer initialized from one (whose contents the compiler can still
+// check) is not.
 //--- nonliteral.c
 int snprintf(char *s, unsigned long n, const char *fmt, ...);
 int main(void) {
   char buf[8];
-  const char *fmt = "%d";
+  const char *const fmt = "%d";
   snprintf(buf, sizeof buf, fmt, 1);
   return 0;
 }

@@ -115,11 +115,15 @@ int inner(unsigned *r, unsigned v) {
    `inner`. A non-transitive fence sees only the `slice_of` and refuses. */
 int outer(unsigned *ret, unsigned v) { return inner(ret, v); }
 
-/* Element 1: the fence must refuse this one. The read of element 1 is
+/* Element 1: the fence must refuse this one. The access to element 1 is
    guarded by the count, so the one-element caller below (n == 1) stays a
    defined C program; the fence still sees a parameter that is not
    element-0-only. */
-int first(int *a, int n) { return n > 1 ? a[0] + a[1] : a[0]; }
+int first(int *a, int n) {
+  if (n > 1)
+    a[1] = a[0];
+  return a[0];
+}
 
 //--- use-zero.c
 struct S {

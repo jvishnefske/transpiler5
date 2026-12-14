@@ -31,8 +31,12 @@ static int term(void) {
   while (*p == '*' || *p == '/') {
     char op = *p++;
     int r = factor();
-    /* A zero divisor yields 0 instead of trapping. */
-    v = (op == '*') ? v * r : (r != 0 ? v / r : 0);
+    if (op == '*')
+      v = v * r;
+    else if (r != 0)
+      v = v / r;
+    else
+      v = 0; /* A zero divisor yields 0 instead of trapping. */
   }
   return v;
 }
