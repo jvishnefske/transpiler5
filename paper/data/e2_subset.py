@@ -8,12 +8,9 @@ fixtures.  It is the subset the paper quotes for the partial-translation claim.
 
 import csv
 from collections import defaultdict
-from pathlib import Path
 
-S = Path(
-    "/tmp/claude-1000/-home-j-src-transpiler5/"
-    "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
-)
+from scratch import SCRATCH as S
+
 ORDER = {
     "cpp-realworld": 0,
     "c-realworld": 1,
