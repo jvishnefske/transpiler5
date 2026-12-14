@@ -97,7 +97,7 @@ class CountingTrialStore(quota.TrialStore):
         row = self._conn.execute(
             "SELECT used_total FROM trial WHERE subject = ?", (subject,)
         ).fetchone()
-        return 0 if row is None else int(row["used_total"])
+        return 0 if row is None else int(row[0])
 
 
 class Svc:

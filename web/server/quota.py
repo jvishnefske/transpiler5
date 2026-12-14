@@ -35,6 +35,32 @@ CREATE TABLE IF NOT EXISTS trial (
 );
 """
 
+# The columns the meter reads, in _TrialRow field order. Selected by name so
+# a row is a plain positional tuple whose shape this module states, rather
+# than a sqlite3.Row indexed by string at every use.
+_ROW_COLUMNS = "subject, used_today, used_total, window_start"
+_SELECT_ROW = f"SELECT {_ROW_COLUMNS} FROM trial WHERE subject = ?"
+
+
+@dataclass(frozen=True)
+class _TrialRow:
+    """One account's meter state, typed."""
+
+    subject: str
+    used_today: int
+    used_total: int
+    window_start: str
+
+    @classmethod
+    def from_db(cls, values: tuple[str, int, int, str]) -> _TrialRow:
+        subject, used_today, used_total, window_start = values
+        return cls(
+            subject=str(subject),
+            used_today=int(used_today),
+            used_total=int(used_total),
+            window_start=str(window_start),
+        )
+
 
 @dataclass(frozen=True)
 class Allowance:
@@ -62,27 +88,33 @@ class TrialStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
     # -- internals --------------------------------------------------------
 
-    def _row(self, subject: str, email: str | None) -> sqlite3.Row:
-        now = datetime.now(timezone.utc).isoformat()
-        cur = self._conn.execute("SELECT * FROM trial WHERE subject = ?", (subject,))
-        row = cur.fetchone()
+    def _fetch(self, subject: str) -> _TrialRow | None:
+        values = self._conn.execute(_SELECT_ROW, (subject,)).fetchone()
+        return None if values is None else _TrialRow.from_db(values)
+
+    def _require(self, subject: str) -> _TrialRow:
+        row = self._fetch(subject)
         if row is None:
-            self._conn.execute(
-                "INSERT INTO trial (subject, email, window_start, first_seen,"
-                " last_seen) VALUES (?, ?, ?, ?, ?)",
-                (subject, email, now, now, now),
-            )
-            self._conn.commit()
-            row = self._conn.execute(
-                "SELECT * FROM trial WHERE subject = ?", (subject,)
-            ).fetchone()
+            raise RuntimeError(f"trial row for {subject!r} is missing")
         return row
+
+    def _row(self, subject: str, email: str | None) -> _TrialRow:
+        row = self._fetch(subject)
+        if row is not None:
+            return row
+        now = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            "INSERT INTO trial (subject, email, window_start, first_seen,"
+            " last_seen) VALUES (?, ?, ?, ?, ?)",
+            (subject, email, now, now, now),
+        )
+        self._conn.commit()
+        return self._require(subject)
 
     @staticmethod
     def _window_expired(window_start: str) -> bool:
@@ -94,18 +126,16 @@ class TrialStore:
             start = start.replace(tzinfo=timezone.utc)
         return datetime.now(timezone.utc) - start >= timedelta(days=1)
 
-    def _refresh_window(self, row: sqlite3.Row) -> sqlite3.Row:
-        if not self._window_expired(row["window_start"]):
+    def _refresh_window(self, row: _TrialRow) -> _TrialRow:
+        if not self._window_expired(row.window_start):
             return row
         now = datetime.now(timezone.utc).isoformat()
         self._conn.execute(
             "UPDATE trial SET used_today = 0, window_start = ? WHERE subject = ?",
-            (now, row["subject"]),
+            (now, row.subject),
         )
         self._conn.commit()
-        return self._conn.execute(
-            "SELECT * FROM trial WHERE subject = ?", (row["subject"],)
-        ).fetchone()
+        return self._require(row.subject)
 
     # -- public API -------------------------------------------------------
 
@@ -143,10 +173,8 @@ class TrialStore:
                 (now, email, subject),
             )
             self._conn.commit()
-            row = self._conn.execute(
-                "SELECT * FROM trial WHERE subject = ?", (subject,)
-            ).fetchone()
-            return replace(self._allowance(row), allowed=True, reason=None)
+            spent = self._require(subject)
+            return replace(self._allowance(spent), allowed=True, reason=None)
 
     def refund(self, subject: str) -> None:
         """Return a unit spent on a compile that failed for OUR reasons.
@@ -163,11 +191,11 @@ class TrialStore:
             )
             self._conn.commit()
 
-    def _allowance(self, row: sqlite3.Row) -> Allowance:
+    def _allowance(self, row: _TrialRow) -> Allowance:
         daily = config.TRIAL_DAILY_COMPILES
         lifetime = config.TRIAL_LIFETIME_COMPILES
-        remaining = max(0, daily - int(row["used_today"]))
-        used_total = int(row["used_total"])
+        remaining = max(0, daily - row.used_today)
+        used_total = row.used_total
 
         if lifetime is not None and used_total >= lifetime:
             return Allowance(
