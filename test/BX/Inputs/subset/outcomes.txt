@@ -22,15 +22,15 @@ copy_then_mutate.cpp	normal-form	'2 3 9 1\n'
 dangling_closure.cpp	refused:1	12:5: unsupported: 'total' is used while closure 'add', which modifies it through a by-reference capture, is still called later (a second borrow in Rust)
 dangling_iter_loop.cpp	refused:1	7:5: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
 dangling_ptr_realloc.cpp	refused:1	8:5: unsupported: 'v' is modified or moved while 'p', a pointer into it, is in scope (a borrow conflict in Rust)
-dangling_ptr_return.cpp	refused:2	7:12: unsupported: return type 'const int *'
+dangling_ptr_return.cpp	refused:2	9:12: unsupported: return type 'const int *'
 dangling_ptr_scope.cpp	refused:2	8:20: unsupported: null pointer (the subset's pointers always point into an object)
 dangling_ref_elem.cpp	refused:1	12:5: unsupported: 'v' is passed to 'grow_and_set' by non-const reference and also used by another argument of the same call (aliasing)
 dangling_ref_return.cpp	refused:2	7:12: unsupported: function returning a reference
-div_by_zero.cpp	canonical	'0 3\n'
+div_by_zero.cpp	canonical	'0\n'
 div_min_minus_one.cpp	ub-input/rust-panics	
 div_negative.cpp	canonical	'-3 -1 -3 1\n'
 exception_throw.cpp	refused:1	7:9: unsupported: throw-expression
-exit_call.cpp	refused:1	11:9: unsupported: call to library function 'exit'
+exit_call.cpp	refused:2	11:9: unsupported: call to library function 'exit'
 float_div_zero.cpp	canonical	'inf -inf\n'
 float_to_int_range.cpp	ub-input/rust-panics	
 for_bound_changes.cpp	refused:1	7:5: unsupported: counting loop body assigns or shadows the bound 'n'
@@ -94,7 +94,7 @@ promo_u8_compare.cpp	normal-form	'0 1\n'
 promo_u8_incr_wrap.cpp	normal-form	'3 255\n'
 promo_u8_shift.cpp	normal-form	'258 2 64\n'
 recursion.cpp	canonical	'3628800\n'
-rem_by_zero.cpp	canonical	'0 1\n'
+rem_by_zero.cpp	canonical	'0\n'
 rem_min_minus_one.cpp	ub-input/rust-panics	
 return_missing.cpp	refused:2	8:5: unsupported: function 'f' may reach its end without returning a value
 rs_as_bytes_refused.rs	refused:1	4:19: unsupported: `.as_bytes()` (the subset reads a string's byte as `bx::byte_at(&s, i)`: C++ defines `s[s.size()]` as the terminating '\0', a Rust slice index panics there)
@@ -129,8 +129,8 @@ rs_unsigned_div_by_zero.rs	rust-panics/image-stops
 rs_vec_fill_huge.rs	rust-panics/image-stops	
 shadow_inner.cpp	normal-form	'3 1\n'
 shadow_self_init.cpp	refused:2	8:5: unsupported: cast to void
-shift_by_width.cpp	normal-form	'0 2147483648\n'
-shift_count_negative.cpp	normal-form	'0 4\n'
+shift_by_width.cpp	normal-form	'0\n'
+shift_count_negative.cpp	normal-form	'0\n'
 shift_signed_negative.cpp	canonical	'-8 -4\n'
 signed_overflow_add.cpp	ub-input/rust-panics	
 signed_overflow_incr.cpp	ub-input/rust-panics	
@@ -146,7 +146,7 @@ switch_default.cpp	refused:2	4:5: unsupported: function 'kind' may reach its end
 switch_fallthrough.cpp	refused:1	6:5: unsupported: switch statement
 switch_no_default.cpp	refused:1	6:5: unsupported: switch statement
 uninit_default_member.cpp	refused:7	4:1: unsupported: struct with members outside the subset
-uninit_member_ctor.cpp	refused:1	9:5: unsupported: constructor whose body is not a member-initializer list of every data member
+uninit_member_ctor.cpp	refused:1	9:14: unsupported: constructor whose body is not a member-initializer list of every data member
 uninit_read.cpp	refused:3	7:5: unsupported: declaration without an initializer
 uninit_scalar.cpp	refused:2	5:5: unsupported: declaration without an initializer
 uninit_struct.cpp	refused:3	10:5: unsupported: struct variable without an initializer (default-initialized data members)

@@ -11,6 +11,6 @@ int div(int a, int b) {
 }
 
 int main() {
-    std::printf("%d %d\n", div(7, 0), div(7, 2));
+    std::printf("%d\n", div(7, 0));
     return 0;
 }

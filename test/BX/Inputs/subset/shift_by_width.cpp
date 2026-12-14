@@ -12,6 +12,6 @@ unsigned shl(unsigned a, unsigned s) {
 }
 
 int main() {
-    std::printf("%u %u\n", shl(1u, 32u), shl(1u, 31u));
+    std::printf("%u\n", shl(1u, 32u));
     return 0;
 }

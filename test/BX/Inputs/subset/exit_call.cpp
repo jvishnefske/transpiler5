@@ -1,6 +1,6 @@
 // trap: control flow -- std::exit. Scylla turned exit into a panic
-// (R-EXTERN-FN). The exit sits behind a test so the `return 0` after it is
-// live code rather than a statement that can never run.
+// (R-EXTERN-FN). The exit sits behind a test so the `return` after it is live
+// code rather than a statement that can never run.
 #include <cstdio>
 #include <cstdlib>
 
@@ -10,5 +10,5 @@ int main() {
     if (code != 0) {
         std::exit(code);
     }
-    return 0;
+    return code;
 }

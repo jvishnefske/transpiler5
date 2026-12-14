@@ -103,7 +103,7 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
 int main() {
     std::vector<int> v = {1, 2, 3};
     r1(v, 4);
-    std::vector<int> kv = {5, 6}; // r2 writes p[0] and p[1]
+    std::vector kv = {5, 6}; // r2 writes p[0] and p[1]
     Acc acc = {6, 7};
     std::size_t z = 0;
     r2(kv.data(), v, &acc, &z);
