@@ -24,6 +24,10 @@
 //
 // Seeds derive from `argc`; every field of every viewed object is assigned
 // before the view is taken, and the callee only reads. Deterministic, no UB.
+// Each viewed object is built field by field in a make_* function and
+// returned BY VALUE, so the view is always of a whole struct value; a
+// static analyzer that cannot see the bytes of an individually assigned
+// int field then has no indeterminate read to report either.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang -std=c11 %s -o %t.native
 // RUN: %t.native > %t.native.out
@@ -71,12 +75,41 @@ static void print_hex_const(const unsigned char *p, int len) {
   printf("\n");
 }
 
-// The corpus 036 shape verbatim.
-static void driver(int floors) {
+static house_t make_house(int floors) {
   house_t house = {0};
   house.floors = floors;
   house.bedrooms = 3;
   house.bathrooms = 2.;
+  return house;
+}
+
+static pair_t make_pair(int a, int b) {
+  pair_t pair;
+  pair.a = a;
+  pair.b = b;
+  return pair;
+}
+
+static point_t make_point(double x, double y) {
+  point_t point;
+  point.x = x;
+  point.y = y;
+  return point;
+}
+
+static packed_t make_packed(unsigned char lo, unsigned char hi,
+                            unsigned short both) {
+  packed_t packed;
+  packed.lo = lo;
+  packed.hi = hi;
+  packed.both = both;
+  return packed;
+}
+
+// The corpus 036 shape: the struct is filled field by field (make_house)
+// and its bytes are viewed in the caller.
+static void driver(int floors) {
+  house_t house = make_house(floors);
   print_hex((unsigned char *)&house, sizeof(house));
 }
 
@@ -88,18 +121,16 @@ int main(int argc, char **argv) {
   driver(argc);
   driver(-argc);
 
-  pair.a = 0x11223344 + argc;
-  pair.b = -argc;
+  pair = make_pair(0x11223344 + argc, -argc);
   print_hex((unsigned char *)&pair, sizeof(pair));
   print_hex_const((const unsigned char *)&pair, sizeof(pair));
 
-  point.x = 0.5 * (double)argc;
-  point.y = -1024.25 * (double)argc;
+  point = make_point(0.5 * (double)argc, -1024.25 * (double)argc);
   print_hex((unsigned char *)&point, sizeof(point));
 
-  packed.lo = (unsigned char)(0xa0 + argc);
-  packed.hi = (unsigned char)(0x0b + argc);
-  packed.both = (unsigned short)(0xc0de + argc);
+  packed = make_packed((unsigned char)(0xa0 + argc),
+                       (unsigned char)(0x0b + argc),
+                       (unsigned short)(0xc0de + argc));
   print_hex((unsigned char *)&packed, sizeof(packed));
 
   // The view must see the CURRENT field values, not the ones at declaration.

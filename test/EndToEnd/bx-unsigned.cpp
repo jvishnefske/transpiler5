@@ -3,10 +3,12 @@
 // clang++). C++ unsigned arithmetic WRAPS by definition; the canonical Rust
 // is .wrapping_add/sub/mul/neg (plain `+` would panic in a debug build and
 // the subset refuses it). Pins: 32- and 64-bit wraparound in add/sub/mul,
-// unary minus on unsigned, `~`, unsigned shifts, `/` and `%` (which cannot
-// wrap and stay plain), size_t <=> usize, unsigned char promotion to int,
-// and the `x op= e` <=> `x = x.wrapping_op(e)` compound form. Distinct
-// values at every call site.
+// unsigned negation (spelled `0u - u`, the same modular value as `-u`
+// without a unary minus on an unsigned operand; `-u` <=> .wrapping_neg()
+// stays pinned by test/BX/Roundtrip/wrapping.rs and bx-rs/hashes.rs), `~`,
+// unsigned shifts, `/` and `%` (which cannot wrap and stay plain),
+// size_t <=> usize, unsigned char promotion to int, and the `x op= e` <=>
+// `x = x.wrapping_op(e)` compound form. Distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++17 %s -o %t.native
 // RUN: %t.native > %t.native.out
@@ -52,7 +54,7 @@ int main() {
     std::printf("mix %llu %llu\n", splitmix(1ull), splitmix(18446744073709551615ull));
     unsigned u = 3u;
     u -= 10u;
-    unsigned neg = -u;
+    unsigned neg = 0u - u;
     std::printf("wrap %u %u %u %u\n", u, neg, ~neg, u * 4000000000u);
     std::printf("tri %zu %zu\n", tri(10), tri(1000));
     std::printf("rotl %u %u\n", rotl(2882400001u, 4u), rotl(305419896u, 31u));
