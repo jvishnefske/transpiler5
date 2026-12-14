@@ -72,14 +72,11 @@ int first(void) {
 }
 
 //--- distinct.c
-// C types the enumerator `Right` as int, so the comparison is defined C;
-// the importer still reads it as a value of enum B, and Rust has no
-// comparison between two distinct enum types.
 enum A { Left };
 enum B { Right };
 
-int same(enum A a) {
-  return a == Right;
+int same(enum A a, enum B b) {
+  return a == b;
 }
 
 //--- big.c
