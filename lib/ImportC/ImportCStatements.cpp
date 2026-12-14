@@ -2427,7 +2427,7 @@ void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
   // of) `&f` or the decayed `f` for a known non-variadic function.
   llvm::DenseMap<const clang::VarDecl *, const clang::FunctionDecl *>
       candidates;
-  auto collectCandidates = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto collectCandidates = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
@@ -2465,7 +2465,7 @@ void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
   // the cast type were already discarded by clang, so the canonical-type
   // comparison sees the plain signature.
   llvm::SmallPtrSet<const clang::DeclRefExpr *, 8> consumed;
-  auto consumeCastCalls = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto consumeCastCalls = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
@@ -2497,7 +2497,7 @@ void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
   // reassignment's left-hand side, an escaping argument, a mismatched
   // cast, its address taken — keeps the existing pointer-region
   // rejection.
-  auto disqualify = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto disqualify = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))

@@ -335,7 +335,7 @@ std::vector<std::string> searchRoots(const ItemGraph &graph);
 /// \param graph the project's item graph.
 /// \param roots the result of `searchRoots`.
 /// \returns distance by symbol, one entry per graph node.
-std::map<std::string, unsigned>
+std::map<std::string, unsigned, std::less<>>
 rootDistances(const ItemGraph &graph, llvm::ArrayRef<std::string> roots);
 
 /// The root state: every Green or Yellow item of `coloring`, each at its
@@ -554,7 +554,7 @@ buildSearchInputs(llvm::ArrayRef<std::string> paths,
 /// \param graph the project's item graph.
 /// \param state the state to probe.
 /// \returns the excluded symbols.
-std::set<std::string> excludedItemsFor(const ItemGraph &graph,
+std::set<std::string, std::less<>> excludedItemsFor(const ItemGraph &graph,
                                        const SearchState &state);
 
 } // namespace emitrust

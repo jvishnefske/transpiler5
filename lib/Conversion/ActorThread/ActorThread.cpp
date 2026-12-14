@@ -65,7 +65,7 @@ namespace {
 /// and arrays are deliberately OUT — a whole-aggregate accessor would be a
 /// snapshot with copy semantics the driver's access pattern never proved,
 /// so those shapes veto instead.
-static bool isAccessorScalarType(Type type) {
+bool isAccessorScalarType(Type type) {
   return isa<IntegerType, IndexType, FloatType, emitrust::EnumType>(type);
 }
 

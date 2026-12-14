@@ -119,6 +119,7 @@
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -307,9 +308,9 @@ static llvm::cl::opt<bool> cAbiExportsFlag(
     "c-abi-exports",
     llvm::cl::desc(
         "FR-139: make the emitted LIBRARY crate reachable from a C host. "
-        "Adds crate-type = [\"cdylib\"] to the [lib] section so cargo builds "
+        R"(Adds crate-type = ["cdylib"] to the [lib] section so cargo builds )"
         "a real shared object, and emits every ALL-SCALAR exported function "
-        "as '#[no_mangle] pub extern \"C\" fn' so there is a bare symbol to "
+        R"(as '#[no_mangle] pub extern "C" fn' so there is a bare symbol to )"
         "dlsym. All-scalar means every parameter and result is a builtin "
         "integer or floating-point type -- the subset that crosses the C ABI "
         "with no 'unsafe' and no shim. An exported function that is NOT "
@@ -1287,7 +1288,7 @@ static bool hasPerTuTag(llvm::StringRef name) {
 /// resolves, and a record's generated name can legitimately differ between
 /// a solo and a joint import.
 static void collectExternalDefinitions(mlir::ModuleOp module,
-                                       std::set<std::string> &into) {
+                                       std::set<std::string, std::less<>> &into) {
   module.walk([&](mlir::Operation *op) {
     if (op->hasAttr(mlir::emitrust::kExternDeclAttrName))
       return;
@@ -1478,8 +1479,8 @@ static void reimportFactStarvedGroups(
     // the originals; the merge's own slice-model reconciliation (phase 1)
     // handles the divergence order-free.
     {
-      std::set<std::string> before;
-      std::set<std::string> after;
+      std::set<std::string, std::less<>> before;
+      std::set<std::string, std::less<>> after;
       for (unsigned position : group)
         collectExternalDefinitions(*shards[position].module, before);
       collectExternalDefinitions(*module, after);
@@ -1769,7 +1770,7 @@ mergeLinkUnitGraphs(llvm::ArrayRef<emitrustcc::ActorUnit> units,
   unsigned totalMembers = 0;
   for (const emitrustcc::ActorUnit &unit : units)
     totalMembers += unit.graphTexts.size();
-  std::map<std::string, mlir::emitrust::ItemNode> nodes;
+  std::map<std::string, mlir::emitrust::ItemNode, std::less<>> nodes;
   std::set<std::tuple<std::string, mlir::emitrust::EdgeKind, std::string>>
       edges;
   unsigned ordinal = 0;
@@ -1782,7 +1783,7 @@ mergeLinkUnitGraphs(llvm::ArrayRef<emitrustcc::ActorUnit> units,
       // Single-member links keep the graph's own spellings, exactly like
       // the planner's single-member plan (and like the merge, whose
       // identity ordinal map renames nothing there).
-      std::map<std::string, std::string> rename;
+      std::map<std::string, std::string, std::less<>> rename;
       if (totalMembers > 1)
         for (const mlir::emitrust::ItemNode &node : parsed->nodes)
           if (node.linkage == mlir::emitrust::ItemLinkage::Internal)
@@ -3016,7 +3017,7 @@ int main(int argc, char **argv) {
   // project analyses are kept: they were parsed once here, and reusing them
   // for FR-44's denominator saves the report an otherwise identical parse.
   std::optional<mlir::emitrust::SearchInputs> searchInputs;
-  std::set<std::string> searchExcluded;
+  std::set<std::string, std::less<>> searchExcluded;
   if (runSearch) {
     std::string databaseError;
     mlir::FailureOr<mlir::emitrust::SearchInputs> built =

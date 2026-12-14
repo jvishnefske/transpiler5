@@ -24,6 +24,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -146,7 +147,7 @@ public:
   /// Rejections per blocker tag, ordered by tag. `std::map` rather than a
   /// `StringMap` so the tabulation order is deterministic without a sort at
   /// every print, matching the survey's sorted output.
-  std::map<std::string, unsigned> tally() const;
+  std::map<std::string, unsigned, std::less<>> tally() const;
 
   /// Prints a human-readable summary: one line per rejected item (symbol,
   /// location, tag, whether a stub replaced it, and the diagnostic), then a
@@ -269,7 +270,7 @@ struct ImportOptions {
   /// `std::set` rather than a `StringSet`: nothing here is hot (one lookup
   /// per top-level declaration), and an ordered container keeps every
   /// derived listing deterministic without a sort at the boundary.
-  std::set<std::string> excludedItems;
+  std::set<std::string, std::less<>> excludedItems;
   /// FR-52: what to do with a referenced-but-undefined external FUNCTION.
   /// `Reject` — the default — is the historical whole-program error, so every
   /// existing caller is unaffected.

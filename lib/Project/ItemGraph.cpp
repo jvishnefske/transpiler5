@@ -89,6 +89,7 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -601,7 +602,7 @@ private:
   const clang::SourceManager *sourceManager = nullptr;
 
   /// Items by symbol; ordered by construction, hence deterministic.
-  std::map<std::string, ItemNode> nodes;
+  std::map<std::string, ItemNode, std::less<>> nodes;
   /// Dependencies, deduplicated and ordered by construction.
   std::set<ItemEdge, EdgeOrder> edges;
 };
@@ -1086,7 +1087,7 @@ void ItemGraphBuilder::collectLValueDependencies(const clang::Expr *expr,
 /// (`g + 1`, `&g[i]` keep the ordinary walk). The syntactic twin of the
 /// importer's `asWholeGlobalAddress` (ImportCPlanning.cpp); a
 /// function-local static is excluded exactly as the importer excludes it.
-static const clang::VarDecl *asWholeGlobalAddressExpr(const clang::Expr *expr) {
+const clang::VarDecl *asWholeGlobalAddressExpr(const clang::Expr *expr) {
   const clang::Expr *e = expr->IgnoreParenImpCasts();
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e);
       unary && unary->getOpcode() == clang::UO_AddrOf)
@@ -1103,7 +1104,7 @@ static const clang::VarDecl *asWholeGlobalAddressExpr(const clang::Expr *expr) {
 /// The `*pp` LHS matcher of the C1 carve-out: a dereference of a data
 /// pointer-to-pointer PARAMETER (the only position the importer's
 /// cursor-parameter planning refines).
-static const clang::ParmVarDecl *asPtrPtrParamDeref(const clang::Expr *expr) {
+const clang::ParmVarDecl *asPtrPtrParamDeref(const clang::Expr *expr) {
   const auto *unary =
       llvm::dyn_cast<clang::UnaryOperator>(expr->IgnoreParenImpCasts());
   if (!unary || unary->getOpcode() != clang::UO_Deref)

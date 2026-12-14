@@ -45,6 +45,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -84,7 +85,7 @@ struct RatchetManifest {
   /// Shard key -> (admitted, rejected), in link-line order.
   std::vector<std::pair<std::string, std::pair<unsigned, unsigned>>> shards;
   /// Tag -> rejected-item count, ordered by tag.
-  std::map<std::string, unsigned> tags;
+  std::map<std::string, unsigned, std::less<>> tags;
 };
 
 /// Builds the manifest from the shard facts plus the FR-59 partition

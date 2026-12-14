@@ -105,6 +105,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -549,7 +550,7 @@ void AdmissibilityProbe::probeFunction(const clang::FunctionDecl *func) {
 /// header, so the rule is restated here rather than shared. The two must
 /// move together: a shape the importer admits but this screens is a FALSE
 /// RED, the one direction FR-41 may not get wrong.
-static bool admitsSingleBaseAsField(const clang::CXXRecordDecl *record) {
+bool admitsSingleBaseAsField(const clang::CXXRecordDecl *record) {
   if (record->getNumBases() != 1)
     return false;
   const clang::CXXBaseSpecifier &base = *record->bases_begin();
@@ -574,7 +575,7 @@ static bool admitsSingleBaseAsField(const clang::CXXRecordDecl *record) {
 /// public non-virtual base chain. Restated for the same behind-the-private-
 /// header reason as `admitsSingleBaseAsField` above; the two must move
 /// together.
-static const clang::CXXDestructorDecl *
+const clang::CXXDestructorDecl *
 transitiveDestructor(clang::ASTContext &context, clang::QualType type) {
   while (const clang::ArrayType *arrayType =
              context.getAsArrayType(type.getCanonicalType()))
@@ -600,7 +601,7 @@ transitiveDestructor(clang::ASTContext &context, clang::QualType type) {
   return inherited;
 }
 
-static bool typeHasTransitiveDestructor(clang::ASTContext &context,
+bool typeHasTransitiveDestructor(clang::ASTContext &context,
                                         clang::QualType type) {
   return transitiveDestructor(context, type) != nullptr;
 }
@@ -623,7 +624,7 @@ static bool typeHasTransitiveDestructor(clang::ASTContext &context,
 /// admitted shape would mint a false Red on every copy-ctor class, the
 /// probe's forbidden direction
 /// (test/Project/coloring-cpp-class-gates.cpp pins both halves).
-static bool
+bool
 admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
   if (!ctor->isCopyConstructor() || !ctor->isUserProvided() ||
       !ctor->isDefined() || ctor->getNumParams() != 1)
@@ -634,7 +635,7 @@ admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
          !reference->getPointeeType().isVolatileQualified();
 }
 
-static bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
+bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
                                    const clang::CXXMethodDecl *destructor) {
   // W2.26: `isVirtual` alone no longer disqualifies -- the sole-virtual-
   // dtor class is admitted as a value. (W2.19a then removed the
@@ -980,7 +981,7 @@ private:
   const ItemGraph &graph;
   /// Node index by symbol. Only ever read through, so its own order is
   /// irrelevant; `std::map` keeps it obviously deterministic anyway.
-  std::map<std::string, unsigned> indexOf;
+  std::map<std::string, unsigned, std::less<>> indexOf;
   /// Outgoing edges per node, sorted by `SuccessorOrder`.
   std::vector<std::vector<Successor>> successors;
   /// The probe's construct tag per node, empty when it found nothing.

@@ -32,6 +32,7 @@
 #include <cassert>
 #include <climits>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -134,16 +135,16 @@ std::vector<std::string> mlir::emitrust::searchRoots(const ItemGraph &graph) {
   return roots;
 }
 
-std::map<std::string, unsigned>
+std::map<std::string, unsigned, std::less<>>
 mlir::emitrust::rootDistances(const ItemGraph &graph,
                               llvm::ArrayRef<std::string> roots) {
-  std::map<std::string, unsigned> distance;
+  std::map<std::string, unsigned, std::less<>> distance;
   for (const ItemNode &node : graph.nodes)
     distance[node.symbol] = UINT_MAX;
   // Adjacency built once. `graph.edges` is sorted by (from, kind, to), so
   // each successor list comes out in that order and the traversal is a
   // function of content alone.
-  std::map<std::string, std::vector<std::string>> successors;
+  std::map<std::string, std::vector<std::string>, std::less<>> successors;
   for (const ItemEdge &edge : graph.edges)
     if (!edge.to.empty())
       successors[edge.from].push_back(edge.to);
@@ -202,7 +203,7 @@ SearchState stateFromColoring(const ItemColoring &coloring) {
 /// optimism is safe — a state that turns out not to import is not a wrong
 /// answer, it is the next probe's input.
 ItemAdmissibility seedsWithDrops(const ItemAdmissibility &base,
-                                 const std::set<std::string> &drops) {
+                                 const std::set<std::string, std::less<>> &drops) {
   ItemAdmissibility seeds = base;
   for (const std::string &symbol : drops)
     seeds.reject(symbol, "search-drop", /*signatureLevel=*/false);
@@ -225,7 +226,7 @@ struct Pending {
   /// reaches it.
   unsigned dropDistance = UINT_MAX;
   /// The accumulated drop set, including `drop`.
-  std::set<std::string> drops;
+  std::set<std::string, std::less<>> drops;
   /// The state itself.
   SearchState state;
   /// Its memoization key, computed once.
@@ -299,7 +300,7 @@ Candidate makeCandidate(std::vector<std::string> drops, llvm::StringRef why,
 /// enter the algorithm (see FrontierSearch.h for why they are not the root
 /// state).
 unsigned candidateDistance(const Candidate &candidate,
-                           const std::map<std::string, unsigned> &distance) {
+                           const std::map<std::string, unsigned, std::less<>> &distance) {
   // A multi-item repair is as load-bearing as its most load-bearing member.
   unsigned nearest = UINT_MAX;
   for (const std::string &symbol : candidate.drops) {
@@ -311,7 +312,7 @@ unsigned candidateDistance(const Candidate &candidate,
 }
 
 void sortCandidates(std::vector<Candidate> &candidates,
-                    const std::map<std::string, unsigned> &distance) {
+                    const std::map<std::string, unsigned, std::less<>> &distance) {
   llvm::stable_sort(candidates,
                     [&](const Candidate &lhs, const Candidate &rhs) {
                       if (lhs.rank != rhs.rank)
@@ -463,7 +464,7 @@ SearchResult mlir::emitrust::frontierSearch(
   llvm::raw_string_ostream trace(traceText);
 
   std::vector<std::string> roots = searchRoots(graph);
-  std::map<std::string, unsigned> distance = rootDistances(graph, roots);
+  std::map<std::string, unsigned, std::less<>> distance = rootDistances(graph, roots);
   unsigned budget = std::max(options.maxNodes, 1u);
 
   // FR-50's safety net. The baseline is the plain recovering import expressed
@@ -490,12 +491,12 @@ SearchResult mlir::emitrust::frontierSearch(
   // `result.nodes`. Kept here rather than on the published `SearchNode`
   // because it is derivation scratch: the state's `admitted` is the answer,
   // and the drops are only how it was reached.
-  std::vector<std::set<std::string>> nodeDrops;
+  std::vector<std::set<std::string, std::less<>>> nodeDrops;
 
   trace << "root 0 admitted=" << root.admitted.size()
         << " excluded=" << (graph.nodes.size() - root.admitted.size()) << "\n";
 
-  std::set<std::string> seen;
+  std::set<std::string, std::less<>> seen;
   std::vector<Pending> frontier;
   frontier.push_back(Pending{SearchScore{}, /*parent=*/0, /*drop=*/"",
                              /*why=*/"", /*repairRank=*/0,
@@ -620,7 +621,7 @@ SearchResult mlir::emitrust::frontierSearch(
     sortCandidates(candidates, distance);
 
     for (const Candidate &candidate : candidates) {
-      std::set<std::string> drops = nodeDrops[id];
+      std::set<std::string, std::less<>> drops = nodeDrops[id];
       bool added = false;
       for (const std::string &symbol : candidate.drops)
         added |= drops.insert(symbol).second;
@@ -681,9 +682,9 @@ SearchResult mlir::emitrust::frontierSearch(
   //  - `cascade` nothing is wrong with it: it was Green or Yellow at the root
   //              and lost its color only because a `dropped` item it depends
   //              on took it down. The fix is somebody else's item.
-  std::set<std::string> searchDrops = result.bestNode < nodeDrops.size()
+  std::set<std::string, std::less<>> searchDrops = result.bestNode < nodeDrops.size()
                                           ? nodeDrops[result.bestNode]
-                                          : std::set<std::string>();
+                                          : std::set<std::string, std::less<>>();
   for (const ItemNode &node : graph.nodes) {
     if (result.best.admits(node.symbol))
       continue;
@@ -717,10 +718,10 @@ SearchResult mlir::emitrust::frontierSearch(
 // Inputs
 //===----------------------------------------------------------------------===//
 
-std::set<std::string>
+std::set<std::string, std::less<>>
 mlir::emitrust::excludedItemsFor(const ItemGraph &graph,
                                  const SearchState &state) {
-  std::set<std::string> excluded;
+  std::set<std::string, std::less<>> excluded;
   for (const ItemNode &node : graph.nodes)
     if (!state.admits(node.symbol))
       excluded.insert(node.symbol);

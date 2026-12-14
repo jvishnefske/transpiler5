@@ -305,7 +305,7 @@ struct ForLowering : public OpConversionPattern<scf::ForOp> {
 /// spellings can appear during partial conversion. No loads and no calls:
 /// the condition region's chain must be pure so re-evaluating it at each
 /// `while` head test is exactly the before-region's semantics.
-static bool isLiftableConditionOp(Operation *op) {
+bool isLiftableConditionOp(Operation *op) {
   if (isa<arith::CmpIOp, arith::CmpFOp, arith::AddIOp, arith::SubIOp,
           arith::MulIOp, arith::DivSIOp, arith::DivUIOp, arith::RemSIOp,
           arith::RemUIOp, arith::AndIOp, arith::OrIOp, arith::XOrIOp,

@@ -2671,7 +2671,7 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
   // value use of the function, so it is not recursed into (mirroring
   // `planFnPtrAliases`); every other `DeclRefExpr` naming a function is an
   // address-taking use.
-  auto scan = [&](auto &&self, const clang::Stmt *stmt) -> void {
+  auto scan = [&](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     // FR-83: note a `&` this node cancels (see `derefCancelledAddrOf`).
@@ -4680,7 +4680,7 @@ FailureOr<bool> CImporter::planByteView(clang::QualType objectType,
   // is padding, indeterminate exactly like a struct hole), and so does
   // any type whose emitted Rust scalar is not what `to_ne_bytes` is
   // defined on.
-  auto planScalar = [&](clang::QualType type, Type &mappedOut) -> bool {
+  auto planScalar = [&](clang::QualType type, Type &mappedOut) {
     clang::QualType leaf = type.getCanonicalType();
     if (leaf->isBooleanType() || leaf->isEnumeralType())
       return false;
@@ -5051,7 +5051,7 @@ bool CImporter::isByteRegionRecord(const clang::RecordDecl *record) {
     return false;
   };
 
-  bool result = [&]() -> bool {
+  bool result = [&]() {
     if (definition->isInvalidDecl())
       return false;
     // W2.2: a C++ class with base classes, virtual methods, or ANY
@@ -7207,7 +7207,7 @@ FailureOr<Value> CImporter::emitMemberBasePlace(const clang::MemberExpr *member,
     if (failed(base))
       return failure();
     basePlace = *base;
-  } else if (const clang::CallExpr *call = [&]() -> const clang::CallExpr * {
+  } else if (const clang::CallExpr *call = [&]() {
                // `f().m`: clang wraps the struct-returning call's result
                // in a MaterializeTemporaryExpr; peel it to the call.
                const clang::Expr *base = stripTrivia(member->getBase());

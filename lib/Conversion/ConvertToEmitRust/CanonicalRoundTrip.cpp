@@ -94,7 +94,7 @@ void reportFirstDifference(Operation *op, StringRef before, StringRef after) {
 /// alternative -- `allowUnregisteredDialects(true)` -- would make an unknown
 /// op round-trip as opaque generic text and PASS, which is exactly the silent
 /// weakening this project's oracles exist to prevent.
-static void registerProjectDialects(DialectRegistry &registry) {
+void registerProjectDialects(DialectRegistry &registry) {
   registry.insert<emitrust::EmitRustDialect, arith::ArithDialect,
                   cf::ControlFlowDialect, func::FuncDialect,
                   memref::MemRefDialect, scf::SCFDialect, ub::UBDialect>();

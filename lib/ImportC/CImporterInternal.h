@@ -84,6 +84,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1773,7 +1774,7 @@ public:
   /// it only when both are asked for. `excluded` must outlive the import;
   /// the importer holds a pointer so the (possibly large) set is not copied
   /// per translation unit.
-  void setExcludedItems(const std::set<std::string> &excluded) {
+  void setExcludedItems(const std::set<std::string, std::less<>> &excluded) {
     excludedItems = &excluded;
   }
 
@@ -7393,7 +7394,7 @@ private:
   /// imported; null (the default) means "admit everything the importer can
   /// take", i.e. exactly FR-42's behavior. Read only from
   /// `frontierExcludedSymbol`, which is called only under recovery.
-  const std::set<std::string> *excludedItems = nullptr;
+  const std::set<std::string, std::less<>> *excludedItems = nullptr;
   /// Where recovered rejections are recorded; null unless recovery is on.
   emitrust::RejectionLedger *rejectionLedger = nullptr;
   /// The checkpoint of the item currently being imported under recovery, or
