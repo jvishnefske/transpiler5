@@ -63,24 +63,6 @@ def checked_path(value):
     return _under(os.path.realpath(os.fspath(value)), allowed_roots())
 
 
-def checked_path_single(value):
-    """Pilot variant of checked_path: one root, plain-string startswith."""
-    path = os.path.realpath(os.fspath(value))
-    root = next(
-        (
-            r
-            for r in allowed_roots()
-            if path == r or path.startswith(os.path.join(r, ""))
-        ),
-        None,
-    )
-    if root is None:
-        _refuse(path)
-    if not path.startswith(root):
-        _refuse(path)
-    return path
-
-
 def checked_arg(value):
     """Return ``value`` unchanged unless a child process would read it as an
     option.  Raises SystemExit for a value that starts with ``-``."""

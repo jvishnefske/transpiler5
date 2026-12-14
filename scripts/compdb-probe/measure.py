@@ -13,6 +13,9 @@ import subprocess
 import sys
 import collections
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _safe_paths import checked_executable, checked_path
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--compdb", required=True)
 ap.add_argument("--tool", required=True)
@@ -23,8 +26,11 @@ ap.add_argument("--timeout", type=int, default=300)
 ap.add_argument("--limit", type=int, default=0)
 ap.add_argument("--root", default="", help="strip this prefix when naming crates")
 a = ap.parse_args()
+compdb = checked_path(a.compdb)
+out_dir = checked_path(a.out)
+tool = checked_executable(a.tool)
 
-db = json.load(open(os.path.join(a.compdb, "compile_commands.json")))
+db = json.load(open(os.path.join(compdb, "compile_commands.json")))
 seen, units = set(), []
 for e in db:
     f = os.path.normpath(os.path.join(e["directory"], e["file"]))
@@ -37,18 +43,18 @@ for e in db:
 units.sort()
 if a.limit:
     units = units[: a.limit]
-os.makedirs(a.out, exist_ok=True)
+os.makedirs(out_dir, exist_ok=True)
 print(f"{len(units)} units", file=sys.stderr)
 
 
 def run(f):
     rel = os.path.relpath(f, a.root) if a.root else f
     name = rel.removesuffix(".c").replace("/", "_").replace("..", "").strip("_")
-    crate = os.path.join(a.out, name)
+    crate = os.path.join(out_dir, name)
     cmd = [
-        a.tool,
+        tool,
         "--compdb",
-        a.compdb,
+        compdb,
         "--emit=crate",
         "--crate-type=lib",
         "--incremental",
@@ -72,7 +78,7 @@ with cf.ThreadPoolExecutor(max_workers=a.j) as ex:
         res.append(r)
         if i % 25 == 0:
             print(f"  {i}/{len(units)}", file=sys.stderr)
-json.dump(res, open(os.path.join(a.out, "_measure.json"), "w"), indent=1)
+json.dump(res, open(os.path.join(out_dir, "_measure.json"), "w"), indent=1)
 
 # ---- aggregate -----------------------------------------------------------
 ok = [r for r in res if r["progress"]]

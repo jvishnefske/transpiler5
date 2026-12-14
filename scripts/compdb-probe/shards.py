@@ -13,6 +13,9 @@ import subprocess
 import sys
 import collections
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _safe_paths import checked_executable, checked_path
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--compdb", required=True)
 ap.add_argument(
@@ -23,20 +26,24 @@ ap.add_argument("--out", required=True)
 ap.add_argument("-j", type=int, default=os.cpu_count() or 8)
 ap.add_argument("--timeout", type=int, default=300)
 a = ap.parse_args()
+clang = checked_executable(a.clang)
+out_dir = checked_path(a.out)
 
 db = {
     e["output"]: e
-    for e in json.load(open(os.path.join(a.compdb, "compile_commands.json")))
+    for e in json.load(
+        open(os.path.join(checked_path(a.compdb), "compile_commands.json"))
+    )
 }
-want = [line.strip() for line in open(a.objects) if line.strip()]
+want = [line.strip() for line in open(checked_path(a.objects)) if line.strip()]
 ents = [db[o] for o in want if o in db]
 print(f"{len(ents)}/{len(want)} objects have a compdb entry", file=sys.stderr)
-os.makedirs(a.out, exist_ok=True)
+os.makedirs(out_dir, exist_ok=True)
 
 
 def run(e):
     argv = shlex.split(e["command"])
-    obj = os.path.join(a.out, e["output"].replace("/", "_"))
+    obj = os.path.join(out_dir, e["output"].replace("/", "_"))
     out = []
     skip = False
     for i, t in enumerate(argv):
@@ -44,7 +51,7 @@ def run(e):
             skip = False
             continue
         if i == 0:
-            out.append(a.clang)
+            out.append(clang)
             continue
         if t == "-o":
             skip = True
@@ -77,7 +84,7 @@ with cf.ThreadPoolExecutor(max_workers=a.j) as ex:
         res.append(r)
         if i % 50 == 0:
             print(f"  {i}/{len(ents)}", file=sys.stderr)
-json.dump(res, open(os.path.join(a.out, "_shards.json"), "w"), indent=1)
+json.dump(res, open(os.path.join(out_dir, "_shards.json"), "w"), indent=1)
 ok = [r for r in res if r["rc"] == 0 and os.path.exists(r["obj"])]
 print(f"shards: {len(ok)}/{len(res)}")
 c = collections.Counter()
@@ -90,6 +97,6 @@ for r in res:
         c[line.split(": error: ")[-1][:110]] += 1
 for k, n in c.most_common(10):
     print(f"  {n:5d} {k}")
-with open(os.path.join(a.out, "_link-line.txt"), "w") as fh:
+with open(os.path.join(out_dir, "_link-line.txt"), "w") as fh:
     for r in ok:
         fh.write(r["obj"] + "\n")

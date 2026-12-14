@@ -69,6 +69,9 @@ import sys
 import time
 import tomllib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _safe_paths import checked_executable, checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
@@ -108,7 +111,7 @@ VERIFY_EMPTY = {"status": "NOT_IMPLEMENTED", "functions": None, "pct": None}
 
 def git_head(d):
     p = subprocess.run(
-        ["git", "-C", d, "rev-parse", "HEAD"],
+        ["git", "-C", checked_path(d), "rev-parse", "HEAD"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -118,6 +121,7 @@ def git_head(d):
 
 def fetch(entry, dest):
     """Shallow fetch of exactly the pinned commit. Never runs project code."""
+    dest = checked_path(dest)
     if os.path.isdir(dest) and git_head(dest) == entry["sha"]:
         return
     if os.path.isdir(dest):
@@ -592,10 +596,11 @@ def main(argv=None):
     args.bx = os.path.abspath(args.bx)
     args.bx_arg = resolve_bx_args(args.bx_arg, args.plain)
     os.environ["BX_EXTRA_ARGS"] = " ".join(args.bx_arg)
-    args.out = os.path.abspath(args.out)
-    src = os.path.abspath(args.src)
+    args.out = checked_path(args.out)
+    args.clang = checked_executable(args.clang)
+    src = checked_path(args.src)
     os.makedirs(args.out, exist_ok=True)
-    with open(args.manifest, "rb") as fh:
+    with open(checked_path(args.manifest), "rb") as fh:
         man = tomllib.load(fh)
     if args.fetch:
         for e in man.get("dep", []) + man["module"]:

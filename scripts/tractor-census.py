@@ -86,12 +86,16 @@ import collections
 import importlib.util
 import itertools
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _safe_paths import checked_path
 
 HERE = Path(__file__).resolve().parent
 
@@ -516,7 +520,7 @@ def main() -> int:
     # Deliberately not reimplemented. `tractor-eval.py` owns the three-stage
     # scoring; duplicating it here would create a second definition of PASS
     # that could drift from the one that counts.
-    res_path = Path(args.results) if args.results else None
+    res_path = Path(checked_path(args.results)) if args.results else None
     if res_path is None or not res_path.exists():
         print(
             "ERROR: pass --results <tractor-eval results.json>. Run the "

@@ -14,6 +14,14 @@ import sys
 import collections
 import re
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
+    ),
+)
+from _safe_paths import checked_path
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--crates", required=True)
 ap.add_argument("-j", type=int, default=8)
@@ -22,7 +30,7 @@ ap.add_argument("--out", default="")
 a = ap.parse_args()
 crates = sorted(
     d.path
-    for d in os.scandir(a.crates)
+    for d in os.scandir(checked_path(a.crates))
     if d.is_dir() and os.path.exists(os.path.join(d.path, "Cargo.toml"))
 )
 print(f"{len(crates)} crates", file=sys.stderr)
@@ -51,7 +59,7 @@ with cf.ThreadPoolExecutor(max_workers=a.j) as ex:
         if i % 100 == 0:
             print(f"  {i}/{len(crates)}", file=sys.stderr)
 if a.out:
-    json.dump(res, open(a.out, "w"), indent=1)
+    json.dump(res, open(checked_path(a.out), "w"), indent=1)
 bad = [r for r in res if r["rc"] != 0]
 print(f"cargo build: {len(res) - len(bad)}/{len(res)} crates build clean")
 codes = collections.Counter()
