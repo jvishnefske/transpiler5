@@ -15,12 +15,21 @@ import sys
 
 import matplotlib
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
-DATA = sys.argv[1] if len(sys.argv) > 1 else "."
-OUT = sys.argv[2] if len(sys.argv) > 2 else "figures"
+DATA = checked_path(sys.argv[1] if len(sys.argv) > 1 else ".")
+OUT = checked_path(sys.argv[2] if len(sys.argv) > 2 else "figures")
 
 # One palette for the whole paper: green/amber/red carry the lattice meaning,
 # so they must never be reused for anything else.

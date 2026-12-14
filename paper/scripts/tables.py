@@ -11,8 +11,17 @@ import collections
 import os
 import sys
 
-DATA = sys.argv[1] if len(sys.argv) > 1 else "."
-OUT = sys.argv[2] if len(sys.argv) > 2 else "tables"
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
+DATA = checked_path(sys.argv[1] if len(sys.argv) > 1 else ".")
+OUT = checked_path(sys.argv[2] if len(sys.argv) > 2 else "tables")
 
 LABEL = {
     "cpp-realworld": r"C\texttt{++} projects",
