@@ -104,17 +104,16 @@ int case_in_if(int x, int f) {
 int dead_prefix(int x) {
   switch (x) {
     {
-      int y;
+      typedef int small_t;
   case 1:
-      y = 5;
-      return y;
+      return (small_t)5;
     }
   }
   return x;
 }
 
-// A statement before the first label (here a declaration, which runs no
-// code) is emitted into a dead block (only the dispatch enters the body)
+// A statement before the first label (here a typedef, which runs no code
+// and so is not unreachable code) is emitted into a dead block (only the dispatch enters the body)
 // and erased with the unreachable prefix;
 // the label buried in the inner compound is still a dispatch target.
 // CHECK-LABEL: func.func @dead_prefix
