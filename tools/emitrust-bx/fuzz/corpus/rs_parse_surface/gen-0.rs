@@ -15,7 +15,7 @@ mod nb {
                     p2 = 14334967731081805905usize;
                     self.g0 = 50u8;
                     p1.resize(18usize, 46i8);
-                    self.g0 = p0;
+                    self.g0 = 77u8;
                     return !((95i64 + 5936621417724392654i64) << (1264362550 - 2147483647));
                 }
 
@@ -85,16 +85,15 @@ mod na {
                         let mut v3: crate::nb::nc::na::S0 = crate::nb::nc::na::S0::new(89u8);
                         let mut v4: Vec<i64> = Vec::new();
                     }
-                    if *p0 == 0u32 {
+                    if *p2 == 0i32 {
                         return true;
                         print!("->ac");
                         print!("{:11}{}", (0u64 ^ 91u64).wrapping_neg(), String::from(""));
                     }
                 }
                 let mut v5: String = String::from(".0");
-                if *p0 > 7u32 {
-                    return f2(&1490581366u32, Vec::<u8>::new()[18446744073709551615usize], p2, p3.clone());
-                }
+                if *p2 > 0i32 { continue; }
+                return f2(&1490581366u32, Vec::<u8>::new()[18446744073709551615usize], p2, p3.clone());
             }
             let mut v6: crate::nb::nc::na::S0 = crate::nb::nc::na::S0::new(p3.g1.g0);
             print!("<{{a9\\\nZcc%, {:9}", 4294967295u32.wrapping_sub(*p0) << 61u32);

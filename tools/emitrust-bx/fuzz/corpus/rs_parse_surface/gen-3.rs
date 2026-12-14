@@ -106,11 +106,10 @@ impl S2 {
         let v2: Vec<String> = vec![bx::substr_from(&9223372036854775807i64.to_string(), 1870577545685433632usize); 28usize];
         if v2[self.g3[8562501128379375372usize / 18446744073709551615usize]] != "':" {
             self.g1.g0 &= 26u64;
-            for v3 in 2147483640..2147483647 {
+            for v3 in 2147483641..2147483647 {
                 print!("{}", bx::fmt_f(1e+300, 6));
-                if v3 == 2147483646 {
-                    return v2[19usize].clone();
-                }
+                if v3 < 2147483646 { continue; }
+                return v2[19usize].clone();
                 print!("");
             }
         }
@@ -121,7 +120,7 @@ impl S2 {
             }
             if false {
                 print!("{}b#", "%");
-            } else if self.g0 == 0u64 {
+            } else if self.g0 > 9u64 {
                 self.m1();
                 self.g0 = self.g0.wrapping_sub(vec![70u64; 100usize][9usize.wrapping_add(65usize)]);
             } else if true || !true {
