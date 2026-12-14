@@ -17,10 +17,20 @@ needs_clang = pytest.mark.skipif(
 )
 
 
-def test_path_inside_temp_root_is_returned_absolute(tmp_path, monkeypatch):
+def test_relative_path_keeps_its_spelling(tmp_path, monkeypatch):
+    # Diagnostics print the source as the caller named it (the subset doc
+    # quotes `--check-subset test/BX/...` runs verbatim).
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "a.rs").write_text("fn main() {\n}\n")
+    assert safe_args.checked_path("sub/a.rs") == "sub/a.rs"
+    assert safe_args.checked_path("./sub/../sub/a.rs") == "sub/a.rs"
+
+
+def test_absolute_path_stays_absolute(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "a.rs").write_text("fn main() {\n}\n")
-    assert safe_args.checked_path("a.rs") == str(tmp_path / "a.rs")
+    assert safe_args.checked_path(str(tmp_path / "a.rs")) == str(tmp_path / "a.rs")
 
 
 def test_path_outside_every_root_is_refused(monkeypatch):
@@ -73,7 +83,8 @@ def test_missing_clang_is_refused(monkeypatch):
 @needs_clang
 def test_clang_on_path_resolves_absolute():
     got = safe_args.checked_clang("clang++")
-    assert os.path.isabs(got) and os.path.basename(got) == "clang++"
+    assert os.path.isabs(got)
+    assert os.path.basename(got) == "clang++"
 
 
 def test_main_refuses_an_output_outside_the_roots(tmp_path, monkeypatch, capsys):
