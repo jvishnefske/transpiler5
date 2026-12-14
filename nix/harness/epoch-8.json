@@ -9,8 +9,8 @@
     ".cpp"
   ],
   "recursive": false,
-  "created_rev": "ffa8bb6aac8f69aacb9b5330cea3ec6866080bc4",
-  "corpus_hash": "sha256:689bdb1f5a2293d409141b979f6e1a72b2105491eb408c02079c747757446f45",
+  "created_rev": "43d946ecbaeab4b318f328262490a9b893763abe",
+  "corpus_hash": "sha256:9465fdd54ab1d1f63871f8a6a21c39a9fa41e9d3d052fde5950a181f082e8aca",
   "file_count": 292,
   "excluded_count": 104,
   "excluded": [
@@ -330,7 +330,7 @@
     },
     {
       "path": "test/EndToEnd/cpp-dtor-loop-exit-order.cpp",
-      "sha256": "c66552afbc471e7b8c966ff50068210a6c2b82848701476681eb2eafcf7ce8fb"
+      "sha256": "a4ae7dffd2d509a7ff6f32e5f576234ef16e992b6970da5ddc776aa82aa496c5"
     },
     {
       "path": "test/EndToEnd/cpp-enum-branchy.cpp",
@@ -530,7 +530,7 @@
     },
     {
       "path": "test/EndToEnd/deferred-mut-slice-index.c",
-      "sha256": "ad65d8246fd024965c27b867f1adad3e59b0a7754c5b394c3d123d7477efc32b"
+      "sha256": "330ef6f2832cba892638c7ac690a9156617c0725f7840a91641fe87c19189be5"
     },
     {
       "path": "test/EndToEnd/double-underscore-names.c",
@@ -1134,7 +1134,7 @@
     },
     {
       "path": "test/EndToEnd/stl-vector-element-member-write.cpp",
-      "sha256": "44b23863caeaf2952fcb177a9bd5a6b5067c51073d3bf995a401d31ca6906ca3"
+      "sha256": "e76ff15efb884265caf48b508e17d16ee7ce77df85d5c59e97f177e45add3db9"
     },
     {
       "path": "test/EndToEnd/stl-vector-struct.cpp",
@@ -1214,7 +1214,7 @@
     },
     {
       "path": "test/EndToEnd/switch-dispatch.c",
-      "sha256": "da243192e5b8d9c33e814dda42d21eb3b86b0b0d4950ef68d1b83392e3134231"
+      "sha256": "2f57fe70a391e99ad14d85fd1df62c3dd72abc6d80a960dbd4e6813717debb72"
     },
     {
       "path": "test/EndToEnd/switch-enum.c",
@@ -1258,7 +1258,7 @@
     },
     {
       "path": "test/EndToEnd/unsigned.c",
-      "sha256": "00c4a80551abdf8afb6a39e912e9400d77c6383db4ab58f0ba008c9e120ab073"
+      "sha256": "380cf70816c9f38c263a086c09f43f5b6fb9b5b184ea4c886eba27363a835e82"
     },
     {
       "path": "test/EndToEnd/unused-assignment-allow.c",

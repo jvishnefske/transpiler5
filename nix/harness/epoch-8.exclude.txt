@@ -48,10 +48,11 @@ test/EndToEnd/fn-symbol-collision-fnptr.c
 test/EndToEnd/fn-symbol-collision-recover.c
 
 # 2. Newly UNMEASURABLE: the two actor panic-parity pins now raise their panic
-#    through the FR-195 collision stub, which only `--incremental` emits; the
-#    plain `--emit=crate` the evaluators run refuses the collision with a
-#    located error, exactly like fn-symbol-collision-*.c in group 1, so no
-#    crate exists for clippy to lint.
+#    through the FR-195 collision stub, which only `--incremental` emits, and
+#    their shared program moved to Inputs/actor-mode-panic-collision.c; the
+#    test files hold only RUN/CHECK lines, and the program itself is refused
+#    by the plain `--emit=crate` the evaluators run (a located collision
+#    error, exactly like fn-symbol-collision-*.c in group 1).
 test/EndToEnd/actor-mode-async-panic.c
 test/EndToEnd/actor-mode-threaded-panic.c
 
