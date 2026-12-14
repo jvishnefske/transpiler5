@@ -198,6 +198,7 @@ extend_map grows its target.
 """
 
 import collections
+import math
 from dataclasses import fields, is_dataclass
 
 from . import kernel as K
@@ -1148,8 +1149,8 @@ def type_of(e, scope, sigs):
         except ValueError:
             raise KernelTypeError(e.loc, "malformed float literal %r" % e.text)
         if (
-            v != v
-            or v in (float("inf"),)
+            math.isnan(v)
+            or v == math.inf
             or e.text.startswith("-")
             or repr(v) != e.text
         ):

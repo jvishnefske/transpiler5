@@ -58,6 +58,7 @@ types, and a bare call `f(..)` of a closure or callable parameter in scope
 ClosureCall; any other `|..|` is a located error.
 """
 
+import math
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Optional, Tuple
 
@@ -1716,7 +1717,7 @@ class _Parser:
         if t.kind == "float":
             self.next()
             v = t.value
-            if v != v or v == float("inf"):
+            if math.isnan(v) or v == math.inf:
                 self.unsupported(t, "non-finite float literal")
             return K.FloatLit(repr(v), t.loc)
         if t.kind == "str":

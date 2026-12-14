@@ -141,6 +141,7 @@ FR-252 (closures), measured on the same clang:
 
 import bisect
 import json
+import math
 import os
 import re
 import subprocess
@@ -2727,7 +2728,7 @@ class CxxImporter:
                 v = float(n.get("value"))
             except (TypeError, ValueError):
                 return self.rexpr(n, "floating literal")
-            if v != v or v in (float("inf"), float("-inf")):
+            if not math.isfinite(v):
                 return self.rexpr(n, "non-finite floating literal")
             return K.FloatLit(repr(v), L)
         if k == "CXXBoolLiteralExpr":
@@ -3039,7 +3040,7 @@ class CxxImporter:
 
     def is_null(self, n):
         u = self.strip(n)
-        while (
+        if (
             isinstance(u, dict)
             and u.get("kind") == "ImplicitCastExpr"
             and u.get("castKind") == "NullToPointer"
