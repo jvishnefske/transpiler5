@@ -132,17 +132,20 @@ void idx_free(struct hs_index *h) { free(h); }
 short caller(void) {
   struct hs_index *h = idx_alloc(6);
   if (!h) return -1;
+  idx_window(h, 2); /* initializes element 2 before the read */
   short v = idx_get(h, 2);
   idx_free(h);
   return v;
 }
 
 // The caller binds the owned return to its own struct local, passes it by
-// `&mut` to the accessor, and MOVES it into the owned free wrapper.
+// `&mut` to the accessors, and MOVES it into the owned free wrapper.
 // CHECK-LABEL: func.func @caller
 // CHECK-NOT: cf.cond_br
 // CHECK: %[[CH:.*]] = call @idx_alloc(%{{.*}}) : (ui16) -> !emitrust.struct<"hs_index">
 // CHECK: emitrust.assign %[[HP:.*]] = %[[CH]] : !emitrust.lvalue<!emitrust.struct<"hs_index">>
+// CHECK: emitrust.addr_of mut %[[HP]] : (!emitrust.lvalue<!emitrust.struct<"hs_index">>) -> !emitrust.mut_ref<!emitrust.struct<"hs_index">>
+// CHECK: call @idx_window
 // CHECK: emitrust.addr_of mut %[[HP]] : (!emitrust.lvalue<!emitrust.struct<"hs_index">>) -> !emitrust.mut_ref<!emitrust.struct<"hs_index">>
 // CHECK: call @idx_get
 // CHECK: %[[MV:.*]] = emitrust.load %[[HP]] : (!emitrust.lvalue<!emitrust.struct<"hs_index">>) -> !emitrust.struct<"hs_index">

@@ -123,11 +123,9 @@ struct Outer {
 
 // CHECK-LABEL: func.func @c_main
 int main(void) {
-  struct S s;
-  struct Outer o;
-  s.n = 8u;
-  o.n = 8u;
-  o.in.t = 1u;
+  /* Designated initializers zero-fill every array the callees read. */
+  struct S s = {.n = 8u};
+  struct Outer o = {.in = {.t = 1u}, .n = 8u};
   /* Dot base over the local struct at cursor 0. */
   // CHECK: %[[MA:.+]] = emitrust.member %{{.+}}["a"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<8xui8>>
   // CHECK-NEXT: %[[C0:.+]] = arith.constant 0 : i64

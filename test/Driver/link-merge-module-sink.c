@@ -266,7 +266,6 @@ int use_cfg(struct Cfg c) { return c.a + c.b; }
 //--- odr-b.c
 #include "odr.h"
 int odr_b(int s) {
-  struct Cfg c;
-  c.a = s;
+  struct Cfg c = {s};
   return use_cfg(c);
 }

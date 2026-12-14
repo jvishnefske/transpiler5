@@ -120,6 +120,7 @@ int uses_virt(Virt *v);
 /// Yellow.
 int uses_owned() {
   Owned o;
+  o.handle = 3;
   return o.handle;
 }
 

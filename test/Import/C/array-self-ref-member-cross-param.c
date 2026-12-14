@@ -35,10 +35,12 @@
 
 struct node { struct node *self; int rank; };
 
-// Reused unchanged from Stage 4: binds one element's `self` field to
-// another element (or itself).
+// Reused from Stage 4: binds one element's `self` field to another
+// element (or itself), and gives the node a defined starting rank so the
+// later `rank + 1` reads an initialized field.
 void link_node(struct node *p, struct node *target) {
   p->self = target;
+  p->rank = 0;
 }
 
 // Reused unchanged from Stage 4: path-compressing find.

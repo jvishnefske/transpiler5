@@ -100,7 +100,7 @@ public:
   int total() const { return total_; }
 
 private:
-  int total_;
+  int total_ = 0;
 };
 
 // The call sites. Each argument is a plain local; the importer takes its

@@ -37,7 +37,7 @@ int sum2d(int i, int j) {
 // CHECK: return
 
 int through_pointers(void) {
-  char arr[2][4];
+  char arr[2][4] = {{0}};
   char (*p)[4] = arr;
   char *q = &arr[1][3];
   arr[1][3] = 2;

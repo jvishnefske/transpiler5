@@ -98,7 +98,7 @@ void cbc(uint8_t* buf, unsigned len, const uint8_t* rk) {
 // CHECK: %[[LC:.+]] = emitrust.call_opaque "__emitrust_chunk_4x4"(%[[LW]])
 // CHECK: call @Cipher(%[[LC]],
 void ctr(const uint8_t* rk) {
-  uint8_t buffer[16];
+  uint8_t buffer[16] = {0};
   Cipher((state_t*)buffer, rk);
 }
 

@@ -143,6 +143,9 @@ int has_decl(int x) {
     int carried = 7;
     acc += carried;
   case 1:
+    // Entered directly, case 1 skips the initializer, so it assigns the
+    // carried variable before reading it (the read is defined either way).
+    carried = 3;
     acc += carried;
   default:
     acc += 1;
