@@ -59,18 +59,18 @@ int main(void) { return *pickm(1); }
 // region in the importer's model (its backing is synthesized in the callee's
 // frame), so the input returns one: the same rejection, while the C program
 // stays defined (the caller frees it) where a stack struct's address would
-// dangle.
-#include <stdlib.h>
+// dangle. The compiler builtins keep the allocator calls free of a mid-file
+// #include in this split input.
 struct S { int m; int n; };
 struct S *bad(void) {
-  struct S *s = malloc(sizeof(struct S));
+  struct S *s = __builtin_malloc(sizeof(struct S));
   s->m = 1;
   return s;
 }
 int main(void) {
   struct S *p = bad();
   int m = p->m;
-  free(p);
+  __builtin_free(p);
   return m;
 }
 // DANGLING: dangling.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: returned pointer value

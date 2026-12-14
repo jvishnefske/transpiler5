@@ -49,18 +49,18 @@ int expect_bang_bang(int g) {
 // A compile-time configuration switch guarding a tracing hook, the way the
 // 00214 shape (and kernel `unlikely(CONFIG_...)` code) reaches a constant
 // hint: the macros expand to the literal 0 and an ordinary assignment, so the
-// importer folds exactly the `!!(0)` condition and elides the same arm.
+// importer folds exactly the `!!0` condition and elides the same arm.
 #define CONFIG_TRACE 0
 #define TRACE_SCALE(v) ((v) = (v) * 31)
 
 int expect_const_dead(int r) {
-  if (__builtin_expect(!!(CONFIG_TRACE), 0)) {
+  if (__builtin_expect(!!CONFIG_TRACE, 0)) {
     TRACE_SCALE(r);
   }
   return r;
 }
 
-// After the fold the condition is the compile-time constant `!!(0)`; the
+// After the fold the condition is the compile-time constant `!!0`; the
 // dead arm (no labels) is elided before lowering, so its body constant
 // never appears.
 // CHECK-LABEL: func.func @expect_const_dead

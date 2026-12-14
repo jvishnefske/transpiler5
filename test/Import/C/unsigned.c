@@ -182,7 +182,7 @@ unsigned int negate(unsigned int u) {
 // SCF-LABEL: func.func @negate
 
 unsigned long negate_long(unsigned long u) {
-  return u * -1ul;
+  return u * -1UL;
 }
 
 // CHECK-LABEL: func.func @negate_long

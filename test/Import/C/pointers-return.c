@@ -27,17 +27,17 @@ int target(void) { return 3; }
 // caller's frame never owned the region. The importer's model synthesizes a
 // heap allocation's backing in the callee's frame, so returning one is that
 // same rejection while the C program stays defined (the caller frees it);
-// a stack array's address would really dangle.
-#include <stdlib.h>
+// a stack array's address would really dangle. The compiler builtins keep
+// the allocator calls free of a mid-file #include in this split input.
 int *first(void) {
-  int *a = malloc(2 * sizeof(int));
+  int *a = __builtin_malloc(2 * sizeof(int));
   a[0] = 1;
   return a;
 }
 int main(void) {
   int *p = first();
   int v = *p;
-  free(p);
+  __builtin_free(p);
   return v;
 }
 // DANGLING: dangling-local.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: returned pointer value

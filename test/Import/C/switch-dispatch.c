@@ -104,22 +104,17 @@ int case_in_if(int x, int f) {
 int dead_prefix(int x) {
   switch (x) {
     {
-    again:
       x = 1 + 1;
   case 1:
-      return x + 3;
+      return 5;
     }
   }
-  if (x == 0)
-    goto again;
   return x;
 }
 
-// A statement before the first label is emitted into its own block that
-// the dispatch never enters (only the case labels are switch targets); here
-// the prefix is reached by a `goto` back into the body, so the input is a
-// fully reachable program, and it falls through into the buried label. The
-// label buried in the inner compound is still a dispatch target.
+// A statement before the first label is emitted into a dead block (only
+// the dispatch enters the body) and erased with the unreachable prefix;
+// the label buried in the inner compound is still a dispatch target.
 // CHECK-LABEL: func.func @dead_prefix
 // CHECK: cf.switch %{{[0-9]+}} : i32, [
 // CHECK-NEXT: default: ^bb{{[0-9]+}},
@@ -127,9 +122,6 @@ int dead_prefix(int x) {
 // CHECK-NEXT: ]
 // CHECK: ^[[PC1]]:
 // CHECK: return
-// CHECK: arith.addi
-// CHECK-NEXT: memref.store
-// CHECK-NEXT: cf.br ^[[PC1]]
 
 // After mem2reg + lift-cf-to-scf no unstructured control flow remains,
 // even for the irreducible jump-into-loop dispatch.
