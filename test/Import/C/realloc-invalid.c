@@ -6,7 +6,13 @@
 int f(void) {
   int *p = malloc(4 * sizeof(int));
   p[0] = 1;
-  p = realloc(p, 8 * sizeof(int));
-  return p[0];
+  int *grown = realloc(p, 8 * sizeof(int));
+  if (grown == NULL) {
+    free(p);
+    return -1;
+  }
+  int r = grown[0];
+  free(grown);
+  return r;
 }
 // CHECK: error: unsupported: realloc is not part of the supported allocation model

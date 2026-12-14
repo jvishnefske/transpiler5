@@ -30,7 +30,9 @@
 int heap_strcpy(void) {
   char *p = (char *)malloc(8);
   strcpy(p, "abc");
-  return p[0];
+  int r = p[0];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @heap_strcpy
 // CHECK: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -43,7 +45,9 @@ int heap_strcat(void) {
   strcpy(p, "ab");
   strcat(p, "cd");
   strncpy(p, "ef", 2);
-  return p[3];
+  int r = p[3];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @heap_strcat
 // CHECK: emitrust.call_opaque "__emitrust_strcpy"
@@ -55,7 +59,9 @@ int heap_strcat(void) {
 int heap_memcpy(void) {
   char *p = (char *)malloc(8);
   memcpy(p, "abc", 3);
-  return p[2];
+  int r = p[2];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @heap_memcpy
 // CHECK: %[[MBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -69,7 +75,9 @@ int heap_memset(void) {
   for (int i = 0; i < 2; ++i)
     memset(p, 0, 8);
   p[1] = 3;
-  return p[1];
+  int r = p[1];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @heap_memset
 // CHECK: %[[SBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -80,7 +88,9 @@ int heap_memset(void) {
 int heap_strlen(void) {
   char *p = (char *)malloc(8);
   strcpy(p, "abcd");
-  return (int)strlen(p);
+  int r = (int)strlen(p);
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @heap_strlen
 // CHECK: %[[LBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -104,7 +114,9 @@ int stack_strcpy(void) {
 int heap_subscript(void) {
   char *p = (char *)malloc(8);
   p[0] = 1;
-  return p[0];
+  int r = p[0];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @heap_subscript
 // CHECK: %[[PB:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>

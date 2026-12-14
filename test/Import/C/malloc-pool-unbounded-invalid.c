@@ -17,6 +17,11 @@ int f(int k) {
   int s = 0;
   for (struct Node *c = head; c; c = c->next)
     s += c->val;
+  while (head) {
+    struct Node *next = head->next;
+    free(head);
+    head = next;
+  }
   return s;
 }
 // CHECK: error: unsupported:

@@ -40,7 +40,9 @@ int flat(void) {
 int calloc_flat(void) {
   int *p = calloc(3, sizeof(int));
   p[2] = 5;
-  return p[2];
+  int r = p[2];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @calloc_flat
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xi32>>

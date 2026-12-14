@@ -22,7 +22,9 @@ int alias(void) {
   char *p = (char *)malloc(8);
   char *q = p;
   q[1] = 5;
-  return p[1];
+  int r = p[1];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @alias
 // CHECK: %[[CQ:.*]] = memref.alloca() : memref<i64>
@@ -43,7 +45,9 @@ int alias_offset(void) {
   int *p = (int *)malloc(4 * sizeof(int));
   int *q = p + 2;
   q[0] = 9;
-  return p[2];
+  int r = p[2];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @alias_offset
 // CHECK: %[[OBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
@@ -60,7 +64,10 @@ int distinct(void) {
   char *b = (char *)malloc(8);
   a[0] = 1;
   b[0] = 2;
-  return a[0] + b[0];
+  int r = a[0] + b[0];
+  free(a);
+  free(b);
+  return r;
 }
 // CHECK-LABEL: func.func @distinct
 // CHECK: %[[A:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>

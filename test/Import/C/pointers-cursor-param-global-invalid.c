@@ -58,16 +58,18 @@ int main(void) {
 // TWOWRITE: two-globals-writes.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: cursor parameter written with more than one global address (single-global-or-NULL is the admitted C1 shape; multi-global state is the FR-62 front)
 
 // (3) A global mixed with a non-global root in the RHS set: the cell's
-// offsets are relative to ONE statically-known backing.
+// offsets are relative to ONE statically-known backing. The non-global
+// root is the caller's buffer (a callee-local array would dangle once the
+// frame dies), so the input stays well-defined.
 //--- mixed-root.c
 unsigned g_flags[4];
-void mix(int c, unsigned **out) {
-  unsigned local[4];
-  *out = c ? g_flags : local;
+void mix(int c, unsigned *buf, unsigned **out) {
+  *out = c ? g_flags : buf;
 }
 int main(void) {
   unsigned *e;
-  mix(0, &e);
+  unsigned mine[4] = {0};
+  mix(0, mine, &e);
   return 0;
 }
 // MIXED: mixed-root.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: cursor parameter written with a global address outside the single-global-or-NULL shape

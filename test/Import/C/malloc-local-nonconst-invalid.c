@@ -9,6 +9,8 @@
 int f(int n) {
   int *p = malloc(n * sizeof(int));
   p[0] = 1;
-  return p[0];
+  int r = p[0];
+  free(p);
+  return r;
 }
 // CHECK: error: unsupported: allocation size is not a compile-time constant

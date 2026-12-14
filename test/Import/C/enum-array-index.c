@@ -49,16 +49,17 @@ int store_at(LogTarget t) {
 
 // Both levels of a multi-dimensional array: the outer subscript yields an
 // array-typed place that the inner one refines, so the seam is crossed
-// twice in one expression.
-static const int grid[3][2] = {{1, 2}, {3, 4}, {5, 6}};
+// twice in one expression. Both extents are 3, so every enumerator is an
+// in-bounds index at either level.
+static const int grid[3][3] = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
 
 int two_d(LogTarget t) { return grid[t][1] + grid[1][t]; }
 
 // CHECK-LABEL: func.func @two_d
 // CHECK: %[[R:.*]] = emitrust.cast %{{[0-9]+}} : !emitrust.enum<"LogTarget"> to i32
-// CHECK: emitrust.subscript %{{[0-9]+}}[%[[R]]] : (!emitrust.lvalue<!emitrust.array<3x!emitrust.array<2xi32>>>, i32) -> !emitrust.lvalue<!emitrust.array<2xi32>>
+// CHECK: emitrust.subscript %{{[0-9]+}}[%[[R]]] : (!emitrust.lvalue<!emitrust.array<3x!emitrust.array<3xi32>>>, i32) -> !emitrust.lvalue<!emitrust.array<3xi32>>
 // CHECK: %[[C:.*]] = emitrust.cast %{{[0-9]+}} : !emitrust.enum<"LogTarget"> to i32
-// CHECK: emitrust.subscript %{{[0-9]+}}[%[[C]]] : (!emitrust.lvalue<!emitrust.array<2xi32>>, i32) -> !emitrust.lvalue<i32>
+// CHECK: emitrust.subscript %{{[0-9]+}}[%[[C]]] : (!emitrust.lvalue<!emitrust.array<3xi32>>, i32) -> !emitrust.lvalue<i32>
 
 // A subscript through a decomposed POINTER: a different construction site
 // entirely -- the index is scaled and folded into the pointer's flat
