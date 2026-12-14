@@ -55,6 +55,7 @@ int main() {
     P p = {2, "p"};
     // CHECK: struct-uses.cpp:[[@LINE+1]]:21: error: unsupported: std::move of something other than a variable
     std::string t = std::move(p.s);
+    // `d.x` is indeterminate here, so only the default-constructed `d.s` is read.
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: struct variable without an initializer (default-initialized data members)
     P d;
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:14: error: unsupported: value-initialized or default-initialized struct (`S()`, `S s;`)
@@ -85,7 +86,7 @@ int main() {
     int k = bump(p) + p.x;
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: expression statement without effect
     Q(3);
-    std::printf("%d %d %d %d %d %d\n", y, w, s0, u, k, z.a + half.a + d.x + ptr->x);
+    std::printf("%d %d %d %d %d %d\n", y, w, s0, u, k, z.a + half.a + static_cast<int>(d.s.size()) + ptr->x);
     std::printf("%s\n", t.c_str());
     return 0;
 }

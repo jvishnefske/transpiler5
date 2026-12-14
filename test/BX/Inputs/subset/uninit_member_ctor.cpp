@@ -1,10 +1,12 @@
-// trap: uninitialized -- a constructor that leaves a member uninitialized.
+// trap: uninitialized -- a constructor that initializes a member in its body
+// rather than its member-initializer list (left uninitialized until then);
+// the subset refuses any such constructor.
 #include <cstdio>
 
 struct P {
     int x;
     int y;
-    P(int a) : x(a) {}
+    P(int a) : x(a) { y = 0; }
 };
 
 int main() {

@@ -1,9 +1,10 @@
 // FR-259: an increment / decrement used as a VALUE is in the subset only on
 // an integer variable of an arithmetic type that its statement mentions
 // nowhere else. Every neighbour is a LOCATED refusal: `i++ + i` (unsequenced
-// -- undefined -- in C++), `v[i] = i++` / `i = i++` (defined only since C++17,
-// and only by the assignment rule), `printf(.., i--, i)` (argument order
-// unspecified), a `?:` condition beside an increment; an unsigned compound
+// -- undefined -- in C++), `v[i] = i++` / `i += i++` (defined only since
+// C++17, and only by the assignment rule), `i-- > 0 && i > 0` (sequenced by
+// `&&`, so defined, and still refused: the rule is per statement, not per
+// evaluation order), a `?:` condition beside an increment; an unsigned compound
 // store through an incrementing index (Rust's `v[i] = v[i].wrapping_add(1)`
 // would evaluate the index -- and increment -- TWICE: a silent miscompile);
 // the increment of a counting-loop variable or bound inside its body (C++
@@ -25,15 +26,15 @@ int seq(int i, std::vector<int>& v, std::vector<unsigned>& w, std::size_t k) {
     int a = i++ + i;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:38: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
     v[static_cast<std::size_t>(i)] = i++;
-    // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:9: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
-    i = i++;
-    // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:28: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
-    std::printf("%d %d\n", i--, i);
+    // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:10: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
+    i += i++;
+    // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:13: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
+    int c = i-- > 0 && i > 0;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:31: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
     int b = (i > 0 ? i : 0) + --i;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:5: error: unsupported: unsigned compound assignment to an element whose index increments or decrements a variable
     w[k++] += 1U;
-    return a + b;
+    return a + b + c;
 }
 
 int loops(int n) {

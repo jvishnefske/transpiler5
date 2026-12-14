@@ -199,7 +199,7 @@ N1..N26, defined in the module docstring of `typecheck` and each meaning-preserv
 | Closures | N23, N24 | the capture list is the body's free variables in first-use order |
 | Algorithms | N25, N26 | `none_of` is `!any_of`; `find(..) == end()` is `!contains` |
 
-The validation (section 5) found 26 samples in this group whose C++ and Rust print the same
+The validation (section 5) found 28 samples in this group whose C++ and Rust print the same
 bytes (`normal-form` in the ledger): integer promotion, mixed signedness and width,
 `bool` arithmetic, `char` signedness, `unsigned char` wraparound, narrowing, and implicit
 conversions are accepted because the importer writes every conversion out, not because the
@@ -222,11 +222,11 @@ tool** that fail the run whatever the ledger says.
 
 | Verdict | Meaning | Samples |
 |---|---|---|
-| `canonical` | in the subset; both programs print the same bytes | 12 |
-| `normal-form` | accepted through the normal forms; same bytes | 26 |
+| `canonical` | in the subset; both programs print the same bytes | 14 |
+| `normal-form` | accepted through the normal forms; same bytes | 28 |
 | `refused:N` | N located refusals, nothing emitted | 78 |
 | `clang-refused` | clang itself rejects the sample | 1 |
-| `ub-input/rust-panics` | the C++ is undefined on this input (sanitizer report); the Rust panics | 14 |
+| `ub-input/rust-panics` | the C++ is undefined on this input (sanitizer report); the Rust panics | 10 |
 | `rust-panics/image-stops` | Rust sample: Rust panics, the C++ image is undefined or aborts | 14 |
 | `rust-panics/image-runs` | Rust sample: Rust panics where the C++ image is defined (allowed) | 2 |
 | `diverges-loud` | C++ defined and sanitizer-clean, Rust panics; recorded by hand with a `KNOWN:` reason | 1 |
@@ -265,8 +265,8 @@ where it is not.
 | Narrowing and mixed signedness / width | `narrowing_float`, `narrowing_implicit`, 3 `mixed_sign_*`, `mixed_width_long` (all `normal-form`), `float_to_int_range` | **translates correctly**, except a double out of `int` range (`float_to_int_range`): undefined in C++, so the Rust panics (FR-284; before it saturated silently) |
 | Signed overflow | 4 `signed_overflow_*` | **Rust panics, C++ undefined** (`ub-input/rust-panics`): the contract, not a silent difference |
 | Unsigned wraparound, `size_t` underflow | `unsigned_wrap`, `size_t_underflow`, `loop_unsigned_down` | **translates correctly** (`.wrapping_*`) |
-| Shifts (by width, negative count, of a negative) | 3 `shift_*` | width and negative count: Rust panics (UB in C++); a shift of a negative value is defined on both sides (C++20) |
-| Division, remainder (negative operands, by zero, `MIN / -1`) | 4 `div_*` / `rem_*` that are undefined, `div_negative`, `float_div_zero` | negatives **translate correctly** (truncation toward zero on both sides) and a `double` divided by zero is `inf` on both; integer zero and `MIN / -1`: Rust panics, C++ undefined |
+| Shifts (by width, negative count, of a negative) | 3 `shift_*` | width and negative count: the samples guard the count into range, the defined form, and **translate correctly** (`normal-form`); the Rust panic on a shift by the width is `rs_shift_by_width.rs`; a shift of a negative value is defined on both sides (C++20) |
+| Division, remainder (negative operands, by zero, `MIN / -1`) | `div_min_minus_one`, `rem_min_minus_one` (undefined), `div_by_zero`, `rem_by_zero` (zero divisor guarded), `div_negative`, `float_div_zero` | negatives **translate correctly** (truncation toward zero on both sides), a guarded zero divisor is `canonical`, and a `double` divided by zero is `inf` on both; `MIN / -1`: Rust panics, C++ undefined; the Rust panic on an integer zero divisor is `rs_div_by_zero.rs` and `rs_unsigned_div_by_zero.rs` |
 | Null and optional tests | 3 `null_pointer_*`, `optional_test` | **refused** (`nullptr`, `if (p)`, `std::optional` are outside the subset), located |
 | `switch` without default, with fallthrough | 3 `switch_*` | **refused**, located (the largest single refusal in the census: section 7) |
 | Function-local `static`, globals, initialization order | 2 `static_local*`, 5 `global_*` | 6 **refused**, located (the Scylla lesson: state needs an explicit owner); `global_const` (a scalar constant) is in the subset |
@@ -305,15 +305,15 @@ The full table, generated from the samples and the ledger by
 | `dangling_closure.cpp` | dangling | a by-reference closure whose captured variable is used between its calls. | refused:1 | 12:5: unsupported: 'total' is used while closure 'add', which modifies it through a by-reference capture, is still called later (a second borrow in Rust) |
 | `dangling_iter_loop.cpp` | dangling | push_back inside a range-for over the same vector. | refused:1 | 7:5: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust) |
 | `dangling_ptr_realloc.cpp` | dangling | a pointer into a vector that is then grown. | refused:1 | 8:5: unsupported: 'v' is modified or moved while 'p', a pointer into it, is in scope (a borrow conflict in Rust) |
-| `dangling_ptr_return.cpp` | dangling | a function returning the address of a local. | refused:2 | 4:12: unsupported: return type 'const int *' |
-| `dangling_ptr_scope.cpp` | dangling | a pointer that outlives the block of the object it points to. | refused:2 | 5:20: unsupported: null pointer (the subset's pointers always point into an object) |
+| `dangling_ptr_return.cpp` | dangling | a function returning a pointer. The subset refuses every | refused:2 | 7:12: unsupported: return type 'const int *' |
+| `dangling_ptr_scope.cpp` | dangling | a pointer declared null and bound later. The subset | refused:2 | 8:20: unsupported: null pointer (the subset's pointers always point into an object) |
 | `dangling_ref_elem.cpp` | dangling | an element reference and its vector (grown by the callee) in one call. | refused:1 | 12:5: unsupported: 'v' is passed to 'grow_and_set' by non-const reference and also used by another argument of the same call (aliasing) |
-| `dangling_ref_return.cpp` | dangling | a function returning a reference to its parameter, bound to a temporary. | refused:2 | 4:12: unsupported: function returning a reference |
-| `div_by_zero.cpp` | division | integer division by zero is undefined in C++; Rust panics. | ub-input/rust-panics |  |
+| `dangling_ref_return.cpp` | dangling | a function returning a reference to its parameter. The | refused:2 | 7:12: unsupported: function returning a reference |
+| `div_by_zero.cpp` | division | integer division by zero is undefined in C++ and panics | canonical | both print '0 3\n' |
 | `div_min_minus_one.cpp` | division | INT_MIN / -1 is undefined in C++; Rust panics. | ub-input/rust-panics |  |
 | `div_negative.cpp` | division | `/` truncates toward zero and `%` takes the dividend's sign, on both sides. | canonical | both print '-3 -1 -3 1\n' |
 | `exception_throw.cpp` | control flow | a throw-expression. | refused:1 | 7:9: unsupported: throw-expression |
-| `exit_call.cpp` | control flow | std::exit. Scylla turned exit into a panic (R-EXTERN-FN). | refused:1 | 7:5: unsupported: call to library function 'exit' |
+| `exit_call.cpp` | control flow | std::exit. Scylla turned exit into a panic | refused:1 | 11:9: unsupported: call to library function 'exit' |
 | `float_div_zero.cpp` | division | floating division by zero is inf / -inf on both sides (IEEE 754), printed alike. | canonical | both print 'inf -inf\n' |
 | `float_to_int_range.cpp` | narrowing | double -> int out of range is undefined in C++; Rust saturates. | ub-input/rust-panics |  |
 | `for_bound_changes.cpp` | control flow | a counting loop whose body changes the bound. | refused:1 | 7:5: unsupported: counting loop body assigns or shadows the bound 'n' |
@@ -330,7 +330,7 @@ The full table, generated from the samples and the ledger by
 | `loop_unsigned_down.cpp` | conversions | `while (n-- > 0)` on an unsigned leaves n at UINT_MAX. | normal-form | both print '3 4294967295\n' |
 | `main_return_nonzero.cpp` | control flow | main returning a non-zero status. | refused:1 | 6:5: unsupported: return inside main other than the final `return 0;` |
 | `mixed_sign_arith.cpp` | mixed signedness | int op unsigned is computed in unsigned and wraps. | normal-form | both print '0 4294967295 4294967295\n' |
-| `mixed_sign_compare.cpp` | mixed signedness | `-1 < 1u` converts -1 to unsigned and is FALSE. | normal-form | both print '0\n' |
+| `mixed_sign_compare.cpp` | mixed signedness | `1 < 4000000000u` converts the int to unsigned | normal-form | both print '1\n' |
 | `mixed_sign_div.cpp` | mixed signedness | `-7 / 2u` and `-7 % 2u` are unsigned division of 4294967289. | normal-form | both print '2147483644 1\n' |
 | `mixed_width_long.cpp` | mixed width | int widened to long long before the add; unsigned widened without sign extension. | normal-form | both print '4000000000 6000000000\n' |
 | `moved_const.cpp` | moved-from | std::move of a const object silently copies. | refused:1 | 8:26: unsupported: std::move of a const object (it copies) |
@@ -377,9 +377,9 @@ The full table, generated from the samples and the ledger by
 | `promo_u8_incr_wrap.cpp` | integer promotion | `++` / `--` / `+=` on a uint8_t wrap modulo 256 through int. | normal-form | both print '3 255\n' |
 | `promo_u8_shift.cpp` | integer promotion | a uint8_t shifts as an int: `0x81 << 1` is 258, and 2 only after narrowing. | normal-form | both print '258 2 64\n' |
 | `recursion.cpp` | control flow | plain recursion. | canonical | both print '3628800\n' |
-| `rem_by_zero.cpp` | division | integer remainder by zero is undefined in C++; Rust panics. | ub-input/rust-panics |  |
+| `rem_by_zero.cpp` | division | integer remainder by zero is undefined in C++ and panics | canonical | both print '0 1\n' |
 | `rem_min_minus_one.cpp` | division | INT_MIN % -1 is undefined in C++; Rust panics. | ub-input/rust-panics |  |
-| `return_missing.cpp` | uninitialized | a function that can flow off its end (undefined in C++). | refused:1 | 4:5: unsupported: function 'f' may reach its end without returning a value |
+| `return_missing.cpp` | uninitialized | a function that can reach its end without a return | refused:2 | 8:5: unsupported: function 'f' may reach its end without returning a value |
 | `rs_as_bytes_refused.rs` | Rust -> C++ | `s.as_bytes()[i]` panics at i == len() where C++ reads '\0': refused, the subset spells `bx::byte_at`. | refused:1 | 4:19: unsupported: `.as_bytes()` (the subset reads a string's byte as `bx::byte_at(&s, i)`: C++ defines `s[s.size()]` as the terminating '\0', a Rust slice index panics there) |
 | `rs_byte_at_len.rs` | Rust -> C++ | the byte at index len() of a String is 0 on both sides: C++ `s[s.size()]` is a defined '\0'. | canonical | both print '0\n' |
 | `rs_byte_past_len.rs` | Rust -> C++ | the byte at index len() + 1: the helper panics, C++ reads past the terminator (undefined). | rust-panics/image-stops |  |
@@ -411,9 +411,9 @@ The full table, generated from the samples and the ledger by
 | `rs_unsigned_div_by_zero.rs` | Rust -> C++ | unsigned division by zero panics; the C++ image is undefined. | rust-panics/image-stops |  |
 | `rs_vec_fill_huge.rs` | Rust -> C++ | a vector of usize::MAX elements: Rust panics (capacity overflow), C++ throws length_error. | rust-panics/image-stops |  |
 | `shadow_inner.cpp` | scopes | an inner block redeclares a name. | normal-form | both print '3 1\n' |
-| `shadow_self_init.cpp` | scopes | `int a = a + 1;` reads the NEW, uninitialized a in C++ (Rust would read the outer one). | refused:1 | 7:17: unsupported: global variable |
-| `shift_by_width.cpp` | shifts | a shift by the type's width is undefined in C++; Rust panics with overflow checks on. | ub-input/rust-panics |  |
-| `shift_count_negative.cpp` | shifts | a negative shift count is undefined in C++; Rust panics with overflow checks on. | ub-input/rust-panics |  |
+| `shadow_self_init.cpp` | scopes | `int a = two(a) + 1;` names the NEW a inside its own | refused:2 | 8:5: unsupported: cast to void |
+| `shift_by_width.cpp` | shifts | a shift by the type's width is undefined in C++ and panics | normal-form | both print '0 2147483648\n' |
+| `shift_count_negative.cpp` | shifts | a negative shift count is undefined in C++ and panics in | normal-form | both print '0 4\n' |
 | `shift_signed_negative.cpp` | shifts | `-1 << 3` and `-16 >> 2` (arithmetic); two's complement on both sides. | canonical | both print '-8 -4\n' |
 | `signed_overflow_add.cpp` | signed overflow | INT_MAX + 1 is undefined in C++; Rust panics with overflow checks on. | ub-input/rust-panics |  |
 | `signed_overflow_incr.cpp` | signed overflow | ++ at INT_MAX is undefined in C++; Rust panics with overflow checks on. | ub-input/rust-panics |  |
@@ -429,8 +429,8 @@ The full table, generated from the samples and the ledger by
 | `switch_fallthrough.cpp` | switch | a case that falls through into the next. | refused:1 | 6:5: unsupported: switch statement |
 | `switch_no_default.cpp` | switch | no default: C++ falls out of the switch. Scylla emitted a panicking match (R-SWITCH-DEFAULT). | refused:1 | 6:5: unsupported: switch statement |
 | `uninit_default_member.cpp` | uninitialized | default member initializers. | refused:7 | 4:1: unsupported: struct with members outside the subset |
-| `uninit_member_ctor.cpp` | uninitialized | a constructor that leaves a member uninitialized. | refused:1 | 7:5: unsupported: constructor whose body is not a member-initializer list of every data member |
-| `uninit_read.cpp` | uninitialized | a scalar assigned on one path only, then read. | refused:2 | 5:5: unsupported: declaration without an initializer |
+| `uninit_member_ctor.cpp` | uninitialized | a constructor that initializes a member in its body | refused:1 | 9:5: unsupported: constructor whose body is not a member-initializer list of every data member |
+| `uninit_read.cpp` | uninitialized | a scalar declared without an initializer and | refused:3 | 7:5: unsupported: declaration without an initializer |
 | `uninit_scalar.cpp` | uninitialized | a declaration without an initializer, assigned before use. | refused:2 | 5:5: unsupported: declaration without an initializer |
 | `uninit_struct.cpp` | uninitialized | a default-initialized aggregate, assigned member by member. | refused:3 | 10:5: unsupported: struct variable without an initializer (default-initialized data members) |
 | `uninit_struct_partial.cpp` | uninitialized | aggregate initialization that omits a member (value-initialized to 0 in C++). | refused:1 | 10:11: unsupported: aggregate initialization that omits data members |
