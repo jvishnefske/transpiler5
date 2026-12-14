@@ -1,9 +1,14 @@
 import json
 import itertools
 import collections
+import os
 import sys
 
-F = json.load(open(sys.argv[1]))
+src = os.path.realpath(sys.argv[1])
+cwd = os.path.realpath(os.getcwd())
+if not src.startswith(cwd + os.sep):
+    raise SystemExit("error: %r is outside the working directory" % sys.argv[1])
+F = json.load(open(src))
 mode = sys.argv[2]
 sets = {
     k.split("|")[1].split("::")[-1]

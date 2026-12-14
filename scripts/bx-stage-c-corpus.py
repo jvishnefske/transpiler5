@@ -25,6 +25,7 @@ import glob
 import os
 import shutil
 import sys
+import tempfile
 
 # the library translation units of zlib 1.3.2 and bzip2 1.0.8 (bzip2.c is the
 # command-line tool: it is the one place real error handling lives)
@@ -33,6 +34,19 @@ ZLIB = (
     "inffast inflate inftrees trees uncompr zutil"
 ).split()
 BZIP2 = "blocksort bzlib compress crctable decompress huffman randtable bzip2".split()
+
+
+def inside_roots(value):
+    """Resolve the command-line path ``value``; refuse it (SystemExit) unless
+    it stays inside this checkout, the working directory or the temporary
+    directory."""
+    real = os.path.realpath(value)
+    here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    for root in (here, os.getcwd(), tempfile.gettempdir()):
+        root = os.path.realpath(root)
+        if os.path.commonpath([real, root]) == root:
+            return real
+    raise SystemExit("error: %r resolves outside the allowed roots" % value)
 
 
 def stage(src, out, names):
@@ -46,7 +60,7 @@ def stage(src, out, names):
     for n in names:
         dst = os.path.join(out, n + ".cpp")
         shutil.copyfile(os.path.join(src, n + ".c"), dst)
-        os.chmod(dst, 0o644)
+        os.chmod(dst, 0o640)
         staged.append(dst)
     return staged
 
@@ -57,10 +71,11 @@ def main(argv=None):
     ap.add_argument("--bzip2", required=True, help="a bzip2 1.0.8 source tree")
     ap.add_argument("--out", required=True, help="an empty directory to stage into")
     a = ap.parse_args(argv)
-    if os.path.exists(a.out) and os.listdir(a.out):
+    out = inside_roots(a.out)
+    if os.path.exists(out) and os.listdir(out):
         ap.error("--out %s is not empty" % a.out)
-    files = stage(a.zlib, os.path.join(a.out, "zlib"), ZLIB)
-    files += stage(a.bzip2, os.path.join(a.out, "bzip2"), BZIP2)
+    files = stage(inside_roots(a.zlib), os.path.join(out, "zlib"), ZLIB)
+    files += stage(inside_roots(a.bzip2), os.path.join(out, "bzip2"), BZIP2)
     for f in files:
         print(f)
     return 0
