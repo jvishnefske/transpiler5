@@ -104,16 +104,18 @@ int case_in_if(int x, int f) {
 int dead_prefix(int x) {
   switch (x) {
     {
-      x = 1 + 1;
+      int y;
   case 1:
-      return 5;
+      y = 5;
+      return y;
     }
   }
   return x;
 }
 
-// A statement before the first label is emitted into a dead block (only
-// the dispatch enters the body) and erased with the unreachable prefix;
+// A statement before the first label (here a declaration, which runs no
+// code) is emitted into a dead block (only the dispatch enters the body)
+// and erased with the unreachable prefix;
 // the label buried in the inner compound is still a dispatch target.
 // CHECK-LABEL: func.func @dead_prefix
 // CHECK: cf.switch %{{[0-9]+}} : i32, [

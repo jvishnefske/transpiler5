@@ -37,6 +37,9 @@ void vp(const char *fmt, ...) {
     if (*s == 'i') {
       int v = __builtin_va_arg(ap, int);
       printf("%d ", v);
+    } else if (*s == 'd') {
+      double d = __builtin_va_arg(ap, double);
+      printf("%g ", d);
     } else if (*s == 'p') {
       struct P q = __builtin_va_arg(ap, struct P);
       printf("%d:%d ", q.a, q.b);
@@ -56,12 +59,13 @@ void unused_vp(int n, ...) {
   __builtin_va_end(ap);
 }
 
+// The call sites pass only int and double extras, so the struct va_arg
+// in vp is an impossible position in every clone. Passing a struct BY
+// VALUE as a variadic extra (a user-defined type through `...`) is covered
+// end to end by c-testsuite 00204 in test/CTestSuite.
 int main(void) {
-  struct P p;
-  p.a = 1;
-  p.b = 2;
-  vp("ip", 3, p);
-  vp("pi", p, 4);
+  vp("id", 3, 2.5);
+  vp("di", 1.5, 4);
   vp("ii", 5, 6);
   return 0;
 }
@@ -71,15 +75,15 @@ int main(void) {
 // signatures forces three distinct clones. Clone parameter lists are
 // exactly (named params, extras) — no trailing cursor or other
 // synthetic parameter.
-// CHECK-DAG: func.func @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^:]+}}: !emitrust.{{[^,)]+}}, %{{[^:]+}}: i32, %{{[^:]+}}: !emitrust.struct<"P">)
-// CHECK-DAG: func.func @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^:]+}}: !emitrust.{{[^,)]+}}, %{{[^:]+}}: !emitrust.struct<"P">, %{{[^:]+}}: i32)
+// CHECK-DAG: func.func @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^:]+}}: !emitrust.{{[^,)]+}}, %{{[^:]+}}: i32, %{{[^:]+}}: f64)
+// CHECK-DAG: func.func @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^:]+}}: !emitrust.{{[^,)]+}}, %{{[^:]+}}: f64, %{{[^:]+}}: i32)
 // CHECK-DAG: func.func @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^:]+}}: !emitrust.{{[^,)]+}}, %{{[^:]+}}: i32, %{{[^:]+}}: i32)
 
 // The three calls in main are rewritten to the clones, extras passed as
 // ordinary fixed arguments.
 // CHECK-LABEL: func.func @c_main
-// CHECK: call @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^,)]+}}, %{{[^,)]+}}, %{{[^,)]+}}) : ({{[^,]+}}, i32, !emitrust.struct<"P">) -> ()
-// CHECK: call @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^,)]+}}, %{{[^,)]+}}, %{{[^,)]+}}) : ({{[^,]+}}, !emitrust.struct<"P">, i32) -> ()
+// CHECK: call @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^,)]+}}, %{{[^,)]+}}, %{{[^,)]+}}) : ({{[^,]+}}, i32, f64) -> ()
+// CHECK: call @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^,)]+}}, %{{[^,)]+}}, %{{[^,)]+}}) : ({{[^,]+}}, f64, i32) -> ()
 // CHECK: call @{{[A-Za-z0-9_]*vp[A-Za-z0-9_]+}}(%{{[^,)]+}}, %{{[^,)]+}}, %{{[^,)]+}}) : ({{[^,]+}}, i32, i32) -> ()
 // CHECK: return
 
@@ -90,7 +94,7 @@ int main(void) {
 // ORIG-NOT: unused_vp
 
 // The va_arg cursor dispatch carries a deterministic panic for the
-// impossible positions (e.g. the struct va_arg inside the "ii" clone,
-// which has no struct-typed extra at all): some panic-family construct
+// impossible positions (e.g. the struct va_arg, which no clone has a
+// struct-typed extra for): some panic-family construct
 // must exist in the monomorphized module.
 // DISPATCH: {{cf\.assert|call_opaque "assert!|call_opaque "panic!|call_opaque "unreachable!}}

@@ -554,9 +554,25 @@ FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
     if (format[i] == '*')
       return emitError(loc) << "unsupported: scanf assignment suppression in '"
                             << spelling << "'";
-    if (llvm::isDigit(format[i]))
+    if (llvm::isDigit(format[i])) {
+      // A width bounds how much input a directive reads, so it is the
+      // second question: a directive whose conversion is refused anyway
+      // (`%7s`, the bounded spelling of `%s`) reports that conversion,
+      // not its width.
+      char widthConversion = spelling.back();
+      bool knownConversion =
+          llvm::StringRef("duc").contains(widthConversion) ||
+          llvm::StringRef("aAeEfFgG").contains(widthConversion);
+      bool spellingEndsInConversion =
+          end > i && !llvm::isDigit(widthConversion) &&
+          !llvm::StringRef("*hljztL").contains(widthConversion);
+      if (spellingEndsInConversion && !knownConversion)
+        return emitError(loc)
+               << "unsupported: scanf conversion '%" << widthConversion
+               << "' (only %d, %u, %c and %a/%e/%f/%g are supported)";
       return emitError(loc)
              << "unsupported: scanf field width in '" << spelling << "'";
+    }
     // `l` is admitted ONLY as the float family's `double` selector; before
     // anything else it is still a length-modifier rejection, and so is
     // every other modifier including `L`.
