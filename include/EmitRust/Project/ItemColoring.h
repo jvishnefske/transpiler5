@@ -381,7 +381,8 @@ public:
   const AdmissibilityVerdict *lookup(llvm::StringRef symbol) const;
 
   /// Every inadmissible item, ordered by symbol.
-  const std::map<std::string, AdmissibilityVerdict, std::less<>> &getVerdicts() const {
+  const std::map<std::string, AdmissibilityVerdict, std::less<>> &
+  getVerdicts() const {
     return verdicts;
   }
 

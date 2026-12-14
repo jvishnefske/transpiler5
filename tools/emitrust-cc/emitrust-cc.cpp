@@ -1287,8 +1287,9 @@ static bool hasPerTuTag(llvm::StringRef name) {
 /// Deliberately functions and globals only -- those are what the link
 /// resolves, and a record's generated name can legitimately differ between
 /// a solo and a joint import.
-static void collectExternalDefinitions(mlir::ModuleOp module,
-                                       std::set<std::string, std::less<>> &into) {
+static void
+collectExternalDefinitions(mlir::ModuleOp module,
+                           std::set<std::string, std::less<>> &into) {
   module.walk([&](mlir::Operation *op) {
     if (op->hasAttr(mlir::emitrust::kExternDeclAttrName))
       return;

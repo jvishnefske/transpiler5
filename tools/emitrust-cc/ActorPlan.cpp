@@ -80,10 +80,14 @@ private:
 /// The merged access index over every unit's graphs, all containers
 /// deterministically ordered.
 struct AccessIndex {
-  std::map<std::string, bool, std::less<>> functions; // symbol -> has a definition
-  std::map<std::string, bool, std::less<>> globals;   // symbol -> has a definition
-  std::map<std::string, std::set<std::string>, std::less<>> calls; // function -> callees
-  std::set<std::string, std::less<>> indirect; // functions with a CallsIndirect edge
+  std::map<std::string, bool, std::less<>>
+      functions; // symbol -> has a definition
+  std::map<std::string, bool, std::less<>>
+      globals; // symbol -> has a definition
+  std::map<std::string, std::set<std::string>, std::less<>>
+      calls; // function -> callees
+  std::set<std::string, std::less<>>
+      indirect; // functions with a CallsIndirect edge
   // function -> directly read / written globals; address-taking counts as
   // BOTH (the paired ReadsGlobal edge lands in `reads`, and the
   // AddressOfGlobal edge is folded into `writes` — the escaped pointer may
@@ -348,7 +352,8 @@ ActorPlan emitrustcc::planActors(
   }
 
   // Calls-closures over defined functions, and the CallsIndirect poison.
-  std::map<std::string, std::set<std::string, std::less<>>, std::less<>> closure;
+  std::map<std::string, std::set<std::string, std::less<>>, std::less<>>
+      closure;
   for (const std::string &fn : defined) {
     std::set<std::string, std::less<>> seen{fn};
     llvm::SmallVector<std::string> work{fn};
@@ -371,7 +376,8 @@ ActorPlan emitrustcc::planActors(
         break;
       }
 
-  std::set<std::string, std::less<>> universeElems(universe.begin(), universe.end());
+  std::set<std::string, std::less<>> universeElems(universe.begin(),
+                                                   universe.end());
   auto readWriteFootprint = [&](const std::string &fn) {
     if (poisoned.count(fn))
       return universeElems;
@@ -394,7 +400,8 @@ ActorPlan emitrustcc::planActors(
   // closure footprint spans several actors, they merge. Iterative Tarjan,
   // roots and successors in sorted order for determinism.
   {
-    std::set<std::string, std::less<>> definedSet(defined.begin(), defined.end());
+    std::set<std::string, std::less<>> definedSet(defined.begin(),
+                                                  defined.end());
     std::map<std::string, unsigned, std::less<>> order, low;
     std::set<std::string, std::less<>> onStack;
     llvm::SmallVector<std::string> stack;
