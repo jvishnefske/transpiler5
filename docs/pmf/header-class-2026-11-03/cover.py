@@ -1,14 +1,21 @@
 import json
 import itertools
 import collections
-import os
 import sys
+import os
 
-src = os.path.realpath(sys.argv[1])
-cwd = os.path.realpath(os.getcwd())
-if not src.startswith(cwd + os.sep):
-    raise SystemExit("error: %r is outside the working directory" % sys.argv[1])
-F = json.load(open(src))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        ),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
+F = json.load(open(checked_path(sys.argv[1])))
 mode = sys.argv[2]
 sets = {
     k.split("|")[1].split("::")[-1]

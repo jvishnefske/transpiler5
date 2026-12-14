@@ -6,6 +6,17 @@ import subprocess
 import sys
 import multiprocessing
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        ),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _spike_paths import FRONT_HEAD, FSRC, HC_WORKTREE
 
@@ -205,4 +216,4 @@ if __name__ == "__main__":
     jobs = [tuple(a.split(":", 1)) for a in sys.argv[2:]]
     with multiprocessing.get_context("fork").Pool(4) as pool:
         res = pool.map(one, jobs)
-    json.dump(res, open(sys.argv[1], "w"), indent=1)
+    json.dump(res, open(checked_path(sys.argv[1]), "w"), indent=1)

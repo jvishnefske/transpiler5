@@ -19,6 +19,15 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_executable, checked_path
+
 TRANSPILE_TIMEOUT = 600
 CARGO_TIMEOUT = 600
 
@@ -172,20 +181,23 @@ def main():
     ap.add_argument("--mode", required=True, choices=["plain", "incremental"])
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    tool = checked_executable(a.tool)
+    corpus_root = checked_path(a.corpus_root)
+    workdir = checked_path(a.workdir)
 
-    os.makedirs(a.workdir, exist_ok=True)
-    c_dir = os.path.join(a.corpus_root, "test/RealWorld/Inputs")
-    cpp_dir = os.path.join(a.corpus_root, "test/RealWorld/Cpp/Inputs")
+    os.makedirs(workdir, exist_ok=True)
+    c_dir = os.path.join(corpus_root, "test/RealWorld/Inputs")
+    cpp_dir = os.path.join(corpus_root, "test/RealWorld/Cpp/Inputs")
 
     records = []
     for name, srcs, incs in discover_c(c_dir):
-        records.append(measure(a.tool, "c", name, srcs, incs, a.workdir, a.mode))
+        records.append(measure(tool, "c", name, srcs, incs, workdir, a.mode))
         print("c/%s: %s" % (name, records[-1]["crate_emitted"]), flush=True)
     for name, srcs, incs in discover_cpp(cpp_dir):
-        records.append(measure(a.tool, "cpp", name, srcs, incs, a.workdir, a.mode))
+        records.append(measure(tool, "cpp", name, srcs, incs, workdir, a.mode))
         print("cpp/%s: %s" % (name, records[-1]["crate_emitted"]), flush=True)
 
-    with open(a.out, "w", encoding="utf-8") as h:
+    with open(checked_path(a.out), "w", encoding="utf-8") as h:
         json.dump(records, h, indent=1)
     print("wrote %s (%d records)" % (a.out, len(records)))
     return 0

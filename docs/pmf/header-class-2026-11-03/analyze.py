@@ -5,10 +5,21 @@ import sys
 import collections
 import os
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        ),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _spike_paths import FRONT_HEAD, HC_WORKTREE, SPIKE_ROOT
 
-R = json.load(open(sys.argv[1]))
+R = json.load(open(checked_path(sys.argv[1])))
 B = json.load(open(FRONT_HEAD / "frontier-2026-11-03-4f2a2f5-normalize.json"))[
     "frontier"
 ]["records"]
@@ -231,6 +242,6 @@ missing = targets - set(full)
 print("targets", len(targets), "measured", len(full), "missing", sorted(missing))
 json.dump(
     {"|".join(map(str, k)): v for k, v in full.items()},
-    open(sys.argv[2], "w"),
+    open(checked_path(sys.argv[2]), "w"),
     indent=1,
 )
