@@ -159,7 +159,8 @@ static long loop_index(char *s, unsigned long avail, unsigned long len) {
 // CHECK-LABEL: fn tu0_base_shape
 // CHECK:         let mut tmp: Buf;
 // CHECK:         &mut tmp.data[
-static long base_shape(int flag, struct Buf *src, struct Buf *alt) {
+static long base_shape(int flag, const struct Buf *src,
+                       const struct Buf *alt) {
   struct Buf tmp;
   if (flag) {
     tmp = *src;

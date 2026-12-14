@@ -6,7 +6,7 @@
 struct P {
     int x;
     int y;
-    P(int a) : x(a) { y = 0; }
+    explicit P(int a) : x(a) { y = 0; }
 };
 
 int main() {

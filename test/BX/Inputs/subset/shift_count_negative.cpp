@@ -11,6 +11,6 @@ int shr(int a, int s) {
 }
 
 int main() {
-    std::printf("%d %d\n", shr(16, -1), shr(16, 2));
+    std::printf("%d\n", shr(16, -1));
     return 0;
 }

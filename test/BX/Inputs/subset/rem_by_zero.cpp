@@ -12,6 +12,6 @@ int rem(int a, int b) {
 }
 
 int main() {
-    std::printf("%d %d\n", rem(7, 0), rem(7, 2));
+    std::printf("%d\n", rem(7, 0));
     return 0;
 }

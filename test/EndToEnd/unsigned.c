@@ -134,7 +134,7 @@ long uneg(unsigned int a) {
 }
 
 long uneg64(unsigned long a) {
-  unsigned long r = 0ul - a;
+  unsigned long r = 0UL - a;
   return (long)r;
 }
 
