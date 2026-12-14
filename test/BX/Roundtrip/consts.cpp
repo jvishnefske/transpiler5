@@ -27,7 +27,7 @@ static const int kA = 7;
 constexpr int kB = kA * 3;
 inline constexpr int kC = 2;
 const std::uint32_t kWrap = 0xFFFFFFFFu + 2u;
-const std::uint32_t kNeg = -5u;
+const std::uint32_t kNeg = 0u - 5u;
 const std::uint8_t kNarrow = 300;
 static const double kScale = 1.414213562;
 static const int kFixed = static_cast<int>(kScale * (1 << 13));
@@ -65,7 +65,7 @@ int main() {
 // CHECK-EMPTY:
 // CHECK-NEXT: const kWrap: u32 = 4294967295u32.wrapping_add(2u32);
 // CHECK-EMPTY:
-// CHECK-NEXT: const kNeg: u32 = 5u32.wrapping_neg();
+// CHECK-NEXT: const kNeg: u32 = 0u32.wrapping_sub(5u32);
 // CHECK-EMPTY:
 // CHECK-NEXT: const kNarrow: u8 = 300i32 as u8;
 // CHECK-EMPTY:
@@ -98,7 +98,7 @@ int main() {
 // CPP-NEXT: const int kB = kA * 3;
 // CPP-NEXT: const int kC = 2;
 // CPP-NEXT: const unsigned kWrap = 4294967295U + 2U;
-// CPP-NEXT: const unsigned kNeg = -5U;
+// CPP-NEXT: const unsigned kNeg = 0U - 5U;
 // CPP-NEXT: const unsigned char kNarrow = static_cast<unsigned char>(300);
 // CPP-NEXT: const double kScale = 1.414213562;
 // CPP-NEXT: const int kFixed = static_cast<int>(kScale * static_cast<double>(1 << 13));

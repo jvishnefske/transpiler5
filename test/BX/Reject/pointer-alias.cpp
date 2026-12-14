@@ -103,10 +103,10 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
 int main() {
     std::vector<int> v = {1, 2, 3};
     r1(v, 4);
-    int k = 5;
+    std::vector<int> kv = {5, 6}; // r2 writes p[0] and p[1]
     Acc acc = {6, 7};
     std::size_t z = 0;
-    r2(&k, v, &acc, &z);
+    r2(kv.data(), v, &acc, &z);
     std::vector<std::vector<int>> vv = {{8}};
     std::printf("%d\n", bounds(vv, 9));
     return 0;

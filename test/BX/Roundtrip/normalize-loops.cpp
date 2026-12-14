@@ -17,11 +17,11 @@
 // NOTE: normalize-loops.cpp:29:5: note: normalized: for->while
 // NOTE-NEXT: normalize-loops.cpp:37:5: note: normalized: for->while
 // NOTE-NEXT: normalize-loops.cpp:48:5: note: normalized: for->while
-// NOTE-NEXT: normalize-loops.cpp:55:5: note: normalized: for->while
-// NOTE-NEXT: normalize-loops.cpp:66:5: note: normalized: for->while
-// NOTE-NEXT: normalize-loops.cpp:75:5: note: normalized: do-while
+// NOTE-NEXT: normalize-loops.cpp:56:5: note: normalized: for->while
+// NOTE-NEXT: normalize-loops.cpp:68:5: note: normalized: for->while
+// NOTE-NEXT: normalize-loops.cpp:77:5: note: normalized: do-while
 // OFF: normalize-loops.cpp:29:5: error: unsupported: `for` loop outside the canonical counting form
-// OFF: normalize-loops.cpp:75:5: error: unsupported: do-while loop
+// OFF: normalize-loops.cpp:77:5: error: unsupported: do-while loop
 #include <cstdio>
 
 int strided(int n) {
@@ -52,12 +52,14 @@ unsigned varint_bytes(unsigned v) {
 }
 
 int first_power_above(int lim) {
+    int found = 0;
     for (int c = 1;; c *= 2) {
         if (c > lim) {
-            return c;
+            found = c;
+            break;
         }
     }
-    return 0;
+    return found;
 }
 
 int shadowed_step(int n) {
@@ -122,16 +124,18 @@ int main() {
 // CHECK-NEXT: }
 // CHECK-EMPTY:
 // CHECK-NEXT: fn first_power_above(mut lim: i32) -> i32 {
+// CHECK-NEXT:     let mut found: i32 = 0;
 // CHECK-NEXT:     {
 // CHECK-NEXT:         let mut c: i32 = 1;
 // CHECK-NEXT:         while true {
 // CHECK-NEXT:             if c > lim {
-// CHECK-NEXT:                 return c;
+// CHECK-NEXT:                 found = c;
+// CHECK-NEXT:                 break;
 // CHECK-NEXT:             }
 // CHECK-NEXT:             c *= 2;
 // CHECK-NEXT:         }
 // CHECK-NEXT:     }
-// CHECK-NEXT:     return 0;
+// CHECK-NEXT:     return found;
 // CHECK-NEXT: }
 // CHECK-EMPTY:
 // CHECK-NEXT: fn shadowed_step(mut n: i32) -> i32 {
@@ -205,16 +209,18 @@ int main() {
 // CPP-NEXT: }
 // CPP-EMPTY:
 // CPP-NEXT: int first_power_above(int lim) {
+// CPP-NEXT:     int found = 0;
 // CPP-NEXT:     {
 // CPP-NEXT:         int c = 1;
 // CPP-NEXT:         while (true) {
 // CPP-NEXT:             if (c > lim) {
-// CPP-NEXT:                 return c;
+// CPP-NEXT:                 found = c;
+// CPP-NEXT:                 break;
 // CPP-NEXT:             }
 // CPP-NEXT:             c *= 2;
 // CPP-NEXT:         }
 // CPP-NEXT:     }
-// CPP-NEXT:     return 0;
+// CPP-NEXT:     return found;
 // CPP-NEXT: }
 // CPP-EMPTY:
 // CPP-NEXT: int shadowed_step(int n) {
