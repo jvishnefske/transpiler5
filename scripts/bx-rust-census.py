@@ -225,7 +225,7 @@ def emit_corpus(src_dir, tool, out_dir):
     made, failed = [], 0
     for f in srcs:
         out = os.path.join(out_dir, f + ".rs")
-        p = subprocess.run(
+        p = subprocess.run(  # the source goes after "--": never read as an option
             [tool, "--emit=rust", "-o", out, "--", os.path.join(src_dir, f)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -251,7 +251,7 @@ def emit_baseline(src, tool, out_dir):
     file shares.  Lines that are only brackets or blank are not baseline."""
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, "__baseline__.txt")
-    subprocess.run(
+    subprocess.run(  # the source goes after "--": never read as an option
         [tool, "--emit=rust", "-o", out, "--", src],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,

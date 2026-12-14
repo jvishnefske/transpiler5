@@ -26,7 +26,7 @@ import os
 import shutil
 import sys
 
-from _safe_paths import checked_path
+from _safe_paths import checked_path_single as checked_path
 
 # the library translation units of zlib 1.3.2 and bzip2 1.0.8 (bzip2.c is the
 # command-line tool: it is the one place real error handling lives)

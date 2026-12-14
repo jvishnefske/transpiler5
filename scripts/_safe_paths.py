@@ -36,19 +36,23 @@ def allowed_roots():
     return [os.path.realpath(r) for r in roots]
 
 
+def _refuse(path):
+    raise SystemExit(
+        "error: %r is outside the allowed roots (this checkout, the working "
+        "directory, the temporary directory, /nix/store); add its directory "
+        "to %s to allow it" % (path, ROOTS_ENV)
+    )
+
+
 def _under(path, roots):
-    """``path`` itself when it is one of ``roots`` or lies below one of them;
-    raises SystemExit otherwise."""
-    for root in roots:
-        if path == root:
-            return root
-    prefixes = tuple(os.path.join(root, "") for root in roots)
-    if not path.startswith(prefixes):
-        raise SystemExit(
-            "error: %r is outside the allowed roots (this checkout, the working "
-            "directory, the temporary directory, /nix/store); add its directory "
-            "to %s to allow it" % (path, ROOTS_ENV)
-        )
+    """``path`` unchanged when it is one of ``roots`` or lies below one of
+    them; raises SystemExit otherwise."""
+    roots = tuple(roots)
+    if not path.startswith(roots):
+        _refuse(path)
+    # startswith alone would also accept /repo-other for the root /repo
+    if not any(path == r or path.startswith(os.path.join(r, "")) for r in roots):
+        _refuse(path)
     return path
 
 
@@ -57,6 +61,24 @@ def checked_path(value):
 
     Raises SystemExit when it resolves outside every allowed root."""
     return _under(os.path.realpath(os.fspath(value)), allowed_roots())
+
+
+def checked_path_single(value):
+    """Pilot variant of checked_path: one root, plain-string startswith."""
+    path = os.path.realpath(os.fspath(value))
+    root = next(
+        (
+            r
+            for r in allowed_roots()
+            if path == r or path.startswith(os.path.join(r, ""))
+        ),
+        None,
+    )
+    if root is None:
+        _refuse(path)
+    if not path.startswith(root):
+        _refuse(path)
+    return path
 
 
 def checked_arg(value):

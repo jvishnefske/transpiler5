@@ -7,9 +7,15 @@ separately from extern declarations."""
 
 import json
 import collections
+import os
 import sys
+import tempfile
 
-d = json.load(open(sys.argv[1]))
+src = os.path.realpath(sys.argv[1])
+roots = tuple(os.path.join(os.path.realpath(r), "") for r in (os.getcwd(), tempfile.gettempdir()))
+if not src.startswith(roots):
+    raise SystemExit("error: %r is outside the allowed roots" % sys.argv[1])
+d = json.load(open(src))
 order = {"ported": 3, "stubbed": 2, "dropped": 1, "declared": 0, "missing": 0}
 best = {}
 for r in d:
