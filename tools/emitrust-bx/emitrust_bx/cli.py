@@ -4,6 +4,10 @@
                 [--build] [--check-roundtrip] [--check-subset] [--normalize]
                 [--clang=clang++] SRC
 
+``--clang`` names a clang driver (clang, clang++, clang-N or clang++-N),
+by name or by path, that sits directly in a PATH directory; anything else
+is refused before clang runs (safe_args.checked_clang).
+
 Every construct outside the subset is reported as one located line
 `SRC:line:col: error: unsupported: <construct>` on stderr (ALL of them,
 sorted by location -- not the first), exit 1.  A program with any
