@@ -2215,8 +2215,7 @@ CImporter::collectUnionOneSlot(const clang::RecordDecl *definition,
   // NON-ARRAY arm as its slot regardless of declaration order (the array
   // arms are width-checked type-level aliases whose accesses reject at
   // the access site).
-  auto integerArrayArm =
-      [&](const clang::FieldDecl *arm) {
+  auto integerArrayArm = [&](const clang::FieldDecl *arm) {
     const clang::ConstantArrayType *array =
         astContext().getAsConstantArrayType(arm->getType());
     return array && array->getElementType()->isIntegerType() ? array : nullptr;

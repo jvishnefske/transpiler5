@@ -225,8 +225,8 @@ std::optional<TuTag> parseTuTag(llvm::StringRef name) {
 /// An unrecognized top-level op kind disables the sink for the whole shard
 /// (`sinkDisabled`): a new item kind is a new way for a name to escape, and
 /// the safe default is the historical link rejection.
-llvm::StringMap<Operation *>
-collectNonSinkableRecords(ModuleOp shard, bool &sinkDisabled) {
+llvm::StringMap<Operation *> collectNonSinkableRecords(ModuleOp shard,
+                                                       bool &sinkDisabled) {
   llvm::StringMap<Operation *> escapes;
   sinkDisabled = false;
 
@@ -430,7 +430,7 @@ renameIdentifiersInText(llvm::StringRef text,
 /// cannot be captured by a name that became someone else's target in
 /// between.
 LogicalResult renameShardTags(ModuleOp shard,
-                                     llvm::ArrayRef<unsigned> ordinalMap) {
+                              llvm::ArrayRef<unsigned> ordinalMap) {
   for (size_t k = 1; k < ordinalMap.size(); ++k)
     if (ordinalMap[k] <= ordinalMap[k - 1])
       return shard.emitError()
@@ -565,8 +565,7 @@ sliceRefinedSlots(FunctionType declType, FunctionType defType) {
 /// symbol tables (an FR-159 sunk `mod tu<N>` module is one) and reports
 /// "unknown" for operations it cannot classify, and a MISSED use here is
 /// exactly the silent wrong-type emission this guard exists to prevent.
-Operation *findSliceRefinedSymbolEscape(ModuleOp shard,
-                                               llvm::StringRef name) {
+Operation *findSliceRefinedSymbolEscape(ModuleOp shard, llvm::StringRef name) {
   auto mentions = [&](llvm::StringRef text) {
     auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
     size_t index = 0;
@@ -610,8 +609,7 @@ Operation *findSliceRefinedSymbolEscape(ModuleOp shard,
 /// directly. The LEADING `::` is load-bearing too -- FR-159 sinks items
 /// into `mod tu<N>`, where a relative `std::` can be shadowed by a
 /// TU-local item. Both spellings were measured, not chosen.
-constexpr llvm::StringLiteral kSliceFromMutPath =
-    "::std::slice::from_mut";
+constexpr llvm::StringLiteral kSliceFromMutPath = "::std::slice::from_mut";
 
 /// FR-161: proves that a DEFINITION's own pointer parameter touches only
 /// element ZERO of the region it is lent.
@@ -761,11 +759,12 @@ private:
 /// Everything else keeps a LOCATED rejection: an argument the fence cannot
 /// clear, and a call whose arguments are remapped positionally by the
 /// `args` attribute (where operand index is not argument position).
-LogicalResult
-adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
-                       llvm::StringRef name, llvm::ArrayRef<unsigned> slots,
-                       FunctionType declType, FunctionType defType,
-                       ElementZeroFence &fence) {
+LogicalResult adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
+                                     llvm::StringRef name,
+                                     llvm::ArrayRef<unsigned> slots,
+                                     FunctionType declType,
+                                     FunctionType defType,
+                                     ElementZeroFence &fence) {
   if (Operation *escape = findSliceRefinedSymbolEscape(shard, name))
     return escape->emitError()
            << "unsupported: '" << name
@@ -913,8 +912,7 @@ bool isOrdinalShapedName(llvm::StringRef name) {
 /// component. Climbing is what distinguishes `src/basic/mkdir.c` from
 /// `src/shared/mkdir.c` -- in systemd's 501 objects, four stems repeat and
 /// every one of them is separated by exactly ONE directory component.
-llvm::SmallVector<std::string>
-buildModuleNameLadder(llvm::StringRef path) {
+llvm::SmallVector<std::string> buildModuleNameLadder(llvm::StringRef path) {
   llvm::SmallVector<llvm::StringRef> components;
   for (llvm::StringRef component : llvm::make_range(
            llvm::sys::path::begin(path), llvm::sys::path::end(path))) {

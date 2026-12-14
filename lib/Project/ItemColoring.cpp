@@ -575,8 +575,8 @@ bool admitsSingleBaseAsField(const clang::CXXRecordDecl *record) {
 /// public non-virtual base chain. Restated for the same behind-the-private-
 /// header reason as `admitsSingleBaseAsField` above; the two must move
 /// together.
-const clang::CXXDestructorDecl *
-transitiveDestructor(clang::ASTContext &context, clang::QualType type) {
+const clang::CXXDestructorDecl *transitiveDestructor(clang::ASTContext &context,
+                                                     clang::QualType type) {
   while (const clang::ArrayType *arrayType =
              context.getAsArrayType(type.getCanonicalType()))
     type = arrayType->getElementType();
@@ -602,7 +602,7 @@ transitiveDestructor(clang::ASTContext &context, clang::QualType type) {
 }
 
 bool typeHasTransitiveDestructor(clang::ASTContext &context,
-                                        clang::QualType type) {
+                                 clang::QualType type) {
   return transitiveDestructor(context, type) != nullptr;
 }
 
@@ -624,8 +624,7 @@ bool typeHasTransitiveDestructor(clang::ASTContext &context,
 /// admitted shape would mint a false Red on every copy-ctor class, the
 /// probe's forbidden direction
 /// (test/Project/coloring-cpp-class-gates.cpp pins both halves).
-bool
-admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
+bool admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
   if (!ctor->isCopyConstructor() || !ctor->isUserProvided() ||
       !ctor->isDefined() || ctor->getNumParams() != 1)
     return false;
@@ -636,7 +635,7 @@ admitsCopyConstructorAsMethod(const clang::CXXConstructorDecl *ctor) {
 }
 
 bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
-                                   const clang::CXXMethodDecl *destructor) {
+                            const clang::CXXMethodDecl *destructor) {
   // W2.26: `isVirtual` alone no longer disqualifies -- the sole-virtual-
   // dtor class is admitted as a value. (W2.19a then removed the
   // virtual-method screen from `probeRecord` altogether: virtual METHODS

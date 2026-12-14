@@ -202,8 +202,9 @@ SearchState stateFromColoring(const ItemColoring &coloring) {
 /// reading, and it is safe here for the same reason the coloring probe's
 /// optimism is safe — a state that turns out not to import is not a wrong
 /// answer, it is the next probe's input.
-ItemAdmissibility seedsWithDrops(const ItemAdmissibility &base,
-                                 const std::set<std::string, std::less<>> &drops) {
+ItemAdmissibility
+seedsWithDrops(const ItemAdmissibility &base,
+               const std::set<std::string, std::less<>> &drops) {
   ItemAdmissibility seeds = base;
   for (const std::string &symbol : drops)
     seeds.reject(symbol, "search-drop", /*signatureLevel=*/false);
@@ -299,8 +300,9 @@ Candidate makeCandidate(std::vector<std::string> drops, llvm::StringRef why,
 /// removing it costs the port the least. This is the one place the ROOTS
 /// enter the algorithm (see FrontierSearch.h for why they are not the root
 /// state).
-unsigned candidateDistance(const Candidate &candidate,
-                           const std::map<std::string, unsigned, std::less<>> &distance) {
+unsigned candidateDistance(
+    const Candidate &candidate,
+    const std::map<std::string, unsigned, std::less<>> &distance) {
   // A multi-item repair is as load-bearing as its most load-bearing member.
   unsigned nearest = UINT_MAX;
   for (const std::string &symbol : candidate.drops) {
@@ -311,8 +313,9 @@ unsigned candidateDistance(const Candidate &candidate,
   return nearest;
 }
 
-void sortCandidates(std::vector<Candidate> &candidates,
-                    const std::map<std::string, unsigned, std::less<>> &distance) {
+void sortCandidates(
+    std::vector<Candidate> &candidates,
+    const std::map<std::string, unsigned, std::less<>> &distance) {
   llvm::stable_sort(candidates,
                     [&](const Candidate &lhs, const Candidate &rhs) {
                       if (lhs.rank != rhs.rank)
@@ -464,7 +467,8 @@ SearchResult mlir::emitrust::frontierSearch(
   llvm::raw_string_ostream trace(traceText);
 
   std::vector<std::string> roots = searchRoots(graph);
-  std::map<std::string, unsigned, std::less<>> distance = rootDistances(graph, roots);
+  std::map<std::string, unsigned, std::less<>> distance =
+      rootDistances(graph, roots);
   unsigned budget = std::max(options.maxNodes, 1u);
 
   // FR-50's safety net. The baseline is the plain recovering import expressed
@@ -682,9 +686,9 @@ SearchResult mlir::emitrust::frontierSearch(
   //  - `cascade` nothing is wrong with it: it was Green or Yellow at the root
   //              and lost its color only because a `dropped` item it depends
   //              on took it down. The fix is somebody else's item.
-  std::set<std::string, std::less<>> searchDrops = result.bestNode < nodeDrops.size()
-                                          ? nodeDrops[result.bestNode]
-                                          : std::set<std::string, std::less<>>();
+  std::set<std::string, std::less<>> searchDrops =
+      result.bestNode < nodeDrops.size() ? nodeDrops[result.bestNode]
+                                         : std::set<std::string, std::less<>>();
   for (const ItemNode &node : graph.nodes) {
     if (result.best.admits(node.symbol))
       continue;

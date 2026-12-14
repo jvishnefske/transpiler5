@@ -4163,8 +4163,7 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   // Strips the value trivia around a stored function address: implicit
   // and explicit casts (function-to-pointer decay, the void* conversion)
   // and the optional address-of.
-  auto functionTarget =
-      [&](const clang::Expr *expr) {
+  auto functionTarget = [&](const clang::Expr *expr) {
     const clang::Expr *e = expr->IgnoreParenCasts();
     if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
       if (unary->getOpcode() == clang::UO_AddrOf)

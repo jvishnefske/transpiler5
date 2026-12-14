@@ -555,7 +555,7 @@ buildSearchInputs(llvm::ArrayRef<std::string> paths,
 /// \param state the state to probe.
 /// \returns the excluded symbols.
 std::set<std::string, std::less<>> excludedItemsFor(const ItemGraph &graph,
-                                       const SearchState &state);
+                                                    const SearchState &state);
 
 } // namespace emitrust
 } // namespace mlir
