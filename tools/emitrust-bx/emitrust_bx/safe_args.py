@@ -21,8 +21,9 @@ value through this module before anything touches it:
 
 A refusal is an ``UnsafeArgument`` naming the value; ``cli.main`` reports it
 as an ``error:`` line and exits 1 before reading or writing
-anything.  The absolute path is returned, not the resolved one, so the
-spelling diagnostics show stays the spelling the caller gave.
+anything.  The checked path is returned normalized but not resolved, and
+relative when the caller's was, so the name diagnostics show is still the
+name the caller gave.
 """
 
 import os
@@ -38,7 +39,7 @@ _REPO_ROOT = os.path.dirname(
 )
 
 # `clang`, `clang++`, and their versioned spellings (`clang++-21`).
-_CLANG_NAME = re.compile(r"clang(\+\+)?(-[0-9]+(\.[0-9]+)*)?")
+_CLANG_NAME = re.compile(r"clang(\+\+)?(-\d+(\.\d+)*)?", re.ASCII)
 
 
 class UnsafeArgument(ValueError):
@@ -66,8 +67,9 @@ def _inside(path, roots):
 
 
 def checked_path(value):
-    """The absolute form of ``value``, which must stay inside an allowed root
-    both as spelled and with symlinks resolved.  Raises UnsafeArgument."""
+    """``value`` normalized (relative if it was relative), which must stay
+    inside an allowed root both as spelled and with symlinks resolved.
+    Raises UnsafeArgument."""
     roots = allowed_roots()
     path = os.path.abspath(os.fspath(value))
     if not _inside(path, roots) or not _inside(os.path.realpath(path), roots):
@@ -76,7 +78,9 @@ def checked_path(value):
             "directory, the temporary directory, /nix/store); add its "
             "directory to %s to allow it" % (os.fspath(value), ROOTS_ENV)
         )
-    return path
+    if os.path.isabs(os.fspath(value)):
+        return path
+    return os.path.relpath(path)
 
 
 def checked_clang(value):
