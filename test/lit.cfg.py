@@ -99,6 +99,7 @@ tools = [
     "emitrust-import-c",
     "emitrust-cc",
     "emitrust-clang",
+    "emitrust-ast-probe",
 ]
 
 

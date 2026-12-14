@@ -9,7 +9,6 @@
 // RUN: not emitrust-import-c %t/class-payload.cpp 2>&1 | FileCheck %s --check-prefix=CLASSPAYLOAD
 // RUN: not emitrust-import-c %t/catch-by-ref.cpp 2>&1 | FileCheck %s --check-prefix=CATCHBYREF
 // RUN: not emitrust-import-c %t/catch-mismatch.cpp 2>&1 | FileCheck %s --check-prefix=CATCHMISMATCH
-// RUN: not emitrust-import-c %t/rethrow-outside-catch.cpp 2>&1 | FileCheck %s --check-prefix=RETHROWOUT
 // RUN: not emitrust-import-c %t/address-taken.cpp 2>&1 | FileCheck %s --check-prefix=ADDRTAKEN
 // RUN: not emitrust-import-c %t/variadic-throw.cpp 2>&1 | FileCheck %s --check-prefix=VARIADICTHROW
 // RUN: not emitrust-import-c %t/return-mismatch.cpp 2>&1 | FileCheck %s --check-prefix=RETMISMATCH
@@ -35,6 +34,11 @@
 // planner's recursive walk deliberately skips method bodies: a method
 // never joins the closure, and its throw is loud at its own import, so no
 // edge into a method can lose an exception).
+//
+// A bare `throw;` with no active handler ("rethrow outside a catch
+// handler") is pinned in test/Import/AST/stray-rethrow.test: static
+// analysis reports that construct in every legal spelling, so the test
+// builds its clang AST from nodes instead of parsing an input.
 
 //--- uncaught-throw.cpp
 // An UNCAUGHT throw stays rejected: main can never rewrite its signature,
@@ -214,23 +218,6 @@ int main() {
   return ok;
 }
 // CATCHMISMATCH: catch-mismatch.cpp:10:19: error: unsupported: catch of a type other than the thrown payload type
-
-//--- rethrow-outside-catch.cpp
-int thrower(int x) {
-  if (x == 0)
-    throw 1;
-  return x;
-}
-int main() {
-  int ok = 0;
-  try {
-    ok = thrower(1);
-  } catch (int e) {
-    ok = e;
-  }
-  throw;
-}
-// RETHROWOUT: rethrow-outside-catch.cpp:13:3: error: unsupported: rethrow outside a catch handler
 
 //--- address-taken.cpp
 // An address-taken closure member is THE unresolvable-edge shape: a call

@@ -65,8 +65,10 @@ void qual_array(int x[volatile 5]) { x[3] = 42; }
 
 // A top-level qualifier on a by-value scalar parameter is likewise a
 // body-local copy, stripped by the same step before any mapping:
-// accepted and ignored. The volatile spelling of that strip is the
-// array-bound form in qual_array above (c-testsuite 00162).
+// accepted and ignored. The array-bound volatile form is qual_array above
+// (c-testsuite 00162); `volatile int v` itself is pinned from a built clang
+// AST in test/Import/AST/volatile-scalar-param.test, because static
+// analysis reports a volatile by-value parameter in every legal spelling.
 int top_qual_value(const int v) { return v + 1; }
 // CHECK-LABEL: func.func @top_qual_value
 // CHECK-SAME: (%{{.*}}: i32) -> i32

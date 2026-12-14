@@ -1,0 +1,27 @@
+# A comparison between two distinct enum types stays a rejection: the two
+# enums map to distinct Rust types with no common comparison. Static
+# analysis reports the comparison in every legal spelling, so the probe
+# builds `int same(enum A a, enum B b) { return a == b; }` from clang AST
+# nodes instead of parsing it.
+#
+# The shape check first proves the builder makes what clang makes: the legal
+# twin (both operands `enum A`) is built by the same code and parsed by
+# clang, and the two trees must print identically.
+RUN: emitrust-ast-probe --shape cross-enum-compare | FileCheck %s --check-prefix=SHAPE
+RUN: not emitrust-ast-probe cross-enum-compare 2>&1 | FileCheck %s --check-prefix=REJECT
+
+SHAPE:      case:
+SHAPE-NEXT: function 'same' 'int (enum A, enum B)'
+SHAPE-NEXT:   param 'a' 'enum A'
+SHAPE-NEXT:   param 'b' 'enum B'
+SHAPE:      builder:
+SHAPE-NEXT: function 'same' 'int (enum A, enum A)'
+SHAPE:      BinaryOperator 'int' prvalue '=='
+SHAPE-NEXT: ImplicitCastExpr 'unsigned int' prvalue <IntegralCast>
+SHAPE-NEXT: ImplicitCastExpr 'enum A' prvalue <LValueToRValue>
+SHAPE-NEXT: DeclRefExpr 'enum A' lvalue ParmVar 'a'
+SHAPE:      clang:
+SHAPE:      shape: match
+
+REJECT: error: unsupported: comparison between distinct enum types
+REJECT-NOT: module

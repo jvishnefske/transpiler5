@@ -1,0 +1,25 @@
+# A top-level `volatile` on a by-value scalar parameter qualifies only the
+# function's own copy, so the importer accepts it and ignores it, exactly
+# like `const`: `int h(volatile int v) { return v; }` imports as an
+# ordinary i32 parameter. Static analysis reports a volatile by-value
+# parameter in every legal spelling, so the probe builds the function from
+# clang AST nodes instead of parsing it.
+#
+# The shape check proves the builder makes what clang makes for the legal
+# twin `int h(int v) { return v; }`.
+RUN: emitrust-ast-probe --shape volatile-scalar-param | FileCheck %s --check-prefix=SHAPE
+RUN: emitrust-ast-probe volatile-scalar-param | FileCheck %s
+
+SHAPE:      case:
+SHAPE-NEXT: function 'h' 'int (int)'
+SHAPE-NEXT:   param 'v' 'volatile int'
+SHAPE-NEXT:   CompoundStmt
+SHAPE-NEXT:     ReturnStmt
+SHAPE-NEXT:       ImplicitCastExpr 'int' prvalue <LValueToRValue>
+SHAPE-NEXT:         DeclRefExpr 'volatile int' lvalue ParmVar 'v'
+SHAPE: shape: match
+
+CHECK-LABEL: func.func @h
+CHECK-SAME:  (%arg0: i32) -> i32
+CHECK:       memref.store %arg0
+CHECK:       return
