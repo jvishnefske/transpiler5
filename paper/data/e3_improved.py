@@ -10,12 +10,8 @@ e3_search.csv, which has one `mode=off` and one `mode=on` row per project.
 import csv
 import sys
 from collections import defaultdict
-from pathlib import Path
 
-S = Path(
-    "/tmp/claude-1000/-home-j-src-transpiler5/"
-    "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
-)
+from scratch import SCRATCH as S
 
 
 def num(x):

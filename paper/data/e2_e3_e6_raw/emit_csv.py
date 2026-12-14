@@ -4,13 +4,13 @@
 import csv
 import json
 import statistics as st
+import sys
 from collections import defaultdict
 from pathlib import Path
 
-SCRATCH = Path(
-    "/tmp/claude-1000/-home-j-src-transpiler5/"
-    "d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scratch import SCRATCH
+
 OUT = SCRATCH / "paper-data-v3"
 OUT.mkdir(parents=True, exist_ok=True)
 

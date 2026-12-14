@@ -11,14 +11,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scratch import SCRATCH
 from corpora import c_testsuite_single_exec
 from runline import endtoend_projects
 
 ROOT = Path("/home/j/src/transpiler5/.claude/worktrees/agent-a4ffe4dae7c4ea8b1")
 CC = ROOT / "build/bin/emitrust-cc"
-SCRATCH = Path(
-    "/tmp/claude-1000/-home-j-src-transpiler5/d2356c09-4002-4cb9-a521-40bb1f03efef/scratchpad"
-)
 WORK = SCRATCH / "v3work"
 OUT = SCRATCH / "paper-data-v3"
 TIMEOUT = 300
