@@ -1,7 +1,7 @@
 {
   "_comment": "Binding-hygiene baseline pinned to epoch-8. Epoch-7 was CLOSED by the Sonar cleanup (sonar-te2e), which edited 32 pinned EndToEnd tests to make them defined C/C++; its document stays byte-untouched as history and these numbers are NOT a trajectory across the boundary (epoch-7's population re-pinned at the edited bytes, 294 -> 292: the two actor panic pins now need --incremental). Axis A ratchets free_temps, the ABSOLUTE count -- see FR-214: the per-100-statements ratio is Goodhart-vulnerable because removing a GOOD statement raises it. depth_max and free_per_100_stmts are reported, never ratcheted. This metric additionally drops the files in binding-exclude.txt, which are measurable but machine-generated at a bound.",
   "epoch_id": 8,
-  "corpus_hash": "sha256:689bdb1f5a2293d409141b979f6e1a72b2105491eb408c02079c747757446f45",
+  "corpus_hash": "sha256:9465fdd54ab1d1f63871f8a6a21c39a9fa41e9d3d052fde5950a181f082e8aca",
   "split": {
     "seed": 8,
     "held_out_frac": 0.25
@@ -14,21 +14,21 @@
     ".c",
     ".cpp"
   ],
-  "emitter_rev": "ffa8bb6aac8f69aacb9b5330cea3ec6866080bc4",
+  "emitter_rev": "43d946ecbaeab4b318f328262490a9b893763abe",
   "crates_measured": 290,
   "crates_skipped": 0,
   "parse_errors": 0,
-  "statements": 32587,
-  "free_temps": 2318,
-  "free_per_100_stmts": 7.1133,
+  "statements": 32577,
+  "free_temps": 2317,
+  "free_per_100_stmts": 7.1124,
   "single_use_next_stmt": 2623,
-  "single_use_per_100_stmts": 8.0492,
-  "generated_lets": 5706,
+  "single_use_per_100_stmts": 8.0517,
+  "generated_lets": 5704,
   "unread_generated_lets": 74,
   "rejected": {
     "blocked_effectful_prefix": 7,
     "blocked_panicking_prefix": 9,
-    "blocked_place": 82,
+    "blocked_place": 83,
     "blocked_unordered": 21,
     "blocked_maybe_drop": 106,
     "skipped_shadowed": 0,
@@ -37,12 +37,12 @@
   },
   "depth_p95": 5,
   "depth_max": 12,
-  "depth_mean": 2.5496,
+  "depth_mean": 2.5498,
   "depth_hist": {
-    "1": 8109,
-    "2": 9538,
-    "3": 8205,
-    "4": 3284,
+    "1": 8107,
+    "2": 9530,
+    "3": 8206,
+    "4": 3283,
     "5": 2782,
     "6": 540,
     "7": 72,
@@ -95,10 +95,10 @@
     },
     {
       "file": "test/EndToEnd/stl-vector-element-member-write.cpp",
-      "statements": 266,
+      "statements": 269,
       "free_temps": 43,
-      "single_use_next_stmt": 49,
-      "generated_lets": 83,
+      "single_use_next_stmt": 50,
+      "generated_lets": 84,
       "depth_max": 8
     },
     {
@@ -310,14 +310,6 @@
       "depth_max": 6
     },
     {
-      "file": "test/EndToEnd/switch-dispatch.c",
-      "statements": 611,
-      "free_temps": 18,
-      "single_use_next_stmt": 19,
-      "generated_lets": 109,
-      "depth_max": 6
-    },
-    {
       "file": "test/EndToEnd/cond-expr-binding.c",
       "statements": 130,
       "free_temps": 17,
@@ -356,6 +348,14 @@
       "single_use_next_stmt": 19,
       "generated_lets": 39,
       "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/switch-dispatch.c",
+      "statements": 598,
+      "free_temps": 17,
+      "single_use_next_stmt": 18,
+      "generated_lets": 106,
+      "depth_max": 6
     },
     {
       "file": "test/EndToEnd/unsigned.c",

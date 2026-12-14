@@ -1,5 +1,5 @@
 # epoch-8 TRAIN slice -- seed=8 held_out_frac=0.25
-# sha256:689bdb1f5a2293d409141b979f6e1a72b2105491eb408c02079c747757446f45
+# sha256:9465fdd54ab1d1f63871f8a6a21c39a9fa41e9d3d052fde5950a181f082e8aca
 test/EndToEnd/actor-lib-export.c
 test/EndToEnd/actor-lift-fnptr.c
 test/EndToEnd/actor-lift-variadic.c
