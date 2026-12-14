@@ -2,7 +2,7 @@
 // RUN: not emitrust-import-c %t/exp-call.c 2>&1 | FileCheck %s --check-prefix=EXP
 // RUN: not emitrust-import-c %t/log-call.c 2>&1 | FileCheck %s --check-prefix=LOG
 // RUN: not emitrust-import-c %t/pow-call.c 2>&1 | FileCheck %s --check-prefix=POW
-// RUN: not emitrust-import-c %t/rand-call.c 2>&1 | FileCheck %s --check-prefix=RAND
+// RUN: not emitrust-import-c %t/llabs-call.c 2>&1 | FileCheck %s --check-prefix=LLABS
 // RUN: not emitrust-import-c %t/strtok-call.c 2>&1 | FileCheck %s --check-prefix=STRTOK
 // RUN: not emitrust-import-c %t/memmove-value.c 2>&1 | FileCheck %s --check-prefix=MEMMOVEVALUE
 // RUN: not emitrust-import-c %t/atoi-scalar.c 2>&1 | FileCheck %s --check-prefix=ATOISCALAR
@@ -43,12 +43,12 @@ int main(void) {
 
 // An uncurated <stdlib.h> function keeps the system-header use-site
 // rejection.
-//--- rand-call.c
+//--- llabs-call.c
 #include <stdlib.h>
 int main(void) {
-  return rand();
+  return (int)llabs(-3);
 }
-// RAND: rand-call.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'rand' declared in a system header; not part of the supported C subset
+// LLABS: llabs-call.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'llabs' declared in a system header; not part of the supported C subset
 
 // So does an uncurated <string.h> function.
 //--- strtok-call.c

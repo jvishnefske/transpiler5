@@ -9,7 +9,8 @@
 // across call sites for one decl are a NEW located diagnostic at the
 // second, disagreeing site. A no-proto call whose callee is NOT
 // traceable to a single ParmVarDecl/VarDecl (here: a struct member)
-// RETAINS the existing no-prototype wording. Binding a real function
+// RETAINS the existing no-prototype wording (the member holds the
+// caller's function, so the call is through a non-null pointer). Binding a real function
 // with an incompatible definition to an inferred pointer keeps the
 // existing signature-mismatch wording (resolveFunctionPointerDecl). And
 // passing an unrefined fn_ptr<() -> i32> value into a refined-signature
@@ -25,9 +26,9 @@ int conflict(int (*fp)(), int i) {
 
 //--- member.c
 struct S { int (*op)(); };
-int member_call(void) {
+int member_call(int (*fp)()) {
   struct S v;
-  v.op = 0;
+  v.op = fp;
   return v.op(7);
 }
 // MEMBER: member.c:5:{{[0-9]+}}: error: unsupported: call with arguments through a function pointer without a prototype

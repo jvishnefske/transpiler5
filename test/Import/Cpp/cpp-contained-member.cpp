@@ -57,12 +57,15 @@ union UOp {
   int operator+(int n) const { return a + n; }
 };
 
+// The union method is called through a reference receiver.
+int read_op(const UOp &u) { return u.get(); }
+
 int use(int n) {
   Vec2 v;
   v.set(n, n + 1);
   UOp u;
   u.a = v.sum();
-  return u.get();
+  return read_op(u);
 }
 
 // CHECK: emitrust.struct_def @Vec2 ["x", "y"] [i32, i32]
@@ -70,6 +73,8 @@ int use(int n) {
 // CHECK: func.func @Vec2_sum(
 // CHECK: emitrust.struct_def @UOp
 // CHECK: func.func @UOp_get(
+// CHECK: func.func @read_op(
+// CHECK: call @UOp_get(
 // CHECK: func.func @use_(
 
 // RUST: impl Vec2 {

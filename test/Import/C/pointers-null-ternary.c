@@ -24,8 +24,8 @@ int int_arm_widen(int i) {
 // orders, with `void *` and qualification variants) or a pointer that is
 // itself null-only. The united region is base-less, so no flag cell or
 // cursor cell exists, `if (q)` folds to a constant-false branch, and
-// `(int) q` folds to the constant 0.
-int null_only_ternaries(int i) {
+// `(long) q` folds to the constant 0.
+long null_only_ternaries(int i) {
   int *q;
   void *p;
   p = i ? (void *) 0 : 0;
@@ -37,19 +37,19 @@ int null_only_ternaries(int i) {
   q = i ? 0 : q;
   if (q)
     return 1;
-  return (int) q;
+  return (long) q;
 }
 // CHECK-LABEL: func.func @null_only_ternaries
 // CHECK-NOT: memref.alloca
 // CHECK: %[[F:.*]] = arith.constant false
 // CHECK: cf.cond_br %[[F]]
-// CHECK: %[[Z:.*]] = arith.constant 0 : i32
-// CHECK: return %[[Z]] : i32
+// CHECK: %[[Z:.*]] = arith.constant 0 : i64
+// CHECK: return %[[Z]] : i64
 
 // An equality null test of a statically-null pointer folds to true.
 int null_test_eq(int i) {
   int *q;
-  q = i ? 0 : 0;
+  q = i ? (int *) 0 : 0;
   if (q == 0)
     return 7;
   return 8;

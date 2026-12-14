@@ -22,8 +22,8 @@ int value_position(int a) {
 int statement_position(int a) {
   int calls = 0;
   // In statement position both operands run for effect; a void right
-  // operand is fine here.
-  tick(&calls), tick(&calls);
+  // operand is fine here. The two operands tick different counters.
+  tick(&calls), tick(&a);
   a++, a *= 3;
   return a + calls;
 }

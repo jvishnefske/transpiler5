@@ -137,6 +137,7 @@ int main(void) {
 // rejects the pair.
 //--- literal-identity.c
 int main(void) {
-  return "abc" == "abc";
+  const char *a = "abc";
+  return a == "abc";
 }
 // LITIDENT: literal-identity.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: comparison of pointers into different objects

@@ -8,7 +8,7 @@ static unsigned int crc32(const char *s, int len) {
   for (int i = 0; i < len; i++) {
     crc ^= (unsigned char)s[i];
     for (int k = 0; k < 8; k++) {
-      unsigned int mask = -(crc & 1u);
+      unsigned int mask = 0u - (crc & 1u);
       crc = (crc >> 1) ^ (0xEDB88320u & mask);
     }
   }

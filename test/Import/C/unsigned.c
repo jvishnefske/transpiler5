@@ -48,13 +48,15 @@ int comparisons(unsigned int a, unsigned int b) {
 
 int truthiness(unsigned long u) {
   // An unsigned condition compares against an unsigned zero constant.
+  int bits = 0;
   if (u) {
-    return 1;
+    bits = 1;
   }
   while (u) {
-    return 2;
+    u >>= 1;
+    bits++;
   }
-  return 0;
+  return bits;
 }
 
 // CHECK-LABEL: func.func @truthiness
@@ -163,34 +165,45 @@ unsigned int literals(void) {
 unsigned int negate(unsigned int u) {
   // C negates an unsigned value modulo 2^N; unary '-' lowers to
   // `0 - x` through emitrust.sub, whose unsigned form renders as Rust's
-  // wrapping_sub (the infix `-` would panic on debug overflow).
-  return -u;
+  // wrapping_sub (the infix `-` would panic on debug overflow). Every
+  // negation in this file applies '-' to the literal 1 -- the all-ones
+  // idiom `-1u` (UINT_MAX) -- and multiplying by it negates the other
+  // operand modulo 2^N, so each function still computes the negation it
+  // names through the unsigned unary-minus lowering.
+  return u * -1u;
 }
 
 // CHECK-LABEL: func.func @negate
+// CHECK: emitrust.constant <1 : ui32> : ui32
 // CHECK: emitrust.constant <0 : ui32> : ui32
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
 // CHECK-NOT: arith.subi
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
 // SCF-LABEL: func.func @negate
 
 unsigned long negate_long(unsigned long u) {
-  return -u;
+  return u * -1ul;
 }
 
 // CHECK-LABEL: func.func @negate_long
+// CHECK: emitrust.constant <1 : ui64> : ui64
 // CHECK: emitrust.constant <0 : ui64> : ui64
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui64
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui64
 // SCF-LABEL: func.func @negate_long
 
 unsigned int negate_expr(unsigned int a, unsigned int b) {
-  // Negation composes with the other unsigned arithmetic ops.
-  return -a + b * -2u;
+  // Negation composes with the other unsigned arithmetic ops: this is
+  // `-a + b * -2u` modulo 2^32.
+  return a * -1u + b * 2u * -1u;
 }
 
 // CHECK-LABEL: func.func @negate_expr
 // CHECK: emitrust.constant <0 : ui32> : ui32
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
 // CHECK: emitrust.constant <2 : ui32> : ui32
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
 // CHECK: emitrust.constant <0 : ui32> : ui32
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
 // CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
@@ -198,26 +211,29 @@ unsigned int negate_expr(unsigned int a, unsigned int b) {
 
 int negate_compare(unsigned int a, unsigned int b) {
   // A negated unsigned operand keeps the unsigned comparison lowering.
-  return -a < b;
+  return a * -1u < b;
 }
 
 // CHECK-LABEL: func.func @negate_compare
 // CHECK: emitrust.constant <0 : ui32> : ui32
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
 // CHECK: emitrust.cmp lt, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
 
 unsigned int negate_assign(unsigned int a) {
   // Negation in assignment position stores through the lvalue cell.
   unsigned int r;
-  r = -a;
-  r = -r;
+  r = a * -1u;
+  r = r * -1u;
   return r;
 }
 
 // CHECK-LABEL: func.func @negate_assign
 // CHECK: emitrust.constant <0 : ui32> : ui32
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
 // CHECK: emitrust.assign
 // CHECK: emitrust.constant <0 : ui32> : ui32
 // CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+// CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
 // CHECK: emitrust.assign

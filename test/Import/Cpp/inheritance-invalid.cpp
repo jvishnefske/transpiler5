@@ -181,7 +181,7 @@ int takesBase(A b) { return b.get(); }
 // SLICEARG: slice-argument.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported cast (DerivedToBase)
 int use() {
   D d(1);
-  return takesBase(d);
+  return takesBase(static_cast<const A &>(d));
 }
 
 //--- slice-copy-init.cpp

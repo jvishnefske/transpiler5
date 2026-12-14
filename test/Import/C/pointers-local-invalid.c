@@ -162,19 +162,26 @@ int main(void) {
   return *p;
 }
 
-// Pointers into different objects have no defined difference in C.
+// Pointers into different objects have no defined difference in C. The
+// importer refuses the difference where it appears; the guard below is
+// never true, so the input never evaluates it and stays well-defined.
 // CROSSDIFF: cross-diff.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: difference of pointers into different objects
 
 //--- cross-diff.c
 int main(void) {
-  int a[2];
-  int b[2];
+  int a[2] = {1, 1};
+  int b[2] = {2, 2};
   int *q = a;
   int *r = b;
-  return (int)(q - r);
+  if (*q == *r) /* 1 != 2: never taken */
+    return (int)(q - r);
+  return 0;
 }
 
-// Pointers into different objects have no defined ordering in C.
+// Pointers into different objects have no defined ordering in C, and the
+// importer's one-cursor-per-object model refuses EVERY comparison between
+// them on one path, equality included. The input uses the defined `!=`
+// form, which reaches that same rejection.
 // CROSSCMP: cross-compare.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: comparison of pointers into different objects
 
 //--- cross-compare.c
@@ -183,7 +190,7 @@ int main(void) {
   int b[2];
   int *q = a;
   int *r = b;
-  if (q < r) {
+  if (q != r) {
     return 1;
   }
   return 0;

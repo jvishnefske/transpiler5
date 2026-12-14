@@ -74,18 +74,18 @@ int through(int *q) {
 // The Hanoi recursion shape: the function passes its own cell-slice
 // parameters along PERMUTED. Sound because the parameters are shared
 // references into Cells: permuted aliasing needs no exclusivity.
-void shuffle(int n, int *s, int *d, int *t) {
+void hanoi(int n, int *s, int *d, int *t) {
   if (n == 0)
     return;
-  shuffle(n - 1, s, t, d);
+  hanoi(n - 1, s, t, d);
   move2(s, d);
-  shuffle(n - 1, t, d, s);
+  hanoi(n - 1, t, d, s);
 }
-// CHECK-LABEL: func.func @shuffle
+// CHECK-LABEL: func.func @hanoi
 // CHECK-SAME: (%{{[^ :,)]+}}: i32, %[[S:[^ :,)]+]]: !emitrust.ref<!emitrust.cell_slice<i32>>, %[[D:[^ :,)]+]]: !emitrust.ref<!emitrust.cell_slice<i32>>, %[[T:[^ :,)]+]]: !emitrust.ref<!emitrust.cell_slice<i32>>)
-// CHECK: call @shuffle(%{{.*}}, %[[S]], %[[T]], %[[D]])
+// CHECK: call @hanoi(%{{.*}}, %[[S]], %[[T]], %[[D]])
 // CHECK: call @move2(%[[S]], %[[D]])
-// CHECK: call @shuffle(%{{.*}}, %[[T]], %[[D]], %[[S]])
+// CHECK: call @hanoi(%{{.*}}, %[[T]], %[[D]], %[[S]])
 
 int main(void) {
   int i;
@@ -101,7 +101,7 @@ int main(void) {
   // A direct global read between the mutating calls sees the writes.
   r = r + reader();
   // Three globals, permuted recursion inside the callee.
-  shuffle(2, A, B, C);
+  hanoi(2, A, B, C);
   r = r + through(A);
   return r;
 }
@@ -115,6 +115,6 @@ int main(void) {
 // CHECK: emitrust.global_cells @A
 // CHECK: emitrust.global_cells @B
 // CHECK: emitrust.global_cells @C
-// CHECK: call @shuffle(
+// CHECK: call @hanoi(
 // CHECK: emitrust.global_cells @A
 // CHECK: call @through(
