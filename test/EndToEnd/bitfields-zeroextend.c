@@ -51,6 +51,7 @@ int convert_like_real(tree convs) {
     break;
   }
   printf("unsigned enum bit-fields broken\n");
+  return -1;
 }
 
 int main(int argc, char **argv) {

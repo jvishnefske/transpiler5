@@ -140,7 +140,8 @@ static int f_dowhile(unsigned n) {
 }
 
 /* 8. Two nested unbounded loops: the inner place escapes through BOTH, so
-      the hoist has to reach a fixpoint. */
+      the hoist has to reach a fixpoint. The inner loop also breaks back to
+      the outer one every fourth step, so the outer loop really iterates. */
 static int f_nested(unsigned n) {
   for (;;) {
     for (;;) {
@@ -148,7 +149,10 @@ static int f_nested(unsigned n) {
       n += 9u;
       if (n > 90u)
         return (int)c;
+      if (n % 4u == 0u)
+        break;
     }
+    n += 1u;
   }
 }
 
@@ -166,8 +170,11 @@ static int f_after_use(unsigned n) {
   }
 }
 
-/* 10. The gperf skeleton's gperf_case_strcmp verbatim -- the shape that
-       first surfaced the defect -- over a table built at run time. */
+/* 10. The gperf skeleton's gperf_case_strcmp -- the shape that first
+       surfaced the defect -- over a table built at run time. The loop's exit
+       test reads the raw bytes, so neither cursor is advanced past its NUL:
+       the skeleton's `c1 != 0` relies on gperf_downcase mapping only NUL to
+       NUL, which holds for this table, and the tests are equivalent. */
 static unsigned char gperf_downcase[256];
 
 static void init_downcase(void) {
@@ -179,9 +186,11 @@ static void init_downcase(void) {
 
 static int gperf_case_strcmp(const char *s1, const char *s2) {
   for (;;) {
-    unsigned char c1 = gperf_downcase[(unsigned char)*s1++];
-    unsigned char c2 = gperf_downcase[(unsigned char)*s2++];
-    if (c1 != 0 && c1 == c2)
+    unsigned char r1 = (unsigned char)*s1++;
+    unsigned char r2 = (unsigned char)*s2++;
+    unsigned char c1 = gperf_downcase[r1];
+    unsigned char c2 = gperf_downcase[r2];
+    if (r1 != 0 && r2 != 0 && c1 == c2)
       continue;
     return (int)c1 - (int)c2;
   }

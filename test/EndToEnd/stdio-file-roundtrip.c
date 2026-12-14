@@ -52,6 +52,10 @@ int main(void) {
   /* Size-1 fread of the first line, mirroring 00187's fread check. */
   char head[7];
   f = fopen("stdio_file_roundtrip_scratch_t13.txt", "r");
+  if (!f) {
+    printf("open for read failed\n");
+    return 1;
+  }
   if (fread(head, 1, 6, f) != 6)
     printf("couldn't read scratch\n");
   head[6] = '\0';
@@ -62,6 +66,10 @@ int main(void) {
   int in_ch;
   char show;
   f = fopen("stdio_file_roundtrip_scratch_t13.txt", "r");
+  if (!f) {
+    printf("open for read failed\n");
+    return 1;
+  }
   while ((in_ch = fgetc(f)) != EOF) {
     show = in_ch;
     if (show < ' ')
@@ -72,6 +80,10 @@ int main(void) {
 
   /* Same loop again via getc. */
   f = fopen("stdio_file_roundtrip_scratch_t13.txt", "r");
+  if (!f) {
+    printf("open for read failed\n");
+    return 1;
+  }
   while ((in_ch = getc(f)) != EOF) {
     show = in_ch;
     if (show < ' ')
@@ -82,6 +94,10 @@ int main(void) {
 
   /* Line loop via fgets (buffer of 7 holds "world\n" + NUL exactly). */
   f = fopen("stdio_file_roundtrip_scratch_t13.txt", "r");
+  if (!f) {
+    printf("open for read failed\n");
+    return 1;
+  }
   while (fgets(head, sizeof(head), f) != NULL)
     printf("x: %s", head);
   fclose(f);

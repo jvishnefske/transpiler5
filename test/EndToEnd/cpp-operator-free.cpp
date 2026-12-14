@@ -58,7 +58,7 @@ int main(int argc, char **) {
   V c = u + v + (u * v);
   V d = (u * argc) + (argc * v);
   V z;
-  z.x = argc - argc;
+  z.x = u.x - argc; /* 0, computed at run time (u.x holds argc) */
   z.y = 0;
   int nz = (!z) ? 7 : 8;
   printf("%d %d %d %d %d\n", c.x, c.y, d.x, d.y, nz);

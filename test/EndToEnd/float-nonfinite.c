@@ -9,7 +9,9 @@
 // NaN routes through a float-returning function so it reaches the emitter
 // as f32 (a cast at the use site would fold to the f64 NaN at import).
 // Expected bytes (pinned by the clang native): "nan -nan inf -inf nan"
-// under both %f and %g.
+// under both %f and %g. The NaNs are spelled 0/-0 rather than 0/0: the same
+// invalid quotient, folded by clang to the same positive default NaN, without
+// two identical operands.
 // --release is load-bearing: debug Rust panics on integer overflow where
 // C wraps.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
@@ -20,11 +22,11 @@
 
 int printf(const char *, ...);
 
-float f_nan(void) { return 0.0f / 0.0f; }
+float f_nan(void) { return 0.0f / -0.0f; }
 
 int main(void) {
-  double pn = 0.0 / 0.0;
-  double nn = -(0.0 / 0.0);
+  double pn = 0.0 / -0.0;
+  double nn = -(0.0 / -0.0);
   double pi = 1.0 / 0.0;
   double ni = -1.0 / 0.0;
   float fn = f_nan();

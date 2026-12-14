@@ -128,7 +128,7 @@ static unsigned enc_tally(unsigned short n) {
 int main(int argc, char **argv) {
   unsigned short good;
   unsigned short edge;
-  good = (unsigned short)(argc * 3);
+  good = (unsigned short)((unsigned)argc % 64u + 1u); /* always in 1..64 */
   edge = (unsigned short)(argc * 30);
   printf("bag zero=%u big=%u good=%u edge=%u\n", bag_tally(0), bag_tally(999),
          bag_tally(good), bag_tally(edge));

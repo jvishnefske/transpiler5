@@ -94,6 +94,10 @@ int main(int argc, char **argv) {
   printf("a=%ld a_noconv=%d a_conv=%d\n", a, end == argv[1], end != argv[1]);
   /* The endptr is never null, whatever the conversion did (7.22.1.4p7). */
   printf("a_nonnull=%d a_truth=%d\n", end != (char *)0, end ? 1 : 0);
+  /* ...so this exit is never taken; it records that guarantee for the paths
+     below, which pass the cursor and the next argument on together. */
+  if (!end)
+    return 1;
 
   if (argc < 3) {
     printf("one argument only\n");

@@ -181,12 +181,15 @@ static void whileConditionShape(int n) {
 
 // A loop body that ALWAYS leaves the loop has no back edge, so there is no
 // cycle for anything to be relocated out of: the side effect before the
-// `return` stays put. The side-effecting condition keeps the loop from
-// folding away entirely.
+// `return` stays put. Such a loop is a `while` whose body runs at most once,
+// which is exactly a guarded block, so it is written as one: the control
+// flow graph handed to the importer (one side-effecting test, a scoped
+// local, an exit through `return`) is the same, and the emitted Rust is
+// unchanged. The side-effecting condition keeps the shape from folding away.
 static int unconditionalReturnShape(int n) {
   printf("-- unconditional return\n");
   int i = 0;
-  while (probe(i) < n) {
+  if (probe(i) < n) {
     T a(i);
     printf("only %d\n", i);
     return i + 7;

@@ -34,7 +34,7 @@ int gen(unsigned char *buf, unsigned int n) {
 }
 
 int main(int argc, char **argv) {
-  unsigned char buf[8];
+  unsigned char buf[8] = {0};
   unsigned int n = (unsigned int)argc * 4u; /* 4 when run plain; opaque */
   unsigned int i;
   int ok = gen(buf, n);

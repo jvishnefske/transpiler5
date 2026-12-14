@@ -141,7 +141,8 @@ int main(void) {
   if (x != y) {
     printf("floats differ\n");
   }
-  if (x != x) {
+  double x_copy = x;
+  if (x != x_copy) {
     printf("never\n");
   }
   return 0;

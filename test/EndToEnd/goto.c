@@ -1,7 +1,9 @@
 // REQUIRES: cargo
 // Differential test for C99-33 goto support across the adversarial CFG
 // shapes: a goto jumping over an initialization (the variable place must be
-// hoisted so the post-label assignment still dominates), a goto escaping two
+// hoisted so the post-label assignment still dominates; the jump is taken on
+// one call and not on the other, so both the skipping and the initializing
+// path run), a goto escaping two
 // nested loops, a label at the very end of a function, a backward goto that
 // forms a loop, and a goto into a loop body (irreducible CFG, structured by
 // the lift-cf-to-scf multiplexer). Byte-identical stdout and exit codes
@@ -14,8 +16,9 @@
 
 int printf(const char *, ...);
 
-int skip_init(void) {
-  goto skip;
+int skip_init(int jump) {
+  if (jump)
+    goto skip;
   unsigned u = 9u;
 skip:
   u = 3u;
@@ -67,17 +70,15 @@ int into_loop(void) {
 int chained_labels(void) {
 start:
   goto next;
-  return 1;
 success:
   return 42;
 next:
 foo:
   goto success;
-  return 1;
 }
 
 int main(void) {
-  printf("skip_init=%d\n", skip_init());
+  printf("skip_init=%d %d\n", skip_init(1), skip_init(0));
   printf("escape_nested(24)=%d\n", escape_nested(24));
   printf("escape_nested(1000)=%d\n", escape_nested(1000));
   label_at_end(1);

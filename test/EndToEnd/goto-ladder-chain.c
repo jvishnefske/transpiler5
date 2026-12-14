@@ -238,7 +238,6 @@ T31: acc = acc * 7 + 34;
   return acc;
 T32: acc = acc * 7 + 35;
   return acc;
-  return acc;
 }
 
 int untargeted(int sel) {

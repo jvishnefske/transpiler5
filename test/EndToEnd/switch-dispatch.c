@@ -4,7 +4,8 @@
 // inside inner statements. Covers Duff's device (jump into a do-while
 // body) swept over data-dependent trip counts and every residue entry
 // point, case labels inside both arms of an if, a non-compound switch
-// body, a statement before the first label (dead prefix), negative and
+// body, a statement before the first label that every case entry skips
+// (reached only by a goto from a later case), negative and
 // INT_MIN/INT_MAX boundary case values swept over all cases plus no-match
 // values on both sides (FR-25), and break/fall-through interleaving under
 // the dispatch. Byte-identical stdout and exit codes against the
@@ -78,15 +79,23 @@ int noncompound(int x) {
       return x + 40;
 }
 
+/* The statement before the first case label is skipped by every switch
+   entry; it runs only when `case 3` jumps back to it, so the prefix is still
+   bypassed by the dispatch but is no longer dead code. The importer-level
+   shape with a truly unreachable prefix is pinned by
+   test/Import/C/switch-dispatch.c. */
 int dead_prefix(int x) {
   switch (x) {
     {
+    prefix:
       x = 55;
   case 1:
       return x + 500;
     }
   case 2:
     return 600;
+  case 3:
+    goto prefix;
   }
   return x;
 }

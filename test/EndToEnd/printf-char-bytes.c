@@ -124,7 +124,11 @@ int main(int argc, char **argv) {
         store ONE byte per %c and return a length counting it once. Before the
         fix the buffer held the two-byte UTF-8 encoding and the return value
         was 2, so the corruption spread into every length-dependent
-        computation downstream, not just into the bytes. `%5c`/`%-5c` ride
+        computation downstream, not just into the bytes. The calls below are
+        bounded `snprintf(buf, sizeof buf, ...)`, which shares the sprintf
+        lowering and cannot overrun; the unbounded sprintf spelling of the
+        same %c shapes is pinned by test/Import/C/printf-char-raw-bytes.c.
+        `%5c`/`%-5c` ride
         along here because Rust pads a `char` by CHARACTER count, which is the
         C byte count only as long as the formatted string stays Latin-1. */
   /* The full 256-value sweep in the buffer position too, WITH a field width
@@ -133,8 +137,8 @@ int main(int argc, char **argv) {
      byte is right" from "the count is right"; before the fix both were
      wrong, and only for payloads >= 0x80. */
   for (i = 0; i < 256; i++) {
-    n = sprintf(buf, "[%5c][%-5c][%c]", (i + argc) & 0xff, (i + argc) & 0xff,
-                (i + argc) & 0xff);
+    n = snprintf(buf, sizeof buf, "[%5c][%-5c][%c]", (i + argc) & 0xff,
+                 (i + argc) & 0xff, (i + argc) & 0xff);
     printf("%d:", n);
     for (j = 0; j < n + 1; j++)
       printf("%02x", (unsigned char)buf[j]);
@@ -159,7 +163,7 @@ int main(int argc, char **argv) {
 
   /* `%c` of a NUL: C writes the byte 0 and returns 1, and the terminator
      follows it. */
-  n = sprintf(buf, "%c", 0);
+  n = snprintf(buf, sizeof buf, "%c", 0);
   printf("sprintf-nul n=%d %02x %02x\n", n, (unsigned char)buf[0],
          (unsigned char)buf[1]);
 
@@ -169,7 +173,7 @@ int main(int argc, char **argv) {
   buf[0] = (char)((0xc8 + argc) & 0xff);
   buf[1] = 'z';
   buf[2] = 0;
-  n = sprintf(out, "<%s>", buf);
+  n = snprintf(out, sizeof out, "<%s>", buf);
   printf("sprintf-s n=%d %02x %02x %02x %02x\n", n, (unsigned char)out[0],
          (unsigned char)out[1], (unsigned char)out[2], (unsigned char)out[3]);
 

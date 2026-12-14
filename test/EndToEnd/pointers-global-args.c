@@ -47,14 +47,20 @@ void PrintAll(void) {
 }
 
 /* Move the leftmost nonzero element of source to dest, leave 0 behind;
-   prints the full state (direct global reads) before returning. */
+   prints the full state (direct global reads) before returning. A legal
+   Hanoi move always has a disc on source and a free slot on dest, so the
+   two scans stop inside the arrays; the bounds below only make that
+   explicit (the last slot is the fallback of an empty source, and a full
+   dest would write its top slot). */
 int Move(int *source, int *dest) {
   int i = 0;
   int j = 0;
-  while (i < 4 && source[i] == 0)
+  while (i < 3 && source[i] == 0)
     i++;
   while (j < 4 && dest[j] == 0)
     j++;
+  if (j == 0)
+    j = 1;
   dest[j - 1] = source[i];
   source[i] = 0;
   PrintAll();

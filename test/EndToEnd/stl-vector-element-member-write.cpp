@@ -142,7 +142,7 @@ static void nested_writes(int argc) {
   v.push_back(makeP(argc));
   v[0].in.a = argc + 70;
   v[0].arr[1] = argc + 71;
-  v[0].arr[argc - argc + 2] = argc + 72;
+  v[0].arr[(argc > 0) + 1] = argc + 72; /* index 2, computed at run time */
   v[0].z++;
   v[0].z++;
   v[0].z--;
@@ -249,7 +249,7 @@ static void array_element_member(int argc) {
   a[1].y = argc + 21;
   a[0].in.a = argc + 22;
   a[1].arr[2] = argc + 23;
-  a[argc - argc + 1].z++;
+  a[argc > 0].z++; /* index 1, computed at run time */
   printf("arr %d %d %d %d %d %d\n", a[0].x, a[0].in.a, a[1].y, a[1].arr[2],
          a[1].z, a[0].z);
 }

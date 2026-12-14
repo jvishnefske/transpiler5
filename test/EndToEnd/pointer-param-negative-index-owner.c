@@ -14,7 +14,8 @@
 // in test/Import/C/pointer-param-negative-index-invalid.c.
 //
 // Every access below is IN BOUNDS: `prev(&a[1])` reads a[0], `prev2(&a[3])`
-// reads a[1], `back(&a[2], 1)` reads a[1]. This is well-defined C, so a panic
+// reads a[1], `back(&a[2], k)` reads a[1] or a[0] (k is 1 or 2, chosen from
+// argc at run time). This is well-defined C, so a panic
 // is a wrong ANSWER, not a safe failure — and `cargo build` cannot see it.
 // The seeds are derived from argc so constant folding cannot pre-compute the
 // answer and hide a miscompile; stdout is byte-diffed against the native.
@@ -48,7 +49,7 @@ int main(int argc, char **argv) {
   for (i = 0; i < 4; i++)
     a[i] = (i + 1) * 10 + argc;
   printf("%d %d\n", prev(&a[1]), prev2(&a[3]));
-  printf("%d %d\n", prev_deref(&a[2]), back(&a[2], argc));
+  printf("%d %d\n", prev_deref(&a[2]), back(&a[2], argc > 1 ? 2 : 1));
   bump_prev(&a[3], argc * 7);
   printf("%d %d %d %d\n", a[0], a[1], a[2], a[3]);
   return 0;
