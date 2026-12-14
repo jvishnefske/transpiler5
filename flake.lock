@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "c-testsuite": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1583667905,
+        "narHash": "sha256-bKfdr7veh+UJvvlumm7vxRyP5uO9uelZziBsp30HbgU=",
+        "owner": "c-testsuite",
+        "repo": "c-testsuite",
+        "rev": "5c7275656d751de0e68b2d340a95b5681858ed07",
+        "type": "github"
+      },
+      "original": {
+        "owner": "c-testsuite",
+        "repo": "c-testsuite",
+        "rev": "5c7275656d751de0e68b2d340a95b5681858ed07",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -15,6 +32,23 @@
       "original": {
         "owner": "numtide",
         "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "llvm-test-suite": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1789051275,
+        "narHash": "sha256-lttJ2NCCNlccHJ9MEVk99SgXkuOeMu8FTlyfRh6sm/Q=",
+        "owner": "llvm",
+        "repo": "llvm-test-suite",
+        "rev": "4b2c892865cbbb05ee996c88794a58e17d3adb81",
+        "type": "github"
+      },
+      "original": {
+        "owner": "llvm",
+        "repo": "llvm-test-suite",
+        "rev": "4b2c892865cbbb05ee996c88794a58e17d3adb81",
         "type": "github"
       }
     },
@@ -36,7 +70,9 @@
     },
     "root": {
       "inputs": {
+        "c-testsuite": "c-testsuite",
         "flake-utils": "flake-utils",
+        "llvm-test-suite": "llvm-test-suite",
         "nixpkgs": "nixpkgs"
       }
     },

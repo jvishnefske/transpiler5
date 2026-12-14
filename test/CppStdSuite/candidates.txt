@@ -1,8 +1,8 @@
 # CppStdSuite candidate corpus: llvm-test-suite programs that fit
 # the conformance-ledger contract (bare main, no stdin, exit 0,
 # deterministic byte-exact stdout). Paths are relative to the
-# third_party/llvm-test-suite submodule root and ARE the ledger
-# names. Regenerated ONLY on a submodule pin advance, via:
+# llvm-test-suite flake input's root and ARE the ledger
+# names. Regenerated ONLY on a corpus pin advance, via:
 #   nix develop -c python3 test/CppStdSuite/curate_candidates.py \
 #     --emit-expected test/CppStdSuite/expected
 SingleSource/Benchmarks/Misc-C++/bigfib.cpp

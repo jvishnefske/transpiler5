@@ -19,9 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      # No submodules: the epoch-pinned corpus both evaluators measure is
-      # in-repo (test/EndToEnd), and skipping the ~2G llvm-test-suite
-      # checkout keeps this job's preamble cheap.
+      # The epoch-pinned corpus both evaluators measure is in-repo
+      # (test/EndToEnd). The conformance corpora are flake inputs that
+      # `nix develop` brings in with the dev shell; neither evaluator
+      # reads them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: DeterminateSystems/nix-installer-action@v16

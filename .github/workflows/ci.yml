@@ -33,14 +33,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      # Submodules: third_party/c-testsuite (CTestSuite ledger) and
-      # third_party/llvm-test-suite (CppStdSuite ledger, FR-244).
-      # .gitmodules marks llvm-test-suite shallow=true, which bounds the
-      # checkout; watch this step's time on the first runs after a pin
-      # bump (FR-246 recorded it as the known soft spot).
+      # The conformance corpora -- c-testsuite (CTestSuite ledger) and
+      # llvm-test-suite (CppStdSuite ledger, FR-244) -- are pinned flake
+      # inputs, not part of the checkout: `nix develop` fetches them into
+      # the store with the rest of the dev shell (and the nix-dev-shell
+      # cache keeps them, keyed on flake.lock), and exports their store
+      # paths as EMITRUST_C_TESTSUITE / EMITRUST_LLVM_TEST_SUITE. Watch the
+      # first `nix develop` step's time after a pin bump; it is where the
+      # ~2G llvm-test-suite tree now lands (FR-246's known soft spot).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
 
       - uses: ./.github/actions/nix-dev-shell
 
@@ -153,9 +154,8 @@ jobs:
     # Tests job it mirrors.
     timeout-minutes: 150
     steps:
+      # Corpora come from the dev shell, as in the Tests job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
 
       - uses: ./.github/actions/nix-dev-shell
 
@@ -285,7 +285,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # No submodules: nothing under third_party is ours to format.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/nix-dev-shell
@@ -360,8 +359,7 @@ jobs:
       # closures, costs more than the whole rest of CI, and -Werror already
       # catches the classes that have actually bitten here (the trailing
       # backslash in a `///` block that -Wcomment flags, a deprecated LLVM
-      # API). No submodules are needed: nothing under test/ is compiled by
-      # this step.
+      # API). Nothing under test/ is compiled by this step.
       - name: Build at -Werror
         run: |
           nix develop -c meson setup build-werror -Dwerror=true

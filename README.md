@@ -206,6 +206,14 @@ three conformance ledgers) and 354 EndToEnd tests, which are the byte-diff oracl
 account for most of the wall time. New tools and sources are added to the meson.build
 files only.
 
+The two external conformance corpora are not checked out into this repository. They are
+pinned, non-flake inputs in `flake.nix` (`c-testsuite` and `llvm-test-suite`, locked by
+`flake.lock`), and the dev shell exports their store paths as `EMITRUST_C_TESTSUITE` and
+`EMITRUST_LLVM_TEST_SUITE`. The CTestSuite and CppStdSuite ledgers read those variables
+and fail, naming the variable, when run outside `nix develop`. The first `nix develop`
+downloads the corpora once (llvm-test-suite is about 2 GB unpacked); every worktree then
+shares the same store paths.
+
 CI (`.github/workflows/ci.yml`) runs the same gate on every push and pull request, fast
 tier first so a cheap failure never waits behind the EndToEnd tier, and surfaces the
 conformance-ledger numbers in the run summary. The slow quality ratchets — clippy debt
