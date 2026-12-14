@@ -3,9 +3,13 @@ import json
 import re
 import sys
 import collections
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _spike_paths import FRONT_HEAD, HC_WORKTREE, SPIKE_ROOT
 
 R = json.load(open(sys.argv[1]))
-B = json.load(open("/tmp/fr277/front-head/frontier-2026-11-03-4f2a2f5-normalize.json"))[
+B = json.load(open(FRONT_HEAD / "frontier-2026-11-03-4f2a2f5-normalize.json"))[
     "frontier"
 ]["records"]
 TARGET_TAGS = {"member function", "CXXConstructorDecl", "CXXDestructorDecl"}
@@ -79,10 +83,10 @@ def crow(msg):
     return "C:inline-body:" + census_tag(m)
 
 
-sys.path.insert(0, "/tmp/hc")
+sys.path.insert(0, str(SPIKE_ROOT / "hc"))
 
 spec = importlib.util.spec_from_file_location(
-    "census", "/tmp/wt-hc-spike/scripts/bx-census.py"
+    "census", HC_WORKTREE / "scripts" / "bx-census.py"
 )
 census = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(census)

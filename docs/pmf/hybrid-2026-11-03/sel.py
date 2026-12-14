@@ -37,9 +37,12 @@ print("blocked w/ extent", len(pop))
 SEED = "hyb-2026-11-03"
 small = [r for r in pop if r["lines"] <= 40]
 print("small(<=40 lines)", len(small), collections.Counter(r["module"] for r in small))
+# sha1 here is the pre-registered sample ORDER (sample.md), not a security
+# control: swapping the digest would draw a different sample.
 small.sort(
     key=lambda r: hashlib.sha1(
-        (SEED + r["module"] + r["name"] + str(r["begin"])).encode()
+        (SEED + r["module"] + r["name"] + str(r["begin"])).encode(),
+        usedforsecurity=False,
     ).hexdigest()
 )
 picks = []

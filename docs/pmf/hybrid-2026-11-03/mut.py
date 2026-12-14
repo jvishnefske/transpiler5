@@ -1,4 +1,9 @@
 import subprocess
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _spike_paths import SPIKE_ROOT
 
 M = [
     (
@@ -83,7 +88,7 @@ M = [
     ),
 ]
 for i, (d, old, new, desc) in enumerate(M):
-    src = open(f"/tmp/hyb/{d}/rw.cpp").read()
+    src = open(SPIKE_ROOT / "hyb" / d / "rw.cpp").read()
     if src.count(old) != 1:
         print(i, d, "PATTERN NOT UNIQUE", src.count(old))
         continue
@@ -108,7 +113,7 @@ for i, (d, old, new, desc) in enumerate(M):
         print(i, d, "COMPILE FAIL", r.stderr[:200])
         continue
     p = subprocess.run([f"./m{i}.bin"], capture_output=True, text=True, timeout=120)
-    ref = open(f"/tmp/hyb/{d}/o_san.out").read()
+    ref = open(SPIKE_ROOT / "hyb" / d / "o_san.out").read()
     if p.returncode:
         verdict = f"CAUGHT (sanitizer/crash rc={p.returncode})"
     elif p.stdout != ref:

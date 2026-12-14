@@ -1,8 +1,9 @@
 # Hybrid-wedge spike evidence (FR-278, 2026-11-03)
 
-Archived from the spike's tmpfs scratch (`/tmp/hyb`); the scripts keep their original
-absolute paths (`/tmp/hyb`, `/tmp/fr277/fsrc` = the pinned woff2/brunsli/brotli
-checkouts of docs/pmf/frontier/modules.toml) and are a record, not a runnable tool.
+Archived from the spike's tmpfs scratch (`/tmp/hyb`). The scripts now find that scratch
+(`hyb`, and `fr277/fsrc` = the pinned woff2/brunsli/brotli checkouts of
+docs/pmf/frontier/modules.toml) under `$PMF_SPIKE_ROOT`, default `build/pmf-spikes`
+(docs/pmf/_spike_paths.py), and are a record, not a runnable tool.
 
 - `sample.md`, `sel.py`, `extents.py` -- the pre-registered sample rule (20 of 274 blocked
   functions with bodies <= 40 lines, sha1-ordered, stratified by module / member / tag count).
