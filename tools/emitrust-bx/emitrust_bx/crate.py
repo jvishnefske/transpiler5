@@ -68,8 +68,8 @@ def build_crate(out_dir):
             "build",
             "--release",
             "--offline",
-            "--manifest-path",
-            os.path.join(out_dir, "Cargo.toml"),
+            # One `--flag=value` word: the path can never be read as a flag.
+            "--manifest-path=" + os.path.join(out_dir, "Cargo.toml"),
         ]
     )
     if p.returncode != 0:

@@ -1,0 +1,117 @@
+# Pins safe_args: every path and program emitrust-bx takes from argv is
+# checked before it is read, written or run. A source or output outside the
+# allowed roots (checkout, working directory, temp dir, /nix/store, and
+# EMITRUST_PATH_ROOTS) is refused, also when a symlink inside a root points
+# out of it; --clang must be a clang driver, never an arbitrary program or
+# an option; and cli.main refuses before it creates or reads anything.
+import os
+import shutil
+import tempfile
+
+import pytest
+
+from emitrust_bx import cli, safe_args
+
+needs_clang = pytest.mark.skipif(
+    shutil.which("clang++") is None, reason="clang++ not on PATH"
+)
+
+
+def test_path_inside_temp_root_is_returned_absolute(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.rs").write_text("fn main() {\n}\n")
+    assert safe_args.checked_path("a.rs") == str(tmp_path / "a.rs")
+
+
+def test_path_outside_every_root_is_refused(monkeypatch):
+    monkeypatch.delenv(safe_args.ROOTS_ENV, raising=False)
+    monkeypatch.chdir(tempfile.gettempdir())
+    with pytest.raises(safe_args.UnsafeArgument, match="outside the allowed roots"):
+        safe_args.checked_path("/etc/passwd")
+
+
+def test_dotdot_escape_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv(safe_args.ROOTS_ENV, raising=False)
+    monkeypatch.chdir(tmp_path)
+    escape = os.path.join(str(tmp_path), *[".."] * 40, "etc", "passwd")
+    with pytest.raises(safe_args.UnsafeArgument):
+        safe_args.checked_path(escape)
+
+
+def test_symlink_out_of_a_root_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv(safe_args.ROOTS_ENV, raising=False)
+    monkeypatch.chdir(tmp_path)
+    link = tmp_path / "link.rs"
+    link.symlink_to("/etc/passwd")
+    with pytest.raises(safe_args.UnsafeArgument):
+        safe_args.checked_path(str(link))
+
+
+def test_extra_root_from_the_environment(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(safe_args.ROOTS_ENV, "/etc")
+    assert safe_args.checked_path("/etc/passwd") == "/etc/passwd"
+
+
+@pytest.mark.parametrize("value", ["sh", "/bin/sh", "python3", "clang++;rm", "gcc"])
+def test_clang_must_be_a_clang_driver(value):
+    with pytest.raises(safe_args.UnsafeArgument, match="not a clang driver"):
+        safe_args.checked_clang(value)
+
+
+def test_clang_option_is_refused():
+    with pytest.raises(safe_args.UnsafeArgument, match="must not start with '-'"):
+        safe_args.checked_clang("-fplugin=x.so")
+
+
+def test_missing_clang_is_refused(monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(safe_args.UnsafeArgument, match="not found"):
+        safe_args.checked_clang("clang++-999")
+
+
+@needs_clang
+def test_clang_on_path_resolves_absolute():
+    got = safe_args.checked_clang("clang++")
+    assert os.path.isabs(got) and os.path.basename(got) == "clang++"
+
+
+def test_main_refuses_an_output_outside_the_roots(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv(safe_args.ROOTS_ENV, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.rs").write_text("fn main() {\n}\n")
+    assert cli.main(["--emit=cpp", "-o", "/etc/emitrust-bx-test.cpp", "a.rs"]) == 1
+    assert "outside the allowed roots" in capsys.readouterr().err
+    assert not os.path.exists("/etc/emitrust-bx-test.cpp")
+
+
+def test_main_refuses_a_crate_dir_outside_the_roots(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv(safe_args.ROOTS_ENV, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.rs").write_text("fn main() {\n}\n")
+    out = "/etc/emitrust-bx-test-crate"
+    assert cli.main(["--emit=crate", "-o", out, "a.rs"]) == 1
+    assert "outside the allowed roots" in capsys.readouterr().err
+    assert not os.path.exists(out)
+
+
+def test_main_refuses_a_non_clang_program(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.cpp").write_text("int main() { return 0; }\n")
+    assert cli.main(["--clang=sh", "a.cpp"]) == 1
+    assert "not a clang driver" in capsys.readouterr().err
+
+
+def test_rust_only_run_needs_no_clang(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "")
+    (tmp_path / "a.rs").write_text("fn main() {\n}\n")
+    assert cli.main(["--emit=kernel", "a.rs"]) == 0
+    assert capsys.readouterr().out
+
+
+def test_stdout_output_is_not_a_path(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.rs").write_text("fn main() {\n}\n")
+    assert cli.main(["--emit=cpp", "-o", "-", "a.rs"]) == 0
+    assert "main" in capsys.readouterr().out

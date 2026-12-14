@@ -317,7 +317,16 @@ _POINTEE_TYPEDEF_RE = _INT_TYPEDEF_RE
 
 
 def run_clang(path, clang="clang++"):
-    cmd = [clang, "-std=c++17", "-fsyntax-only", "-Xclang", "-ast-dump=json", path]
+    # `--` ends clang's options: the source is an input whatever its name.
+    cmd = [
+        clang,
+        "-std=c++17",
+        "-fsyntax-only",
+        "-Xclang",
+        "-ast-dump=json",
+        "--",
+        path,
+    ]
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as ex:

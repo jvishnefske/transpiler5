@@ -34,7 +34,7 @@ from . import cxx_print as CP
 from . import kernel as K
 from . import rs_parse as RP
 from . import rs_print as RSP
-from . import subset
+from . import safe_args, subset
 from . import typecheck as TC
 from .cxx_import import ClangError, cxx_import
 
@@ -263,6 +263,17 @@ def main(argv=None):
     ap.add_argument("--clang", default="clang++")
     ap.add_argument("src")
     a = ap.parse_args(argv)
+    # Every path and program from argv is checked before anything reads,
+    # writes or runs it (safe_args: the allowed roots, a real clang driver).
+    try:
+        a.src = safe_args.checked_path(a.src)
+        if a.out and a.out != "-":
+            a.out = safe_args.checked_path(a.out)
+        if a.project_root is not None:
+            a.project_root = safe_args.checked_path(a.project_root)
+    except safe_args.UnsafeArgument as ex:
+        sys.stderr.write("error: %s\n" % ex)
+        return 1
 
     lang = a.src_lang
     if lang is None:
@@ -286,6 +297,15 @@ def main(argv=None):
     if emit == "crate" and not a.out:
         sys.stderr.write("error: --emit=crate needs -o DIR\n")
         return 1
+
+    # clang runs for C++ input and for every round-trip law (--check-subset
+    # checks them too); a Rust-only run never starts it, so it needs none.
+    if lang == "cpp" or a.check_roundtrip or a.check_subset:
+        try:
+            a.clang = safe_args.checked_clang(a.clang)
+        except safe_args.UnsafeArgument as ex:
+            sys.stderr.write("error: %s\n" % ex)
+            return 1
 
     if a.check_subset:
         return check_subset(a.src, lang, a.clang)
