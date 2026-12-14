@@ -66,6 +66,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _safe_paths import checked_path
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "tools", "emitrust-bx"))
@@ -404,9 +407,11 @@ def main(argv=None):
     ap.add_argument("-j", type=int, default=min(8, os.cpu_count() or 1))
     ap.add_argument("--work", help="keep build products here (default: a temp dir)")
     a = ap.parse_args(argv)
+    samples = checked_path(a.samples)
+    ledger = checked_path(a.ledger)
 
     if a.markdown:
-        sys.stdout.write(markdown(a.samples, a.ledger))
+        sys.stdout.write(markdown(samples, ledger))
         return 0
 
     shard = None
@@ -417,12 +422,12 @@ def main(argv=None):
         if a.update:
             ap.error("--update records the whole ledger; it takes no --shard")
         shard = (k, n)
-    files = sample_files(a.samples, shard)
+    files = sample_files(samples, shard)
     if not files:
         ap.error("no samples under %s" % a.samples)
 
     with tempfile.TemporaryDirectory(prefix="bx-validate-") as tmp:
-        work = a.work or tmp
+        work = checked_path(a.work or tmp)
         os.makedirs(work, exist_ok=True)
         jobs = [(p, work) for p in files]
         if a.j > 1:
@@ -432,7 +437,7 @@ def main(argv=None):
             results = [_job(j) for j in jobs]
     rows = {name: (verdict, detail) for name, verdict, detail in results}
     names = sorted(rows)
-    old = read_ledger(a.ledger)
+    old = read_ledger(ledger)
 
     counts = tally(rows)
     print("samples: %d%s" % (len(names), " (shard %s)" % a.shard if a.shard else ""))
@@ -453,7 +458,7 @@ def main(argv=None):
             for n in bad:
                 print("REFUSING to record %s: %s  %s" % (n, rows[n][0], rows[n][1]))
             return 1
-        write_ledger(a.ledger, rows, old)
+        write_ledger(ledger, rows, old)
         print(
             "recorded %d samples in %s" % (len(names), os.path.relpath(a.ledger, REPO))
         )

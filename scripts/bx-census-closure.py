@@ -27,6 +27,10 @@ import argparse
 import collections
 import json
 import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _safe_paths import checked_path
 
 
 def closure_tags(records):
@@ -108,7 +112,7 @@ def main(argv=None):
         if a.census.endswith(".json")
         else a.census.rstrip("/") + "/census.json"
     )
-    with open(path) as f:
+    with open(checked_path(path)) as f:
         census = json.load(f)
     sys.stdout.write(render(census, a.top))
     return 0

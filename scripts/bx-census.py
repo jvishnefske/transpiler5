@@ -46,6 +46,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _safe_paths import checked_path
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LTS_ENV = "EMITRUST_LLVM_TEST_SUITE"
 
@@ -1665,21 +1668,23 @@ def main(argv=None):
         "--from-json", help="re-render the summary from an existing census.json"
     )
     args = ap.parse_args(argv)
-    if args.from_json:
+    from_json = checked_path(args.from_json) if args.from_json else None
+    if from_json:
         if not args.bx:
-            with open(args.from_json) as fh:
+            with open(from_json) as fh:
                 args.bx = json.load(fh).get("bx", "?")
     elif not args.bx:
         ap.error("--bx is required for a sweep")
     else:
         args.bx = os.path.abspath(args.bx)
-    os.makedirs(args.out, exist_ok=True)
+    out_dir = checked_path(args.out)
+    os.makedirs(out_dir, exist_ok=True)
 
     # FR-286: which rules the numbers are for must travel with them (a run's
     # output directory name is the only other record, and was all there was)
     args.bx_extra_args = os.environ.get("BX_EXTRA_ARGS", "").strip()
-    if args.from_json:
-        with open(args.from_json) as fh:
+    if from_json:
+        with open(from_json) as fh:
             data = json.load(fh)
         args.bx_extra_args = data.get("bx_extra_args", "")
         records, corpus, notes = (
@@ -1717,7 +1722,7 @@ def main(argv=None):
                     )
                 )
         records.sort(key=lambda r: r["path"])
-        with open(os.path.join(args.out, "census.json"), "w") as fh:
+        with open(os.path.join(out_dir, "census.json"), "w") as fh:
             json.dump(
                 {
                     "bx": args.bx,
@@ -1732,7 +1737,7 @@ def main(argv=None):
             )
     B = build(records, corpus, args)
     text = render(records, corpus, notes, B, args)
-    with open(os.path.join(args.out, "summary.txt"), "w") as fh:
+    with open(os.path.join(out_dir, "summary.txt"), "w") as fh:
         fh.write(text)
     sys.stdout.write(text)
     return 0

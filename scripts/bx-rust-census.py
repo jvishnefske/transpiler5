@@ -43,6 +43,7 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _safe_paths import checked_executable, checked_path
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
