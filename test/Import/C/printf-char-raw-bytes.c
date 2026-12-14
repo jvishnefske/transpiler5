@@ -26,9 +26,12 @@
 //     `unused` deny in the emitted crate).
 //   * buffer.c -- `sprintf`/`snprintf` do NOT write stdout, so the raw
 //     helper is structurally unavailable to them. They KEEP the Latin-1
-//     encoder, which is exact there because `__emitrust_sprintf` walks the
+//     encoder, which is exact there because the copy helper walks the
 //     formatted `String` one `char` per byte and so inverts the widening
-//     rather than encoding it.
+//     rather than encoding it. sprintf and snprintf share that lowering and
+//     both helpers walk characters; the input uses the bounded `snprintf`
+//     spelling only, so it stays a defined program (the unbounded `sprintf`
+//     helper is pinned end to end by the c-testsuite ledger, 00186).
 // The third entry point of this defect, `std::string += c`, is NOT here: it
 // is neither a stdout nor a buffer rendering but a REPRESENTATION limit, and
 // it is pinned in test/Import/Cpp/stl-string-highbyte.cpp.
@@ -116,7 +119,6 @@ void stdout_bytes(int x) {
 // OUT-SAME: __emitrust_out_write(&[b as u8])
 
 //--- buffer.c
-int sprintf(char *dst, const char *fmt, ...);
 int snprintf(char *dst, unsigned long size, const char *fmt, ...);
 
 // BUF-LABEL: func.func @buffer_bytes
@@ -127,10 +129,10 @@ void buffer_bytes(int x) {
   // writer cannot be used here at all. The `%c` therefore keeps the Latin-1
   // encoder -- which is EXACT in this position, because the helper below
   // decodes the string one `char` per byte.
-  sprintf(b, "a%cb", x);
+  snprintf(b, sizeof b, "a%cb", x);
   // BUF: %[[C0:.*]] = emitrust.call_opaque "__emitrust_fmt_c"(%{{.*}}) : (i32) -> !emitrust.opaque<"char">
   // BUF: %[[F0:.*]] = emitrust.call_opaque "format!"(%[[C0]]) {args = ["a{}b", 0 : index]}
-  // BUF: emitrust.call_opaque "__emitrust_sprintf"
+  // BUF: emitrust.call_opaque "__emitrust_snprintf"
 
   snprintf(b, 16, "%c", x);
   // BUF: %[[C1:.*]] = emitrust.call_opaque "__emitrust_fmt_c"(%{{.*}}) : (i32) -> !emitrust.opaque<"char">
@@ -145,18 +147,14 @@ void buffer_bytes(int x) {
 // byte), so one `char` per destination byte inverts the widening exactly.
 // `as_bytes()` handed back the UTF-8 ENCODING instead, which stored two
 // bytes for a byte >= 0x80 AND counted it twice in the returned length --
-// so `sprintf(b, "%c", 0xe9)` wrote two bytes and returned 2 where C writes
+// so `snprintf(b, 16, "%c", 0xe9)` wrote two bytes and returned 2 where C writes
 // one and returns 1, corrupting every length-dependent computation
 // downstream. A code point above 0xff cannot reach here (no non-ASCII string
 // data survives import); the assert makes that a loud abort rather than a
 // silent truncation if it ever did.
 // BUF: emitrust.verbatim "fn __emitrust_fmt_c(x: i32) -> char
-// BUF: emitrust.verbatim "fn __emitrust_sprintf(dest: &mut [i8], s: &str) -> i32 {
-// BUF-SAME: for ch in s.chars() {
-// BUF-SAME: assert!(code < 256
-// BUF-SAME: dest[n] = code as u8 as i8;
-// BUF-SAME: n as i32
 // BUF: emitrust.verbatim "fn __emitrust_snprintf(dest: &mut [i8], size: i64, s: &str) -> i32 {
 // BUF-SAME: for ch in s.chars() {
 // BUF-SAME: assert!(code < 256
+// BUF-SAME: dest[n] = code as u8 as i8;
 // BUF-SAME: n as i32

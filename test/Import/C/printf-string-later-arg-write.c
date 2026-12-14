@@ -29,7 +29,7 @@
 // to come, nothing moves and the raw bypasses still fire.
 
 int printf(const char *, ...);
-int sprintf(char *, const char *, ...);
+int snprintf(char *, unsigned long, const char *, ...);
 
 char gbuf[8];
 static int seq;
@@ -76,9 +76,9 @@ void deferred_region(void) {
   // CHECK: %[[B:.*]] = emitrust.call_opaque "__emitrust_cstr"
   // CHECK: emitrust.call_opaque "println!"(%[[A]], %[[B]], %[[N3]]) {args = ["{}/{} {}", 0 : index, 1 : index, 2 : index]}
 
-  // The `sprintf` buffer context shares the directive grammar, so the same
-  // deferral applies before the `format!`.
-  sprintf(out, "{%s} %d", buf, bump(buf, 'E'));
+  // The `snprintf` buffer context (shared with `sprintf`) uses the same
+  // directive grammar, so the same deferral applies before the `format!`.
+  snprintf(out, sizeof out, "{%s} %d", buf, bump(buf, 'E'));
   // CHECK: %[[N4:.*]] = call @bump(
   // CHECK: emitrust.call_opaque "__emitrust_cstr"
   // CHECK: emitrust.call_opaque "format!"
