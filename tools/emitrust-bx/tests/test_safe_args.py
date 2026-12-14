@@ -126,3 +126,41 @@ def test_stdout_output_is_not_a_path(tmp_path, monkeypatch, capsys):
     (tmp_path / "a.rs").write_text("fn main() {\n}\n")
     assert cli.main(["--emit=cpp", "-o", "-", "a.rs"]) == 0
     assert "main" in capsys.readouterr().out
+
+
+def test_sibling_sharing_a_roots_prefix_is_refused(tmp_path, monkeypatch):
+    # /root-other must not pass as below the root /root.
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work-other").mkdir()
+    (tmp_path / "work-other" / "a.rs").write_text("fn main() {\n}\n")
+    monkeypatch.chdir(tmp_path / "work")
+    monkeypatch.setenv(safe_args.ROOTS_ENV, str(tmp_path / "work"))
+    monkeypatch.setattr(safe_args, "_REPO_ROOT", str(tmp_path / "work"))
+    monkeypatch.setattr(
+        safe_args.tempfile, "gettempdir", lambda: str(tmp_path / "work")
+    )
+    with pytest.raises(safe_args.UnsafeArgument, match="outside the allowed roots"):
+        safe_args.checked_path(str(tmp_path / "work-other" / "a.rs"))
+
+
+def test_clang_in_a_subdirectory_of_a_path_entry_is_refused(tmp_path, monkeypatch):
+    # From PATH only a program directly in one of its directories is taken.
+    nested = tmp_path / "bin" / "nested"
+    nested.mkdir(parents=True)
+    fake = nested / "clang++"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(safe_args, "allowed_roots", lambda: ["/nonexistent-root"])
+    with pytest.raises(safe_args.UnsafeArgument, match="outside the allowed roots"):
+        safe_args.checked_clang(str(fake))
+
+
+def test_clang_directly_in_a_path_entry_resolves(tmp_path, monkeypatch):
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "clang++-21"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(safe_args, "allowed_roots", lambda: ["/nonexistent-root"])
+    assert safe_args.checked_clang("clang++-21") == str(fake)
