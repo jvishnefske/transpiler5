@@ -1,0 +1,131 @@
+# epoch-8 EXCLUSIONS.
+#
+# Epoch-8 re-pins EPOCH-7'S POPULATION at the bytes the Sonar cleanup
+# (sonar-te2e) left behind: epoch-7 was closed because that cleanup edited 32
+# of its pinned test/EndToEnd sources to make them defined C/C++. Holding the
+# population fixed apart from those edits keeps the epoch-7 -> epoch-8 jump
+# attributable to one cause (the edited bytes), not to a population that also
+# grew; the totals are still NOT a trajectory across the boundary.
+#
+# Three groups, each a reason a file is not pinned:
+#
+# 1. epoch-7's exclusions, unchanged: UNMEASURABLE at the pinning rev by the
+#    epoch.py criterion (no crate from `emitrust-cc --emit=crate`, or a rustc
+#    error truncating the clippy tally). See epoch-7.exclude.txt for each
+#    file's history.
+
+test/EndToEnd/actor-link-lift.c
+test/EndToEnd/actor-partition-lift.c
+test/EndToEnd/cpp-cross-tu-record-odr.cpp
+test/EndToEnd/fnptr-extern-def.c
+test/EndToEnd/fnptr-undefined-recover.c
+test/EndToEnd/incremental-builds.cpp
+test/EndToEnd/incremental-leaked-stub-containment.cpp
+test/EndToEnd/link-fnptr-table-order-e2e.c
+test/EndToEnd/link-merge-e2e.c
+test/EndToEnd/link-module-sink-e2e.c
+test/EndToEnd/link-module-sink-name-e2e.c
+test/EndToEnd/link-module-sink-root-type-e2e.c
+test/EndToEnd/link-orphan-extern-global-e2e.c
+test/EndToEnd/link-reimport-e2e.c
+test/EndToEnd/link-slice-model-e2e.c
+test/EndToEnd/link-slice-order-e2e.c
+test/EndToEnd/link-slice-out-param-e2e.c
+test/EndToEnd/link-workspace-cycle-e2e.c
+test/EndToEnd/link-workspace-e2e.c
+test/EndToEnd/multi-tu-gate-g1-fnptr-result-erasure.c
+test/EndToEnd/multi-tu-gate-g3-owner-fallback.c
+test/EndToEnd/multi-tu-gate-g5-region-api.c
+test/EndToEnd/multi-tu-gate-g6-cellslice-fn-external.c
+test/EndToEnd/multi-tu-gate-g8-ptr-global-external.c
+test/EndToEnd/multi-tu-gate-g8-shared-header.c
+test/EndToEnd/multi-tu.c
+test/EndToEnd/planner-rejection-builds.c
+test/EndToEnd/recover-partial.cpp
+test/EndToEnd/rust-module-fnptr-e2e.c
+test/EndToEnd/test-entry-partition.c
+test/EndToEnd/fn-symbol-collision-fnptr.c
+test/EndToEnd/fn-symbol-collision-recover.c
+
+# 2. Newly UNMEASURABLE: the two actor panic-parity pins now raise their panic
+#    through the FR-195 collision stub, which only `--incremental` emits; the
+#    plain `--emit=crate` the evaluators run refuses the collision with a
+#    located error, exactly like fn-symbol-collision-*.c in group 1, so no
+#    crate exists for clippy to lint.
+test/EndToEnd/actor-mode-async-panic.c
+test/EndToEnd/actor-mode-threaded-panic.c
+
+# 3. Added to test/EndToEnd after the epoch-7 freeze and never pinned: they
+#    join the population at the next freeze that re-probes measurability over
+#    the whole directory, not in this re-pin (adding a test never closes an
+#    epoch, and these were not part of epoch-7's sample).
+test/EndToEnd/alias-shared-borrow-args.c
+test/EndToEnd/alloca-null-assign-region.c
+test/EndToEnd/alloca-overrun-bounds-panic.c
+test/EndToEnd/argv-strtox-endptr.c
+test/EndToEnd/bx-alg-basic.cpp
+test/EndToEnd/bx-alg-callable.cpp
+test/EndToEnd/bx-alg-sort.cpp
+test/EndToEnd/bx-arith.cpp
+test/EndToEnd/bx-auto-static.cpp
+test/EndToEnd/bx-closure-capture.cpp
+test/EndToEnd/bx-closure-containers.cpp
+test/EndToEnd/bx-closure-control.cpp
+test/EndToEnd/bx-closure-template.cpp
+test/EndToEnd/bx-consts.cpp
+test/EndToEnd/bx-control.cpp
+test/EndToEnd/bx-ctors.cpp
+test/EndToEnd/bx-eprint.cpp
+test/EndToEnd/bx-floats.cpp
+test/EndToEnd/bx-incdec.cpp
+test/EndToEnd/bx-methods.cpp
+test/EndToEnd/bx-moves.cpp
+test/EndToEnd/bx-namespaces.cpp
+test/EndToEnd/bx-normalize-comma.cpp
+test/EndToEnd/bx-normalize-header.cpp
+test/EndToEnd/bx-normalize-incdec.cpp
+test/EndToEnd/bx-normalize-loops.cpp
+test/EndToEnd/bx-normalize-typedef.cpp
+test/EndToEnd/bx-ns-anon.cpp
+test/EndToEnd/bx-ns-reopen.cpp
+test/EndToEnd/bx-print-order.cpp
+test/EndToEnd/bx-printf.cpp
+test/EndToEnd/bx-promotions.cpp
+test/EndToEnd/bx-ptr-buffers.cpp
+test/EndToEnd/bx-ptr-outparams.cpp
+test/EndToEnd/bx-ptr-state.cpp
+test/EndToEnd/bx-ptr-walk.cpp
+test/EndToEnd/bx-refs.cpp
+test/EndToEnd/bx-strings.cpp
+test/EndToEnd/bx-struct-anon.cpp
+test/EndToEnd/bx-struct-refs.cpp
+test/EndToEnd/bx-structs.cpp
+test/EndToEnd/bx-ternary.cpp
+test/EndToEnd/bx-typedefs.cpp
+test/EndToEnd/bx-unsigned.cpp
+test/EndToEnd/bx-vectors.cpp
+test/EndToEnd/bx-zlib-slice.cpp
+test/EndToEnd/byte-view-aggregate.c
+test/EndToEnd/byte-view-array-domain.c
+test/EndToEnd/byte-view-float.c
+test/EndToEnd/byte-view-memcpy-source.c
+test/EndToEnd/byte-view-scalar.c
+test/EndToEnd/byte-view-writeback.c
+test/EndToEnd/c-abi-exports-unaccessed-dlopen.c
+test/EndToEnd/cpp-namespace-enums.cpp
+test/EndToEnd/cpp-namespace-modules-tu-tag.cpp
+test/EndToEnd/cpp-namespace-modules.cpp
+test/EndToEnd/libc-atof-loud-stop.c
+test/EndToEnd/libc-atof-special-forms.c
+test/EndToEnd/libc-shim-f32-math.c
+test/EndToEnd/libc-shim-table.c
+test/EndToEnd/libc-strtox-endptr.c
+test/EndToEnd/libc-strtox-null-endptr.c
+test/EndToEnd/stdin-scan-float.c
+test/EndToEnd/stdout-buffering-abort.c
+test/EndToEnd/stdout-buffering-exit.c
+test/EndToEnd/stdout-buffering-return.c
+test/EndToEnd/strchr-cursor-walk.c
+test/EndToEnd/string-table-padded.c
+test/EndToEnd/uninit-pointer-read-panic.c
+test/EndToEnd/union-opaque-fallback.c
