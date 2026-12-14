@@ -162,20 +162,19 @@ int main(void) {
   return *p;
 }
 
-// Pointers into different objects have no defined difference in C. The
-// importer refuses the difference where it appears; the guard below is
-// never true, so the input never evaluates it and stays well-defined.
+// Pointers into different objects have no defined difference in C, and
+// the importer decides "same object" from the pointers' bases alone: two
+// pointer parameters are two bases, so `end - begin` is refused even when
+// every caller, like this one, passes two cursors into one array.
 // CROSSDIFF: cross-diff.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: difference of pointers into different objects
 
 //--- cross-diff.c
+int span(const int *end, const int *begin) {
+  return (int)(end - begin);
+}
 int main(void) {
-  int a[2] = {1, 1};
-  int b[2] = {2, 2};
-  int *q = a;
-  int *r = b;
-  if (*q == *r) /* 1 != 2: never taken */
-    return (int)(q - r);
-  return 0;
+  int a[4] = {1, 2, 3, 4};
+  return span(a + 3, a);
 }
 
 // Pointers into different objects have no defined ordering in C, and the

@@ -853,6 +853,12 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   // no C++ return type to map (clang already reports void for one), but
   // the check is made explicit here rather than relying on that AST fact.
   if (!cxxIsCtor && !returnType->isVoidType()) {
+    // C99-7: volatile anywhere in the returned type is refused, the pointee
+    // chain included. A returned data pointer maps to a plain i64 cursor
+    // (or index) without ever mapping its pointee, so without this scan
+    // `volatile int *f(int *p)` would drop the qualifier silently.
+    if (hasVolatileQualifier(astContext(), returnType))
+      return emitError(loc) << "unsupported: volatile-qualified type";
     // FR-48: a reference RETURN is the other hard position, rejected here
     // (ahead of `mapType`'s residual) so the message names it. Returning a
     // borrow means naming the lifetime it is valid for, and the model has

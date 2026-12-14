@@ -58,9 +58,14 @@ int main(void) {
 // VOLPTR: volatile-pointer-itself.c:3:17: error: unsupported: volatile-qualified type
 
 //--- volatile-return.c
-volatile int f(void) { return 4; }
-int main(void) { return f(); }
-// VOLRET: volatile-return.c:1:14: error: unsupported: volatile-qualified type
+// The returned pointer maps to a cursor without mapping its pointee, so
+// the return type gets its own volatile scan.
+volatile int *f(int *p) { return p; }
+int main(void) {
+  int x = 4;
+  return *f(&x) - 4;
+}
+// VOLRET: volatile-return.c:3:15: error: unsupported: volatile-qualified type
 
 //--- volatile-cast.c
 int main(void) {

@@ -216,21 +216,34 @@ int main() {
 // CATCHMISMATCH: catch-mismatch.cpp:10:19: error: unsupported: catch of a type other than the thrown payload type
 
 //--- rethrow-outside-catch.cpp
+// The rethrow sits lexically inside the handler, but in a lambda body: the
+// lambda imports as its own function, where no handler is active, so the
+// `throw;` is a rethrow outside a catch handler for the importer even
+// though C++ runs it while the handler is live.
 int thrower(int x) {
   if (x == 0)
     throw 1;
   return x;
 }
-int main() {
+int relay(int x) {
   int ok = 0;
   try {
-    ok = thrower(1);
+    ok = thrower(x);
   } catch (int e) {
     ok = e;
+    auto again = []() { throw; };
+    again();
   }
-  throw;
+  return ok;
 }
-// RETHROWOUT: rethrow-outside-catch.cpp:13:3: error: unsupported: rethrow outside a catch handler
+int main() {
+  try {
+    return relay(0);
+  } catch (int e) {
+    return e;
+  }
+}
+// RETHROWOUT: rethrow-outside-catch.cpp:16:25: error: unsupported: rethrow outside a catch handler
 
 //--- address-taken.cpp
 // An address-taken closure member is THE unresolvable-edge shape: a call

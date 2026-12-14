@@ -91,7 +91,7 @@ int main(void) {
 #include <stdio.h>
 int main(void) {
   char b[8];
-  scanf("%s", b);
+  scanf("%7s", b);
   return b[0];
 }
 // STR: conv-string.c:4:3: error: unsupported: scanf conversion '%s' (only %d, %u, %c and %a/%e/%f/%g are supported)

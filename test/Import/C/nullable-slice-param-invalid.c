@@ -40,8 +40,10 @@ int main(void) {
   return f(a, 1u) + f(b, 2u) + f(0, 3u);
 }
 
-// Pointer ARITHMETIC on the nullable candidate outside the guard (a
-// walking cursor is a slice-parameter shape, not an Option shape).
+// Pointer ARITHMETIC on the nullable candidate outside the guard block (a
+// walking cursor is a slice-parameter shape, not an Option shape). The C
+// stays null-safe through the early return, which the conservative
+// guard-dominance shapes do not model, so the parameter still declines.
 // ARITH: arith-outside.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
 //--- arith-outside.c
@@ -52,7 +54,7 @@ int g(const uint8_t *p, unsigned int n) {
   if (p != 0) {
     memcpy(buf, p, 4);
   }
-  if (n == 3u) /* the only null caller passes 3: no null dereference */
+  if (p == 0)
     return (int)n;
   return (int)*(p + 1) + (int)n;
 }

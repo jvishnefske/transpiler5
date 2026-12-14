@@ -1246,11 +1246,19 @@ LogicalResult CImporter::emitCXXConstructInit(
     const clang::Expr *source = construct->getNumArgs() == 1
                                     ? construct->getArg(0)->IgnoreParens()
                                     : nullptr;
+    // The slice may be spelled implicitly (`A b = d;`) or through an
+    // explicit upcast (`A b = static_cast<const A &>(d);`, whose
+    // DerivedToBase sits under the NoOp static_cast): walk the whole cast
+    // chain so both spellings keep the same refusal.
     bool slices = false;
-    if (const auto *sourceCast =
-            llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(source))
-      slices = sourceCast->getCastKind() == clang::CK_DerivedToBase ||
-               sourceCast->getCastKind() == clang::CK_UncheckedDerivedToBase;
+    for (const clang::Expr *link = source; link && !slices;) {
+      const auto *cast = llvm::dyn_cast<clang::CastExpr>(link);
+      if (!cast)
+        break;
+      slices = cast->getCastKind() == clang::CK_DerivedToBase ||
+               cast->getCastKind() == clang::CK_UncheckedDerivedToBase;
+      link = cast->getSubExpr()->IgnoreParens();
+    }
     if (ctor->isTrivial() && source && !slices &&
         !userOrInheritedDestructor(astContext(), construct->getType())) {
       FailureOr<Value> whole = emitRValue(construct->getArg(0));

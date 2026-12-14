@@ -63,10 +63,12 @@ void qual_array(int x[volatile 5]) { x[3] = 42; }
 // CHECK-LABEL: func.func @qual_array
 // CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"Owner_main_q">>, %{{.*}}: i64)
 
-// A top-level volatile on a by-value parameter is likewise a body-local
-// copy: accepted and ignored.
-int vol_value(volatile int v) { return v + 1; }
-// CHECK-LABEL: func.func @vol_value
+// A top-level qualifier on a by-value scalar parameter is likewise a
+// body-local copy, stripped by the same step before any mapping:
+// accepted and ignored. The volatile spelling of that strip is the
+// array-bound form in qual_array above (c-testsuite 00162).
+int top_qual_value(const int v) { return v + 1; }
+// CHECK-LABEL: func.func @top_qual_value
 // CHECK-SAME: (%{{.*}}: i32) -> i32
 
 // Qualification-only casts peel (CTS-P2): `(const int *)&x` and the
@@ -131,8 +133,8 @@ int main(void) {
   int q[5] = {0, 0, 0, 0, 0};
   qual_array(q);
   // CHECK: call @qual_array(
-  r = r + q[3] + vol_value(r);
-  // CHECK: call @vol_value(
+  r = r + q[3] + top_qual_value(r);
+  // CHECK: call @top_qual_value(
   r = r + cast_qualifiers();
   r = r + string_arg();
   r = r + SCALE + cached;

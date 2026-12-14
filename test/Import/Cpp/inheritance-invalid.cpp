@@ -197,7 +197,8 @@ struct D : A {
 // SLICECOPY: slice-copy-init.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: copy/move construction
 int use() {
   D d(1);
-  A b = d;
+  // The explicit upcast copies the A subobject: still a slice.
+  A b = static_cast<const A &>(d);
   return b.get();
 }
 
