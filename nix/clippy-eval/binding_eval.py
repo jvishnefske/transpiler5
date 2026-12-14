@@ -73,6 +73,15 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS = os.path.abspath(os.path.join(HERE, "..", "harness"))
 if HARNESS not in sys.path:
@@ -192,13 +201,11 @@ def percentile_and_max(hist):
 
 def measure(corpus, file_list=None, per_file=None, sites_cap=400):
     binary = ensure_probe()
-    files = (
-        sorted(file_list)
-        if file_list is not None
-        else sorted(
-            os.path.join(corpus, x) for x in os.listdir(corpus) if x.endswith(".c")
-        )
-    )
+    if file_list is not None:
+        files = sorted(file_list)
+    else:
+        names = os.listdir(checked_path(corpus))
+        files = sorted(os.path.join(corpus, x) for x in names if x.endswith(".c"))
     tot = {k: 0 for k in COUNTERS}
     hist = {}
     measured = skipped = parse_errors = 0
@@ -427,8 +434,9 @@ def main():
     args = ap.parse_args()
 
     baseline = None
-    if os.path.exists(args.baseline):
-        with open(args.baseline) as f:
+    baseline_path = checked_path(args.baseline)
+    if os.path.exists(baseline_path):
+        with open(baseline_path) as f:
             baseline = json.load(f)
 
     file_list = None
@@ -469,7 +477,7 @@ def main():
     print_report(report, doc, args.top, args.sites)
 
     if args.json:
-        with open(args.json, "w") as f:
+        with open(checked_path(args.json), "w") as f:
             json.dump(report, f, indent=2)
             f.write("\n")
         print(f"\nreport written: {args.json}")
@@ -485,7 +493,7 @@ def main():
             return 2
         else:
             fresh = report
-        with open(args.baseline, "w") as f:
+        with open(baseline_path, "w") as f:
             json.dump(fresh, f, indent=2)
             f.write("\n")
         print(f"baseline written: {args.baseline}")

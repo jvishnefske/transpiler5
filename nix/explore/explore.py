@@ -42,6 +42,7 @@ import os
 import random
 import shlex
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -69,7 +70,7 @@ class Explorer:
         self.rng = random.Random(args.seed)
         self.lock = threading.Lock()
         self.flags = shlex.split(args.flags)
-        self.tmp = os.environ.get("TMPDIR", "/tmp")
+        self.tmp = tempfile.gettempdir()
         self.signatures = {}  # signature -> {count, file, repro, detail}
         self.new_sig_times = []
         self.seen = set()

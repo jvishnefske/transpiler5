@@ -47,6 +47,15 @@ import os
 import re
 import sys
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "scripts",
+    ),
+)
+from _safe_paths import checked_path
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The AUTHORITATIVE ratchet baseline (FR-144): epoch-pinned, so the ranked
 # debt this prioritizes came from a population that is provably the one the
@@ -89,7 +98,7 @@ def from_clippy(path, min_clippy):
     """Quality debt: each systematic lint is one candidate; count = leverage."""
     if not os.path.exists(path):
         return [], []
-    with open(path) as f:
+    with open(checked_path(path)) as f:
         report = json.load(f)
     picked, tail = [], []
     for lint, count in report.get("by_lint", {}).items():
@@ -118,7 +127,7 @@ def from_explore(paths, min_demand):
     for path in paths:
         if not os.path.exists(path):
             continue
-        with open(path) as f:
+        with open(checked_path(path)) as f:
             data = json.load(f)
         for sig, d in data.get("signatures", {}).items():
             head = sig.split(":", 1)[0]
@@ -160,7 +169,7 @@ def from_realworld(path, min_demand):
         return [], []
     tags = {}
     line_re = re.compile(r"REJECTED\b.*?\[([^\]]+)\]")
-    with open(path) as f:
+    with open(checked_path(path)) as f:
         for line in f:
             m = line_re.search(line)
             if m:
@@ -233,7 +242,7 @@ def main(argv=None):
         args.clippy, args.explore, args.realworld, args.min_clippy, args.min_demand
     )
     if args.out:
-        with open(args.out, "w") as f:
+        with open(checked_path(args.out), "w") as f:
             json.dump(result, f, indent=2)
             f.write("\n")
 

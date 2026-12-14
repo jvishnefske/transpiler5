@@ -29,9 +29,19 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ROOTS_ENV = "EMITRUST_PATH_ROOTS"
 
 
+def temp_roots():
+    """The temporary directory, and under ``nix develop`` (whose TMPDIR is a
+    fresh ``nix-shell.*`` directory inside the system one) its parent too, so
+    scratch paths mean the same inside the dev shell as outside it."""
+    tmp = tempfile.gettempdir()
+    if os.path.basename(tmp).startswith("nix-shell."):
+        return [tmp, os.path.dirname(tmp)]
+    return [tmp]
+
+
 def allowed_roots():
     """The resolved directories a command-line path may live under."""
-    roots = [REPO_ROOT, os.getcwd(), tempfile.gettempdir(), "/nix/store"]
+    roots = [REPO_ROOT, os.getcwd(), *temp_roots(), "/nix/store"]
     roots += [r for r in os.environ.get(ROOTS_ENV, "").split(os.pathsep) if r]
     return [os.path.realpath(r) for r in roots]
 
