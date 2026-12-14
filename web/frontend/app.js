@@ -169,6 +169,23 @@
     el.status.appendChild(document.createTextNode(text));
   }
 
+  // Every promise the page starts from an event handler ends here on
+  // rejection: the failure is logged with its context and shown in the
+  // status line, instead of surfacing as an unhandled rejection that the
+  // user never sees.
+  function reportFailure(what, err) {
+    console.error(`${what} failed`, err);
+    setStatus(`${what} failed. Reload the page to try again.`, false);
+  }
+
+  function runSafely() {
+    run().catch((err) => reportFailure("Compile", err));
+  }
+
+  function refreshAccountSafely() {
+    refreshAccount().catch((err) => reportFailure("Account refresh", err));
+  }
+
   /* ------------------------------------------------------ sign-in wall -- */
 
   function showWall(detail, opts = {}) {
@@ -228,10 +245,16 @@
   function onCredential(response) {
     state.token = response.credential;
     sessionStorage.setItem("emitrust_token", state.token);
-    refreshAccount().then(() => {
-      setStatus("Signed in. Run it again.", false);
-      if (state.pendingRun) { state.pendingRun = false; run(); }
-    });
+    refreshAccount()
+      .then(() => {
+        setStatus("Signed in. Run it again.", false);
+        if (state.pendingRun) {
+          state.pendingRun = false;
+          return run();
+        }
+        return undefined;
+      })
+      .catch((err) => reportFailure("Sign-in", err));
   }
 
   async function initAuth() {
@@ -285,7 +308,7 @@
     state.token = null;
     sessionStorage.removeItem("emitrust_token");
     if (window.google) google.accounts.id.disableAutoSelect();
-    refreshAccount();
+    refreshAccountSafely();
     setStatus("Signed out. Cached examples still work.", false);
   });
 
@@ -335,7 +358,7 @@
       node.setAttribute?.("aria-current",
         String(state.examples[i]?.slug === ex.slug));
     }
-    run();
+    runSafely();
   }
 
   /* ---------------------------------------------------------- compile -- */
@@ -392,7 +415,7 @@
         why: "Cached results — including every example on the left — stay free " +
              "and unmetered. Your live allowance refills within 24 hours.",
       });
-      refreshAccount();
+      await refreshAccount();
       return;
     }
     if (response.status === 503) {
@@ -451,17 +474,17 @@
     if (payload.truncated) {
       setStatus("Output truncated — it was very large.", false);
     }
-    if (!payload.cached) refreshAccount();
+    if (!payload.cached) await refreshAccount();
   }
 
   /* ------------------------------------------------------------ wire -- */
 
-  el.run.addEventListener("click", run);
+  el.run.addEventListener("click", runSafely);
   $("language").addEventListener("change", syncSourceName);
 
   // Ctrl/Cmd+Enter is the expected gesture in a code box.
   el.source.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); run(); }
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); runSafely(); }
   });
 
   // Editing the source means it is no longer the pinned example.
@@ -471,7 +494,7 @@
   });
 
   window.addEventListener("load", () => {
-    initAuth();
-    loadExamples();
+    initAuth().catch((err) => reportFailure("Sign-in setup", err));
+    loadExamples().catch((err) => reportFailure("Loading examples", err));
   });
 })();
