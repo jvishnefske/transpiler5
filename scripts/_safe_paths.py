@@ -16,6 +16,9 @@ first:
   option (a leading ``-``).
 - ``checked_executable`` resolves a program name on PATH, then applies both
   checks to the result.
+- ``checked_file_in`` joins an output file name built from command-line
+  values onto an already-checked directory and refuses a name that is not
+  one plain component or that resolves outside that directory.
 
 A refusal is a ``SystemExit`` naming the value, so a bad invocation stops
 before it touches anything.
@@ -94,3 +97,21 @@ def checked_executable(value):
         os.path.abspath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d
     ]
     return _under(os.path.abspath(found), allowed_roots() + path_dirs)
+
+
+def checked_file_in(directory, filename):
+    """Return the resolved path of ``filename`` inside ``directory``.
+
+    For output names assembled from command-line values (a date, a revision):
+    raises SystemExit unless ``filename`` is one plain path component and the
+    joined path, symlinks followed, stays below ``directory``."""
+    name = os.fspath(filename)
+    if name in ("", ".", "..") or os.path.basename(name) != name:
+        raise SystemExit("error: %r is not a plain file name" % name)
+    base = os.path.realpath(os.fspath(directory))
+    path = os.path.realpath(os.path.join(base, name))
+    if not path.startswith(os.path.join(base, "")):
+        raise SystemExit(
+            "error: %r leaves the output directory %r" % (name, os.fspath(directory))
+        )
+    return path
