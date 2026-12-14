@@ -109,10 +109,10 @@ void keeps_display_funnel(void) {
   // CHECK: emitrust.call_opaque "__emitrust_cstr"
   // CHECK: emitrust.call_opaque "println!"({{.*}}) {args = ["{} {}", 0 : index, 1 : index]}
 
-  // `sprintf` collapses its directives into a `format!` String that is
-  // copied into a char buffer -- NOT stdout -- so the raw stdout funnel is
-  // unavailable there and the Display funnel stays.
-  sprintf(out, "<%s>", buf);
+  // `snprintf` (like `sprintf`) collapses its directives into a `format!`
+  // String that is copied into a char buffer -- NOT stdout -- so the raw
+  // stdout funnel is unavailable there and the Display funnel stays.
+  snprintf(out, sizeof out, "<%s>", buf);
   // CHECK: emitrust.call_opaque "__emitrust_cstr"
   // CHECK: emitrust.call_opaque "format!"
 }
