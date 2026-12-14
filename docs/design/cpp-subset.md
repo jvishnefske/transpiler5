@@ -121,7 +121,7 @@ the ranking instrument").
 
 ### 3. Index of the reject tests
 
-`test/BX/Reject` holds 54 files. Each pins located refusals with `CHECK` lines (398 in all);
+`test/BX/Reject` holds 54 files. Each pins located refusals with `CHECK` lines (399 in all);
 a `.rs` file is the Rust side of the same fence. The index is complete: the doc-test fails
 if a file is added without a row here.
 
