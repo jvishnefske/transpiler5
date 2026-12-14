@@ -38,6 +38,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -116,7 +117,7 @@ clang::Expr *readParam(const ASTContext &ctx, clang::ParmVarDecl *param) {
 
 /// A throw expression; `payload` is null for a bare `throw;`. No payload
 /// here names a variable, so none is a thrown variable in scope.
-clang::Expr *throwExpr(ASTContext &ctx, clang::Expr *payload) {
+clang::Expr *throwExpr(const ASTContext &ctx, clang::Expr *payload) {
   return new (ctx) clang::CXXThrowExpr(payload, ctx.VoidTy, SourceLocation(),
                                        /*IsThrownVariableInScope=*/false);
 }
@@ -297,7 +298,7 @@ void buildVolatileCase(ASTContext &ctx, bool twin) {
   buildScalarParam(ctx, /*isVolatile=*/!twin);
 }
 
-const Case cases[] = {
+const std::array<Case, 3> cases = {{
     {"cross-enum-compare", false, buildEnumCase,
      "enum A { Left };\n"
      "enum B { Right };\n"
@@ -313,7 +314,7 @@ const Case cases[] = {
      "}\n"},
     {"volatile-scalar-param", false, buildVolatileCase,
      "int h(int v) { return v; }\n"},
-};
+}};
 
 const Case *findCase(llvm::StringRef name) {
   for (const Case &entry : cases)
