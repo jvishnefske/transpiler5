@@ -304,20 +304,23 @@ def main(argv=None):
 
     # clang runs for C++ input and for every round-trip law (--check-subset
     # checks them too); a Rust-only run never starts it, so it needs none.
+    # The checked driver is kept apart from the parsed arguments, so only
+    # the value checked_clang built ever reaches a child process.
+    clang = None
     if lang == "cpp" or a.check_roundtrip or a.check_subset:
         try:
-            a.clang = safe_args.checked_clang(a.clang)
+            clang = safe_args.checked_clang(a.clang)
         except safe_args.UnsafeArgument as ex:
             sys.stderr.write("error: %s\n" % ex)
             return 1
 
     if a.check_subset:
-        return check_subset(a.src, lang, a.clang)
+        return check_subset(a.src, lang, clang)
 
     notes = []
     try:
         if lang == "cpp":
-            prog, errs = load_cpp(a.src, a.clang, a.normalize, notes, a.project_root)
+            prog, errs = load_cpp(a.src, clang, a.normalize, notes, a.project_root)
         else:
             prog, errs = load_rust(a.src)
     except ClangError as ex:
@@ -333,7 +336,7 @@ def main(argv=None):
         return 1
 
     if a.check_roundtrip:
-        fails = check_roundtrip(prog, a.clang)
+        fails = check_roundtrip(prog, clang)
         if fails:
             for f in fails:
                 sys.stderr.write("error: round-trip law failed: " + f + "\n")
