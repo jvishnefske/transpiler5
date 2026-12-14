@@ -192,3 +192,24 @@ def test_absolute_clang_in_a_path_entry_resolves(tmp_path, monkeypatch):
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     assert safe_args.checked_clang(str(fake)) == str(fake)
+
+
+def test_main_hands_clang_the_checked_driver_not_the_argv_value(tmp_path, monkeypatch):
+    # cli.main must pass on what checked_clang built (a PATH directory joined
+    # to a listed driver name), never the --clang text it was given.
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "clang++"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.cpp").write_text("int main() { return 0; }\n")
+    seen = []
+
+    def fake_load_cpp(path, clang, *rest):
+        seen.append(clang)
+        raise cli.ClangError("stop here")
+
+    monkeypatch.setattr(cli, "load_cpp", fake_load_cpp)
+    assert cli.main(["--clang=./bin/../bin/clang++", "a.cpp"]) == 1
+    assert seen == [str(fake)]
