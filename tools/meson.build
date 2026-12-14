@@ -105,3 +105,11 @@ if have_rust
 
   emitrust_tools += [emitrust_gx, gx_unittests]
 endif
+
+emitrust_ast_probe = executable('emitrust-ast-probe',
+  'emitrust-ast-probe/emitrust-ast-probe.cpp',
+  include_directories: emitrust_inc,
+  cpp_args: tool_link_args,
+  link_with: [lib_importc],
+  dependencies: [llvm_dep, mlir_dep, clang_dep, tblgen_dep],
+  install: false)
