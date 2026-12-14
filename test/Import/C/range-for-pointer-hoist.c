@@ -65,8 +65,11 @@ int sum_nullable(int n, int pick) {
   int *p = 0;
   if (pick)
     p = arr;
+  // The trip count is zero whenever the pointer stays null, so the loop
+  // never dereferences it; the importer still sees a nullable pointer.
+  int len = pick ? n : 0;
   int s = 0;
-  for (int i = 0; i < n; i++)
+  for (int i = 0; i < len; i++)
     s += p[i];
   return s;
 }

@@ -78,6 +78,8 @@ int line_reader(void) {
     lines = -1;
   fclose(f);
   f = fopen("import_stdio_file_scratch.txt", "r");
+  if (!f)
+    return -1;
   while (fgets(buf, sizeof(buf), f) != NULL)
     lines++;
   fclose(f);

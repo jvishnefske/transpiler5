@@ -49,7 +49,7 @@ struct Outer {
   struct Wrap wrap;
 };
 
-int by_signature(struct Outer *o) { return o->wrap.tag; }
+int by_signature(struct Outer *o) { return o ? o->wrap.tag : 0; }
 
 int calls_by_signature(void) { return by_signature(0); }
 
