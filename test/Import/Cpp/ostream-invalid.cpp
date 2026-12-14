@@ -206,9 +206,10 @@ int use(int a) {
 // ALREADY FENCED. Testing a stream reads its state through
 // `operator bool`, which is a user-defined conversion.
 // CHAINCOND: chain-as-condition.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported cast (UserDefinedConversion)
-int use(void) {
-  while (std::cout << 1) {
-    break;
+int use(int n) {
+  while (std::cout << n) {
+    if (--n <= 0)
+      break;
   }
   return 0;
 }

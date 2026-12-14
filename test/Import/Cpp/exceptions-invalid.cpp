@@ -42,7 +42,6 @@
 // and abort() does not flush; Rust println! flushes on the newline).
 int main() {
   throw 3;
-  return 0;
 }
 // UNCAUGHTTHROW: uncaught-throw.cpp:5:3: error: unsupported: throw outside a try block in a function that cannot propagate exceptions
 
@@ -222,16 +221,29 @@ int thrower(int x) {
     throw 1;
   return x;
 }
+int relay(int x) {
+  try {
+    return thrower(x);
+  } catch (int e) {
+    auto again = [] { throw; };
+    again();
+  }
+  return 0;
+}
 int main() {
   int ok = 0;
   try {
-    ok = thrower(1);
+    ok = relay(0);
   } catch (int e) {
     ok = e;
   }
-  throw;
+  return ok;
 }
-// RETHROWOUT: rethrow-outside-catch.cpp:13:3: error: unsupported: rethrow outside a catch handler
+// The rethrow sits in a lambda body that only runs while the handler is
+// active (a defined C++ rethrow), but the lambda is imported as its own
+// function with no enclosing handler payload, so the importer's rethrow
+// still has nothing to reload and keeps its located rejection.
+// RETHROWOUT: rethrow-outside-catch.cpp:10:23: error: unsupported: rethrow outside a catch handler
 
 //--- address-taken.cpp
 // An address-taken closure member is THE unresolvable-edge shape: a call

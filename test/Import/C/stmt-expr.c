@@ -16,6 +16,14 @@
 // the dead arms that contain them.
 extern int side_effect(int);
 
+// Compile-time configuration switches. The constant-condition shapes below
+// spell their conditions through these macros -- the configuration-flag
+// idiom real code uses for a constant condition -- so the source states the
+// dead arm is intentional; the importer sees the same integer literal either
+// way, and that literal is what drives the elision.
+#define CONFIG_ON 1
+#define CONFIG_OFF 0
+
 int init_value(int x) {
   int a = ({ int t = x + 1; t * 2; });
   return a;
@@ -62,7 +70,7 @@ int const_ternary_live(int x) {
   // The condition is a compile-time constant: the dead arm (whose call has
   // no import and could never lower) is elided before lowering, and only
   // the live StmtExpr arm's code is emitted.
-  int r = 1 ? ({ int t = x + 3; t * 2; }) : side_effect(x);
+  int r = CONFIG_ON ? ({ int t = x + 3; t * 2; }) : side_effect(x);
   return r;
 }
 
@@ -75,7 +83,7 @@ int const_ternary_live(int x) {
 int const_ternary_dead_stmtexpr(int x) {
   // The dead arm is itself a StmtExpr containing an unimportable call; it
   // is elided wholesale, and only the live plain arm lowers.
-  int r = 0 ? ({ side_effect(x); }) : x + 9;
+  int r = CONFIG_OFF ? ({ side_effect(x); }) : x + 9;
   return r;
 }
 
@@ -152,7 +160,7 @@ int discarded(int ret) {
   // discarded, and the constant-false if inside it (no labels) is elided —
   // including the declaration in the dead arm.
   ({
-    if (0) {
+    if (CONFIG_OFF) {
       if (ret)
         ret = 99;
       int x = ret + 1;

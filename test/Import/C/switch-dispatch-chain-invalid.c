@@ -31,6 +31,13 @@
 // structured lowering, because that -- not the size -- is what a user would
 // have to change.
 
+// Every input is a defined, fully reachable program: the nested shapes bury
+// their labels in a bare compound (still "nested one compound down", so the
+// route is unchanged), and the statement ahead of the first label in
+// prefix-chain.c is reached by a `goto` back into the switch body rather
+// than being dead code. Neither clause the notes name depends on the
+// statement being unreachable.
+
 // NESTED: nested-chain.c:3:3: error: unsupported: switch with a fall-through chain of 33 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
 // NESTED-NEXT: nested-chain.c:5:7: note: this label is nested inside a statement, so the switch takes the duplicating dispatch lowering
 
@@ -38,7 +45,7 @@
 // DUFF-NEXT: duff-chain.c:5:3: note: this label is nested inside a statement, so the switch takes the duplicating dispatch lowering
 
 // PREFIX: prefix-chain.c:3:3: error: unsupported: switch with a fall-through chain of 33 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
-// PREFIX-NEXT: prefix-chain.c:4:5: note: this statement precedes the first case label, so the switch takes the duplicating dispatch lowering
+// PREFIX-NEXT: prefix-chain.c:4:3: note: this statement precedes the first case label, so the switch takes the duplicating dispatch lowering
 
 // The SAME nested shape one section shorter (32) still imports through the
 // dispatch lowering: the bound is "> 32" and there is no off-by-one
@@ -60,7 +67,7 @@
 int chain(int x) {
   int acc = 0;
   switch (x) {
-    if (x >= 0) {
+    {
       case 0: acc += 1;
       case 1: acc += 2;
       case 2: acc += 3;
@@ -145,6 +152,7 @@ int chain(int x, int n) {
 int chain(int x) {
   int acc = 0;
   switch (x) {
+  again:
     acc += 100;
   case 0: acc += 1;
   case 1: acc += 2;
@@ -180,6 +188,8 @@ int chain(int x) {
   case 31: acc += 32;
   case 32: acc += 33;
   }
+  if (acc == 0)
+    goto again;
   return acc;
 }
 
@@ -187,7 +197,7 @@ int chain(int x) {
 int chain(int x) {
   int acc = 0;
   switch (x) {
-    if (x >= 0) {
+    {
       case 0: acc += 1;
       case 1: acc += 2;
       case 2: acc += 3;
@@ -229,7 +239,7 @@ int chain(int x) {
 int chain(int x) {
   int acc = 0;
   switch (x) {
-    if (x >= 0) {
+    {
       case 0: acc += 1; break;
       case 1: acc += 2; break;
       case 2: acc += 3; break;
