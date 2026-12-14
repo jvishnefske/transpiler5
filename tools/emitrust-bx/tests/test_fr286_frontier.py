@@ -122,3 +122,48 @@ def test_documented_standard_command_matches_the_default():
     # ... and the paragraph beside it states the default and the baseline flag
     assert "The routine run is normalized (FR-286)" in block
     assert "`--plain`" in block
+
+
+# --bx-rev and --date become part of the output file names, so main() takes
+# only the spellings those names are documented with (a git sha, an ISO
+# date) and writes only inside --out.
+@pytest.mark.parametrize("rev", ["../../etc/x", "abc", "ABC1234", "abc1234/..", ""])
+def test_bx_rev_that_is_not_a_sha_is_refused(rev):
+    with pytest.raises(SystemExit) as e:
+        F.checked_rev(rev)
+    assert "not a git sha" in str(e.value)
+
+
+def test_bx_rev_short_and_full_sha_pass():
+    assert F.checked_rev("abc1234") == "abc1234"
+    assert F.checked_rev("0" * 40) == "0" * 40
+
+
+@pytest.mark.parametrize("date", ["../x", "2026-13-01", "yesterday", ""])
+def test_date_that_is_not_iso_is_refused(date):
+    with pytest.raises(SystemExit) as e:
+        F.checked_date(date)
+    assert "not an ISO date" in str(e.value)
+
+
+def test_date_is_recorded_in_canonical_form():
+    assert F.checked_date("2026-12-12") == "2026-12-12"
+
+
+def test_main_refuses_a_bad_rev_before_writing(tmp_path):
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        F.main(
+            [
+                "--src",
+                str(tmp_path),
+                "--bx",
+                "bx.py",
+                "--bx-rev",
+                "../escape",
+                "--out",
+                str(out),
+            ]
+        )
+    assert "not a git sha" in str(e.value)
+    assert not out.exists()

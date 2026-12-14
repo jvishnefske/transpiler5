@@ -70,7 +70,7 @@ import time
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _safe_paths import checked_executable, checked_path
+from _safe_paths import checked_executable, checked_file_in, checked_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -544,6 +544,29 @@ def resolve_bx_args(bx_arg, plain):
     return [NORMALIZE] + list(bx_arg)
 
 
+# A git object name, full or abbreviated: the only spelling --bx-rev takes,
+# since it becomes part of the output file names.
+REV_RX = re.compile(r"[0-9a-f]{7,40}")
+
+
+def checked_rev(rev):
+    """``rev`` unchanged when it is a (short) git sha; SystemExit otherwise."""
+    if not REV_RX.fullmatch(rev):
+        raise SystemExit("error: --bx-rev %r is not a git sha (7-40 hex digits)" % rev)
+    return rev
+
+
+def checked_date(date):
+    """``date`` as a canonical ISO calendar date (YYYY-MM-DD); SystemExit when
+    it does not parse as one."""
+    try:
+        return datetime.date.fromisoformat(date).isoformat()
+    except ValueError:
+        raise SystemExit(
+            "error: --date %r is not an ISO date (YYYY-MM-DD)" % date
+        ) from None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -593,6 +616,8 @@ def main(argv=None):
     )
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     args = ap.parse_args(argv)
+    args.bx_rev = checked_rev(args.bx_rev)
+    args.date = checked_date(args.date)
     args.bx = os.path.abspath(args.bx)
     args.bx_arg = resolve_bx_args(args.bx_arg, args.plain)
     os.environ["BX_EXTRA_ARGS"] = " ".join(args.bx_arg)
@@ -649,10 +674,10 @@ def main(argv=None):
         args.bx_rev,
         "-normalize" if NORMALIZE in args.bx_arg else "-plain",
     )
-    with open(os.path.join(args.out, name + ".json"), "w") as fh:
+    with open(checked_file_in(args.out, name + ".json"), "w") as fh:
         json.dump(data, fh, indent=1, sort_keys=False)
     md = render_md(data, args.top)
-    with open(os.path.join(args.out, name + ".md"), "w") as fh:
+    with open(checked_file_in(args.out, name + ".md"), "w") as fh:
         fh.write(md)
     sys.stdout.write(md)
     return 0
