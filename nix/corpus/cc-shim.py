@@ -33,13 +33,15 @@ Environment (all set by the Nix derivation):
 Every file the shim opens or hands on is resolved and required to stay under
 those roots, and flags that make a compiler load or run another program
 (plugins, a different linker or assembler search path) are refused rather than
-forwarded. This file is copied into the Nix store on its own (default.nix), so
-it carries its own copy of that check instead of importing scripts/_safe_paths.
+forwarded; any other option must be on the FORWARDED_OPTIONS list. This file is
+copied into the Nix store on its own (default.nix), so it carries its own copy
+of that check instead of importing scripts/_safe_paths.
 """
 
 import hashlib
 import json
 import os
+import string
 import subprocess
 import sys
 import tempfile
@@ -104,12 +106,86 @@ def checked_path(value):
     return path
 
 
+# The driver options a C build passes to its compiler (compile, preprocess,
+# dependency output, link, version/feature probes), by prefix. An option outside
+# this list is refused rather than forwarded unseen.
+FORWARDED_OPTIONS = (
+    "-c",
+    "-o",
+    "-E",
+    "-S",
+    "-M",
+    "-H",
+    "-P",
+    "-C",
+    "-I",
+    "-i",  # -isystem -iquote -idirafter -include -imacros -isysroot
+    "-D",
+    "-U",
+    "-std=",
+    "-O",
+    "-g",
+    "-W",  # warnings, and -Wl,/-Wa,/-Wp, pass-through to the tools
+    "-w",
+    "-f",
+    "-m",
+    "-l",
+    "-L",
+    "-x",
+    "-v",
+    "-d",  # -dM -dD -dumpversion -dumpmachine
+    "-p",  # -pipe -pthread -pedantic -pie -print-*
+    "-shared",
+    "-static",
+    "-rdynamic",
+    "-no-pie",
+    "-nostdinc",
+    "-nostdlib",
+    "-nodefaultlibs",
+    "-nostartfiles",
+    "-ansi",
+    "-undef",
+    "-s",
+    "-r",
+    "-u",
+    "-e",
+    "-T",
+    "-z",
+    "-Xlinker",
+    "-Xpreprocessor",
+    "-Xassembler",
+    "-Qunused-arguments",
+    "-arch",
+    "-target",
+    "-save-temps",
+    "-###",
+    "--target=",
+    "--sysroot=",
+    "--gcc-toolchain=",
+    "--param",
+    "--version",
+    "--help",
+)
+# What a positional argument (a source, object, library or an option's value)
+# may start with: anything but "-" (an option) and "@" (a response file, which
+# expand_response_files has already opened through checked_path).
+POSITIONAL_STARTS = tuple(string.ascii_letters + string.digits + "/._+=,:%~")
+
+
 def checked_flags(argv):
-    """``argv`` unchanged; exits on a flag that loads or runs other code."""
+    """``argv`` with every argument checked; exits on a flag that loads or runs
+    other code, or one that is neither a listed option nor a positional."""
+    checked = []
     for a in argv:
+        if a == "":
+            checked.append("")
+            continue
         if a == "-load" or a.startswith(REFUSED_FLAGS):
             sys.exit("cc-shim: refusing to forward %r" % a)
-    return argv
+        if not a.startswith(FORWARDED_OPTIONS + POSITIONAL_STARTS):
+            sys.exit("cc-shim: refusing to forward unlisted option %r" % a)
+        checked.append(a)
+    return checked
 
 
 def expand_response_files(argv):
