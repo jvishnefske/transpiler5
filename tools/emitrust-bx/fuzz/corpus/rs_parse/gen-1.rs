@@ -63,9 +63,12 @@ mod na {
         }
 
         pub fn f1(mut p0: Vec<i64>, mut p1: usize, p2: String) -> String {
-            while p2 >= p2 {
+            while p1 > 0usize {
                 let mut v1: crate::nb::nc::S0 = crate::nb::nc::S0 { g0: -Vec::<f64>::new()[93usize % p1] };
-                break;
+                p1 = p1.wrapping_sub(1usize);
+                if p1 == 3usize {
+                    break;
+                }
                 let mut v2: Vec<Vec<i32>> = vec![vec![65 % 73]];
             }
             p0.pop().unwrap();
@@ -127,7 +130,7 @@ mod nb {
                 p0[0usize].g1.push(113i8);
                 if false {
                 } else {
-                    for v1 in 41..16 {
+                    for v1 in 16..41 {
                     }
                     let v2: S0 = S0 { g0: vec![1e-05; Vec::<usize>::new()[93usize.wrapping_neg()]][!57usize] };
                 }
@@ -149,7 +152,9 @@ mod nb {
                     let q1: &[i32] = std::slice::from_ref(&v1);
                     self.g1.resize(14usize >> 53u64, 66i8);
                     print!("{:<9}", 99u64);
-                    return S0 { g0: 6.02e+23 };
+                    if v1 == 7 {
+                        return S0 { g0: 6.02e+23 };
+                    }
                 }
                 print!("{:<3}", 92);
                 crate::na::nd::f1(vec![54i64, 83i64, 3302736771289997745i64], 18446744073709551615usize, String::from("~Z\t1`"));

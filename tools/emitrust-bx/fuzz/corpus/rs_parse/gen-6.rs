@@ -18,8 +18,9 @@ impl S0 {
     pub fn m1(&self, p0: &String) -> Vec<i64> {
         print!("{}", String::from(". ,^9"));
         print!("");
-        let mut v1: i8 = 127i8;
-        while *p0 == "" {
+        let mut v1: i64 = 127i64;
+        while v1 > 0i64 {
+            v1 -= 1i64;
             {
                 while false && false {
                 }

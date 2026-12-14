@@ -110,7 +110,9 @@ impl S3 {
             let mut v9: u32 = v8(Vec::<u8>::new()[1306178422257254234usize << 7usize] as i8);
             let v10: u32 = v8(v9.wrapping_sub(v9) as i8);
             v8(65i8);
-            return 1328774646581041392usize;
+            if v10 == 0u32 {
+                return 1328774646581041392usize;
+            }
             let v15 = |v11: u32, v12: i8| -> i64 {
                 let v13: i64 = v3;
                 print!("0#{}{}", ";", bx::fmt_f(1e-05, 1));
@@ -280,7 +282,7 @@ mod na {
             v4(Vec::<String>::new().len() & 2813203490804588548usize.wrapping_neg(), 1e+300);
             let mut v5: i8 = v4(97usize, Vec::<f64>::new()[47usize % 45usize]);
             print!("{}`", crate::bx::fmt_f(vec![6.02e+23; 88usize | p0][p0 % p0], 3));
-            for v6 in 85usize..20usize {
+            for v6 in 20usize..85usize {
                 let mut v7: Vec<String> = vec![String::new(); p0];
                 let v11 = move |mut v8: u32, mut v9: i64| -> i64 {
                     let v10: i8 = v5;
@@ -297,9 +299,9 @@ mod na {
                     return ((v9 - 9223372036854775807i64) & (47i64 * v9)) + (v9 << !v9);
                 };
                 let mut v12: i64 = v11(4294967295u32, 9223372036854775807i64 / 46i64);
-                let v13: i64 = v11(vec![89u32, 1380538288u32, 41u32][v5 as usize], (v12 / v12) >> (4274973753983478630u64 >> v12));
+                let v13: i64 = v11(vec![89u32, 1380538288u32, 41u32][v5 as usize], (v12 / 3i64) >> (4274973753983478630u64 >> v12));
                 let mut v14: i64 = v11(78u32 | 4294967295u32, 84i64);
-                if false {
+                if v12 > v14 {
                     let mut v15: Vec<i32> = p1.clone();
                     eprint!("{}", crate::bx::fmt_f(0.1, 6));
                     let v20 = move |mut v16: u32| -> f64 {
