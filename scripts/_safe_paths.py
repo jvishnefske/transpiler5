@@ -36,19 +36,27 @@ def allowed_roots():
     return [os.path.realpath(r) for r in roots]
 
 
+def _under(path, roots):
+    """``path`` itself when it is one of ``roots`` or lies below one of them;
+    raises SystemExit otherwise."""
+    for root in roots:
+        if path == root:
+            return root
+    prefixes = tuple(os.path.join(root, "") for root in roots)
+    if not path.startswith(prefixes):
+        raise SystemExit(
+            "error: %r is outside the allowed roots (this checkout, the working "
+            "directory, the temporary directory, /nix/store); add its directory "
+            "to %s to allow it" % (path, ROOTS_ENV)
+        )
+    return path
+
+
 def checked_path(value):
-    """Return the resolved absolute form of ``value``.
+    """Return the resolved absolute form of ``value`` (symlinks followed).
 
     Raises SystemExit when it resolves outside every allowed root."""
-    real = os.path.realpath(os.fspath(value))
-    for root in allowed_roots():
-        if os.path.commonpath([real, root]) == root:
-            return real
-    raise SystemExit(
-        "error: %r resolves outside the allowed roots (this checkout, the "
-        "working directory, the temporary directory, /nix/store); add its "
-        "directory to %s to allow it" % (os.fspath(value), ROOTS_ENV)
-    )
+    return _under(os.path.realpath(os.fspath(value)), allowed_roots())
 
 
 def checked_arg(value):
@@ -61,10 +69,14 @@ def checked_arg(value):
 
 
 def checked_executable(value):
-    """Resolve the program ``value`` (a path or a name looked up on PATH) and
-    return its validated absolute path.  Raises SystemExit when it cannot be
-    found or resolves outside the allowed roots."""
+    """Resolve the program ``value`` (a path, or a name looked up on PATH the
+    way a shell would) and return its absolute path.  Raises SystemExit when
+    it is not found, or lies outside both the allowed roots and the PATH
+    directories."""
     found = shutil.which(checked_arg(value))
     if found is None:
         raise SystemExit("error: program %r not found" % os.fspath(value))
-    return checked_path(found)
+    path_dirs = [
+        os.path.abspath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d
+    ]
+    return _under(os.path.abspath(found), allowed_roots() + path_dirs)

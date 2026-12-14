@@ -43,6 +43,8 @@ import re
 import subprocess
 import sys
 
+from _safe_paths import checked_executable, checked_path
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(REPO, "tools", "emitrust-bx"))
@@ -224,7 +226,7 @@ def emit_corpus(src_dir, tool, out_dir):
     for f in srcs:
         out = os.path.join(out_dir, f + ".rs")
         p = subprocess.run(
-            [tool, "--emit=rust", os.path.join(src_dir, f), "-o", out],
+            [tool, "--emit=rust", "-o", out, "--", os.path.join(src_dir, f)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -250,7 +252,7 @@ def emit_baseline(src, tool, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, "__baseline__.txt")
     subprocess.run(
-        [tool, "--emit=rust", src, "-o", out],
+        [tool, "--emit=rust", "-o", out, "--", src],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         check=True,
@@ -347,7 +349,9 @@ def main(argv=None):
     if a.emit_from:
         if not (a.emitrust_cc and a.emit_out):
             ap.error("--emit-from needs --emitrust-cc and --emit-out")
-        made, n, failed = emit_corpus(a.emit_from, a.emitrust_cc, a.emit_out)
+        tool = checked_executable(a.emitrust_cc)
+        emit_out = checked_path(a.emit_out)
+        made, n, failed = emit_corpus(checked_path(a.emit_from), tool, emit_out)
         corpora["emitted"] = made
         notes.append(
             "emitted: %d of %d sources under %s translated by %s (%d refused)"
@@ -355,7 +359,7 @@ def main(argv=None):
         )
         if a.emit_baseline:
             baselines["emitted"] = emit_baseline(
-                a.emit_baseline, a.emitrust_cc, a.emit_out
+                checked_path(a.emit_baseline), tool, emit_out
             )
             notes.append(
                 "emitted: the construct table ignores the %d lines shared with "
@@ -368,7 +372,7 @@ def main(argv=None):
         name, _, path = spec.partition("=")
         if not path:
             ap.error("--corpus wants NAME=PATH, got %r" % spec)
-        corpora[name] = rs_files(path)
+        corpora[name] = rs_files(checked_path(path))
     if not corpora:
         ap.error("no corpus: pass --tracked, --emit-from or --corpus NAME=PATH")
 
@@ -377,7 +381,7 @@ def main(argv=None):
     )
     sys.stdout.write(report(results, notes, a.top) + "\n")
     if a.json:
-        with open(a.json, "w") as f:
+        with open(checked_path(a.json), "w") as f:
             json.dump(results, f, indent=1, sort_keys=True)
             f.write("\n")
     return 0
