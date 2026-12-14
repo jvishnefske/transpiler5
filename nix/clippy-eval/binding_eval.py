@@ -101,7 +101,7 @@ PROBE_BIN = os.environ.get(
 # epoch CLOSED, so a bare invocation exited 2 with "refusing to measure" and
 # every caller had to pass --baseline by hand. Found 2026-09-10 by the FR-228
 # implementation, which had to work around it.
-DEFAULT_BASELINE = os.path.join(HERE, "binding-baseline-epoch7.json")
+DEFAULT_BASELINE = os.path.join(HERE, "binding-baseline-epoch8.json")
 
 # The buckets the probe reports for candidates it refused to count. Named
 # here so the report and the baseline agree on the vocabulary.

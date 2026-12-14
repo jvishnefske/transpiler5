@@ -142,6 +142,179 @@
           "last_changed": "df432a2 2026-08-26 feat(emitter): FR-132 -- the late-init merge"
         }
       ]
+    },
+    "7": {
+      "epoch_id": 7,
+      "closed_at": "2026-12-14T07:11:45",
+      "closed_at_rev": "ffa8bb6aac8f69aacb9b5330cea3ec6866080bc4",
+      "reason": "the Sonar cleanup (branch sonar-te2e) legitimately edited 32 pinned test/EndToEnd sources so each is defined C/C++ (out-of-bounds reads, missing returns, uninitialized reads, unbounded sprintf, structs through varargs, dead code); a delta measured over the moved bytes is attributable to nothing",
+      "note": "superseded by epoch-8: epoch-7's population re-pinned at the edited bytes, minus the two actor panic pins that now need --incremental",
+      "corpus_root": "test/EndToEnd",
+      "corpus_hash": "sha256:743f40b7d9bbdb0f6a6a55ef62b62685fd6ba3bd00e00298a6c450503cf61447",
+      "file_count": 294,
+      "drifted": true,
+      "drifted_files": [
+        {
+          "path": "test/EndToEnd/actor-mode-async-panic.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/actor-mode-threaded-panic.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/bitfields-zeroextend.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-dtor-loop-exit-order.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-operator-copy-ctor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-operator-free.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/deferred-mut-slice-index.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/flexible-array-nullable-return.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/float-nonfinite.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/globals-string.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/goto-ladder-chain.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/goto.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/loop-escaping-place.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/missing-return-expect-carrier.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/pointer-param-negative-index-owner.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/pointers-global-args.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/printf-char-bytes.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/printf-string-arg-write-order.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/printf-string-nonascii.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/printf-string-width-nonascii.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/sprintf.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/stdio-file-roundtrip.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/stl-vector-element-member-write.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/stmt-expr.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/string-cursor.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/switch-dispatch-chain.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/switch-dispatch.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/switch-general.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/unsigned.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/value-exprs.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/varargs-def.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        },
+        {
+          "path": "test/EndToEnd/varargs-monomorph.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "691f7c5 2026-12-14 test(e2e): make the differential corpus defined C/C++ (Sonar bugs)"
+        }
+      ]
     }
   }
 }
