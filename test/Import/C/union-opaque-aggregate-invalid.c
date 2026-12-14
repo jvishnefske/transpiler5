@@ -68,6 +68,10 @@ union U {
 
 int whole_arm_read(void) {
   union U u;
+  // Integer-scalar leaf writes are the opened access family; they make the
+  // arm fully initialized before the whole-arm read that is pinned here.
+  u.b.bs = 4;
+  u.b.bc = 0;
   struct B b2 = u.b;
   return b2.bs;
 }
@@ -148,6 +152,7 @@ union U {
 
 int addr_of(void) {
   union U u;
+  u.a.ax[0] = 9; // an integer-scalar array-element leaf (opened family)
   struct A *p = &u.a;
   return p->ax[0];
 }

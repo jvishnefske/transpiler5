@@ -66,7 +66,7 @@ public:
   int value() const { return v_; }
 
 private:
-  int v_;
+  int v_ = 0;
 };
 
 // A `const` method calling another `const` method: the CALLER's receiver is
@@ -95,7 +95,7 @@ public:
   void grow() { v_ = v_ + peek(); }
 
 private:
-  int v_;
+  int v_ = 1;
 };
 
 // Sibling declared AFTER its caller, and a constructor calling a method

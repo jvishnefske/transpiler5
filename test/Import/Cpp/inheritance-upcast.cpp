@@ -29,7 +29,7 @@
 
 // CHECK: emitrust.struct_def @A ["a"] [i32]
 struct A {
-  int a;
+  int a = 0;
   int geta() const { return a; }
   void adda(int d) { a += d; }
 };
@@ -41,7 +41,7 @@ struct C : B { int c; };
 // Name hiding + a SHADOWED data member: `Base *` accesses bind Base's
 // members (one `base` hop), direct accesses bind Derived's (no hop).
 struct Base {
-  int x;
+  int x = 0;
   int tag() const { return 1; }
 };
 struct Derived : Base {
@@ -56,6 +56,11 @@ struct Derived : Base {
 // the explicit hops.
 // CHECK-LABEL: func.func @through_derived(
 // CHECK: %[[DD:.*]] = emitrust.variable named "d" : !emitrust.lvalue<!emitrust.struct<"B">>
+// A's default member initializer runs first, on the base hop.
+// CHECK: %[[DI0:.*]] = emitrust.member %[[DD]]["base"]
+// CHECK-NEXT: %[[DIF:.*]] = emitrust.member %[[DI0]]["a"]
+// CHECK-NEXT: arith.constant 0 : i32
+// CHECK-NEXT: emitrust.assign %[[DIF]] =
 // CHECK: %[[DH:.*]] = emitrust.member %[[DD]]["base"] : (!emitrust.lvalue<!emitrust.struct<"B">>) -> !emitrust.lvalue<!emitrust.struct<"A">>
 // CHECK-NEXT: %[[DM:.*]] = emitrust.addr_of mut %[[DH]]
 // CHECK: call @A_adda(%[[DM]], {{.*}}) {emitrust.method_call}
@@ -75,8 +80,13 @@ int use(int n) {
   // The erased UPPTR shape: the pointer VANISHES; every use is one
   // `member ["base"]` per hop off `d`'s own place.
   // CHECK: %[[D:.*]] = emitrust.variable named "d" : !emitrust.lvalue<!emitrust.struct<"B">>
+  // The only hop ahead of the pin below is A's default member initializer.
+  // CHECK: %[[DI0:.*]] = emitrust.member %[[D]]["base"]
+  // CHECK-NEXT: %[[DIF:.*]] = emitrust.member %[[DI0]]["a"]
+  // CHECK-NEXT: arith.constant 0 : i32
+  // CHECK-NEXT: emitrust.assign %[[DIF]] =
   B d;
-  d.b = n; // touches only the derived member: no hop before the pin below
+  d.b = n; // touches only the derived member: no hop of its own
   A *p = &d;
   // Mutating base method through the pointer: hop, then `addr_of mut`.
   // CHECK: %[[H1:.*]] = emitrust.member %[[D]]["base"] : (!emitrust.lvalue<!emitrust.struct<"B">>) -> !emitrust.lvalue<!emitrust.struct<"A">>
@@ -93,6 +103,12 @@ int use(int n) {
   e.c = n; // derived-own member only
   // Two-level chain: ONE binding, TWO recomputed hops (`base` twice).
   // CHECK: %[[E:.*]] = emitrust.variable named "e" : !emitrust.lvalue<!emitrust.struct<"C">>
+  // A's default member initializer, two hops down, precedes the read.
+  // CHECK: %[[EI0:.*]] = emitrust.member %[[E]]["base"]
+  // CHECK-NEXT: %[[EI1:.*]] = emitrust.member %[[EI0]]["base"]
+  // CHECK-NEXT: %[[EIF:.*]] = emitrust.member %[[EI1]]["a"]
+  // CHECK-NEXT: arith.constant 0 : i32
+  // CHECK-NEXT: emitrust.assign %[[EIF]] =
   A *q = &e;
   // CHECK: %[[E1:.*]] = emitrust.member %[[E]]["base"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.struct<"B">>
   // CHECK-NEXT: %[[E2:.*]] = emitrust.member %[[E1]]["base"] : (!emitrust.lvalue<!emitrust.struct<"B">>) -> !emitrust.lvalue<!emitrust.struct<"A">>
@@ -106,6 +122,11 @@ int use(int n) {
   // @Base_tag on the hopped subplace; the direct object call picks
   // @Derived_tag on the derived place, no hop.
   // CHECK: %[[HD:.*]] = emitrust.variable named "h" : !emitrust.lvalue<!emitrust.struct<"Derived">>
+  // Base's default member initializer (the base `x`) runs first.
+  // CHECK: %[[HI0:.*]] = emitrust.member %[[HD]]["base"]
+  // CHECK-NEXT: %[[HIF:.*]] = emitrust.member %[[HI0]]["x"]
+  // CHECK-NEXT: arith.constant 0 : i32
+  // CHECK-NEXT: emitrust.assign %[[HIF]] =
   // CHECK: %[[HB:.*]] = emitrust.member %[[HD]]["base"] : (!emitrust.lvalue<!emitrust.struct<"Derived">>) -> !emitrust.lvalue<!emitrust.struct<"Base">>
   // CHECK-NEXT: %[[HR:.*]] = emitrust.addr_of %[[HB]]
   // CHECK-NEXT: call @Base_tag(%[[HR]]) {emitrust.method_call}

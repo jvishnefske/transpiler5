@@ -103,7 +103,7 @@ public:
   int get() const { return v; }
 
 private:
-  int v;
+  int v = 0;
 };
 
 int use_counters(void) {

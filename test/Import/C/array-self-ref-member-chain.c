@@ -43,9 +43,11 @@ struct node { struct node *self; int rank; };
 // element (or itself): the right-hand side `target` is a second pointer
 // PARAMETER of this same method, already proven usable by Stage 2's
 // original rule (every data-pointer parameter of one method shares one
-// class) — no Stage 4 change needed for this function.
+// class) — no Stage 4 change needed for this function. It also sets the
+// node's `rank`, so `main`'s final `r->rank` reads an initialized field.
 void link_node(struct node *p, struct node *target) {
   p->self = target;
+  p->rank = 0;
 }
 
 // `find`: the actual path-compression shape `union-find.c`'s `uf_find`

@@ -62,6 +62,7 @@ bag *bag_alloc(unsigned short n) {
     return NULL;
   }
   b->n = n;
+  b->buf[0] = 0; // n >= 1 here: the tail has a first byte to initialize.
   return b;
 }
 
@@ -164,6 +165,7 @@ enc *enc_alloc(unsigned short n) {
     return NULL;
   }
   e->si->size = n;
+  e->buf[0] = 0;
   return e;
 }
 
