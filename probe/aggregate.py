@@ -7,9 +7,18 @@ separately from extern declarations."""
 
 import json
 import collections
+import os
 import sys
 
-d = json.load(open(sys.argv[1]))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
+    ),
+)
+from _safe_paths import checked_path
+
+d = json.load(open(checked_path(sys.argv[1])))
 order = {"ported": 3, "stubbed": 2, "dropped": 1, "declared": 0, "missing": 0}
 best = {}
 for r in d:

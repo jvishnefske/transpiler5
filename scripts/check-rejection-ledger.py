@@ -88,6 +88,8 @@ import os
 import re
 import sys
 
+from _safe_paths import checked_path
+
 REPO_DEFAULT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LEDGER_CPP = "lib/ImportC/RejectionLedger.cpp"
@@ -466,7 +468,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=REPO_DEFAULT)
     args = parser.parse_args()
-    repo = os.path.abspath(args.repo)
+    repo = checked_path(args.repo)
 
     with open(os.path.join(repo, LEDGER_CPP), "r", encoding="utf-8") as handle:
         source = handle.read()
