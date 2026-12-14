@@ -173,8 +173,8 @@ class TrialStore:
                 (now, email, subject),
             )
             self._conn.commit()
-            spent = self._require(subject)
-            return replace(self._allowance(spent), allowed=True, reason=None)
+            row = self._require(subject)
+            return replace(self._allowance(row), allowed=True, reason=None)
 
     def refund(self, subject: str) -> None:
         """Return a unit spent on a compile that failed for OUR reasons.
