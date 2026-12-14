@@ -152,7 +152,7 @@ def test_clang_in_a_subdirectory_of_a_path_entry_is_refused(tmp_path, monkeypatc
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     monkeypatch.setattr(safe_args, "allowed_roots", lambda: ["/nonexistent-root"])
-    with pytest.raises(safe_args.UnsafeArgument, match="outside the allowed roots"):
+    with pytest.raises(safe_args.UnsafeArgument, match="not directly in a PATH"):
         safe_args.checked_clang(str(fake))
 
 
@@ -164,3 +164,31 @@ def test_clang_directly_in_a_path_entry_resolves(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     monkeypatch.setattr(safe_args, "allowed_roots", lambda: ["/nonexistent-root"])
     assert safe_args.checked_clang("clang++-21") == str(fake)
+
+
+def test_clang_under_a_root_but_off_path_is_refused(tmp_path, monkeypatch):
+    # Only PATH directories supply the driver; an allowed root alone does not.
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "tools" / "clang++"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(safe_args, "allowed_roots", lambda: [str(tmp_path)])
+    with pytest.raises(safe_args.UnsafeArgument, match="not directly in a PATH"):
+        safe_args.checked_clang(str(fake))
+
+
+@pytest.mark.parametrize("value", ["clang++-21.1", "clang-2", "clang++-1000"])
+def test_clang_name_outside_the_driver_list_is_refused(value):
+    with pytest.raises(safe_args.UnsafeArgument, match="not a clang driver"):
+        safe_args.checked_clang(value)
+
+
+def test_absolute_clang_in_a_path_entry_resolves(tmp_path, monkeypatch):
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "clang"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    assert safe_args.checked_clang(str(fake)) == str(fake)

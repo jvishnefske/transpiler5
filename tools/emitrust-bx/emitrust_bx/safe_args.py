@@ -16,8 +16,9 @@ value through this module before anything touches it:
   setting covers the whole repo's tooling.
 - ``checked_clang`` resolves the clang driver on PATH (or as given), and
   refuses anything that is not a clang driver by name, that a child would
-  read as an option, or that lies outside the roots and the PATH
-  directories.
+  read as an option, or that does not sit directly in a PATH directory.
+  The program it returns is rebuilt from that PATH directory and a name
+  from the fixed driver list, so what runs is always one of those drivers.
 
 A refusal is an ``UnsafeArgument`` naming the value; ``cli.main`` reports it
 as an ``error:`` line and exits 1 before reading or writing
@@ -27,7 +28,6 @@ name the caller gave.
 """
 
 import os
-import re
 import shutil
 import tempfile
 
@@ -39,7 +39,11 @@ _REPO_ROOT = os.path.dirname(
 )
 
 # `clang`, `clang++`, and their versioned spellings (`clang++-21`).
-_CLANG_NAME = re.compile(r"clang(\+\+)?(-\d+(\.\d+)*)?", re.ASCII)
+_CLANG_DRIVERS = tuple(
+    driver + suffix
+    for driver in ("clang", "clang++")
+    for suffix in ("",) + tuple("-%d" % major for major in range(3, 1000))
+)
 
 
 class UnsafeArgument(ValueError):
@@ -57,13 +61,6 @@ def allowed_roots():
             if form not in out:
                 out.append(form)
     return out
-
-
-def _inside(path, roots):
-    """True when ``path`` is one of ``roots`` or lies below one of them."""
-    if path in roots:
-        return True
-    return path.startswith(tuple(os.path.join(root, "") for root in roots))
 
 
 def _under(path, roots, refusal):
@@ -99,32 +96,43 @@ def checked_path(value):
     return os.path.relpath(path)
 
 
+def _driver_named(name):
+    """The entry of the fixed driver list equal to ``name``, or None."""
+    for driver in _CLANG_DRIVERS:
+        if driver == name:
+            return driver
+    return None
+
+
+def _path_dirs():
+    return [
+        os.path.abspath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d
+    ]
+
+
 def checked_clang(value):
     """The absolute path of the clang driver ``value`` names (a path, or a
     name looked up on PATH).  Raises UnsafeArgument unless it is a clang
-    driver by name, does not start with ``-``, exists, and lies inside the
-    allowed roots or a PATH directory."""
+    driver by name, does not start with ``-``, exists, and sits directly in
+    a PATH directory.  The result is built from that PATH directory and the
+    driver list's own spelling of the name, not from ``value``."""
     text = os.fspath(value)
     if text.startswith("-"):
         raise UnsafeArgument("--clang %r must not start with '-'" % text)
-    if not _CLANG_NAME.fullmatch(os.path.basename(text)):
+    name = _driver_named(os.path.basename(text))
+    if name is None:
         raise UnsafeArgument(
             "--clang %r is not a clang driver (clang, clang++, clang++-N)" % text
         )
     found = shutil.which(text)
     if found is None:
         raise UnsafeArgument("--clang %r: program not found" % text)
-    roots = allowed_roots()
-    path_dirs = [
-        os.path.abspath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d
-    ]
-    refusal = "--clang %r resolves to %r, outside the allowed roots and PATH" % (
-        text,
-        os.path.abspath(found),
+    program = os.path.abspath(found)
+    for directory in _path_dirs():
+        candidate = os.path.join(directory, name)
+        if candidate == program:
+            return candidate
+    raise UnsafeArgument(
+        "--clang %r resolves to %r, which is not directly in a PATH "
+        "directory; put its directory on PATH" % (text, program)
     )
-    program = _under(os.path.abspath(found), roots + path_dirs, refusal)
-    # Below a root anywhere, but from PATH only a program directly in one of
-    # its directories (not one in a subdirectory of a PATH entry).
-    if not (_inside(program, roots) or os.path.dirname(program) in path_dirs):
-        raise UnsafeArgument(refusal)
-    return program
