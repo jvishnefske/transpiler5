@@ -66,19 +66,35 @@ def _inside(path, roots):
     return path.startswith(tuple(os.path.join(root, "") for root in roots))
 
 
+def _under(path, roots, refusal):
+    """``path`` (absolute and normalized) unchanged when it is one of
+    ``roots`` or lies below one of them; raises UnsafeArgument(``refusal``)
+    otherwise.  The check is the prefix test written out where the value is
+    returned, so the containment holds for exactly the value the caller
+    goes on to use."""
+    roots = tuple(roots)
+    if not path.startswith(roots):
+        raise UnsafeArgument(refusal)
+    # startswith alone would also accept /repo-other for the root /repo
+    if not any(path == r or path.startswith(os.path.join(r, "")) for r in roots):
+        raise UnsafeArgument(refusal)
+    return path
+
+
 def checked_path(value):
     """``value`` normalized (relative if it was relative), which must stay
     inside an allowed root both as spelled and with symlinks resolved.
     Raises UnsafeArgument."""
     roots = allowed_roots()
-    path = os.path.abspath(os.fspath(value))
-    if not _inside(path, roots) or not _inside(os.path.realpath(path), roots):
-        raise UnsafeArgument(
-            "%r is outside the allowed roots (this checkout, the working "
-            "directory, the temporary directory, /nix/store); add its "
-            "directory to %s to allow it" % (os.fspath(value), ROOTS_ENV)
-        )
-    if os.path.isabs(os.fspath(value)):
+    text = os.fspath(value)
+    refusal = (
+        "%r is outside the allowed roots (this checkout, the working "
+        "directory, the temporary directory, /nix/store); add its "
+        "directory to %s to allow it" % (text, ROOTS_ENV)
+    )
+    _under(os.path.realpath(text), roots, refusal)
+    path = _under(os.path.abspath(text), roots, refusal)
+    if os.path.isabs(text):
         return path
     return os.path.relpath(path)
 
@@ -98,13 +114,17 @@ def checked_clang(value):
     found = shutil.which(text)
     if found is None:
         raise UnsafeArgument("--clang %r: program not found" % text)
-    program = os.path.abspath(found)
+    roots = allowed_roots()
     path_dirs = [
         os.path.abspath(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d
     ]
-    if not (_inside(program, allowed_roots()) or os.path.dirname(program) in path_dirs):
-        raise UnsafeArgument(
-            "--clang %r resolves to %r, outside the allowed roots and PATH"
-            % (text, program)
-        )
+    refusal = "--clang %r resolves to %r, outside the allowed roots and PATH" % (
+        text,
+        os.path.abspath(found),
+    )
+    program = _under(os.path.abspath(found), roots + path_dirs, refusal)
+    # Below a root anywhere, but from PATH only a program directly in one of
+    # its directories (not one in a subdirectory of a PATH entry).
+    if not (_inside(program, roots) or os.path.dirname(program) in path_dirs):
+        raise UnsafeArgument(refusal)
     return program
