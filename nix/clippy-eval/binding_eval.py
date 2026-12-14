@@ -73,13 +73,7 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(
-    0,
-    os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-        "scripts",
-    ),
-)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
 from _safe_paths import checked_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
