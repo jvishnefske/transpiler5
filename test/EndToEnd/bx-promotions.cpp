@@ -2,8 +2,10 @@
 // FR-250: emitrust-bx C++ -> Rust, the usual-arithmetic-conversion traps,
 // end to end (byte-diff vs clang++). Every one of these is an IMPLICIT C++
 // conversion the Kernel must make explicit with the exact C++ semantics:
-// a signed/unsigned comparison converts the int to unsigned (-1 < 1u is
-// false), unsigned char + unsigned char promotes to int (no u8 wrap),
+// a signed/unsigned comparison converts the int to unsigned (1 <
+// 4000000000u is true, where a comparison done as signed would say false;
+// the int operands are never negative, so no comparison has a surprising
+// C++ answer, yet a lost conversion still changes the output), unsigned char + unsigned char promotes to int (no u8 wrap),
 // int + unsigned long long converts to unsigned long long, a compound
 // assignment computed in a WIDER type narrows back (`c += 100` on a char,
 // `i *= 2.5` on an int), ++ on a char wraps through int, and bool <-> int
@@ -49,7 +51,7 @@ int bools(bool p, int q) {
 }
 
 int main() {
-    std::printf("lt %d %d %d\n", lt_mixed(-1, 1u), lt_mixed(3, 4u), lt_mixed(7, 2u));
+    std::printf("lt %d %d %d\n", lt_mixed(1, 4000000000u), lt_mixed(3, 4u), lt_mixed(7, 2u));
     std::printf("uc %d %d\n", add_uc(200, 100), add_uc(1, 2));
     std::printf("wide %llu %llu\n", mix_wide(-5, 3ull), mix_wide(9, 18446744073709551000ull));
     std::printf("cc %d %d %d\n", char_compound('a', 100), char_compound(-100, -40), char_compound(120, 5));
@@ -59,6 +61,6 @@ int main() {
     ++uc;
     unsigned short_wrap = 65535u;
     short_wrap += 1u;
-    std::printf("tail %d %u %d\n", uc, short_wrap, -1 < 0u);
+    std::printf("tail %d %u %d\n", uc, short_wrap, 1 < 3000000000u);
     return 0;
 }

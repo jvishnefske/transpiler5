@@ -41,7 +41,7 @@
 // RUN: diff %t.native.out %t.rust.out
 
 int printf(const char *, ...);
-int sprintf(char *, const char *, ...);
+int snprintf(char *, unsigned long, const char *, ...);
 
 /* A file-scope char buffer: the staged-global-copy `%s` shape, whose
    snapshot happened one step earlier still (the whole global was copied
@@ -119,8 +119,9 @@ int main(int argc, char **argv) {
   /* 8. Control -- no later argument at all. */
   printf("8[%s]\n", buf);
 
-  /* 9. The `sprintf` buffer context shares the directive grammar. */
-  sprintf(out, "9[%s] %d", buf, bump(buf, 'V' - argc));
+  /* 9. The sprintf-family buffer context shares the directive grammar
+     (bounded, so it cannot overrun `out`). */
+  snprintf(out, sizeof out, "9[%s] %d", buf, bump(buf, 'V' - argc));
   printf("%s\n", out);
 
   /* 10. The argv `%c` byte bypass, which carried the same missing fence:

@@ -3,7 +3,11 @@
 // monomorphization stack in one piece — a mini-myprintf whose format
 // loop dispatches through the keyword-named `match` string-cursor
 // helper (const char ** parameter advanced by the callee), va_arg
-// reads of three distinct struct types, long-double members printed
+// reads that rebuild three distinct struct types member by member
+// (double, long double and int extras; a struct object itself never
+// crosses `...`, which the by-value 00204 original does and which stays
+// covered by the CTestSuite ledger's c-testsuite 00204 differential),
+// long-double members printed
 // with %.1Lf under the long-double-as-f64 policy, multiple call sites
 // of distinct extra signatures (including a zero-extra site), and
 // data-dependent field values flowing from a loop counter. All
@@ -51,13 +55,18 @@ void myprintf(const char *format, ...) {
   va_start(ap, format);
   for (s = format; *s; s++) {
     if (match(&s, "%d2")) {
-      struct d2 x = va_arg(ap, struct d2);
+      struct d2 x;
+      x.a = va_arg(ap, double);
+      x.b = va_arg(ap, double);
       printf("%.1f,%.1f", x.a, x.b);
     } else if (match(&s, "%l2")) {
-      struct l2 x = va_arg(ap, struct l2);
+      struct l2 x;
+      x.a = va_arg(ap, long double);
+      x.b = va_arg(ap, long double);
       printf("%.1Lf,%.1Lf", x.a, x.b);
     } else if (match(&s, "%iv")) {
-      struct iv x = va_arg(ap, struct iv);
+      struct iv x;
+      x.v = va_arg(ap, int);
       printf("%d", x.v);
     } else {
       putchar(*s);
@@ -77,9 +86,9 @@ int main(void) {
     l.a = i + 10.5;
     l.b = i * 4 + 0.75;
     n.v = i * 7 + 1;
-    myprintf("row %iv: %d2 | %l2", n, d, l);
-    myprintf("swap %l2 then %d2 and %iv end", l, d, n);
-    myprintf("pair %l2 %l2!", l, l);
+    myprintf("row %iv: %d2 | %l2", n.v, d.a, d.b, l.a, l.b);
+    myprintf("swap %l2 then %d2 and %iv end", l.a, l.b, d.a, d.b, n.v);
+    myprintf("pair %l2 %l2!", l.a, l.b, l.a, l.b);
   }
   myprintf("plain text, no directives");
   return 0;

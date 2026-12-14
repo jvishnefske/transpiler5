@@ -3,7 +3,9 @@
 // test: transpile to a cargo crate, build it, and compare its stdout
 // against the natively compiled C program. Exercises a file-scope
 // `char *` bound to a string literal (walked to its NUL through the
-// stored cursor global, then read back through negative subscripts), a
+// stored cursor global, then read back through negative subscripts before
+// any other call can touch the global; the literal is short enough that a
+// bounded symbolic walk reaches its NUL), a
 // second literal-bound global initialized at a byte offset, a global
 // struct whose fn_ptr fields are initialized with a function reference
 // and the null constant, and the 00220 shape: a block-scope wide
@@ -22,7 +24,7 @@
 
 int printf(const char *, ...);
 
-char *s = "hello";
+char *s = "hey";
 char *t = &"abcd"[2];
 
 int seven(void) { return 7; }
@@ -43,8 +45,11 @@ int walk(void) {
 }
 
 int main(void) {
-  printf("%d\n", walk());
-  printf("%c%c\n", s[-5], s[-1]);
+  int walked = walk();
+  char first = s[-3];
+  char last = s[-1];
+  printf("%d\n", walked);
+  printf("%c%c\n", first, last);
   printf("%c%c\n", t[0], t[1]);
   printf("%d %d\n", ops.get(), ops.tag);
   wchar_t w[] = L"h€猫z";

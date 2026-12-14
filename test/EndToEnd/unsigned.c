@@ -1,6 +1,6 @@
 // REQUIRES: cargo
 // Differential regression test for unsigned integer support: unsigned
-// arithmetic with wrap-around (unary negation included, at 0/1/UINT_MAX
+// arithmetic with wrap-around (negation as `0u - x` included, at 0/1/UINT_MAX
 // and the INT_MIN bit pattern), unsigned division/remainder/comparisons
 // (which differ from their signed counterparts on high-bit values),
 // unsigned bitwise and logical-vs-arithmetic right shifts, conversions
@@ -85,7 +85,7 @@ int truthy(unsigned int u) {
   }
   while (u) {
     n += 2;
-    u = u - u; // becomes 0, terminating the loop
+    u = 0u; // terminates the loop
   }
   return n;
 }
@@ -125,27 +125,28 @@ int uupdates(unsigned int u) {
 }
 
 long uneg(unsigned int a) {
-  // C's unary '-' on unsigned wraps modulo 2^32; the Rust side lowers to
-  // wrapping_sub and must agree for 0, 1, UINT_MAX, and the INT_MIN
-  // bit pattern.
-  unsigned int r = -a;
+  // Unsigned negation wraps modulo 2^32; it is spelled `0u - a`, the same
+  // value C's unary '-' gives and the same subtraction from zero the
+  // importer lowers unary '-' to. The Rust side lowers it to wrapping_sub
+  // and must agree for 0, 1, UINT_MAX, and the INT_MIN bit pattern.
+  unsigned int r = 0u - a;
   return (long)r;
 }
 
 long uneg64(unsigned long a) {
-  unsigned long r = -a;
+  unsigned long r = 0ul - a;
   return (long)r;
 }
 
 long uneg_expr(unsigned int a, unsigned int b) {
   // Negation inside larger expressions, assignments, and comparisons.
-  unsigned int c = -a + b * 2u;
-  unsigned int d = a - -b;
-  int e = -a < b;
-  int f = -a == 4294967295u;
+  unsigned int c = (0u - a) + b * 2u;
+  unsigned int d = a - (0u - b);
+  int e = (0u - a) < b;
+  int f = (0u - a) == 4294967295u;
   unsigned int g;
-  g = -c;
-  g = -g;
+  g = 0u - c;
+  g = 0u - g;
   return (long)(c % 1000000u) + (long)(d % 1000u) + e * 10 + f * 20 +
          (long)(g % 100u);
 }

@@ -13,6 +13,9 @@
 
 int printf(const char *, ...);
 
+/* A statement-like macro: the do { } while (0) wrapper runs its body once. */
+#define BUMP_ONCE(v) do { (v)++; } while (0)
+
 int ternary(int c, int a, int b) {
   // Only the selected arm's assignment runs.
   int x = 0;
@@ -70,11 +73,10 @@ int do_while(int n) {
       break;
     }
   } while (n > 0);
-  // A do-while that runs exactly once.
+  // A do-while that runs exactly once, in its idiomatic home: the
+  // statement-like macro wrapper.
   int once = 0;
-  do {
-    once++;
-  } while (0);
+  BUMP_ONCE(once);
   return s * 10 + once;
 }
 

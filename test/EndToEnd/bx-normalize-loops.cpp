@@ -98,13 +98,16 @@ int expression_init(int n) {
     return acc * 10 + i;
 }
 
+// The loop's own condition can only fail when `n` already starts past
+// `lim + 5`, and then `n` is the answer the body would have returned on
+// its first pass, so the trailing return is live and gives the same value.
 int first_over(int n, int lim) {
-    for (int i = n;; i += 5) {
+    for (int i = n; i <= lim + 5; i += 5) {
         if (i > lim) {
             return i;
         }
     }
-    return -1;
+    return n;
 }
 
 int early_break(int n) {

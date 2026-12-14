@@ -64,8 +64,9 @@ int main(void) {
   printf("copied %s|\n", dest);
 
   // A literal is never null in C; both directions of the comparison fold.
-  if ("abc" == (void *)0)
-    printf("eq-null\n");
+  // The equality's folded value is printed rather than branched on, so no
+  // branch of the program is dead.
+  printf("eq-null=%d\n", "abc" == (void *)0);
   if ((void *)0 != "xyz")
     printf("ne-null\n");
 

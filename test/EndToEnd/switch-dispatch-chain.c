@@ -21,6 +21,12 @@
 //                    what makes the bound a chain bound rather than a size
 //                    bound; it must still compute the right answers.
 //
+// The nested labels of `nested_ladder` and `wide_break` sit in a plain `{ }`
+// block inside the switch body. It used to be `if (x >= 0) { ... }`, whose
+// condition can never run (control enters only through the labels), so it
+// was dead code; the block keeps the labels one compound down, which is all
+// that routes the switch to the dispatch lowering.
+//
 // Every scrutinee is derived from `argc`, above and below the label range, so
 // nothing folds at compile time and a miscompile cannot hide behind a
 // constant. Byte-identical stdout and exit codes against the clang-built
@@ -36,7 +42,7 @@ int printf(const char *, ...);
 int nested_ladder(int x) {
   int acc = 0;
   switch (x) {
-    if (x >= 0) {
+    {
       case 0: acc += 1;
       case 1: acc += 8;
       case 2: acc += 2;
@@ -103,7 +109,7 @@ int duff_ladder(int x, int n) {
 int wide_break(int x) {
   int acc = 0;
   switch (x) {
-    if (x >= 0) {
+    {
       case 0: acc += 1; break;
       case 1: acc += 4; break;
       case 2: acc += 7; break;

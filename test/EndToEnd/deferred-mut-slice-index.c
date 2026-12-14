@@ -153,17 +153,18 @@ static long loop_index(char *s, unsigned long avail, unsigned long len) {
 
 // OVER-RELAXATION GUARD 2: the deferred binding is the BASE of the mutable
 // borrow, not its index -- `&mut tmp.data[..]` really does mutate `tmp` after
-// its single initializing write. Dropping this `mut` is rustc E0596, and the
-// mutation is observable in stdout because the bumped bytes are printed.
+// its single initializing write (one per branch, each from a different
+// source, and both branches are run). Dropping this `mut` is rustc E0596, and
+// the mutation is observable in stdout because the bumped bytes are printed.
 // CHECK-LABEL: fn tu0_base_shape
 // CHECK:         let mut tmp: Buf;
 // CHECK:         &mut tmp.data[
-static long base_shape(int flag, struct Buf *src) {
+static long base_shape(int flag, struct Buf *src, struct Buf *alt) {
   struct Buf tmp;
   if (flag) {
     tmp = *src;
   } else {
-    tmp = *src;
+    tmp = *alt;
   }
   bump(tmp.data, 4);
   return (long)tmp.data[0] + (long)tmp.data[3];
@@ -184,6 +185,7 @@ int main(int argc, char **argv) {
   for (i = 0; i < 16; i++)
     c.data[i] = (char)(i * 5 + argc * 2);
   run(&b, argc);
-  printf("%ld\n", base_shape(argc & 1, &c));
+  printf("%ld\n", base_shape(argc & 1, &c, &b));
+  printf("%ld\n", base_shape((argc & 1) ^ 1, &c, &b));
   return 0;
 }

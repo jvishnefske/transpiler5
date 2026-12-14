@@ -1,8 +1,10 @@
 // REQUIRES: cargo
 // Differential test combining the rest of the StmtExpr pack: a
-// fall-off-the-end non-void function (the synthesized `return 0` path is
-// dynamically unreachable, so the native binary's behavior stays
-// defined), `__builtin_expect` folding in branch conditions, and an
+// non-void function whose last statement is not a `return` (the importer
+// still closes the open end with its synthesized `return 0`; that end is
+// dynamically unreachable and is now marked by a no-return `abort()`, so C
+// leaves no value-returning path without a `return`), `__builtin_expect`
+// folding in branch conditions, and an
 // int-carrier pointer (the 00214 `extend_brk` shape: a void* built only
 // from integer casts and null constants, returned through a function,
 // null-tested with `!p`/`p`, and passed along to another function).
@@ -15,6 +17,7 @@
 // RUN: diff %t.native.out %t.rust.out
 
 extern int printf(const char *, ...);
+extern void abort(void);
 typedef unsigned long size_t;
 
 size_t brk_end;
@@ -37,13 +40,15 @@ static int is_null(void *p) {
 }
 
 static int classify(size_t v) {
-  // Both paths return; the fall-off edge below them is statically
-  // reachable (clang warns) but dynamically dead, so the synthesized
-  // `return 0` never executes and the native binary stays defined.
+  // Both paths return; the edge below them is statically reachable but
+  // dynamically dead. The importer closes the block after `abort()` with its
+  // synthesized `return 0` (the Rust emitter then drops it behind the
+  // diverging call), and the native binary never reaches either.
   if (__builtin_expect(v != 0, 1))
     return 1;
   if (v == 0)
     return 2;
+  abort();
 }
 
 int main(void) {

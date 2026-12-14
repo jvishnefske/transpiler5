@@ -5,8 +5,10 @@
 // (CLAMP expands MAXV inside its own StmtExpr), a StmtExpr in loop-carried
 // arithmetic with data-dependent inputs, a label inside a StmtExpr
 // targeted by a goto within the same StmtExpr, and a constant-condition
-// ternary whose dead arm never executes natively and is elided by the
-// importer. Byte-identical stdout and exit codes against the clang-built
+// ternary (through a configuration macro) whose dead arm never executes
+// natively and is elided by the importer; the dead arm is itself defined
+// (a division by a nonzero value), so nothing undefined is left for
+// either side to stumble on. Byte-identical stdout and exit codes against the clang-built
 // native binary are required.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --crate-name stmt_expr_e2e --build
 // RUN: clang -std=c11 -w %s -o %t.native
@@ -21,6 +23,9 @@ extern int printf(const char *, ...);
 #define MINV(a, b) ({ int _p = (a); int _q = (b); _p < _q ? _p : _q; })
 #define CLAMP(x, lo, hi) ({ int _x = (x); MAXV(MINV(_x, (hi)), (lo)); })
 #define STEP(v) do { (v) = (v) + ({ int _d = (v) / 2; _d + 1; }); } while (0)
+/* A build-configuration switch: the ternary below is constant-conditioned
+   through it, which is the shape the importer folds. */
+#define PICK_MAX 1
 
 static int accum(int n) {
   int s = 0;
@@ -54,7 +59,7 @@ int main(void) {
   printf("step=%d\n", x);
   printf("accum=%d\n", accum(9));
   printf("label=%d\n", label_loop(5));
-  int z = 1 ? MAXV(x, y) : (x / (y - y));
+  int z = PICK_MAX ? MAXV(x, y) : (x / y);
   printf("z=%d\n", z);
   printf("final=%d\n", MINV(z, 6));
   return 0;

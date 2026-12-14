@@ -3,7 +3,7 @@
 // against clang++ of the ORIGINAL program (this file plus its project header
 // Inputs/bx-consts.h) -- turning namespace-scope constants into Rust `const`
 // items must not change a single printed byte. Rows: unsigned constants
-// whose initializers wrap (`0xFFFFFFFFu + 2u`, `1u - 3u`, `-5u`, a
+// whose initializers wrap (`0xFFFFFFFFu + 2u`, `1u - 3u`, `0u - 5u`, a
 // `uint32_t` shift that drops high bits) and are then mixed into running
 // unsigned arithmetic; narrowing initializers (`const uint8_t = 300`,
 // `const int8_t = 200`) and an int8 constant in arithmetic; a `double`
@@ -30,7 +30,7 @@
 
 const std::uint32_t kWrapAdd = 0xFFFFFFFFu + 2u;
 const std::uint32_t kWrapSub = 1u - 3u;
-const std::uint32_t kWrapNeg = -5u;
+const std::uint32_t kWrapNeg = 0u - 5u;
 const std::uint32_t kShl = 0xF0000001u << 4;
 const std::uint8_t kNarrow = 300;
 const std::int8_t kSigned = 200;

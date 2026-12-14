@@ -166,6 +166,7 @@ int main(int argc, char **argv) {
   }
   if (!fgets(line, 32, f)) {
     printf("read failed\n");
+    fclose(f);
     return 1;
   }
   fclose(f);
