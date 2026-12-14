@@ -19,10 +19,13 @@ residuals into a ranking instrument that obeys CLAUDE.md §3:
     it), and the census cannot see what the next stage (rustc, the
     round-trip laws) would reject.  Supporting a tag can EXPOSE new tags.
 
-Corpus (local only): every .cpp/.cc under
-third_party/llvm-test-suite/SingleSource, test/Cpp17Suite/Inputs/*.cpp,
-and test/CppStdSuite/candidates.txt (paths relative to the llvm-test-suite
-root, as test/CppStdSuite/run_cppstd_suite.py resolves them).  Files are
+Corpus (local only): every .cpp/.cc under the llvm-test-suite corpus's
+SingleSource ($EMITRUST_LLVM_TEST_SUITE, the pinned flake input's store
+path, exported by the nix dev shell; a sweep hard-fails when it is unset),
+test/Cpp17Suite/Inputs/*.cpp, and test/CppStdSuite/candidates.txt (paths
+relative to the llvm-test-suite root, as test/CppStdSuite/run_cppstd_suite.py
+resolves them).  Reports name a corpus file as llvm-test-suite/<relpath>, so
+a table does not carry the store hash.  Files are
 deduplicated by realpath; a file that does not pass
 `clang++ -std=c++17 -fsyntax-only` standalone is NOT_A_PROGRAM and is
 reported separately, never mixed into the blocker tables.
@@ -44,6 +47,7 @@ import sys
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LTS_ENV = "EMITRUST_LLVM_TEST_SUITE"
 
 LOWER_BOUND_BANNER = (
     "CAVEAT: every blocker set below is a LOWER BOUND and every yield an UPPER BOUND.\n"
@@ -59,6 +63,39 @@ LOWER_BOUND_BANNER = (
 # --------------------------------------------------------------------- corpus
 
 
+def llvm_test_suite_root():
+    """The llvm-test-suite corpus root from $EMITRUST_LLVM_TEST_SUITE.
+
+    Hard-fails when unset or not a corpus: a census that silently drops the
+    SingleSource programs would report a different population under the
+    same name (CLAUDE.md: a number is a claim about its corpus).
+    """
+    lts = os.environ.get(LTS_ENV, "")
+    if not lts:
+        raise SystemExit(
+            "error: %s is not set; the llvm-test-suite corpus is a pinned flake"
+            " input -- run under `nix develop` (flake.nix exports it)" % LTS_ENV
+        )
+    if not os.path.isdir(os.path.join(lts, "SingleSource")):
+        raise SystemExit(
+            "error: %s=%s has no SingleSource/; it must name the"
+            " llvm-test-suite flake input's store path" % (LTS_ENV, lts)
+        )
+    return lts
+
+
+def display_path(path):
+    """Stable report name: llvm-test-suite/<rel> for corpus files (no store
+    hash), else the path relative to the repo."""
+    lts = os.environ.get(LTS_ENV, "")
+    if lts:
+        root = os.path.realpath(lts)
+        real = os.path.realpath(path)
+        if real.startswith(root + os.sep):
+            return "llvm-test-suite/" + os.path.relpath(real, root)
+    return os.path.relpath(path, REPO)
+
+
 def collect_corpus(repo):
     """[(abs path, [sources])], notes."""
     notes = []
@@ -68,19 +105,13 @@ def collect_corpus(repo):
         r = os.path.realpath(p)
         by_real.setdefault(r, []).append(src)
 
-    lts = os.path.join(repo, "third_party", "llvm-test-suite")
+    lts = llvm_test_suite_root()
     ss = os.path.join(lts, "SingleSource")
-    if not os.path.isdir(ss) or not os.listdir(ss):
-        notes.append(
-            "llvm-test-suite submodule NOT checked out at %s; SingleSource "
-            "and candidates.txt contribute nothing" % lts
-        )
-    else:
-        for root, dirs, files in os.walk(ss):
-            dirs.sort()
-            for f in sorted(files):
-                if f.endswith((".cpp", ".cc")):
-                    add(os.path.join(root, f), "llvm-test-suite/SingleSource")
+    for root, dirs, files in os.walk(ss):
+        dirs.sort()
+        for f in sorted(files):
+            if f.endswith((".cpp", ".cc")):
+                add(os.path.join(root, f), "llvm-test-suite/SingleSource")
     inp = os.path.join(repo, "test", "Cpp17Suite", "Inputs")
     if os.path.isdir(inp):
         for f in sorted(os.listdir(inp)):
@@ -1329,7 +1360,7 @@ def build(records, corpus_sources, args):
     for r in records:
         if r["status"] not in ("IN_SUBSET", "BLOCKED"):
             continue
-        P = os.path.relpath(r["path"], REPO)
+        P = display_path(r["path"])
         ds = r.get("diags", [])
         prog_tags[P] = frozenset(d["tag"] for d in ds)
         prog_subs[P] = frozenset(
@@ -1448,7 +1479,7 @@ def render(records, corpus, notes, B, args):
             "  %s %s: %s"
             % (
                 r["status"],
-                os.path.relpath(r["path"], REPO),
+                display_path(r["path"]),
                 (r.get("detail") or "")[:160],
             )
         )
@@ -1682,7 +1713,7 @@ def main(argv=None):
                         len(jobs),
                         time.time() - t0,
                         rec["status"],
-                        os.path.relpath(rec["path"], REPO),
+                        display_path(rec["path"]),
                     )
                 )
         records.sort(key=lambda r: r["path"])

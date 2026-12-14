@@ -246,10 +246,10 @@ byte-diff as proof of soundness for these classes:
 - **Spike/agent worktrees**: run `scripts/spike-worktree-setup.sh` **TWICE**.
   It rewrites itself mid-run, so the first invocation writes a corrupt
   `build-native.ini`; the second, with HEAD already correct, produces a clean
-  pin. Then `git submodule update --init third_party/c-testsuite
-  third_party/llvm-test-suite` (add `--reference /home/j/transpiler5` to
-  dedupe the ~2G llvm-test-suite checkout), or the CTestSuite/CppStdSuite
-  ratchets fail on that alone.
+  pin. The CTestSuite/CppStdSuite corpora need no per-worktree step: they
+  are flake inputs, and `nix develop` exports their (shared) store paths as
+  `EMITRUST_C_TESTSUITE` / `EMITRUST_LLVM_TEST_SUITE`. Run the ledgers
+  under `nix develop`; outside it they hard-fail on the unset variable.
 - **`/tmp` is tmpfs**, not on `/`. Scratch there costs RAM, not disk. Disk
   pressure comes from `/nix/store` and `~/.cache`; each agent worktree build
   is ~475M.

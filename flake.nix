@@ -4,10 +4,33 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+
+    # Upstream conformance corpora the CTestSuite and CppStdSuite ledgers
+    # run against (FR-24, FR-244). They were git submodules under
+    # third_party/; they are now pinned, non-flake source inputs, so the
+    # checkout carries no upstream code and flake.lock alone pins the exact
+    # commit (and narHash) the committed ledgers were measured at. Moving a
+    # pin follows the procedure in test/CppStdSuite/cppstd-suite.cpp
+    # (re-curate, regenerate expected/, re---update) -- never a bare
+    # `nix flake update`.
+    c-testsuite = {
+      url = "github:c-testsuite/c-testsuite/5c7275656d751de0e68b2d340a95b5681858ed07";
+      flake = false;
+    };
+    llvm-test-suite = {
+      url = "github:llvm/llvm-test-suite/4b2c892865cbbb05ee996c88794a58e17d3adb81";
+      flake = false;
+    };
   };
 
   outputs =
-    { nixpkgs, flake-utils, ... }:
+    {
+      nixpkgs,
+      flake-utils,
+      c-testsuite,
+      llvm-test-suite,
+      ...
+    }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
@@ -119,6 +142,14 @@
             MLIR_DIR = "${mlir.dev}/lib/cmake/mlir";
             LLVM_DIR = "${llvm.dev}/lib/cmake/llvm";
             Clang_DIR = "${libclang.dev}/lib/cmake/clang";
+
+            # Conformance corpora (store paths of the pinned inputs above).
+            # test/CTestSuite and test/CppStdSuite read these -- lit
+            # forwards them into its child environment (test/lit.cfg.py) --
+            # and hard-fail when one is unset, so a shell without the
+            # corpus fails the gate instead of silently shrinking it.
+            EMITRUST_C_TESTSUITE = "${c-testsuite}";
+            EMITRUST_LLVM_TEST_SUITE = "${llvm-test-suite}";
 
             shellHook = ''
               echo "libclang/MLIR dev shell — LLVM ${llvm.version}"

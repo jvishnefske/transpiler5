@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Conformance-ledger runner for the llvm-test-suite standard-C++ corpus.
 
-Runs every candidates.txt entry (suite-relative paths into the
-third_party/llvm-test-suite submodule, curated by curate_candidates.py)
+Runs every candidates.txt entry (suite-relative paths into the pinned
+llvm-test-suite flake input, whose store path the dev shell exports as
+``$EMITRUST_LLVM_TEST_SUITE``; curated by curate_candidates.py)
 through ``emitrust-cc --emit=crate --build`` and classifies each as
 PASS/MISCOMPILE/UNSUPPORTED against the expected-pass.txt two-way
 ratchet.  Reference stdout lives under expected/<relpath>.expected,
-generated once per submodule pin from the pinned dev-shell clang++
+generated once per corpus pin from the pinned dev-shell clang++
 (NOT llvm-test-suite's *.reference_output; see curate_candidates.py).
 
 The runner body is test/harness/ledger_runner.py (FR-243); this wrapper
@@ -30,19 +31,21 @@ SPEC = SuiteSpec(
     suite_subdir=(),
     uses_candidates=True,
     uses_expected_dir=True,
-    suite_help="Root of the llvm-test-suite submodule checkout.",
+    suite_help="Root of the llvm-test-suite corpus.",
     missing_suite_hint=(
-        "error: %s not found; is the llvm-test-suite submodule initialized"
-        " (git submodule update --init third_party/llvm-test-suite)?"
+        "error: %s not found; EMITRUST_LLVM_TEST_SUITE (or --suite) must name"
+        " the llvm-test-suite flake input's store path -- run under"
+        " `nix develop`"
     ),
     manifest_header=(
         "# CppStdSuite conformance ledger for emitrust-cc over the pinned\n"
-        "# llvm-test-suite submodule (candidates.txt is the corpus).\n"
+        "# llvm-test-suite flake input (candidates.txt is the corpus).\n"
         "# One passing suite-relative path per line.  Regenerated via:\n"
         "#   run_cppstd_suite.py ... --update\n"
-        "# Advance ONLY together with the submodule pin procedure in\n"
+        "# Advance ONLY together with the corpus pin procedure in\n"
         "# cppstd-suite.cpp (re-curate, regenerate expected/, re---update).\n"
     ),
+    suite_env="EMITRUST_LLVM_TEST_SUITE",
 )
 
 if __name__ == "__main__":

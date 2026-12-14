@@ -9,8 +9,7 @@
 line-length = 88
 
 extend-exclude = [
-  # Upstream conformance corpora (git submodules) and build output.
-  "third_party",
+  # Build output.
   "build",
   "build-*",
 ]

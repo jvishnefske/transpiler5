@@ -53,6 +53,15 @@ llvm_config.with_system_environment(["HOME", "INCLUDE", "LIB", "TMP", "TEMP"])
 # forwarded explicitly or the runners never see it.
 llvm_config.with_system_environment(["EMITRUST_LEDGER_SUMMARY_DIR"])
 
+# The external conformance corpora are pinned flake inputs, not checkouts
+# in this tree: the nix dev shell exports their store paths and the
+# CTestSuite / CppStdSuite runners read them (hard-failing when unset).
+# Forward them through lit's curated child environment for the same
+# reason as the summary directory above.
+llvm_config.with_system_environment(
+    ["EMITRUST_C_TESTSUITE", "EMITRUST_LLVM_TEST_SUITE"]
+)
+
 # The EndToEnd --build tests have cargo invoke rustc, whose Darwin linker
 # step resolves the SDK from $SDKROOT and otherwise shells out to
 # `xcrun --show-sdk-path`, which fails inside the sandboxed test

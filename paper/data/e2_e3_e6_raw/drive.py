@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from corpora import c_testsuite_single_exec
 from runline import endtoend_projects
 
 ROOT = Path("/home/j/src/transpiler5/.claude/worktrees/agent-a4ffe4dae7c4ea8b1")
@@ -75,7 +76,7 @@ def projects():
     ENDTOEND_SKIPPED.clear()
     ENDTOEND_SKIPPED.extend(e2e_skipped)
     # c-testsuite
-    cts = ROOT / "third_party/c-testsuite/tests/single-exec"
+    cts = c_testsuite_single_exec()
     for p in sorted(cts.glob("*.c")):
         ps.append(
             dict(

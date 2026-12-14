@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Conformance-ledger runner for the external c-testsuite single-exec suite.
 
-Runs every ``tests/single-exec/NNNNN.c`` in the vendored c-testsuite through
+Runs every ``tests/single-exec/NNNNN.c`` in the c-testsuite corpus (a
+pinned flake input; the dev shell exports its store path as
+``$EMITRUST_C_TESTSUITE``) through
 ``emitrust-cc --emit=crate --build`` and classifies each test as
 PASS/MISCOMPILE/UNSUPPORTED against the expected-pass.txt two-way ratchet.
 
@@ -43,10 +45,10 @@ SPEC = SuiteSpec(
     suite_subdir=("tests", "single-exec"),
     uses_candidates=False,
     uses_expected_dir=False,
-    suite_help="Root of the vendored c-testsuite checkout.",
+    suite_help="Root of the c-testsuite corpus.",
     missing_suite_hint=(
-        "error: %s not found; is the c-testsuite submodule initialized"
-        " (git submodule update --init)?"
+        "error: %s not found; EMITRUST_C_TESTSUITE (or --suite) must name the"
+        " c-testsuite flake input's store path -- run under `nix develop`"
     ),
     manifest_header=(
         "# c-testsuite single-exec conformance ledger for emitrust-cc.\n"
@@ -56,6 +58,7 @@ SPEC = SuiteSpec(
         "# integration pass will regenerate this after the in-flight\n"
         "# switch/enum features land.\n"
     ),
+    suite_env="EMITRUST_C_TESTSUITE",
 )
 
 if __name__ == "__main__":

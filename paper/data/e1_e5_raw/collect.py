@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from corpora import c_testsuite_single_exec
 from runline import endtoend_projects
 
 ENDTOEND_SKIPPED = []
@@ -81,7 +82,7 @@ def projects():
         )
     ENDTOEND_SKIPPED.clear()
     ENDTOEND_SKIPPED.extend(e2e_skipped)
-    cts = ROOT / "third_party/c-testsuite/tests/single-exec"
+    cts = c_testsuite_single_exec()
     for p in sorted(cts.glob("*.c")):
         ps.append(
             dict(corpus="c-testsuite", name=p.name, cwd=str(cts), inputs=[str(p)])

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Curate the CppStdSuite candidate list from the llvm-test-suite submodule.
+"""Curate the CppStdSuite candidate list from the llvm-test-suite corpus.
 
 NEVER run by lit or CI.  This is the reproducible corpus-selection step
 (FR-244): it enumerates the C++ single-source programs of the pinned
-third_party/llvm-test-suite checkout, keeps exactly those that fit the
-conformance-ledger contract, and writes candidates.txt (and, with
---emit-expected, the reference stdout files).  Re-run it only when
-advancing the submodule pin, and land the regenerated candidates.txt,
+llvm-test-suite flake input (``$EMITRUST_LLVM_TEST_SUITE`` in the nix dev
+shell), keeps exactly those that fit the conformance-ledger contract, and
+writes candidates.txt (and, with --emit-expected, the reference stdout
+files).  Re-run it only when advancing the flake input's pin, and land
+the regenerated candidates.txt,
 expected/ tree, and re---update-ed expected-pass.txt in the SAME commit
 as the new pin (see cppstd-suite.cpp for the full pin-advance procedure).
 
@@ -32,7 +33,7 @@ deterministic byte-exact stdout.  Selection, in order:
    cwds catch path-dependent output; ASLR across the two runs catches
    address-printing programs.
 
-The committed candidates.txt paths are relative to the submodule root
+The committed candidates.txt paths are relative to the corpus root
 and ARE the ledger names (unique by construction; the runner keys
 per-crate workdirs on the sanitized path because basenames collide
 across directories).  The reference stdout deliberately comes from OUR
@@ -50,6 +51,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+SUITE_ENV = "EMITRUST_LLVM_TEST_SUITE"
 ROOTS = [
     "SingleSource/Regression/C++",
     "SingleSource/UnitTests",
@@ -117,13 +119,32 @@ def probe(suite_root, rel, tmp_root):
     return rel, "keep", "", outputs[0]
 
 
+def resolve_suite_root(explicit, environ):
+    """Return ``--suite`` if given, else ``$EMITRUST_LLVM_TEST_SUITE``.
+
+    Unset and empty are a hard error naming the variable: the corpus is a
+    pinned flake input, not a checkout in this tree.
+    """
+    if explicit:
+        return explicit
+    value = environ.get(SUITE_ENV, "")
+    if not value:
+        raise SystemExit(
+            "error: %s is not set, so the llvm-test-suite corpus cannot be"
+            " found.  It is a pinned flake input: run under `nix develop`"
+            " (flake.nix exports the variable) or pass --suite." % SUITE_ENV
+        )
+    return value
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__)
     here = os.path.dirname(os.path.abspath(__file__))
     ap.add_argument(
         "--suite",
-        default=os.path.join(here, "..", "..", "third_party", "llvm-test-suite"),
-        help="Root of the llvm-test-suite checkout.",
+        default=None,
+        help="Root of the llvm-test-suite corpus. Defaults to $%s"
+        " (exported by the nix dev shell)." % SUITE_ENV,
     )
     ap.add_argument(
         "--out",
@@ -138,12 +159,12 @@ def main(argv):
         " from the (verified-deterministic) native runs.",
     )
     args = ap.parse_args(argv)
-    suite_root = os.path.abspath(args.suite)
+    suite_root = os.path.abspath(resolve_suite_root(args.suite, os.environ))
     if not os.path.isdir(os.path.join(suite_root, "SingleSource")):
         raise SystemExit(
-            "error: %s does not look like llvm-test-suite; initialize the"
-            " submodule first (git submodule update --init"
-            " third_party/llvm-test-suite)" % suite_root
+            "error: %s does not look like llvm-test-suite; %s (or --suite)"
+            " must name the llvm-test-suite flake input's store path -- run"
+            " under `nix develop`" % (suite_root, SUITE_ENV)
         )
 
     rels, dropped_dirs = [], set()
@@ -177,8 +198,8 @@ def main(argv):
             "# CppStdSuite candidate corpus: llvm-test-suite programs that fit\n"
             "# the conformance-ledger contract (bare main, no stdin, exit 0,\n"
             "# deterministic byte-exact stdout). Paths are relative to the\n"
-            "# third_party/llvm-test-suite submodule root and ARE the ledger\n"
-            "# names. Regenerated ONLY on a submodule pin advance, via:\n"
+            "# llvm-test-suite flake input's root and ARE the ledger\n"
+            "# names. Regenerated ONLY on a corpus pin advance, via:\n"
             "#   nix develop -c python3 test/CppStdSuite/curate_candidates.py \\\n"
             "#     --emit-expected test/CppStdSuite/expected\n"
         )

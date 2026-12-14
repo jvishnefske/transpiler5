@@ -3,7 +3,7 @@
 
 One runner body for the three suite ledgers -- CTestSuite (external
 c-testsuite), Cpp17Suite (in-repo C++17 corpus), and CppStdSuite
-(llvm-test-suite submodule) -- parameterized by a frozen ``SuiteSpec``.
+(external llvm-test-suite) -- parameterized by a frozen ``SuiteSpec``.
 The per-suite entry points stay at their historical paths
 (test/CTestSuite/run_c_testsuite.py etc.) as thin wrappers, so lit RUN
 lines and every documented invocation are unchanged; each wrapper's
@@ -42,6 +42,14 @@ swallows passing-test stdout, which is why CI used to duplicate the
 c-testsuite run just to see its numbers; test/lit.cfg.py forwards the
 variable into lit's curated child environment so CI can collect the
 reports from the gating run itself.
+
+External corpora: the two upstream suites are pinned flake inputs, not
+checkouts in this tree.  The nix dev shell exports their store paths as
+``EMITRUST_C_TESTSUITE`` and ``EMITRUST_LLVM_TEST_SUITE``; a spec whose
+``suite_env`` names one of them takes ``--suite`` from that variable
+(the flag stays as an explicit override) and HARD-FAILS when neither is
+given.  Never an UNSUPPORTED skip: a missing corpus that quietly passed
+would drop the whole ledger while the gate stayed green.
 """
 
 import argparse
@@ -76,11 +84,15 @@ UNSUPPORTED = "UNSUPPORTED"
 #                        big to glob, and the curated list IS the corpus).
 #   uses_expected_dir -- adds a required --expected-dir flag: reference
 #                        stdout lives at <dir>/<name>.expected instead of
-#                        next to the source (submodule sources are
-#                        read-only to us).
+#                        next to the source (the corpus sources are
+#                        read-only nix store paths).
 #   suite_help        -- help text for --suite.
 #   missing_suite_hint-- SystemExit message (one %s: the missing path).
 #   manifest_header   -- verbatim header block written by --update.
+#   suite_env         -- environment variable that supplies --suite when the
+#                        flag is omitted (None = --suite is required).  Set
+#                        for the external corpora, which live in the nix
+#                        store rather than in this checkout.
 SuiteSpec = namedtuple(
     "SuiteSpec",
     [
@@ -93,7 +105,9 @@ SuiteSpec = namedtuple(
         "suite_help",
         "missing_suite_hint",
         "manifest_header",
+        "suite_env",
     ],
+    defaults=(None,),
 )
 
 
@@ -106,10 +120,16 @@ def parse_args(argv, spec):
         dest="emitrust_cc",
         help="Path to (or bare name of) the emitrust-cc binary.",
     )
+    suite_help = spec.suite_help
+    if spec.suite_env:
+        suite_help += " Defaults to $%s (exported by the nix dev shell)." % (
+            spec.suite_env
+        )
     parser.add_argument(
         "--suite",
-        required=True,
-        help=spec.suite_help,
+        required=spec.suite_env is None,
+        default=None,
+        help=suite_help,
     )
     if spec.uses_candidates:
         parser.add_argument(
@@ -375,7 +395,7 @@ def collect_sources(args, spec, suite_dir):
         if missing:
             raise SystemExit(
                 "error: %d candidate(s) missing under %s (stale candidates"
-                " list or submodule pin?): %s"
+                " list or corpus pin?): %s"
                 % (len(missing), suite_dir, ", ".join(missing[:5]))
             )
         keys = [sanitize_crate_binary_name(r[: -len(spec.source_suffix)]) for r in rels]
@@ -394,12 +414,31 @@ def collect_sources(args, spec, suite_dir):
     return [(os.path.join(suite_dir, entry), entry) for entry in sources]
 
 
+def resolve_suite_root(args, spec):
+    """Return the suite root: ``--suite`` if given, else ``$spec.suite_env``.
+
+    An unset or empty variable is a hard error naming the variable and the
+    dev shell that exports it -- never a skip.
+    """
+    if args.suite:
+        return args.suite
+    value = os.environ.get(spec.suite_env, "")
+    if not value:
+        raise SystemExit(
+            "error: %s is not set, so the %s ledger's corpus cannot be found."
+            "  It is a pinned flake input: run under `nix develop` (flake.nix"
+            " exports the variable) or pass --suite explicitly."
+            % (spec.suite_env, spec.name)
+        )
+    return value
+
+
 def main(argv, spec):
     """Entry point: run the suite, enforce the ledger, and report."""
     args = parse_args(argv, spec)
     tool = resolve_tool(args.emitrust_cc)
 
-    suite_dir = os.path.join(args.suite, *spec.suite_subdir)
+    suite_dir = os.path.join(resolve_suite_root(args, spec), *spec.suite_subdir)
     if not os.path.isdir(suite_dir):
         raise SystemExit(spec.missing_suite_hint % suite_dir)
     work = collect_sources(args, spec, suite_dir)

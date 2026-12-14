@@ -1,8 +1,8 @@
 # CppStdSuite conformance ledger for emitrust-cc over the pinned
-# llvm-test-suite submodule (candidates.txt is the corpus).
+# llvm-test-suite flake input (candidates.txt is the corpus).
 # One passing suite-relative path per line.  Regenerated via:
 #   run_cppstd_suite.py ... --update
-# Advance ONLY together with the submodule pin procedure in
+# Advance ONLY together with the corpus pin procedure in
 # cppstd-suite.cpp (re-curate, regenerate expected/, re---update).
 SingleSource/Benchmarks/Misc-C++/mandel-text.cpp
 SingleSource/Regression/C++/2003-05-14-array-init.cpp

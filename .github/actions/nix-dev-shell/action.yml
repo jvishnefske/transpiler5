@@ -6,8 +6,9 @@ description: >
 # Every gate job runs its tools out of the one dev shell, so this preamble
 # is identical four times over; keeping it here means the installer pin and
 # the cache policy have a single home instead of drifting between jobs.
-# Checkout stays with the caller: only the Tests and Coverage jobs need the
-# conformance submodules, and that choice is per job.
+# Checkout stays with the caller. The conformance corpora are flake inputs
+# (flake.lock pins them), so the store cache below carries them along with
+# the toolchain; no job checks out upstream code.
 runs:
   using: composite
   steps:
