@@ -8,7 +8,9 @@
 // Shape 1 (`ret_owner`): the owning function is DROPPED on a body-derived
 // verdict raised before any statement is imported -- the returned-pointer
 // classification, which is the sds `sdsfromlonglong`/`sdsll2str` pair that
-// found this defect in the first place.
+// found this defect in the first place. As in sds, the digits land in the
+// local array and the caller gets a heap copy (no stack address escapes);
+// the returned heap pointer is what the classification refuses.
 //
 // Shape 2 (`stub_owner`): the owning function is STUBBED. Its body import
 // died at a statement that precedes the array declaration, and the FR-42
@@ -34,6 +36,7 @@
 // RUN: not ls %t.strict.crate
 
 #include <ctype.h>
+#include <stdlib.h>
 
 // --- Shape 1: owner DROPPED before its body is walked.
 // WARN: :[[#@LINE+1]]:12: warning: unsupported: method of an owner struct that was never created: the owning function 'ret_owner' was rejected before its promoted local array 'abuf' was imported (recovered: item dropped)
@@ -46,7 +49,12 @@ static int fill_a(char *s, long long v) {
 char *ret_owner(long long v) {
   char abuf[32];
   fill_a(abuf, v);
-  return abuf;
+  char *out = malloc(2);
+  if (out) {
+    out[0] = abuf[0];
+    out[1] = 0;
+  }
+  return out;
 }
 
 // --- Shape 2: owner STUBBED, its body abandoned before the declaration.

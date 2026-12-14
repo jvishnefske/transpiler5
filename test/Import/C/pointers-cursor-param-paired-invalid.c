@@ -52,11 +52,12 @@ int main(void) {
 // DISAGREE: disagreeing-roots.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: cursor parameter write sites disagree on the source region
 
 // (5) A single write whose RHS roots in no sibling slice parameter (a
-// callee-local array is a dangling cursor the moment the frame dies).
+// callee-local array would be a dangling cursor the moment the frame dies;
+// the string literal here has static storage, so the input is defined and
+// the write is still outside the paired protocol).
 //--- unrooted-write.c
 void local_leak(const char *s, const char **endp) {
-  char tmp[4];
-  *endp = tmp;
+  *endp = "tmp";
 }
 int main(void) {
   const char *t = "a";

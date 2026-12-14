@@ -52,11 +52,13 @@ int g(const uint8_t *p, unsigned int n) {
   if (p != 0) {
     memcpy(buf, p, 4);
   }
+  if (n == 3u) /* the only null caller passes 3: no null dereference */
+    return (int)n;
   return (int)*(p + 1) + (int)n;
 }
 int main(void) {
-  uint8_t a[8];
-  uint8_t b[8];
+  uint8_t a[8] = {0};
+  uint8_t b[8] = {0};
   return g(a, 1u) + g(b, 2u) + g(0, 3u);
 }
 

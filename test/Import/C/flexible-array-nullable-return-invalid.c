@@ -288,10 +288,13 @@ static bag *bag_alloc(unsigned short n) {
 }
 unsigned use(unsigned short n) {
   bag *b;
+  unsigned total = 0;
   while ((b = bag_alloc(n)) != NULL) {
-    return b->n;
+    total += b->n;
+    free(b);
+    n--;
   }
-  return 0;
+  return total;
 }
 // CALLWHILE: error: unsupported: pointer assigned a non-address value
 

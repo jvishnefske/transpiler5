@@ -14,20 +14,29 @@ int main(void) { return (int){5}; }
 // SCALAR: scalar.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: compound literal of non-aggregate type
 
 // A global pointer bound to a block-scope compound literal is a borrow
-// escaping the literal's block — the temp dies at the block's end.
+// escaping the literal's block — the temp dies at the block's end. The
+// importer refuses the binding itself, so the input below stays a defined
+// program: it reads through `g` while the literal is alive and clears `g`
+// before the literal's block ends.
 //--- global-bind.c
 int *g;
-void bind(void) { g = (int[]){1, 2}; }
-int main(void) {
-  bind();
-  return g[0];
+int bind(void) {
+  g = (int[]){1, 2};
+  int r = g[0];
+  g = 0;
+  return r;
 }
+int main(void) { return bind(); }
 // GLOBALBIND: global-bind.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: global pointer bound to local object 'compound literal' (the borrow would outlive the object)
 
-// Returning a pointer into the literal would dangle (the temp is
-// callee-local); the historical pointer-return rejection fires.
+// Returning a pointer into a compound literal has no representation: from a
+// block-scope literal it would dangle (the temp is callee-local), and the
+// historical pointer-return rejection fires before any lifetime question.
+// The input uses a FILE-scope literal, which has static storage, so the
+// program is well-defined and the return still reaches that rejection.
 //--- return-escape.c
-int *escape(void) { return (int[]){1, 2, 3}; }
+static int *const table = (int[]){1, 2, 3};
+int *escape(void) { return table; }
 int main(void) { return escape()[0]; }
 // RETURN: return-escape.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: returned pointer value
 

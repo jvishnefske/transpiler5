@@ -26,7 +26,9 @@
 int malloc_exact(void) {
   int *p = (int *)malloc(16);
   p[3] = 1;
-  return p[3];
+  int r = p[3];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @malloc_exact
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
@@ -37,7 +39,9 @@ int malloc_exact(void) {
 int malloc_exact_bytes(void) {
   char *p = (char *)malloc(10);
   p[9] = 'x';
-  return p[9];
+  int r = p[9];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @malloc_exact_bytes
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<10xi8>>
@@ -47,7 +51,9 @@ int malloc_exact_bytes(void) {
 double calloc_exact(void) {
   double *p = (double *)calloc(3, sizeof(double));
   p[2] = 1.0;
-  return p[2];
+  double r = p[2];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @calloc_exact
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xf64>>
@@ -59,7 +65,9 @@ double calloc_exact(void) {
 int alloc_rounded(void) {
   int *p = (int *)malloc(10);
   p[0] = 1;
-  return p[0];
+  int r = p[0];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @alloc_rounded
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xi32>>
@@ -70,7 +78,9 @@ int alloc_rounded(void) {
 double round_by_one(void) {
   double *p = (double *)malloc(9);
   p[0] = 2.0;
-  return p[0];
+  double r = p[0];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @round_by_one
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<2xf64>>
@@ -80,7 +90,9 @@ double round_by_one(void) {
 int calloc_rounded(void) {
   int *p = (int *)calloc(3, 5);
   p[0] = 1;
-  return p[0];
+  int r = p[0];
+  free(p);
+  return r;
 }
 // CHECK-LABEL: func.func @calloc_rounded
 // CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>

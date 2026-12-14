@@ -54,13 +54,23 @@ int main(void) { return *pickm(1); }
 // MEMBERBASE: member-base.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: return sites disagree on the returned global base
 
 //--- dangling.c
-// The same syntactic shape over a LOCAL struct stays the existing
-// dangling rejection (existing wording, reused).
+// The same syntactic shape over a callee-LOCAL region stays the existing
+// dangling rejection (existing wording, reused). A heap allocation is such a
+// region in the importer's model (its backing is synthesized in the callee's
+// frame), so the input returns one: the same rejection, while the C program
+// stays defined (the caller frees it) where a stack struct's address would
+// dangle.
+#include <stdlib.h>
 struct S { int m; int n; };
 struct S *bad(void) {
-  struct S s;
-  s.m = 1;
-  return &s;
+  struct S *s = malloc(sizeof(struct S));
+  s->m = 1;
+  return s;
 }
-int main(void) { return bad()->m; }
+int main(void) {
+  struct S *p = bad();
+  int m = p->m;
+  free(p);
+  return m;
+}
 // DANGLING: dangling.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: returned pointer value
