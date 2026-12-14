@@ -181,6 +181,9 @@ def main():
     ap.add_argument("--mode", required=True, choices=["plain", "incremental"])
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    # The mode becomes part of a crate directory name and a tool flag, so it
+    # is rebuilt from the two literals rather than carried over from argv.
+    mode = "incremental" if a.mode == "incremental" else "plain"
     tool = checked_executable(a.tool)
     corpus_root = checked_path(a.corpus_root)
     workdir = checked_path(a.workdir)
@@ -191,10 +194,10 @@ def main():
 
     records = []
     for name, srcs, incs in discover_c(c_dir):
-        records.append(measure(tool, "c", name, srcs, incs, workdir, a.mode))
+        records.append(measure(tool, "c", name, srcs, incs, workdir, mode))
         print("c/%s: %s" % (name, records[-1]["crate_emitted"]), flush=True)
     for name, srcs, incs in discover_cpp(cpp_dir):
-        records.append(measure(tool, "cpp", name, srcs, incs, workdir, a.mode))
+        records.append(measure(tool, "cpp", name, srcs, incs, workdir, mode))
         print("cpp/%s: %s" % (name, records[-1]["crate_emitted"]), flush=True)
 
     with open(checked_path(a.out), "w", encoding="utf-8") as h:
