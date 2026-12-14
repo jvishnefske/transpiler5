@@ -1,7 +1,7 @@
 {
   "_comment": "Binding-hygiene baseline pinned to epoch-8. Epoch-7 was CLOSED by the Sonar cleanup (sonar-te2e), which edited 32 pinned EndToEnd tests to make them defined C/C++; its document stays byte-untouched as history and these numbers are NOT a trajectory across the boundary (epoch-7's population re-pinned at the edited bytes, 294 -> 292: the two actor panic pins now need --incremental). Axis A ratchets free_temps, the ABSOLUTE count -- see FR-214: the per-100-statements ratio is Goodhart-vulnerable because removing a GOOD statement raises it. depth_max and free_per_100_stmts are reported, never ratcheted. This metric additionally drops the files in binding-exclude.txt, which are measurable but machine-generated at a bound.",
   "epoch_id": 8,
-  "corpus_hash": "sha256:9465fdd54ab1d1f63871f8a6a21c39a9fa41e9d3d052fde5950a181f082e8aca",
+  "corpus_hash": "sha256:ded1dea77759525a475abd730eb60f40534b8604493caa18056c74d491b6d108",
   "split": {
     "seed": 8,
     "held_out_frac": 0.25
@@ -14,7 +14,7 @@
     ".c",
     ".cpp"
   ],
-  "emitter_rev": "43d946ecbaeab4b318f328262490a9b893763abe",
+  "emitter_rev": "0965584a7ffa04d70af61302970d6dd01ed545a3",
   "crates_measured": 290,
   "crates_skipped": 0,
   "parse_errors": 0,

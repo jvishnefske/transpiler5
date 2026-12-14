@@ -188,10 +188,10 @@ static void whileConditionShape(int n) {
 // unchanged. The side-effecting condition keeps the shape from folding away.
 static int unconditionalReturnShape(int n) {
   printf("-- unconditional return\n");
-  if (probe(0) < n) {
-    T a(0);
-    printf("only %d\n", 0);
-    return 7;
+  if (int i = 0; probe(i) < n) {
+    T a(i);
+    printf("only %d\n", i);
+    return i + 7;
   }
   return -1;
 }
