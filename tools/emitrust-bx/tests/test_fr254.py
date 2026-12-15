@@ -317,12 +317,14 @@ def test_r2_shape(tmp_path):
         "    } while (n > 0);\n    return s;\n}\n",
     )
     w = body_of(prog).stmts[1]
-    assert isinstance(w, K.While) and w.cond == K.BoolLit(True)
+    assert isinstance(w, K.While)
+    assert w.cond == K.BoolLit(True)
     last = w.body.stmts[-1]
-    assert (
-        isinstance(last, K.If) and last.then.stmts == (K.Break(),) and last.els is None
-    )
-    assert isinstance(last.cond, K.Unary) and last.cond.op == "not"
+    assert isinstance(last, K.If)
+    assert last.then.stmts == (K.Break(),)
+    assert last.els is None
+    assert isinstance(last.cond, K.Unary)
+    assert last.cond.op == "not"
 
 
 @needs_clang
@@ -585,7 +587,8 @@ def test_generated_loops_byte_identical_before_and_after(tmp_path):
     orig = tmp_path / "orig.cpp"
     orig.write_text(text)
     _, es0 = cli.load_cpp(str(orig), "clang++")
-    assert es0 and all(
+    assert es0
+    assert all(
         "for` loop outside" in m or "do-while" in m for _, m in es0
     )  # outside the subset
     notes = []

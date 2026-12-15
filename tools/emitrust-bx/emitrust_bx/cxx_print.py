@@ -146,6 +146,13 @@ class PrintError(Exception):
     pass
 
 
+_CONST_PREFIX = "const "
+_CONST_SUFFIX = " const"
+_CANNOT_PRINT = "cannot print %r"
+_CALL_FMT = "%s(%s)"
+_ASSIGN_FMT = "%s = %s;"
+
+
 def cxx_ty(t, ns=()):
     if isinstance(t, K.VecT):
         return "std::vector<%s>" % cxx_ty(t.elem, ns)
@@ -153,14 +160,14 @@ def cxx_ty(t, ns=()):
         return "std::string"
     if isinstance(t, K.RefT) and isinstance(t.inner, K.FnT):
         return "%sF&" % (
-            "" if t.mutable else "const "
+            "" if t.mutable else _CONST_PREFIX
         )  # FR-252: the one template parameter
     if isinstance(t, K.RefT):
-        return "%s%s&" % ("" if t.mutable else "const ", cxx_ty(t.inner, ns))
+        return "%s%s&" % ("" if t.mutable else _CONST_PREFIX, cxx_ty(t.inner, ns))
     if isinstance(t, K.StructT):
         return cxx_path(t.path, ns)
     if isinstance(t, K.PtrT):
-        return "%s%s*" % ("" if t.mutable else "const ", cxx_ty(t.inner, ns))
+        return "%s%s*" % ("" if t.mutable else _CONST_PREFIX, cxx_ty(t.inner, ns))
     return CXX_TYPE[t.name]
 
 
@@ -426,7 +433,7 @@ class _Printer:
         if isinstance(e, K.ToStr):
             self.includes.add("string")
             return "std::to_string(%s)" % self.expr(e.operand, scope)
-        raise PrintError("cannot print %r" % (e,))
+        raise PrintError(_CANNOT_PRINT % (e,))
 
     def expr(self, e, scope):
         if isinstance(e, K.IntLit):
@@ -447,9 +454,9 @@ class _Printer:
             return leaf if ns == self.ns and self.method is None else "::" + e.path
         if isinstance(e, K.Call):
             ptys = self.sigs[e.name][0]
-            return "%s(%s)" % (self.callee(e.name), self.args(ptys, e.args, scope))
+            return _CALL_FMT % (self.callee(e.name), self.args(ptys, e.args, scope))
         if isinstance(e, K.ClosureCall):
-            return "%s(%s)" % (e.name, ", ".join(self.expr(a, scope) for a in e.args))
+            return _CALL_FMT % (e.name, ", ".join(self.expr(a, scope) for a in e.args))
         if isinstance(
             e,
             (
@@ -515,7 +522,7 @@ class _Printer:
                 CXX_BINOP[e.op],
                 self.operand(e, e.rhs, scope, False),
             )
-        raise PrintError("cannot print %r" % (e,))
+        raise PrintError(_CANNOT_PRINT % (e,))
 
     def args(self, ptys, args, scope):
         return ", ".join(
@@ -558,7 +565,8 @@ class _Printer:
             # FR-252: `auto f = [k, v](int a) mutable -> int {` .. `};`
             caps = ", ".join(("" if s.move else "&") + c for c in K.closure_captures(s))
             ps = ", ".join(
-                "%s%s %s" % ("" if p.mutable else "const ", self.tyname(p.ty), p.name)
+                "%s%s %s"
+                % ("" if p.mutable else _CONST_PREFIX, self.tyname(p.ty), p.name)
                 for p in s.params
             )
             mutable = " mutable" if s.move and s.name in self.fnmut else ""
@@ -575,12 +583,12 @@ class _Printer:
                 # FR-261: top-level const follows the pointer (`T* const q`)
                 head = "%s%s %s" % (
                     self.tyname(s.ty),
-                    "" if s.mutable else " const",
+                    "" if s.mutable else _CONST_SUFFIX,
                     s.name,
                 )
             else:
                 head = "%s%s %s" % (
-                    "" if s.mutable else "const ",
+                    "" if s.mutable else _CONST_PREFIX,
                     self.tyname(s.ty),
                     s.name,
                 )
@@ -604,12 +612,12 @@ class _Printer:
             elif isinstance(i, K.StructLit):
                 self.emit(d, "%s = {%s};" % (head, self.struct_values(i, scope)))
             else:
-                self.emit(d, "%s = %s;" % (head, self.consume(i, scope)))
+                self.emit(d, _ASSIGN_FMT % (head, self.consume(i, scope)))
             scope.declare(s.name, s.ty, s.mutable)
         elif isinstance(s, K.Assign):
             self.emit(
                 d,
-                "%s = %s;"
+                _ASSIGN_FMT
                 % (
                     "*this" if s.name == "self" else s.name,
                     self.consume(s.value, scope),
@@ -639,7 +647,8 @@ class _Printer:
         elif isinstance(s, K.Store):
             self.emit(
                 d,
-                "%s = %s;" % (self.expr(s.target, scope), self.consume(s.value, scope)),
+                _ASSIGN_FMT
+                % (self.expr(s.target, scope), self.consume(s.value, scope)),
             )
         elif isinstance(s, K.CompoundStore):
             t = self.ty(s.target, scope)
@@ -705,10 +714,14 @@ class _Printer:
             t = self.ty(s.iterable, scope)
             el = self.tyname(t.elem)
             if s.mode == "copy":
-                decl = "%s%s %s" % ("" if s.mutable else "const ", el, s.var)
+                decl = "%s%s %s" % ("" if s.mutable else _CONST_PREFIX, el, s.var)
                 vt, vm = t.elem, s.mutable
             else:
-                decl = "%s%s& %s" % ("const " if s.mode == "ref" else "", el, s.var)
+                decl = "%s%s& %s" % (
+                    _CONST_PREFIX if s.mode == "ref" else "",
+                    el,
+                    s.var,
+                )
                 vt, vm = K.RefT(t.elem, s.mode == "mut"), False
             self.emit(d, "for (%s : %s) {" % (decl, self.expr(s.iterable, scope)))
             inner = scope.child()
@@ -777,7 +790,7 @@ class _Printer:
                     d, "return %s;" % self.consume(s.value, scope, is_return=True)
                 )
         else:
-            raise PrintError("cannot print %r" % (s,))
+            raise PrintError(_CANNOT_PRINT % (s,))
 
     def else_part(self, e, scope, d):
         if e is None:
@@ -809,12 +822,12 @@ class _Printer:
             elif isinstance(p.ty, K.PtrT):
                 ps.append(
                     "%s%s %s"
-                    % (self.tyname(p.ty), "" if p.mutable else " const", p.name)
+                    % (self.tyname(p.ty), "" if p.mutable else _CONST_SUFFIX, p.name)
                 )
             else:
                 ps.append(
                     "%s%s %s"
-                    % ("" if p.mutable else "const ", self.tyname(p.ty), p.name)
+                    % ("" if p.mutable else _CONST_PREFIX, self.tyname(p.ty), p.name)
                 )
             scope.declare(p.name, p.ty, p.mutable)
         return ", ".join(ps), scope
@@ -837,7 +850,7 @@ class _Printer:
             ), scope
         if f.recv == "ctor":
             return (
-                "%s(%s)" % (f.owner, ps)
+                _CALL_FMT % (f.owner, ps)
                 if in_class
                 else "%s::%s(%s)" % (f.owner, f.owner, ps)
             ), scope
@@ -846,7 +859,7 @@ class _Printer:
         if f.recv == "static" and in_class:
             head = "static " + head
         if f.recv == "ref":
-            head += " const"
+            head += _CONST_SUFFIX
         return head, scope
 
     def func(self, f):
@@ -858,7 +871,7 @@ class _Printer:
                 lit = f.body.stmts[0].value
                 sd = TC.structs_of(self.sigs)[lit.path]
                 inits = ", ".join(
-                    "%s(%s)" % (fd.name, self.consume(v, scope))
+                    _CALL_FMT % (fd.name, self.consume(v, scope))
                     for fd, v in zip(sd.fields, lit.values)
                 )
                 self.emit(0, "%s%s {}" % (sig, " : " + inits if inits else ""))

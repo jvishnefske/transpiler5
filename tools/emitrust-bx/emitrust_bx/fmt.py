@@ -43,6 +43,8 @@ Consequences (the canonical forms):
 
 from . import kernel as K
 
+_PLACEHOLDER_ERR = "print! placeholder `{%s}`"
+
 C_CONV_FOR = {"i32": "d", "i64": "lld", "u32": "u", "u64": "llu", "usize": "zu"}
 
 # conv letter + length modifier -> required Kernel argument type
@@ -604,12 +606,12 @@ def parse_rust_format(text):
                 elif body[0] == "0" and len(body) > 1:
                     flag, body = "0", body[1:]
                 if not body or body.strip(DIGITS) or body.startswith("0"):
-                    raise FormatError("print! placeholder `{%s}`" % inner)
+                    raise FormatError(_PLACEHOLDER_ERR % inner)
                 width = int(body)
                 if not (1 <= width <= 99):
-                    raise FormatError("print! placeholder `{%s}`" % inner)
+                    raise FormatError(_PLACEHOLDER_ERR % inner)
             else:
-                raise FormatError("print! placeholder `{%s}`" % inner)
+                raise FormatError(_PLACEHOLDER_ERR % inner)
             if buf:
                 out.append("".join(buf))
                 buf = []

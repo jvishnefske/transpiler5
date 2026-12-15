@@ -69,9 +69,10 @@ SPLIT = COMMA.replace("x += 1, y *= x;", "x += 1;\n    y *= x;")
 @needs_clang
 def test_default_off_keeps_the_refusal(tmp_path):
     prog, es, notes = imp(tmp_path, COMMA, normalize=False)
-    assert prog is None and notes == []
-    assert [(4, 5, "unsupported: comma operator")] == [
-        e for e in es if e[2] == "unsupported: comma operator"
+    assert prog is None
+    assert notes == []
+    assert [e for e in es if e[2] == "unsupported: comma operator"] == [
+        (4, 5, "unsupported: comma operator")
     ]
 
 
@@ -81,7 +82,8 @@ def test_comma_statement_is_the_two_statements(tmp_path):
     assert es == [], es
     assert [n[2] for n in notes] == ["normalized: comma-stmt"]
     split, es2, notes2 = imp(tmp_path, SPLIT, name="s.cpp")
-    assert es2 == [] and notes2 == []
+    assert es2 == []
+    assert notes2 == []
     assert prog == split
     assert RSP.rs_print(prog) == RSP.rs_print(split)
     assert CP.cxx_print(prog) == CP.cxx_print(split)
@@ -112,7 +114,8 @@ int main() {
         ),
         name="w.cpp",
     )
-    assert es2 == [] and prog == want
+    assert es2 == []
+    assert prog == want
 
 
 @needs_clang
@@ -158,7 +161,8 @@ int main() {
     ]
     assert cli.check_roundtrip(prog, "clang++") == []
     rs = RSP.rs_print(prog)
-    assert "i += 2;" in rs and "j -= 1;" in rs
+    assert "i += 2;" in rs
+    assert "j -= 1;" in rs
 
 
 @needs_clang
@@ -187,7 +191,8 @@ def test_output_reimports_without_normalize(tmp_path):
     out = tmp_path / "o.cpp"
     out.write_text(CP.cxx_print(prog))
     again, errs = cli.load_cpp(str(out), "clang++")
-    assert errs == [] and again == prog
+    assert errs == []
+    assert again == prog
 
 
 def test_comma_parts_matches_only_a_binary_comma():

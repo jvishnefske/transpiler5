@@ -178,7 +178,7 @@ def first_refusal(src):
     """None when rs_parse accepts ``src``, else its first refusal with the
     quoted names generalized (so `type `Foo`` and `type `Bar`` are one class)."""
     try:
-        prog, errs = RP.rs_parse_all(src)
+        _, errs = RP.rs_parse_all(src)
     except RecursionError:
         return "(parser recursion limit)"
     if not errs:

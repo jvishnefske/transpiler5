@@ -39,6 +39,7 @@ NORMAL_FORM = "normal-form"
 OUT = "out"
 CLANG = "clang"
 LAW = "law"
+DEFAULT_CLANG = "clang++"
 
 # exit statuses of `emitrust-bx --check-subset`
 EXIT = {CANONICAL: 0, NORMAL_FORM: 3, OUT: 1, CLANG: 1, LAW: 2}
@@ -153,7 +154,7 @@ class Verdict:
         return self.status in (CANONICAL, NORMAL_FORM)
 
 
-def check_cpp(path, clang="clang++"):
+def check_cpp(path, clang=DEFAULT_CLANG):
     """The verdict for C++ file ``path``."""
     from . import cli  # (cli imports this module for --check-subset)
     from .cxx_import import ClangError
@@ -175,7 +176,7 @@ def check_cpp(path, clang="clang++"):
     return Verdict(status, diff=diff, canonical=canon, prog=prog)
 
 
-def check_rust(path, clang="clang++"):
+def check_rust(path, clang=DEFAULT_CLANG):
     """The verdict for Rust file ``path`` (the Rust side of the subset)."""
     from . import cli
 
@@ -193,7 +194,7 @@ def check_rust(path, clang="clang++"):
     return Verdict(status, diff=diff, canonical=canon, prog=prog)
 
 
-def check(path, lang, clang="clang++"):
+def check(path, lang, clang=DEFAULT_CLANG):
     return check_rust(path, clang) if lang == "rust" else check_cpp(path, clang)
 
 

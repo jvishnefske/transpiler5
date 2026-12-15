@@ -211,9 +211,12 @@ def test_rule_runs_identically(rule, tmp_path):
 @pytest.mark.parametrize("row", REFUSALS, ids=[r["id"] for r in REFUSALS])
 def test_refusal_is_located_and_worded_as_documented(row):
     prog, errs = RP.rs_parse_all(ruledoc.refusal_program(row["example"]))
-    assert prog is None and errs, "accepted: " + row["example"]
+    assert prog is None, "accepted: " + row["example"]
+    assert errs, "accepted: " + row["example"]
     loc, msg = errs[0]
-    assert loc is not None and loc.line >= 1 and loc.col >= 1
+    assert loc is not None
+    assert loc.line >= 1
+    assert loc.col >= 1
     assert msg == row["refusal"]
 
 

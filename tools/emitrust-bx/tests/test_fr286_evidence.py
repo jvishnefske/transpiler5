@@ -107,7 +107,8 @@ def test_corpus_a_clean_set_is_identical_in_every_run():
 def test_stacking_adds_exactly_bi_reverse_and_each_half_refuses_it_differently():
     r56 = clean_set("B-zlib-bzip2", "r5-6")
     allr = clean_set("B-zlib-bzip2", "all")
-    assert allr - r56 == {("trees.cpp", "bi_reverse")} and r56 <= allr
+    assert allr - r56 == {("trees.cpp", "bi_reverse")}
+    assert r56 <= allr
     assert clean_set("B-zlib-bzip2", "r1-3") <= r56  # nothing R1..R3 clear is lost
 
     def reasons(s):

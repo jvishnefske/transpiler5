@@ -42,6 +42,8 @@ from . import safe_args, subset
 from . import typecheck as TC
 from .cxx_import import ClangError, cxx_import
 
+_ERR_FMT = "error: %s\n"
+
 
 def _key(item):
     loc = item[0]
@@ -237,7 +239,7 @@ def check_subset(path, lang, clang):
     try:
         v = subset.check(path, lang, clang)
     except OSError as ex:
-        sys.stderr.write("error: %s\n" % ex)
+        sys.stderr.write(_ERR_FMT % ex)
         return 1
     sys.stdout.write(subset.summary(path, v) + "\n")
     if v.status in (subset.OUT, subset.CLANG):
@@ -276,7 +278,7 @@ def main(argv=None):
         if a.project_root is not None:
             a.project_root = safe_args.checked_path(a.project_root)
     except safe_args.UnsafeArgument as ex:
-        sys.stderr.write("error: %s\n" % ex)
+        sys.stderr.write(_ERR_FMT % ex)
         return 1
 
     lang = a.src_lang
@@ -311,7 +313,7 @@ def main(argv=None):
         try:
             clang = safe_args.checked_clang(a.clang)
         except safe_args.UnsafeArgument as ex:
-            sys.stderr.write("error: %s\n" % ex)
+            sys.stderr.write(_ERR_FMT % ex)
             return 1
 
     if a.check_subset:
@@ -328,7 +330,7 @@ def main(argv=None):
         sys.stderr.write("error: clang failed on %s\n" % a.src)
         return 1
     except OSError as ex:
-        sys.stderr.write("error: %s\n" % ex)
+        sys.stderr.write(_ERR_FMT % ex)
         return 1
     report_notes(a.src, notes)
     if errs:
@@ -359,7 +361,7 @@ def main(argv=None):
         if a.build:
             ok, msg = crate.build_crate(a.out)
             if not ok:
-                sys.stderr.write("error: %s\n" % msg)
+                sys.stderr.write(_ERR_FMT % msg)
                 return 1
         return 0
 

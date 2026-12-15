@@ -118,7 +118,8 @@ def test_documented_standard_command_matches_the_default():
     block = text[text.index("## Reproduce") :]
     cmd = block[block.index("```sh") : block.index("```\n", block.index("```sh") + 5)]
     # the copy-pasteable command takes the default: no flag to forget ...
-    assert "--bx-arg=--normalize" not in cmd and "--plain" not in cmd
+    assert "--bx-arg=--normalize" not in cmd
+    assert "--plain" not in cmd
     # ... and the paragraph beside it states the default and the baseline flag
     assert "The routine run is normalized (FR-286)" in block
     assert "`--plain`" in block

@@ -126,6 +126,9 @@ from . import kernel as K
 from . import typecheck as TC
 from .typecheck import is_place
 
+_CANNOT_PRINT = "cannot print %r"
+_ASSIGN_FMT = "%s = %s;"
+
 RUST_BINOP = {
     "add": "+",
     "sub": "-",
@@ -409,7 +412,7 @@ class _Printer:
                 RUST_BINOP[e.op],
                 self.operand(e, e.rhs, scope, False),
             )
-        raise PrintError("cannot print %r" % (e,))
+        raise PrintError(_CANNOT_PRINT % (e,))
 
     # ---------------------------------------------------- FR-253
     def fn_arg(self, a):
@@ -456,7 +459,7 @@ class _Printer:
             el = "e as " + cast if cast else "e"
             body = "a.wrapping_add(%s)" % el if wrapping else "a + " + el
             return "%s.iter().fold(%s, |a, &e| %s)" % (v, init, body)
-        raise PrintError("cannot print %r" % (e,))
+        raise PrintError(_CANNOT_PRINT % (e,))
 
     def alg_stmt(self, s, scope, d):
         if s.op in ("sort", "stable_sort", "reverse"):
@@ -496,7 +499,7 @@ class _Printer:
                 ),
             )
         else:
-            raise PrintError("cannot print %r" % (s,))
+            raise PrintError(_CANNOT_PRINT % (s,))
 
     # ---------------------------------------------------- FR-259
     def cond(self, e, scope):
@@ -671,7 +674,7 @@ class _Printer:
             )
         if isinstance(e, K.ToStr):
             return self.recv(e.operand, scope) + ".to_string()"
-        raise PrintError("cannot print %r" % (e,))
+        raise PrintError(_CANNOT_PRINT % (e,))
 
     def operand(self, parent, child, scope, is_lhs, consume=False):
         s = self.expr(child, scope)
@@ -734,7 +737,7 @@ class _Printer:
         elif isinstance(s, K.Assign):
             self.emit(
                 d,
-                "%s = %s;"
+                _ASSIGN_FMT
                 % (self.expr(K.Var(s.name), scope), self.typed(s.value, scope)),
             )
         elif isinstance(s, K.CompoundAssign):
@@ -744,7 +747,7 @@ class _Printer:
                 # FR-261: `p += k;` <=> `p = &p[k..];` (a forward re-slice)
                 self.emit(
                     d,
-                    "%s = %s;"
+                    _ASSIGN_FMT
                     % (
                         s.name,
                         self.ptr_val(
@@ -765,7 +768,7 @@ class _Printer:
                 )
         elif isinstance(s, K.Store):
             self.emit(
-                d, "%s = %s;" % (self.expr(s.target, scope), self.expr(s.value, scope))
+                d, _ASSIGN_FMT % (self.expr(s.target, scope), self.expr(s.value, scope))
             )
         elif isinstance(s, K.CompoundStore):
             t = self.ty(s.target, scope)
@@ -888,7 +891,7 @@ class _Printer:
             else:
                 self.emit(d, "return %s;" % self.typed(s.value, scope))
         else:
-            raise PrintError("cannot print %r" % (s,))
+            raise PrintError(_CANNOT_PRINT % (s,))
 
     def if_chain(self, s, scope, d, kw):
         self.emit(d, "%s %s {" % (kw, self.expr(s.cond, scope)))

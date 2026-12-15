@@ -143,7 +143,8 @@ def test_nested_namespace_definition_and_out_of_line_member_normalize(tmp_path):
         ),
         "b.cpp",
     )
-    assert e1 == [] and e2 == []
+    assert e1 == []
+    assert e2 == []
     assert a == b
     assert a.funcs()[0].ns == ("a", "b")
 
@@ -171,7 +172,8 @@ def test_using_and_aliases_of_user_namespaces_are_spelling_only(tmp_path):
         ),
         "b.cpp",
     )
-    assert e1 == [] and e2 == []
+    assert e1 == []
+    assert e2 == []
     assert a == b
 
 
@@ -402,7 +404,8 @@ def test_crate_bx_inside_modules():
 def test_rust_module_rejections_are_located(src, expected):
     prog, errs = RP.rs_parse_all(src)
     assert prog is None
-    assert ("%s" % errs[0][0], errs[0][1]) == expected
+    actual = ("%s" % errs[0][0], errs[0][1])
+    assert actual == expected
 
 
 @pytest.mark.parametrize(
@@ -508,5 +511,6 @@ def test_block_scope_using_is_spelling_only_and_header_redeclarations_resolve(tm
         ).replace("namespace h { int g", "namespace h { int f(int x);\nint g"),
         "b.cpp",
     )
-    assert e1 == [] and e2 == []
+    assert e1 == []
+    assert e2 == []
     assert a == b

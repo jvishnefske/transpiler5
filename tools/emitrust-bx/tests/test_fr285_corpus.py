@@ -45,9 +45,12 @@ def test_stage_refuses_a_tree_missing_a_unit(tmp_path):
 
 
 def test_unit_lists_match_the_pinned_projects():
-    assert len(S.ZLIB) == 15 and len(S.BZIP2) == 8
-    assert "adler32" in S.ZLIB and "bzlib" in S.BZIP2
-    assert len(set(S.ZLIB)) == 15 and len(set(S.BZIP2)) == 8
+    assert len(S.ZLIB) == 15
+    assert len(S.BZIP2) == 8
+    assert "adler32" in S.ZLIB
+    assert "bzlib" in S.BZIP2
+    assert len(set(S.ZLIB)) == 15
+    assert len(set(S.BZIP2)) == 8
 
 
 def test_main_stages_both_and_refuses_a_dirty_out(tmp_path, capsys):
@@ -56,7 +59,8 @@ def test_main_stages_both_and_refuses_a_dirty_out(tmp_path, capsys):
     out = str(tmp_path / "corpus")
     assert S.main(["--zlib", z, "--bzip2", b, "--out", out]) == 0
     printed = capsys.readouterr().out.split()
-    assert len(printed) == 23 and all(p.endswith(".cpp") for p in printed)
+    assert len(printed) == 23
+    assert all(p.endswith(".cpp") for p in printed)
     assert os.path.exists(os.path.join(out, "zlib", "zlib.h"))
     assert os.path.exists(os.path.join(out, "bzip2", "bzlib.h"))
     with pytest.raises(SystemExit):

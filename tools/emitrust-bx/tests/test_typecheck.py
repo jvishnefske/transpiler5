@@ -71,7 +71,8 @@ def test_identifiers_must_be_legal_on_both_sides():
         ("printf", "reserved"),
     ]:
         m = msgs(prog(K.Let(bad, K.I32, True, INT(0))))
-        assert len(m) == 1 and why in m[0], (bad, m)
+        assert len(m) == 1, (bad, m)
+        assert why in m[0], (bad, m)
 
 
 def test_same_scope_redeclaration_rejected_nested_allowed():
