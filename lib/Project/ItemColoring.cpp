@@ -353,7 +353,7 @@ llvm::StringRef typeConstructTag(clang::QualType type, bool inParam = false) {
       return typeConstructTag(referent);
   }
   llvm::StringRef found;
-  forEachStructuralType(type, [&](clang::QualType current) {
+  forEachStructuralType(type, [&found](clang::QualType current) {
     llvm::StringRef here;
     if (current->isReferenceType())
       here = tag::ReferenceType;
@@ -537,10 +537,10 @@ void AdmissibilityProbe::probeFunction(const clang::FunctionDecl *func) {
   // enum, so `noteBodyConstructs` reports the level per construct
   // (throw: signature; everything else, try/catch included: body).
   if (func->isThisDeclarationADefinition())
-    noteBodyConstructs(func->getBody(),
-                       [&](llvm::StringRef bodyTag, bool signatureLevel) {
-                         verdicts.reject(symbol, bodyTag, signatureLevel);
-                       });
+    noteBodyConstructs(func->getBody(), [this, &symbol](llvm::StringRef bodyTag,
+                                                        bool signatureLevel) {
+      verdicts.reject(symbol, bodyTag, signatureLevel);
+    });
 }
 
 /// W2.18: whether the SINGLE base of `record` is one the importer admits as
@@ -649,12 +649,13 @@ bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
     return false;
   // The destructor's module symbol is `<Struct>_dtor`; a member function
   // literally spelled `dtor` collides with it.
-  for (const clang::CXXMethodDecl *other : record->methods())
-    if (!other->isImplicit() && !other->isDeleted() &&
-        !llvm::isa<clang::CXXDestructorDecl>(other) &&
-        other->getDeclName().isIdentifier() && other->getName() == "dtor")
-      return false;
-  return true;
+  return llvm::none_of(record->methods(),
+                       [](const clang::CXXMethodDecl *other) {
+                         return !other->isImplicit() && !other->isDeleted() &&
+                                !llvm::isa<clang::CXXDestructorDecl>(other) &&
+                                other->getDeclName().isIdentifier() &&
+                                other->getName() == "dtor";
+                       });
 }
 
 void AdmissibilityProbe::probeRecord(const clang::RecordDecl *record,
@@ -1155,7 +1156,7 @@ ItemColoring ColoringSolver::solve() {
   // Ties inside a rank are broken by symbol, and never actually matter (two
   // items of the same rank cannot blame each other, since blame strictly
   // decreases rank); the sort is here so the traversal itself is total.
-  llvm::sort(redOrder, [&](unsigned lhs, unsigned rhs) {
+  llvm::sort(redOrder, [this](unsigned lhs, unsigned rhs) {
     return std::tie(rank[lhs], graph.nodes[lhs].symbol) <
            std::tie(rank[rhs], graph.nodes[rhs].symbol);
   });
@@ -1179,9 +1180,10 @@ ItemColoring ColoringSolver::solve() {
     // Yellow is exactly "not Red, but depends on something Red". Given the
     // fixpoint has saturated, every Red neighbor of a non-Red item is
     // stub-replaceable, so this is precisely the stub-call case.
-    bool touchesRed = llvm::any_of(successors[index], [&](const Successor &s) {
-      return poisonBearing(s.kind) && red[s.to];
-    });
+    bool touchesRed =
+        llvm::any_of(successors[index], [this](const Successor &s) {
+          return poisonBearing(s.kind) && red[s.to];
+        });
     if (!touchesRed)
       continue;
     coloring.items[index].color = ItemColor::Yellow;

@@ -759,6 +759,83 @@ private:
 /// Everything else keeps a LOCATED rejection: an argument the fence cannot
 /// clear, and a call whose arguments are remapped positionally by the
 /// `args` attribute (where operand index is not argument position).
+void adaptSliceRefinedCall(emitrust::CallOpaqueOp call, Operation *definition,
+                           llvm::StringRef name, llvm::ArrayRef<unsigned> slots,
+                           FunctionType declType, FunctionType defType,
+                           ElementZeroFence &fence, bool &failed) {
+  if (call.getCallee() != name)
+    return;
+  if (call.getArgs()) {
+    call.emitError() << "unsupported: the call to '" << name
+                     << "' remaps its arguments positionally, so it cannot "
+                        "be adapted to the defining translation unit's "
+                        "slice parameter model";
+    failed = true;
+    return;
+  }
+  for (unsigned slot : slots) {
+    Value arg =
+        slot < call->getNumOperands() ? call->getOperand(slot) : Value();
+    if (arg && arg.getType() == defType.getInput(slot))
+      continue; // Already the definition's model.
+    auto addrOf =
+        arg ? arg.getDefiningOp<emitrust::AddrOfOp>() : emitrust::AddrOfOp();
+    auto subscript =
+        addrOf ? addrOf.getOperand().getDefiningOp<emitrust::SubscriptOp>()
+               : emitrust::SubscriptOp();
+    // The element the cursor points at must be the pointee the
+    // DECLARATION promised; the module verifier would catch a mismatch
+    // downstream, but a link diagnostic beats a verifier failure.
+    Type element =
+        subscript ? cast<emitrust::LValueType>(subscript.getResult().getType())
+                        .getValueType()
+                  : Type();
+    auto declRef = dyn_cast<emitrust::MutRefType>(declType.getInput(slot));
+    if (!addrOf || !addrOf.getIsMut() || !subscript || !declRef ||
+        element != declRef.getPointee()) {
+      // FR-161: no region to slice, but a one-element view of the
+      // argument is exactly the region C lends. Admitted only when the
+      // definition provably stays inside element zero.
+      auto argRef = arg ? dyn_cast<emitrust::MutRefType>(arg.getType())
+                        : emitrust::MutRefType();
+      auto defRef = dyn_cast<emitrust::MutRefType>(defType.getInput(slot));
+      auto defSlice = defRef
+                          ? dyn_cast<emitrust::SliceType>(defRef.getPointee())
+                          : emitrust::SliceType();
+      if (argRef && defSlice &&
+          defSlice.getElementType() == argRef.getPointee() &&
+          fence.touchesOnlyElementZero(definition, slot)) {
+        OpBuilder builder(call);
+        auto view = builder.create<emitrust::CallOpaqueOp>(
+            call.getLoc(), TypeRange{defType.getInput(slot)},
+            builder.getStringAttr(kSliceFromMutPath),
+            /*args=*/ArrayAttr(), ValueRange{arg});
+        call->setOperand(slot, view.getResult(0));
+        continue;
+      }
+      InFlightDiagnostic diag =
+          call.emitError()
+          << "unsupported: argument " << (slot + 1) << " of the call to '"
+          << name
+          << "' is a scalar reference but the defining translation unit "
+             "classifies that parameter as a slice";
+      diag.attachNote(definition->getLoc())
+          << "'" << name << "' is defined here as " << defType;
+      failed = true;
+      continue;
+    }
+    OpBuilder builder(addrOf);
+    auto sliced = builder.create<emitrust::SliceOfOp>(
+        addrOf.getLoc(), defType.getInput(slot), subscript.getArray(),
+        subscript.getIndex(), /*is_mut=*/true);
+    call->setOperand(slot, sliced.getResult());
+    // A shared cursor may still feed an UNREFINED callee, so the borrow
+    // is dropped only once nothing reads it.
+    if (addrOf.getResult().use_empty())
+      addrOf.erase();
+  }
+}
+
 LogicalResult adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
                                      llvm::StringRef name,
                                      llvm::ArrayRef<unsigned> slots,
@@ -775,79 +852,10 @@ LogicalResult adaptSliceRefinedCalls(ModuleOp shard, Operation *definition,
               "definition does not have";
 
   bool failed = false;
-  shard.walk([&](emitrust::CallOpaqueOp call) {
-    if (call.getCallee() != name)
-      return;
-    if (call.getArgs()) {
-      call.emitError() << "unsupported: the call to '" << name
-                       << "' remaps its arguments positionally, so it cannot "
-                          "be adapted to the defining translation unit's "
-                          "slice parameter model";
-      failed = true;
-      return;
-    }
-    for (unsigned slot : slots) {
-      Value arg =
-          slot < call->getNumOperands() ? call->getOperand(slot) : Value();
-      if (arg && arg.getType() == defType.getInput(slot))
-        continue; // Already the definition's model.
-      auto addrOf =
-          arg ? arg.getDefiningOp<emitrust::AddrOfOp>() : emitrust::AddrOfOp();
-      auto subscript =
-          addrOf ? addrOf.getOperand().getDefiningOp<emitrust::SubscriptOp>()
-                 : emitrust::SubscriptOp();
-      // The element the cursor points at must be the pointee the
-      // DECLARATION promised; the module verifier would catch a mismatch
-      // downstream, but a link diagnostic beats a verifier failure.
-      Type element =
-          subscript
-              ? cast<emitrust::LValueType>(subscript.getResult().getType())
-                    .getValueType()
-              : Type();
-      auto declRef = dyn_cast<emitrust::MutRefType>(declType.getInput(slot));
-      if (!addrOf || !addrOf.getIsMut() || !subscript || !declRef ||
-          element != declRef.getPointee()) {
-        // FR-161: no region to slice, but a one-element view of the
-        // argument is exactly the region C lends. Admitted only when the
-        // definition provably stays inside element zero.
-        auto argRef = arg ? dyn_cast<emitrust::MutRefType>(arg.getType())
-                          : emitrust::MutRefType();
-        auto defRef = dyn_cast<emitrust::MutRefType>(defType.getInput(slot));
-        auto defSlice = defRef
-                            ? dyn_cast<emitrust::SliceType>(defRef.getPointee())
-                            : emitrust::SliceType();
-        if (argRef && defSlice &&
-            defSlice.getElementType() == argRef.getPointee() &&
-            fence.touchesOnlyElementZero(definition, slot)) {
-          OpBuilder builder(call);
-          auto view = builder.create<emitrust::CallOpaqueOp>(
-              call.getLoc(), TypeRange{defType.getInput(slot)},
-              builder.getStringAttr(kSliceFromMutPath),
-              /*args=*/ArrayAttr(), ValueRange{arg});
-          call->setOperand(slot, view.getResult(0));
-          continue;
-        }
-        InFlightDiagnostic diag =
-            call.emitError()
-            << "unsupported: argument " << (slot + 1) << " of the call to '"
-            << name
-            << "' is a scalar reference but the defining translation unit "
-               "classifies that parameter as a slice";
-        diag.attachNote(definition->getLoc())
-            << "'" << name << "' is defined here as " << defType;
-        failed = true;
-        continue;
-      }
-      OpBuilder builder(addrOf);
-      auto sliced = builder.create<emitrust::SliceOfOp>(
-          addrOf.getLoc(), defType.getInput(slot), subscript.getArray(),
-          subscript.getIndex(), /*is_mut=*/true);
-      call->setOperand(slot, sliced.getResult());
-      // A shared cursor may still feed an UNREFINED callee, so the borrow
-      // is dropped only once nothing reads it.
-      if (addrOf.getResult().use_empty())
-        addrOf.erase();
-    }
+  shard.walk([definition, name, slots, declType, defType, &fence,
+              &failed](emitrust::CallOpaqueOp call) {
+    adaptSliceRefinedCall(call, definition, name, slots, declType, defType,
+                          fence, failed);
   });
   return success(!failed);
 }

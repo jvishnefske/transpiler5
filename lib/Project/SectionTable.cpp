@@ -105,12 +105,12 @@ mlir::emitrust::collectSectionTestEntries(
                                 owned, resolvedSources, error, firstClangError);
   if (status != 0) {
     if (error.empty()) {
-      error =
-          firstClangError.message.empty()
-              ? std::string("the sources did not parse")
-              : (firstClangError.file.empty()
-                     ? firstClangError.message
-                     : firstClangError.file + ": " + firstClangError.message);
+      if (firstClangError.message.empty())
+        error = "the sources did not parse";
+      else if (firstClangError.file.empty())
+        error = firstClangError.message;
+      else
+        error = firstClangError.file + ": " + firstClangError.message;
     }
     return failure();
   }

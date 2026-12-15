@@ -2101,10 +2101,13 @@ probeSearchState(const mlir::emitrust::SearchInputs &inputs,
 static std::string deducedCrateName(llvm::ArrayRef<std::string> inputs) {
   if (!crateNameOpt.empty() && emitrustcc::isUsableCrateName(crateNameOpt))
     return crateNameOpt.getValue();
-  llvm::StringRef stem = !crateNameOpt.empty() ? llvm::StringRef(crateNameOpt)
-                         : inputs.size() == 1
-                             ? llvm::sys::path::stem(inputs.front())
-                             : llvm::sys::path::stem(outputPath);
+  llvm::StringRef stem;
+  if (!crateNameOpt.empty())
+    stem = llvm::StringRef(crateNameOpt);
+  else if (inputs.size() == 1)
+    stem = llvm::sys::path::stem(inputs.front());
+  else
+    stem = llvm::sys::path::stem(outputPath);
   return emitrustcc::sanitizeCrateName(stem);
 }
 
@@ -3296,10 +3299,11 @@ int main(int argc, char **argv) {
                        << "; the progress report has no denominator "
                           "(denominator_source: ledger-only)\n";
       }
-      const mlir::emitrust::SearchInputs *joined = searchInputs ? &*searchInputs
-                                                   : mlir::succeeded(analyses)
-                                                       ? &*analyses
-                                                       : nullptr;
+      const mlir::emitrust::SearchInputs *joined = nullptr;
+      if (searchInputs)
+        joined = &*searchInputs;
+      else if (mlir::succeeded(analyses))
+        joined = &*analyses;
       emitrustcc::ProgressReport report = emitrustcc::buildProgressReport(
           crateName, joined ? &joined->graph : nullptr,
           joined ? &joined->coloring : nullptr, ledger.getItems(),

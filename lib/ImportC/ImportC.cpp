@@ -433,10 +433,9 @@ static bool bodyMutatesOrEscapes(const clang::Stmt *stmt,
         if (sub == var)
           return true;
   }
-  for (const clang::Stmt *child : stmt->children())
-    if (bodyMutatesOrEscapes(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return bodyMutatesOrEscapes(child, var);
+  });
 }
 
 bool PointerRegionAnalysis::isFoldableLocal(const clang::VarDecl *var) const {
@@ -2491,7 +2490,198 @@ Type mapSpeculativeArrayType(OpBuilder &builder, clang::ASTContext &context,
   }
   return mapSpeculativeScalarType(builder, context, type);
 }
+
+const clang::VarDecl *addressBoundExternalGlobal(const clang::Expr *expr) {
+  const clang::Expr *cur = expr ? expr->IgnoreParenImpCasts() : nullptr;
+  if (const auto *unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(cur))
+    if (unary->getOpcode() == clang::UO_AddrOf)
+      cur = unary->getSubExpr()->IgnoreParenImpCasts();
+  for (;;) {
+    if (const auto *sub =
+            llvm::dyn_cast_or_null<clang::ArraySubscriptExpr>(cur)) {
+      cur = sub->getBase()->IgnoreParenImpCasts();
+      continue;
+    }
+    if (const auto *mem = llvm::dyn_cast_or_null<clang::MemberExpr>(cur)) {
+      cur = mem->getBase()->IgnoreParenImpCasts();
+      continue;
+    }
+    break;
+  }
+  const auto *ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(cur);
+  if (!ref)
+    return nullptr;
+  const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+  if (!var || !var->hasGlobalStorage() || !var->isExternallyVisible())
+    return nullptr;
+  return var;
+}
+
+std::optional<std::pair<const clang::VarDecl *, int64_t>>
+evaluatePointerGlobalFileScopeBase(clang::ASTContext &context,
+                                   const clang::VarDecl *var) {
+  // FR-137: `evaluateValue` is DECL-LOCAL (clang's `evaluateValueImpl`
+  // reads `getInit()`), while the caller's redeclaration test
+  // `getAnyInitializer()` is REDECL-CHAIN-WIDE. Handing a bare
+  // `extern T *g;` declaration to it dereferenced a null initializer
+  // inside `Expr::EvaluateAsInitializer` and killed the process with no
+  // diagnostic. Callers must pass the initializer-OWNING declaration; this
+  // guard is defence in depth so no future one can resurrect the crash.
+  if (!var || !var->getInit())
+    return std::nullopt;
+  const clang::APValue *value = var->evaluateValue();
+  if (!value || !value->isLValue() || value->isNullPointer())
+    return std::nullopt;
+  const auto *baseDecl =
+      value->getLValueBase().dyn_cast<const clang::ValueDecl *>();
+  const auto *baseVar =
+      baseDecl ? llvm::dyn_cast<clang::VarDecl>(baseDecl) : nullptr;
+  // Only an externally visible base is eagerly re-importable by its bare
+  // symbol name in `deferExternPointerGlobal` (W3.2 COMMIT B): an
+  // internal-linkage base would need the DEFINING TU's own per-TU
+  // mangling tag, which this whole-program, tag-free fact set does not
+  // track.
+  if (!baseVar || baseVar->hasLocalStorage() || !baseVar->isExternallyVisible())
+    return std::nullopt;
+  clang::QualType pointee = var->getType().getCanonicalType()->getPointeeType();
+  clang::QualType baseType = baseVar->getType().getCanonicalType();
+  int64_t byteOffset = value->getLValueOffset().getQuantity();
+  int64_t cursorStart = 0;
+  if (const clang::ConstantArrayType *array =
+          context.getAsConstantArrayType(baseType)) {
+    bool matchesLevel = false;
+    for (const clang::ConstantArrayType *level = array; level;
+         level = context.getAsConstantArrayType(level->getElementType())) {
+      if (context.hasSameUnqualifiedType(pointee, level->getElementType())) {
+        matchesLevel = true;
+        break;
+      }
+    }
+    if (!matchesLevel)
+      return std::nullopt;
+    clang::QualType innermost = context.getBaseElementType(baseType);
+    int64_t innerBytes = context.getTypeSizeInChars(innermost).getQuantity();
+    if (innerBytes <= 0 || byteOffset < 0 || byteOffset % innerBytes != 0)
+      return std::nullopt;
+    cursorStart = byteOffset / innerBytes;
+  } else {
+    if (byteOffset != 0 || !context.hasSameUnqualifiedType(pointee, baseType))
+      return std::nullopt;
+  }
+  return std::pair<const clang::VarDecl *, int64_t>{baseVar->getCanonicalDecl(),
+                                                    cursorStart};
+}
+
+void recordTu(llvm::SmallVectorImpl<unsigned> &tus, unsigned tuIndex) {
+  if (!llvm::is_contained(tus, tuIndex))
+    tus.push_back(tuIndex);
+}
+
+void noteCancelledAddrOf(
+    const clang::Expr *base,
+    llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
+  if (const auto *inner = llvm::dyn_cast_or_null<clang::UnaryOperator>(
+          base ? base->IgnoreParenImpCasts() : nullptr))
+    if (inner->getOpcode() == clang::UO_AddrOf)
+      derefCancelledAddrOf.insert(inner);
+}
 } // namespace
+
+void CImporter::scanWholeProgramStmt(
+    const clang::Stmt *stmt, unsigned tuIndex,
+    llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
+  if (!stmt)
+    return;
+  // Records a write (assignment, increment) or escape (address-of) of an
+  // externally visible function-pointer global into `fnPtrGlobalsWritten`.
+  auto markFnPtrWrite = [this](const clang::Expr *expr) {
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(expr));
+    if (!ref)
+      return;
+    const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+    if (var && var->hasGlobalStorage() && var->isExternallyVisible() &&
+        var->getType().getCanonicalType()->isFunctionPointerType())
+      wholeProgram.fnPtrGlobalsWritten.insert(globalVarSymbolName(var));
+  };
+  // FR-83: note a `&` this node cancels (see `derefCancelledAddrOf`).
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
+    if (member->isArrow())
+      noteCancelledAddrOf(member->getBase(), derefCancelledAddrOf);
+  if (const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(stmt))
+    if (deref->getOpcode() == clang::UO_Deref)
+      noteCancelledAddrOf(deref->getSubExpr(), derefCancelledAddrOf);
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
+    if (const auto *callee = call->getDirectCallee()) {
+      if (callee->isExternallyVisible() && !isSystemHeaderDecl(callee))
+        recordTu(wholeProgram.calleeToCallerTus[mlirFuncName(callee)], tuIndex);
+    } else {
+      scanWholeProgramStmt(call->getCallee(), tuIndex, derefCancelledAddrOf);
+    }
+    for (const clang::Expr *argument : call->arguments())
+      scanWholeProgramStmt(argument, tuIndex, derefCancelledAddrOf);
+    return;
+  }
+  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
+    if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()))
+      if (fn->isExternallyVisible() && !isSystemHeaderDecl(fn)) {
+        recordTu(wholeProgram.fnAddressTakenTus[mlirFuncName(fn)], tuIndex);
+        // G1 candidate-completeness fact: when the address-taken function
+        // returns a data pointer, record its canonical return-type spelling
+        // → this TU, so `classifyFnPtrPointerResult` can tell whether its
+        // per-TU candidate set is the whole-program set. Spelling key only
+        // (no `mapType`) keeps this side-effect-free and cross-TU-stable.
+        clang::QualType returnType = fn->getReturnType().getCanonicalType();
+        if (returnType->isPointerType() && !returnType->isFunctionPointerType())
+          recordTu(
+              wholeProgram
+                  .dataPtrReturnFnAddressTakenTus[returnType.getAsString()],
+              tuIndex);
+      }
+    return;
+  }
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
+    if (unary->getOpcode() == clang::UO_AddrOf) {
+      // FR-83: a deref-cancelled `&` (recorded by its `->`/`*` parent
+      // above) folds away at emission — skip the address-taken mark for
+      // it, and it alone.
+      if (!derefCancelledAddrOf.contains(unary)) {
+        if (const clang::VarDecl *taken = addressBoundExternalGlobal(unary))
+          wholeProgram.addressTakenGlobals.insert(globalVarSymbolName(taken));
+      }
+      markFnPtrWrite(unary->getSubExpr());
+    }
+    if (unary->isIncrementDecrementOp())
+      markFnPtrWrite(unary->getSubExpr());
+  }
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
+    if (binary->isAssignmentOp()) {
+      markFnPtrWrite(binary->getLHS());
+      // Records a data-pointer global's binding base (`g = &base…`) into
+      // `pointerGlobalBases`, given an assignment's LHS and RHS. Every call
+      // site here is a BODY-level reassignment (the file-scope initializer
+      // is handled separately below), so it also flags
+      // `pointerGlobalHasBodyRebind`: a global pointer reassigned anywhere in
+      // the project has a runtime, not compile-time, cursor, which rules it out
+      // of the static cross-TU reconstruction below regardless of how many
+      // distinct bases it ends up bound to.
+      if (const auto *ref =
+              llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(binary->getLHS())))
+        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+            var && var->hasGlobalStorage() && var->isExternallyVisible()) {
+          clang::QualType type = var->getType().getCanonicalType();
+          if (type->isPointerType() && !type->isFunctionPointerType()) {
+            std::string symbol = globalVarSymbolName(var);
+            wholeProgram.pointerGlobalHasBodyRebind.insert(symbol);
+            if (const clang::VarDecl *base =
+                    addressBoundExternalGlobal(binary->getRHS()))
+              wholeProgram.pointerGlobalBases[symbol].insert(
+                  globalVarSymbolName(base));
+          }
+        }
+    }
+  for (const clang::Stmt *child : stmt->children())
+    scanWholeProgramStmt(child, tuIndex, derefCancelledAddrOf);
+}
 
 void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
                                         unsigned tuIndex) {
@@ -2511,149 +2701,6 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
   // single-AST entry point that never reaches this pass).
   scanLocaleFence(unit);
 
-  // The externally visible global object an address expression binds to, as a
-  // module symbol name, or empty: peels a leading address-of and any
-  // element/member selections down to the object root, then requires an
-  // externally visible global. Handles `&g`, `&g[i]`, `&g.m`, and a bare
-  // global lvalue (an array-decay operand). Internal-linkage globals and
-  // locals return empty (they cannot cross a TU boundary).
-  auto addressBoundGlobal = [&](const clang::Expr *expr) -> std::string {
-    const clang::Expr *cur = expr ? expr->IgnoreParenImpCasts() : nullptr;
-    if (const auto *unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(cur))
-      if (unary->getOpcode() == clang::UO_AddrOf)
-        cur = unary->getSubExpr()->IgnoreParenImpCasts();
-    for (;;) {
-      if (const auto *sub =
-              llvm::dyn_cast_or_null<clang::ArraySubscriptExpr>(cur)) {
-        cur = sub->getBase()->IgnoreParenImpCasts();
-        continue;
-      }
-      if (const auto *mem = llvm::dyn_cast_or_null<clang::MemberExpr>(cur)) {
-        cur = mem->getBase()->IgnoreParenImpCasts();
-        continue;
-      }
-      break;
-    }
-    const auto *ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(cur);
-    if (!ref)
-      return {};
-    const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-    if (!var || !var->hasGlobalStorage() || !var->isExternallyVisible())
-      return {};
-    return globalVarSymbolName(var);
-  };
-
-  // Records a write (assignment, increment) or escape (address-of) of an
-  // externally visible function-pointer global into `fnPtrGlobalsWritten`.
-  auto markFnPtrWrite = [&](const clang::Expr *expr) {
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(expr));
-    if (!ref)
-      return;
-    const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-    if (var && var->hasGlobalStorage() && var->isExternallyVisible() &&
-        var->getType().getCanonicalType()->isFunctionPointerType())
-      wholeProgram.fnPtrGlobalsWritten.insert(globalVarSymbolName(var));
-  };
-
-  // Records a data-pointer global's binding base (`g = &base…`) into
-  // `pointerGlobalBases`, given an assignment's LHS and RHS. Every call site
-  // of this lambda is a BODY-level reassignment (the file-scope initializer
-  // is handled separately below), so it also flags
-  // `pointerGlobalHasBodyRebind`: a global pointer reassigned anywhere in
-  // the project has a runtime, not compile-time, cursor, which rules it out
-  // of the static cross-TU reconstruction below regardless of how many
-  // distinct bases it ends up bound to.
-  auto recordPointerGlobalBinding = [&](const clang::Expr *lhs,
-                                        const clang::Expr *rhs) {
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(lhs));
-    if (!ref)
-      return;
-    const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-    if (!var || !var->hasGlobalStorage() || !var->isExternallyVisible())
-      return;
-    clang::QualType type = var->getType().getCanonicalType();
-    if (!type->isPointerType() || type->isFunctionPointerType())
-      return;
-    std::string symbol = globalVarSymbolName(var);
-    wholeProgram.pointerGlobalHasBodyRebind.insert(symbol);
-    std::string base = addressBoundGlobal(rhs);
-    if (!base.empty())
-      wholeProgram.pointerGlobalBases[symbol].insert(base);
-  };
-
-  // Records the flat i64 cursor start of `var`'s file-scope initializer
-  // into `pointerGlobalSoleFileScopeBase`/`pointerGlobalCursorStart`, when
-  // it is the single supported "real global object base" shape (CTS-P4
-  // shape 3: `T *g = &base[i];` or `T *g = &base;`, no member projection,
-  // an element-boundary offset) -- the narrow cross-TU reconstruction fact
-  // `deferExternGlobal` (W3.2 COMMIT B) consumes for the shared pointer
-  // global fix. Anything else (a literal/allocation-backed shape, a
-  // member-rooted binding, a non-element-boundary offset, or a mismatched
-  // pointee type) records nothing, so `deferExternGlobal` keeps the
-  // historical unconditional rejection for those shapes.
-  auto recordPointerGlobalFileScopeDetail = [&](const clang::VarDecl *var) {
-    // FR-137: `evaluateValue` is DECL-LOCAL (clang's `evaluateValueImpl`
-    // reads `getInit()`), while the caller's redeclaration test
-    // `getAnyInitializer()` is REDECL-CHAIN-WIDE. Handing a bare
-    // `extern T *g;` declaration to it dereferenced a null initializer
-    // inside `Expr::EvaluateAsInitializer` and killed the process with no
-    // diagnostic. Callers must pass the initializer-OWNING declaration; this
-    // guard is defence in depth so no future one can resurrect the crash.
-    if (!var || !var->getInit())
-      return;
-    const clang::APValue *value = var->evaluateValue();
-    if (!value || !value->isLValue() || value->isNullPointer())
-      return;
-    const auto *baseDecl =
-        value->getLValueBase().dyn_cast<const clang::ValueDecl *>();
-    const auto *baseVar =
-        baseDecl ? llvm::dyn_cast<clang::VarDecl>(baseDecl) : nullptr;
-    // Only an externally visible base is eagerly re-importable by its bare
-    // symbol name in `deferExternPointerGlobal` (W3.2 COMMIT B): an
-    // internal-linkage base would need the DEFINING TU's own per-TU
-    // mangling tag, which this whole-program, tag-free fact set does not
-    // track.
-    if (!baseVar || baseVar->hasLocalStorage() ||
-        !baseVar->isExternallyVisible())
-      return;
-    clang::QualType pointee =
-        var->getType().getCanonicalType()->getPointeeType();
-    clang::QualType baseType = baseVar->getType().getCanonicalType();
-    int64_t byteOffset = value->getLValueOffset().getQuantity();
-    int64_t cursorStart = 0;
-    if (const clang::ConstantArrayType *array =
-            context.getAsConstantArrayType(baseType)) {
-      bool matchesLevel = false;
-      for (const clang::ConstantArrayType *level = array; level;
-           level = context.getAsConstantArrayType(level->getElementType())) {
-        if (context.hasSameUnqualifiedType(pointee, level->getElementType())) {
-          matchesLevel = true;
-          break;
-        }
-      }
-      if (!matchesLevel)
-        return;
-      clang::QualType innermost = context.getBaseElementType(baseType);
-      int64_t innerBytes = context.getTypeSizeInChars(innermost).getQuantity();
-      if (innerBytes <= 0 || byteOffset < 0 || byteOffset % innerBytes != 0)
-        return;
-      cursorStart = byteOffset / innerBytes;
-    } else {
-      if (byteOffset != 0 || !context.hasSameUnqualifiedType(pointee, baseType))
-        return;
-    }
-    std::string symbol = globalVarSymbolName(var);
-    wholeProgram.pointerGlobalSoleFileScopeBase[symbol] =
-        baseVar->getCanonicalDecl();
-    wholeProgram.pointerGlobalCursorStart[symbol] = cursorStart;
-  };
-
-  // Records `tuIndex` into a per-symbol TU list, deduplicated.
-  auto recordTu = [&](llvm::SmallVectorImpl<unsigned> &tus) {
-    if (!llvm::is_contained(tus, tuIndex))
-      tus.push_back(tuIndex);
-  };
-
   // FR-83 (the FR-82 fold prerequisite): a `&` IMMEDIATELY cancelled by
   // `->` or unary `*` — `(&g)->f`, `(*(&g)).f`, lwIP's macro-expanded
   // `((T*)&ip_data)->...` after the cast peels — folds to a plain member
@@ -2663,82 +2710,6 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
   // the cancelling node records its `&` here and the `UO_AddrOf` case
   // below skips exactly that set; a real address-take still marks.
   llvm::SmallPtrSet<const clang::Stmt *, 8> derefCancelledAddrOf;
-
-  // One statement/expression subtree: enumerates direct external calls,
-  // externally visible function address-takings, explicit address-of of
-  // externally visible globals, fn-ptr global writes/escapes, and
-  // data-pointer-global rebindings. The callee of a direct call is NOT a
-  // value use of the function, so it is not recursed into (mirroring
-  // `planFnPtrAliases`); every other `DeclRefExpr` naming a function is an
-  // address-taking use.
-  auto scan = [&](auto &&self, const clang::Stmt *stmt) {
-    if (!stmt)
-      return;
-    // FR-83: note a `&` this node cancels (see `derefCancelledAddrOf`).
-    auto noteCancelledAddrOf = [&](const clang::Expr *base) {
-      if (const auto *inner = llvm::dyn_cast_or_null<clang::UnaryOperator>(
-              base ? base->IgnoreParenImpCasts() : nullptr))
-        if (inner->getOpcode() == clang::UO_AddrOf)
-          derefCancelledAddrOf.insert(inner);
-    };
-    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
-      if (member->isArrow())
-        noteCancelledAddrOf(member->getBase());
-    if (const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(stmt))
-      if (deref->getOpcode() == clang::UO_Deref)
-        noteCancelledAddrOf(deref->getSubExpr());
-    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-      if (const auto *callee = call->getDirectCallee()) {
-        if (callee->isExternallyVisible() && !isSystemHeaderDecl(callee))
-          recordTu(wholeProgram.calleeToCallerTus[mlirFuncName(callee)]);
-      } else {
-        self(self, call->getCallee());
-      }
-      for (const clang::Expr *argument : call->arguments())
-        self(self, argument);
-      return;
-    }
-    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
-      if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()))
-        if (fn->isExternallyVisible() && !isSystemHeaderDecl(fn)) {
-          recordTu(wholeProgram.fnAddressTakenTus[mlirFuncName(fn)]);
-          // G1 candidate-completeness fact: when the address-taken function
-          // returns a data pointer, record its canonical return-type spelling
-          // → this TU, so `classifyFnPtrPointerResult` can tell whether its
-          // per-TU candidate set is the whole-program set. Spelling key only
-          // (no `mapType`) keeps this side-effect-free and cross-TU-stable.
-          clang::QualType returnType = fn->getReturnType().getCanonicalType();
-          if (returnType->isPointerType() &&
-              !returnType->isFunctionPointerType())
-            recordTu(
-                wholeProgram
-                    .dataPtrReturnFnAddressTakenTus[returnType.getAsString()]);
-        }
-      return;
-    }
-    if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
-      if (unary->getOpcode() == clang::UO_AddrOf) {
-        // FR-83: a deref-cancelled `&` (recorded by its `->`/`*` parent
-        // above) folds away at emission — skip the address-taken mark for
-        // it, and it alone.
-        if (!derefCancelledAddrOf.contains(unary)) {
-          std::string taken = addressBoundGlobal(unary);
-          if (!taken.empty())
-            wholeProgram.addressTakenGlobals.insert(taken);
-        }
-        markFnPtrWrite(unary->getSubExpr());
-      }
-      if (unary->isIncrementDecrementOp())
-        markFnPtrWrite(unary->getSubExpr());
-    }
-    if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
-      if (binary->isAssignmentOp()) {
-        markFnPtrWrite(binary->getLHS());
-        recordPointerGlobalBinding(binary->getLHS(), binary->getRHS());
-      }
-    for (const clang::Stmt *child : stmt->children())
-      self(self, child);
-  };
 
   // FR-77: the pre-scan ran, so `wholeProgram.definedFunctions` below is the
   // authoritative project-wide definition set and the use-site
@@ -2756,7 +2727,7 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
         // tag-free, matching `resolveFunctionPointerDecl`'s query.
         if (func->isExternallyVisible())
           wholeProgram.definedFunctions.insert(mlirFuncName(func));
-        scan(scan, func->getBody());
+        scanWholeProgramStmt(func->getBody(), tuIndex, derefCancelledAddrOf);
       }
       continue;
     }
@@ -2771,16 +2742,21 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
           // yes on a bare `extern T *g;` declaration whose OWN `getInit()`
           // is null. Take the initializer-owning decl out with it (the
           // ImportCGlobals.cpp `deferExternGlobal` idiom) and hand THAT to
-          // `recordPointerGlobalFileScopeDetail`, whose `evaluateValue` is
+          // `evaluatePointerGlobalFileScopeBase`, whose `evaluateValue` is
           // decl-local. The symbol key stays `var`'s: same entity, same
           // symbol, whichever declaration the walk happened to reach.
           const clang::VarDecl *initDecl = nullptr;
           if (const clang::Expr *init = var->getAnyInitializer(initDecl)) {
-            std::string base = addressBoundGlobal(init);
-            if (!base.empty())
+            if (const clang::VarDecl *base = addressBoundExternalGlobal(init))
               wholeProgram.pointerGlobalBases[globalVarSymbolName(var)].insert(
-                  base);
-            recordPointerGlobalFileScopeDetail(initDecl);
+                  globalVarSymbolName(base));
+            if (auto detail =
+                    evaluatePointerGlobalFileScopeBase(context, initDecl)) {
+              std::string symbol = globalVarSymbolName(initDecl);
+              wholeProgram.pointerGlobalSoleFileScopeBase[symbol] =
+                  detail->first;
+              wholeProgram.pointerGlobalCursorStart[symbol] = detail->second;
+            }
           }
         }
         // Extern-array composite merge (W3.2 COMMIT B): record this TU's
@@ -2807,7 +2783,7 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
                 mapped;
       }
       if (const clang::Expr *init = var->getInit())
-        scan(scan, init);
+        scanWholeProgramStmt(init, tuIndex, derefCancelledAddrOf);
     }
   }
 }
@@ -4667,49 +4643,44 @@ CImporter::stageGlobalCopyAndRecord(Location loc, const clang::VarDecl *base,
 // FR-229: the materialized OBJECT-REPRESENTATION byte view.
 //===----------------------------------------------------------------------===//
 
+bool CImporter::planByteViewScalar(clang::QualType type, Location loc,
+                                   Type &mappedOut) {
+  clang::ASTContext &context = astContext();
+  clang::QualType leaf = type.getCanonicalType();
+  if (leaf->isBooleanType() || leaf->isEnumeralType())
+    return false;
+  if (!leaf->isIntegerType() && !leaf->isRealFloatingType())
+    return false;
+  // `mapType` on a builtin arithmetic type never diagnoses, so the
+  // planner stays side-effect free for the shapes it declines.
+  if (!llvm::isa<clang::BuiltinType>(leaf.getTypePtr()))
+    return false;
+  FailureOr<Type> mapped = mapType(leaf, loc);
+  if (failed(mapped))
+    return false;
+  uint64_t bytes =
+      static_cast<uint64_t>(context.getTypeSizeInChars(leaf).getQuantity());
+  if (auto intType = llvm::dyn_cast<IntegerType>(*mapped)) {
+    if (intType.getWidth() != bytes * 8)
+      return false;
+  } else if (auto floatType = llvm::dyn_cast<mlir::FloatType>(*mapped)) {
+    if (floatType.getWidth() != bytes * 8 ||
+        (floatType.getWidth() != 32 && floatType.getWidth() != 64))
+      return false;
+  } else {
+    return false;
+  }
+  mappedOut = *mapped;
+  return true;
+}
+
 FailureOr<bool> CImporter::planByteView(clang::QualType objectType,
                                         Location loc, ByteViewPlan &plan) {
   clang::ASTContext &context = astContext();
   clang::QualType canonical = objectType.getCanonicalType();
   plan = ByteViewPlan();
 
-  // Whether `type` is a scalar with a determinate, gap-free byte image
-  // this wave can move: an integer or an f32/f64, whose mapped width in
-  // BITS is exactly its size in bytes times eight. `long double` fails
-  // that test on purpose (80 value bits in 16 bytes of storage: the rest
-  // is padding, indeterminate exactly like a struct hole), and so does
-  // any type whose emitted Rust scalar is not what `to_ne_bytes` is
-  // defined on.
-  auto planScalar = [&](clang::QualType type, Type &mappedOut) {
-    clang::QualType leaf = type.getCanonicalType();
-    if (leaf->isBooleanType() || leaf->isEnumeralType())
-      return false;
-    if (!leaf->isIntegerType() && !leaf->isRealFloatingType())
-      return false;
-    // `mapType` on a builtin arithmetic type never diagnoses, so the
-    // planner stays side-effect free for the shapes it declines.
-    if (!llvm::isa<clang::BuiltinType>(leaf.getTypePtr()))
-      return false;
-    FailureOr<Type> mapped = mapType(leaf, loc);
-    if (failed(mapped))
-      return false;
-    uint64_t bytes =
-        static_cast<uint64_t>(context.getTypeSizeInChars(leaf).getQuantity());
-    if (auto intType = llvm::dyn_cast<IntegerType>(*mapped)) {
-      if (intType.getWidth() != bytes * 8)
-        return false;
-    } else if (auto floatType = llvm::dyn_cast<mlir::FloatType>(*mapped)) {
-      if (floatType.getWidth() != bytes * 8 ||
-          (floatType.getWidth() != 32 && floatType.getWidth() != 64))
-        return false;
-    } else {
-      return false;
-    }
-    mappedOut = *mapped;
-    return true;
-  };
-
-  if (Type mapped; planScalar(canonical, mapped)) {
+  if (Type mapped; planByteViewScalar(canonical, loc, mapped)) {
     unsigned width = static_cast<unsigned>(
         context.getTypeSizeInChars(canonical).getQuantity());
     plan.size = width;
@@ -4771,7 +4742,7 @@ FailureOr<bool> CImporter::planByteView(clang::QualType objectType,
     // refusal its caller already authors: this wave's scatter is per
     // SCALAR field, and guessing at a recursive offset map is exactly the
     // kind of second layout model `abi_layout` exists to prevent.
-    if (!planScalar(field->getType(), mapped))
+    if (!planByteViewScalar(field->getType(), loc, mapped))
       return false;
     auto offsetAttr =
         llvm::dyn_cast<IntegerAttr>(offsetsAttr[static_cast<unsigned>(index)]);
@@ -5039,7 +5010,7 @@ bool CImporter::isByteRegionRecord(const clang::RecordDecl *record) {
 
   // Whether every scalar leaf of `type` is `unsigned char` (through
   // constant arrays and nested byte-region records).
-  auto isU8Only = [&](auto &&self, clang::QualType type) -> bool {
+  auto isU8Only = [this, &context](auto &&self, clang::QualType type) -> bool {
     clang::QualType canonical = type.getCanonicalType();
     if (isU8ScalarType(canonical))
       return true;
@@ -5051,109 +5022,105 @@ bool CImporter::isByteRegionRecord(const clang::RecordDecl *record) {
     return false;
   };
 
-  bool result = [&]() {
-    if (definition->isInvalidDecl())
+  if (definition->isInvalidDecl())
+    return false;
+  // W2.2: a C++ class with base classes, virtual methods, or ANY
+  // user-declared method (mutating, const, static, a constructor, ...)
+  // carries semantics — a vtable pointer, base subobjects, or genuine
+  // methods living on the `emitrust.impl` surface — this walk's plain
+  // `.fields()` scan never accounts for. A zero-OWN-field such class
+  // (e.g. `class Risky { int attempt(int x) {...} };`, or a polymorphic
+  // `class Base2 { virtual int f(); }`) would otherwise vacuously pass
+  // the all-fields-are-u8 walk below and get misclassified as a byte
+  // region, letting a value declaration or pointer parameter of its
+  // type (this function's own value-typed caller in `mapType`, or
+  // `mapParamType`'s pointer byte-region short-circuit) skip
+  // `importRecord` entirely — and so skip both the class's method
+  // import and its destructor/virtual/operator rejections. Never
+  // byte-region classify such a class; it always takes the normal
+  // `importRecord` path, where those rejections and imports are pinned
+  // to fire. A plain data-only class/struct (only compiler-synthesized
+  // special members, `isImplicit()`) is unaffected and keeps the
+  // existing byte-region classification.
+  if (const auto *cxxRecord =
+          llvm::dyn_cast<clang::CXXRecordDecl>(definition)) {
+    if (cxxRecord->getNumBases() > 0 || cxxRecord->isPolymorphic())
       return false;
-    // W2.2: a C++ class with base classes, virtual methods, or ANY
-    // user-declared method (mutating, const, static, a constructor, ...)
-    // carries semantics — a vtable pointer, base subobjects, or genuine
-    // methods living on the `emitrust.impl` surface — this walk's plain
-    // `.fields()` scan never accounts for. A zero-OWN-field such class
-    // (e.g. `class Risky { int attempt(int x) {...} };`, or a polymorphic
-    // `class Base2 { virtual int f(); }`) would otherwise vacuously pass
-    // the all-fields-are-u8 walk below and get misclassified as a byte
-    // region, letting a value declaration or pointer parameter of its
-    // type (this function's own value-typed caller in `mapType`, or
-    // `mapParamType`'s pointer byte-region short-circuit) skip
-    // `importRecord` entirely — and so skip both the class's method
-    // import and its destructor/virtual/operator rejections. Never
-    // byte-region classify such a class; it always takes the normal
-    // `importRecord` path, where those rejections and imports are pinned
-    // to fire. A plain data-only class/struct (only compiler-synthesized
-    // special members, `isImplicit()`) is unaffected and keeps the
-    // existing byte-region classification.
-    if (const auto *cxxRecord =
-            llvm::dyn_cast<clang::CXXRecordDecl>(definition)) {
-      if (cxxRecord->getNumBases() > 0 || cxxRecord->isPolymorphic())
+    for (const clang::CXXMethodDecl *method : cxxRecord->methods())
+      if (!method->isImplicit())
         return false;
-      for (const clang::CXXMethodDecl *method : cxxRecord->methods())
-        if (!method->isImplicit())
-          return false;
-    }
-    uint64_t recordSize =
-        context.getTypeSizeInChars(context.getRecordType(definition))
-            .getQuantity();
-    // A zero-size record (empty struct) has no dialect byte-array
-    // counterpart; it stays typed. As a MEMBER of a byte-region record
-    // it still contributes zero bytes (the parent's field walk below).
-    if (recordSize == 0)
-      return false;
-    if (definition->isUnion()) {
-      bool anyU8Arm = false;
-      for (const clang::FieldDecl *arm : definition->fields()) {
-        if (arm->isBitField())
-          return false;
-        clang::QualType armType = arm->getType();
-        if (hasVolatileQualifier(context, armType))
-          return false;
-        if (armType->isIncompleteArrayType())
-          return false;
-        if (isU8Only(isU8Only, armType)) {
-          anyU8Arm = true;
-          continue;
-        }
-        // A non-u8 arm is tolerated TYPE-level only as a constant array
-        // of arithmetic scalars whose total size equals the union's (the
-        // in6_addr `unsigned short u6_addr16[8]` over `u8 u6_addr8[16]`
-        // shape); accesses through it stay out of the contract. A
-        // non-array arm (a scalar-pun union) keeps the typed one-slot
-        // model.
-        const clang::ConstantArrayType *array =
-            context.getAsConstantArrayType(armType);
-        if (array &&
-            array->getElementType().getCanonicalType()->isArithmeticType() &&
-            static_cast<uint64_t>(
-                context.getTypeSizeInChars(armType).getQuantity()) ==
-                recordSize)
-          continue;
+  }
+  uint64_t recordSize =
+      context.getTypeSizeInChars(context.getRecordType(definition))
+          .getQuantity();
+  // A zero-size record (empty struct) has no dialect byte-array
+  // counterpart; it stays typed. As a MEMBER of a byte-region record
+  // it still contributes zero bytes (the parent's field walk below).
+  if (recordSize == 0)
+    return false;
+  if (definition->isUnion()) {
+    bool anyU8Arm = false;
+    for (const clang::FieldDecl *arm : definition->fields()) {
+      if (arm->isBitField())
         return false;
-      }
-      return anyU8Arm;
-    }
-    for (const clang::FieldDecl *field : definition->fields()) {
-      if (field->isBitField())
+      clang::QualType armType = arm->getType();
+      if (hasVolatileQualifier(context, armType))
         return false;
-      clang::QualType fieldType = field->getType();
-      if (hasVolatileQualifier(context, fieldType))
+      if (armType->isIncompleteArrayType())
         return false;
-      // A trailing flexible array member contributes zero bytes to
-      // sizeof; its element must itself be byte-region material so a
-      // static tail image can fold.
-      if (fieldType->isIncompleteArrayType()) {
-        const clang::ArrayType *fam = context.getAsArrayType(fieldType);
-        if (!fam || !isU8Only(isU8Only, fam->getElementType()))
-          return false;
+      if (isU8Only(isU8Only, armType)) {
+        anyU8Arm = true;
         continue;
       }
-      // A GNU zero-length array contributes zero bytes regardless of its
-      // element type (it has no leaves).
-      if (isZeroLengthArrayType(fieldType))
+      // A non-u8 arm is tolerated TYPE-level only as a constant array
+      // of arithmetic scalars whose total size equals the union's (the
+      // in6_addr `unsigned short u6_addr16[8]` over `u8 u6_addr8[16]`
+      // shape); accesses through it stay out of the contract. A
+      // non-array arm (a scalar-pun union) keeps the typed one-slot
+      // model.
+      const clang::ConstantArrayType *array =
+          context.getAsConstantArrayType(armType);
+      if (array &&
+          array->getElementType().getCanonicalType()->isArithmeticType() &&
+          static_cast<uint64_t>(
+              context.getTypeSizeInChars(armType).getQuantity()) == recordSize)
         continue;
-      // An empty struct member contributes zero bytes.
-      if (const auto *nested =
-              fieldType.getCanonicalType()->getAsRecordDecl()) {
-        const clang::RecordDecl *nestedDefinition = nested->getDefinition();
-        if (nestedDefinition && !nestedDefinition->isUnion() &&
-            nestedDefinition->field_empty())
-          continue;
-      }
-      if (!isU8Only(isU8Only, fieldType))
-        return false;
+      return false;
     }
-    return true;
-  }();
-  byteRegionRecords[definition] = result;
-  return result;
+    byteRegionRecords[definition] = anyU8Arm;
+    return anyU8Arm;
+  }
+  for (const clang::FieldDecl *field : definition->fields()) {
+    if (field->isBitField())
+      return false;
+    clang::QualType fieldType = field->getType();
+    if (hasVolatileQualifier(context, fieldType))
+      return false;
+    // A trailing flexible array member contributes zero bytes to
+    // sizeof; its element must itself be byte-region material so a
+    // static tail image can fold.
+    if (fieldType->isIncompleteArrayType()) {
+      const clang::ArrayType *fam = context.getAsArrayType(fieldType);
+      if (!fam || !isU8Only(isU8Only, fam->getElementType()))
+        return false;
+      continue;
+    }
+    // A GNU zero-length array contributes zero bytes regardless of its
+    // element type (it has no leaves).
+    if (isZeroLengthArrayType(fieldType))
+      continue;
+    // An empty struct member contributes zero bytes.
+    if (const auto *nested = fieldType.getCanonicalType()->getAsRecordDecl()) {
+      const clang::RecordDecl *nestedDefinition = nested->getDefinition();
+      if (nestedDefinition && !nestedDefinition->isUnion() &&
+          nestedDefinition->field_empty())
+        continue;
+    }
+    if (!isU8Only(isU8Only, fieldType))
+      return false;
+  }
+  byteRegionRecords[definition] = true;
+  return true;
 }
 
 bool CImporter::isByteRegionAggregate(clang::QualType type) {
@@ -5179,43 +5146,40 @@ CImporter::famTailField(const clang::RecordDecl *record) {
   auto it = famTailFieldCache.find(definition);
   if (it != famTailFieldCache.end())
     return it->second;
-  const clang::FieldDecl *result = [&]() -> const clang::FieldDecl * {
-    // Structs only; a union's arms alias, and a BYTE-REGION record keeps its
-    // flat-image model and every FR-91 pin (its FAM folds into the image at
-    // the type level and its accesses keep their historical rejections).
-    if (!definition->isStruct() || !definition->hasFlexibleArrayMember() ||
-        isByteRegionRecord(definition))
-      return nullptr;
-    const clang::FieldDecl *last = nullptr;
-    for (const clang::FieldDecl *field : definition->fields())
-      last = field;
-    // The tail must be THIS record's own trailing incomplete array (a nested
-    // FAM record propagates `hasFlexibleArrayMember` without one) whose leaf
-    // is u8 (heatshrink's `uint8_t buffers[]`, FR-94) or a Vec-mappable
-    // scalar (FR-95: hs_index's `int16_t index[]` — the FR-65 element
-    // domain); char/bool/__int128/long double/aggregate leaves keep the
-    // historical rejections.
-    if (!last || !last->getType()->isIncompleteArrayType())
-      return nullptr;
-    const clang::ArrayType *tail = astContext().getAsArrayType(last->getType());
-    if (!tail || (!isU8ScalarType(tail->getElementType()) &&
-                  !famTailVecElementType(tail->getElementType())))
-      return nullptr;
-    // Gap-free layout only: offsetof(tail) == sizeof(S). A padding-gap
-    // layout (constructible: {u8; u16; u8; u8 t[];} has offsetof 5 < sizeof
-    // 6) lets C legally index the tail below sizeof, which the tail-only Vec
-    // cannot represent; it keeps the historical FAM rejections.
-    const clang::ASTRecordLayout &layout =
-        astContext().getASTRecordLayout(definition);
-    uint64_t offsetBits = layout.getFieldOffset(last->getFieldIndex());
-    uint64_t sizeBits =
-        static_cast<uint64_t>(layout.getSize().getQuantity()) * 8;
-    if (offsetBits != sizeBits)
-      return nullptr;
-    return last;
-  }();
-  famTailFieldCache[definition] = result;
-  return result;
+  famTailFieldCache[definition] = nullptr;
+  // Structs only; a union's arms alias, and a BYTE-REGION record keeps its
+  // flat-image model and every FR-91 pin (its FAM folds into the image at
+  // the type level and its accesses keep their historical rejections).
+  if (!definition->isStruct() || !definition->hasFlexibleArrayMember() ||
+      isByteRegionRecord(definition))
+    return nullptr;
+  const clang::FieldDecl *last = nullptr;
+  for (const clang::FieldDecl *field : definition->fields())
+    last = field;
+  // The tail must be THIS record's own trailing incomplete array (a nested
+  // FAM record propagates `hasFlexibleArrayMember` without one) whose leaf
+  // is u8 (heatshrink's `uint8_t buffers[]`, FR-94) or a Vec-mappable
+  // scalar (FR-95: hs_index's `int16_t index[]` — the FR-65 element
+  // domain); char/bool/__int128/long double/aggregate leaves keep the
+  // historical rejections.
+  if (!last || !last->getType()->isIncompleteArrayType())
+    return nullptr;
+  const clang::ArrayType *tail = astContext().getAsArrayType(last->getType());
+  if (!tail || (!isU8ScalarType(tail->getElementType()) &&
+                !famTailVecElementType(tail->getElementType())))
+    return nullptr;
+  // Gap-free layout only: offsetof(tail) == sizeof(S). A padding-gap
+  // layout (constructible: {u8; u16; u8; u8 t[];} has offsetof 5 < sizeof
+  // 6) lets C legally index the tail below sizeof, which the tail-only Vec
+  // cannot represent; it keeps the historical FAM rejections.
+  const clang::ASTRecordLayout &layout =
+      astContext().getASTRecordLayout(definition);
+  uint64_t offsetBits = layout.getFieldOffset(last->getFieldIndex());
+  uint64_t sizeBits = static_cast<uint64_t>(layout.getSize().getQuantity()) * 8;
+  if (offsetBits != sizeBits)
+    return nullptr;
+  famTailFieldCache[definition] = last;
+  return last;
 }
 
 Type CImporter::famTailVecElementType(clang::QualType element) {

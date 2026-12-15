@@ -151,6 +151,39 @@ CImporter::collectPassAFunctionDefinitions(
   return definitions;
 }
 
+// W3.3 (G3): an externally visible function that is NOT the whole program
+// can still be promoted when the whole-program facts prove this TU sees all
+// its call sites — i.e. no TU other than this one references it (calls it or
+// takes its address). Promotion requires a direct call in THIS TU to bind
+// the base, so the one referencing TU is necessarily this one; if a second
+// TU calls it or takes its address, an argument this TU never analyzed could
+// reach the function and break the all-or-nothing per-function unification,
+// so the class must stay on the Phase-1b slice fallback. `wholeProgram` is
+// empty for a single-file import, where `soleTranslationUnit` is already
+// true and this helper is never consulted.
+static bool isExternalFnSingleTuVisible(const WholeProgramInfo &wholeProgram,
+                                        llvm::StringRef sym) {
+  int seenTu = -1;
+  auto onlyOneTu = [&seenTu](const llvm::SmallVectorImpl<unsigned> &tus) {
+    for (unsigned tu : tus) {
+      if (seenTu < 0)
+        seenTu = static_cast<int>(tu);
+      else if (static_cast<int>(tu) != seenTu)
+        return false;
+    }
+    return true;
+  };
+  auto callIt = wholeProgram.calleeToCallerTus.find(sym);
+  if (callIt != wholeProgram.calleeToCallerTus.end() &&
+      !onlyOneTu(callIt->second))
+    return false;
+  auto addrIt = wholeProgram.fnAddressTakenTus.find(sym);
+  if (addrIt != wholeProgram.fnAddressTakenTus.end() &&
+      !onlyOneTu(addrIt->second))
+    return false;
+  return true;
+}
+
 void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
                            bool soleTranslationUnit) {
   // Interprocedural union-find over storage bases (local arrays and
@@ -271,39 +304,6 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
       info.storageBases.push_back(node);
   }
 
-  // W3.3 (G3): an externally visible function that is NOT the whole program
-  // can still be promoted when the whole-program facts prove this TU sees all
-  // its call sites — i.e. no TU other than this one references it (calls it or
-  // takes its address). Promotion requires a direct call in THIS TU to bind
-  // the base, so the one referencing TU is necessarily this one; if a second
-  // TU calls it or takes its address, an argument this TU never analyzed could
-  // reach the function and break the all-or-nothing per-function unification,
-  // so the class must stay on the Phase-1b slice fallback. `wholeProgram` is
-  // empty for a single-file import, where `soleTranslationUnit` is already
-  // true and this helper is never consulted.
-  auto externalFnFullyVisible = [&](const clang::FunctionDecl *fn) {
-    std::string sym = mlirFuncName(fn);
-    int seenTu = -1;
-    auto onlyOneTu = [&](const llvm::SmallVectorImpl<unsigned> &tus) {
-      for (unsigned tu : tus) {
-        if (seenTu < 0)
-          seenTu = static_cast<int>(tu);
-        else if (static_cast<int>(tu) != seenTu)
-          return false;
-      }
-      return true;
-    };
-    auto callIt = wholeProgram.calleeToCallerTus.find(sym);
-    if (callIt != wholeProgram.calleeToCallerTus.end() &&
-        !onlyOneTu(callIt->second))
-      return false;
-    auto addrIt = wholeProgram.fnAddressTakenTus.find(sym);
-    if (addrIt != wholeProgram.fnAddressTakenTus.end() &&
-        !onlyOneTu(addrIt->second))
-      return false;
-    return true;
-  };
-
   // Promote every class that satisfies the full rule; anything else is a
   // silent Phase-1b fallback.
   for (const auto &entry : classes) {
@@ -401,7 +401,7 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
       // (`planFnPtrAliases` is hoisted before this pass to supply the set).
       if (fn == owner || fn->getName() == "main" ||
           (fn->isExternallyVisible() && !soleTranslationUnit &&
-           !externalFnFullyVisible(fn)) ||
+           !isExternalFnSingleTuVisible(wholeProgram, mlirFuncName(fn))) ||
           (!astContext().getLangOpts().CPlusPlus &&
            llvm::is_contained(addressTakenFunctions, fn->getCanonicalDecl())) ||
           disqualifyingReturn) {
@@ -457,31 +457,6 @@ void CImporter::planParamCursorReturns(const clang::TranslationUnitDecl *unit,
   // are C. C++ keeps every emission byte-for-byte.
   if (astContext().getLangOpts().CPlusPlus)
     return;
-  // Same whole-program visibility helper as `planOwners` (W3.3 G3): an
-  // externally visible function is admissible only when every reference
-  // to it provably lives in one TU.
-  auto externalFnFullyVisible = [&](const clang::FunctionDecl *fn) {
-    std::string sym = mlirFuncName(fn);
-    int seenTu = -1;
-    auto onlyOneTu = [&](const llvm::SmallVectorImpl<unsigned> &tus) {
-      for (unsigned tu : tus) {
-        if (seenTu < 0)
-          seenTu = static_cast<int>(tu);
-        else if (static_cast<int>(tu) != seenTu)
-          return false;
-      }
-      return true;
-    };
-    auto callIt = wholeProgram.calleeToCallerTus.find(sym);
-    if (callIt != wholeProgram.calleeToCallerTus.end() &&
-        !onlyOneTu(callIt->second))
-      return false;
-    auto addrIt = wholeProgram.fnAddressTakenTus.find(sym);
-    if (addrIt != wholeProgram.fnAddressTakenTus.end() &&
-        !onlyOneTu(addrIt->second))
-      return false;
-    return true;
-  };
   for (const clang::Decl *decl : unit->decls()) {
     const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl);
     // The proof is a property of the definition's body (the cross-TU
@@ -513,11 +488,11 @@ void CImporter::planParamCursorReturns(const clang::TranslationUnitDecl *unit,
     // (the same W3.3 G3 gate `planOwners` uses; shard/defer mode keeps
     // the historical rejection, the FR-58 precedent).
     if (func->isExternallyVisible() && !soleTranslationUnit &&
-        !externalFnFullyVisible(func))
+        !isExternalFnSingleTuVisible(wholeProgram, mlirFuncName(func)))
       continue;
     // A planned cursor parameter changes the whole call protocol
     // (emitCursorParamCall); such functions stay out.
-    if (llvm::any_of(func->parameters(), [&](const clang::ParmVarDecl *p) {
+    if (llvm::any_of(func->parameters(), [this](const clang::ParmVarDecl *p) {
           return cursorParams.contains(p) || pairedCursorParams.contains(p) ||
                  globalCursorParams.contains(p);
         }))
@@ -820,10 +795,9 @@ bool stmtContains(const clang::Stmt *parent, const clang::Stmt *target) {
     return false;
   if (parent == target)
     return true;
-  for (const clang::Stmt *child : parent->children())
-    if (stmtContains(child, target))
-      return true;
-  return false;
+  return llvm::any_of(parent->children(), [target](const clang::Stmt *child) {
+    return stmtContains(child, target);
+  });
 }
 
 /// The single self-referential data-pointer field of `record` (a pointer to
@@ -1460,10 +1434,9 @@ bool mutatesVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
         if (ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl())
           return true;
   }
-  for (const clang::Stmt *child : stmt->children())
-    if (mutatesVar(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return mutatesVar(child, var);
+  });
 }
 
 namespace {
@@ -3014,79 +2987,86 @@ void CImporter::collectAddressTaken(const clang::Stmt *stmt) {
     collectAddressTaken(child);
 }
 
+// Records a write (assignment, increment) or escape (address-of) of a
+// file-scope function-pointer variable: such a variable never aliases.
+static void markFnPtrGlobalWritten(
+    const clang::Expr *expr,
+    llvm::SmallPtrSetImpl<const clang::VarDecl *> &fnPtrGlobalsWritten) {
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(expr));
+  if (!ref)
+    return;
+  const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+  if (!var || !var->hasGlobalStorage() ||
+      !var->getType().getCanonicalType()->isFunctionPointerType())
+    return;
+  fnPtrGlobalsWritten.insert(
+      llvm::cast<clang::VarDecl>(var->getCanonicalDecl()));
+}
+
+// Walks one statement/expression subtree. A `DeclRefExpr` naming a
+// function ANYWHERE outside the callee position of a direct call is an
+// address-taking use (the C decay model: the reference becomes a
+// function pointer value), so it joins the candidate set consulted by
+// `classifyFnPtrPointerResult`.
+static void scanFnPtrAliasStmt(
+    const clang::Stmt *stmt,
+    llvm::SmallPtrSetImpl<const clang::VarDecl *> &fnPtrGlobalsWritten,
+    llvm::SmallVectorImpl<const clang::FunctionDecl *> &addressTakenFunctions) {
+  if (!stmt)
+    return;
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
+    // The callee of a direct call is not a value use of the function;
+    // a function-pointer callee expression is scanned like any value.
+    if (!call->getDirectCallee())
+      scanFnPtrAliasStmt(call->getCallee(), fnPtrGlobalsWritten,
+                         addressTakenFunctions);
+    for (const clang::Expr *argument : call->arguments())
+      scanFnPtrAliasStmt(argument, fnPtrGlobalsWritten, addressTakenFunctions);
+    return;
+  }
+  if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
+    for (const clang::Decl *decl : declStmt->decls())
+      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+        scanFnPtrAliasStmt(var->getInit(), fnPtrGlobalsWritten,
+                           addressTakenFunctions);
+    return;
+  }
+  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
+    if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())) {
+      const auto *canonical =
+          llvm::cast<clang::FunctionDecl>(fn->getCanonicalDecl());
+      if (!llvm::is_contained(addressTakenFunctions, canonical))
+        addressTakenFunctions.push_back(canonical);
+    }
+    return;
+  }
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
+    if (binary->isAssignmentOp())
+      markFnPtrGlobalWritten(binary->getLHS(), fnPtrGlobalsWritten);
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
+    if (unary->getOpcode() == clang::UO_AddrOf ||
+        unary->isIncrementDecrementOp())
+      markFnPtrGlobalWritten(unary->getSubExpr(), fnPtrGlobalsWritten);
+  for (const clang::Stmt *child : stmt->children())
+    scanFnPtrAliasStmt(child, fnPtrGlobalsWritten, addressTakenFunctions);
+}
+
 void CImporter::planFnPtrAliases(const clang::TranslationUnitDecl *unit) {
   fnPtrGlobalsWritten.clear();
   addressTakenFunctions.clear();
-
-  // Records a write (assignment, increment) or escape (address-of) of a
-  // file-scope function-pointer variable: such a variable never aliases.
-  auto markWritten = [&](const clang::Expr *expr) {
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(expr));
-    if (!ref)
-      return;
-    const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-    if (!var || !var->hasGlobalStorage() ||
-        !var->getType().getCanonicalType()->isFunctionPointerType())
-      return;
-    fnPtrGlobalsWritten.insert(
-        llvm::cast<clang::VarDecl>(var->getCanonicalDecl()));
-  };
-
-  // Walks one statement/expression subtree. A `DeclRefExpr` naming a
-  // function ANYWHERE outside the callee position of a direct call is an
-  // address-taking use (the C decay model: the reference becomes a
-  // function pointer value), so it joins the candidate set consulted by
-  // `classifyFnPtrPointerResult`.
-  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) {
-    if (!stmt)
-      return;
-    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-      // The callee of a direct call is not a value use of the function;
-      // a function-pointer callee expression is scanned like any value.
-      if (!call->getDirectCallee())
-        self(self, call->getCallee());
-      for (const clang::Expr *argument : call->arguments())
-        self(self, argument);
-      return;
-    }
-    if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
-      for (const clang::Decl *decl : declStmt->decls())
-        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-          self(self, var->getInit());
-      return;
-    }
-    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
-      if (const auto *fn =
-              llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())) {
-        const auto *canonical =
-            llvm::cast<clang::FunctionDecl>(fn->getCanonicalDecl());
-        if (!llvm::is_contained(addressTakenFunctions, canonical))
-          addressTakenFunctions.push_back(canonical);
-      }
-      return;
-    }
-    if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
-      if (binary->isAssignmentOp())
-        markWritten(binary->getLHS());
-    if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
-      if (unary->getOpcode() == clang::UO_AddrOf ||
-          unary->isIncrementDecrementOp())
-        markWritten(unary->getSubExpr());
-    for (const clang::Stmt *child : stmt->children())
-      self(self, child);
-  };
 
   for (const clang::Decl *decl : unit->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(decl))
       continue;
     if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
       if (func->hasBody() && func->getDefinition() == func)
-        scanStmt(scanStmt, func->getBody());
+        scanFnPtrAliasStmt(func->getBody(), fnPtrGlobalsWritten,
+                           addressTakenFunctions);
       continue;
     }
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
       if (const clang::Expr *init = var->getInit())
-        scanStmt(scanStmt, init);
+        scanFnPtrAliasStmt(init, fnPtrGlobalsWritten, addressTakenFunctions);
   }
 
   // Alias planning: a file-scope function pointer initialized to a known
@@ -3195,10 +3175,10 @@ bool containsJumpStmt(const clang::Stmt *stmt, bool includeReturns) {
     return true;
   if (includeReturns && llvm::isa<clang::ReturnStmt>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (containsJumpStmt(child, includeReturns))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(),
+                      [includeReturns](const clang::Stmt *child) {
+                        return containsJumpStmt(child, includeReturns);
+                      });
 }
 
 /// Deep scan for a reference to any non-local-storage variable: the
@@ -3213,10 +3193,7 @@ bool mentionsGlobalVar(const clang::Stmt *stmt) {
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
         var && !var->hasLocalStorage())
       return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (mentionsGlobalVar(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), mentionsGlobalVar);
 }
 
 /// Collects every distinct non-local-storage variable referenced below
@@ -3588,7 +3565,7 @@ LogicalResult CImporter::planCursorParamsFor(const clang::FunctionDecl *func) {
   llvm::SmallPtrSet<const clang::ParmVarDecl *, 2> candidates(eligible.begin(),
                                                               eligible.end());
   PointerRegionAnalysis analysis;
-  analysis.cursorParamQuery = [&](const clang::ParmVarDecl *param) {
+  analysis.cursorParamQuery = [&candidates](const clang::ParmVarDecl *param) {
     return candidates.contains(param);
   };
   analysis.analyze(astContext(), func->getBody());
@@ -4094,7 +4071,7 @@ CImporter::planVaMonomorphOnce(const clang::TranslationUnitDecl *unit) {
 void CImporter::collectDeclTypeRecords(const clang::TranslationUnitDecl *unit) {
   declTypeUsedRecords.clear();
   clang::ASTContext &context = astContext();
-  auto noteType = [&](clang::QualType type) {
+  auto noteType = [this, &context](clang::QualType type) {
     clang::QualType t = type.getCanonicalType();
     while (true) {
       if (const clang::ArrayType *array = context.getAsArrayType(t)) {
@@ -4111,7 +4088,7 @@ void CImporter::collectDeclTypeRecords(const clang::TranslationUnitDecl *unit) {
       if (const clang::RecordDecl *definition = record->getDefinition())
         declTypeUsedRecords.insert(definition);
   };
-  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) {
+  auto scanStmt = [&noteType](auto &&self, const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
@@ -4146,6 +4123,143 @@ void CImporter::collectDeclTypeRecords(const clang::TranslationUnitDecl *unit) {
   }
 }
 
+static bool isVoidPtrCandidateField(const clang::FieldDecl *field) {
+  if (!field)
+    return false;
+  clang::QualType type = field->getType().getCanonicalType();
+  return type->isPointerType() && type->getPointeeType()->isVoidType();
+}
+
+// Strips the value trivia around a stored function address: implicit
+// and explicit casts (function-to-pointer decay, the void* conversion)
+// and the optional address-of.
+static const clang::FunctionDecl *extractFnPtrTarget(const clang::Expr *expr) {
+  const clang::Expr *e = expr->IgnoreParenCasts();
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
+    if (unary->getOpcode() == clang::UO_AddrOf)
+      e = unary->getSubExpr()->IgnoreParenCasts();
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
+  return ref ? llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()) : nullptr;
+}
+
+// Walks an aggregate initializer, recording (or disqualifying) every
+// value stored into a candidate member.
+static void walkFnPtrMemberInit(
+    clang::ASTContext &context, clang::QualType type, const clang::Expr *init,
+    llvm::DenseMap<const clang::FieldDecl *, const clang::FunctionDecl *>
+        &targets,
+    llvm::DenseSet<const clang::FieldDecl *> &disqualified) {
+  if (!init)
+    return;
+  const clang::Expr *e = init->IgnoreParenImpCasts();
+  if (const auto *compound = llvm::dyn_cast<clang::CompoundLiteralExpr>(e)) {
+    walkFnPtrMemberInit(context, compound->getType(),
+                        compound->getInitializer(), targets, disqualified);
+    return;
+  }
+  const auto *list = llvm::dyn_cast<clang::InitListExpr>(e);
+  if (!list)
+    return;
+  if (const clang::InitListExpr *semantic = list->getSemanticForm())
+    list = semantic;
+  clang::QualType canonical = type.getCanonicalType();
+  if (const clang::ConstantArrayType *array =
+          context.getAsConstantArrayType(canonical)) {
+    for (unsigned i = 0, n = list->getNumInits(); i != n; ++i)
+      walkFnPtrMemberInit(context, array->getElementType(), list->getInit(i),
+                          targets, disqualified);
+    if (list->hasArrayFiller())
+      walkFnPtrMemberInit(context, array->getElementType(),
+                          list->getArrayFiller(), targets, disqualified);
+    return;
+  }
+  const auto *record = canonical->getAsRecordDecl();
+  const clang::RecordDecl *definition =
+      record ? record->getDefinition() : nullptr;
+  if (!definition)
+    return;
+  if (definition->isUnion()) {
+    if (const clang::FieldDecl *active = list->getInitializedFieldInUnion();
+        active && list->getNumInits())
+      walkFnPtrMemberInit(context, active->getType(), list->getInit(0), targets,
+                          disqualified);
+    return;
+  }
+  unsigned index = 0;
+  for (const clang::FieldDecl *field : definition->fields()) {
+    if (index >= list->getNumInits())
+      break;
+    const clang::Expr *element = list->getInit(index++);
+    if (!element)
+      continue;
+    if (!isVoidPtrCandidateField(field)) {
+      walkFnPtrMemberInit(context, field->getType(), element, targets,
+                          disqualified);
+      continue;
+    }
+    if (llvm::isa<clang::ImplicitValueInitExpr>(element) ||
+        element->isNullPointerConstant(context,
+                                       clang::Expr::NPC_NeverValueDependent) !=
+            clang::Expr::NPCK_NotNull)
+      continue; // The null constant folds to None.
+    const clang::FunctionDecl *target = extractFnPtrTarget(element);
+    if (!target || target->isVariadic() ||
+        !target->getType()->getAs<clang::FunctionProtoType>()) {
+      disqualified.insert(field);
+      continue;
+    }
+    auto [it, inserted] = targets.try_emplace(field, target);
+    if (!inserted &&
+        !context.hasSameType(it->second->getType(), target->getType()))
+      disqualified.insert(field);
+  }
+}
+
+// Walks a function body: a candidate-member read under a cast to a
+// function-pointer type is the one admitted use; any other mention
+// disqualifies.
+static void scanFnPtrMemberStmt(
+    clang::ASTContext &context, const clang::Stmt *stmt,
+    llvm::DenseMap<const clang::FieldDecl *, const clang::FunctionDecl *>
+        &targets,
+    llvm::DenseSet<const clang::FieldDecl *> &disqualified,
+    llvm::SmallVectorImpl<std::pair<const clang::FieldDecl *, clang::QualType>>
+        &readerCasts) {
+  if (!stmt)
+    return;
+  if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt)) {
+    if (isFunctionPointer(cast->getType())) {
+      const clang::Expr *sub = cast->getSubExpr()->IgnoreParenImpCasts();
+      if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(sub)) {
+        if (const auto *field =
+                llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+            field && isVoidPtrCandidateField(field)) {
+          readerCasts.push_back({field, cast->getType()});
+          scanFnPtrMemberStmt(context, member->getBase(), targets, disqualified,
+                              readerCasts);
+          return;
+        }
+      }
+    }
+  }
+  if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
+    for (const clang::Decl *decl : declStmt->decls())
+      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+        walkFnPtrMemberInit(context, var->getType(), var->getInit(), targets,
+                            disqualified);
+    // Fall through: the generic child scan below revisits the
+    // initializer expressions, which mention no candidate members in
+    // admitted programs (a mention there disqualifies, as intended).
+  }
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
+    if (const auto *field =
+            llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+        field && isVoidPtrCandidateField(field))
+      disqualified.insert(field);
+  for (const clang::Stmt *child : stmt->children())
+    scanFnPtrMemberStmt(context, child, targets, disqualified, readerCasts);
+}
+
 void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   clang::ASTContext &context = astContext();
   llvm::DenseMap<const clang::FieldDecl *, const clang::FunctionDecl *> targets;
@@ -4153,137 +4267,18 @@ void CImporter::planFnPtrMembers(const clang::TranslationUnitDecl *unit) {
   llvm::SmallVector<std::pair<const clang::FieldDecl *, clang::QualType>, 4>
       readerCasts;
 
-  auto isCandidateField = [&](const clang::FieldDecl *field) {
-    if (!field)
-      return false;
-    clang::QualType type = field->getType().getCanonicalType();
-    return type->isPointerType() && type->getPointeeType()->isVoidType();
-  };
-
-  // Strips the value trivia around a stored function address: implicit
-  // and explicit casts (function-to-pointer decay, the void* conversion)
-  // and the optional address-of.
-  auto functionTarget = [&](const clang::Expr *expr) {
-    const clang::Expr *e = expr->IgnoreParenCasts();
-    if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
-      if (unary->getOpcode() == clang::UO_AddrOf)
-        e = unary->getSubExpr()->IgnoreParenCasts();
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
-    return ref ? llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()) : nullptr;
-  };
-
-  // Walks an aggregate initializer, recording (or disqualifying) every
-  // value stored into a candidate member.
-  auto walkInit = [&](auto &&self, clang::QualType type,
-                      const clang::Expr *init) {
-    if (!init)
-      return;
-    const clang::Expr *e = init->IgnoreParenImpCasts();
-    if (const auto *compound = llvm::dyn_cast<clang::CompoundLiteralExpr>(e)) {
-      self(self, compound->getType(), compound->getInitializer());
-      return;
-    }
-    const auto *list = llvm::dyn_cast<clang::InitListExpr>(e);
-    if (!list)
-      return;
-    if (const clang::InitListExpr *semantic = list->getSemanticForm())
-      list = semantic;
-    clang::QualType canonical = type.getCanonicalType();
-    if (const clang::ConstantArrayType *array =
-            context.getAsConstantArrayType(canonical)) {
-      for (unsigned i = 0, n = list->getNumInits(); i != n; ++i)
-        self(self, array->getElementType(), list->getInit(i));
-      if (list->hasArrayFiller())
-        self(self, array->getElementType(), list->getArrayFiller());
-      return;
-    }
-    const auto *record = canonical->getAsRecordDecl();
-    const clang::RecordDecl *definition =
-        record ? record->getDefinition() : nullptr;
-    if (!definition)
-      return;
-    if (definition->isUnion()) {
-      if (const clang::FieldDecl *active = list->getInitializedFieldInUnion();
-          active && list->getNumInits())
-        self(self, active->getType(), list->getInit(0));
-      return;
-    }
-    unsigned index = 0;
-    for (const clang::FieldDecl *field : definition->fields()) {
-      if (index >= list->getNumInits())
-        break;
-      const clang::Expr *element = list->getInit(index++);
-      if (!element)
-        continue;
-      if (!isCandidateField(field)) {
-        self(self, field->getType(), element);
-        continue;
-      }
-      if (llvm::isa<clang::ImplicitValueInitExpr>(element) ||
-          element->isNullPointerConstant(
-              context, clang::Expr::NPC_NeverValueDependent) !=
-              clang::Expr::NPCK_NotNull)
-        continue; // The null constant folds to None.
-      const clang::FunctionDecl *target = functionTarget(element);
-      if (!target || target->isVariadic() ||
-          !target->getType()->getAs<clang::FunctionProtoType>()) {
-        disqualified.insert(field);
-        continue;
-      }
-      auto [it, inserted] = targets.try_emplace(field, target);
-      if (!inserted &&
-          !context.hasSameType(it->second->getType(), target->getType()))
-        disqualified.insert(field);
-    }
-  };
-
-  // Walks a function body: a candidate-member read under a cast to a
-  // function-pointer type is the one admitted use; any other mention
-  // disqualifies.
-  auto scanStmt = [&](auto &&self, const clang::Stmt *stmt) {
-    if (!stmt)
-      return;
-    if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt)) {
-      if (isFunctionPointer(cast->getType())) {
-        const clang::Expr *sub = cast->getSubExpr()->IgnoreParenImpCasts();
-        if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(sub)) {
-          if (const auto *field =
-                  llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-              field && isCandidateField(field)) {
-            readerCasts.push_back({field, cast->getType()});
-            self(self, member->getBase());
-            return;
-          }
-        }
-      }
-    }
-    if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
-      for (const clang::Decl *decl : declStmt->decls())
-        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-          walkInit(walkInit, var->getType(), var->getInit());
-      // Fall through: the generic child scan below revisits the
-      // initializer expressions, which mention no candidate members in
-      // admitted programs (a mention there disqualifies, as intended).
-    }
-    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
-      if (const auto *field =
-              llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-          field && isCandidateField(field))
-        disqualified.insert(field);
-    for (const clang::Stmt *child : stmt->children())
-      self(self, child);
-  };
-
   for (const clang::Decl *decl : unit->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(decl))
       continue;
     if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
       if (func->hasBody() && func->getDefinition() == func)
-        scanStmt(scanStmt, func->getBody());
+        scanFnPtrMemberStmt(context, func->getBody(), targets, disqualified,
+                            readerCasts);
       continue;
     }
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-      walkInit(walkInit, var->getType(), var->getInit());
+      walkFnPtrMemberInit(context, var->getType(), var->getInit(), targets,
+                          disqualified);
   }
 
   for (auto &[field, target] : targets) {
@@ -4499,10 +4494,11 @@ CImporter::planThrowsOnce(const clang::TranslationUnitDecl *unit) {
         continue;
       const ThrowFacts &f = facts[canonical];
       bool canThrowOut =
-          f.directThrow || llvm::any_of(f.unprotectedCallees,
-                                        [&](const clang::FunctionDecl *callee) {
-                                          return closure.contains(callee);
-                                        });
+          f.directThrow ||
+          llvm::any_of(f.unprotectedCallees,
+                       [&closure](const clang::FunctionDecl *callee) {
+                         return closure.contains(callee);
+                       });
       if (canThrowOut) {
         closure.insert(canonical);
         changed = true;

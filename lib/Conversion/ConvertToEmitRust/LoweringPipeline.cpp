@@ -178,6 +178,38 @@ bool valueEscapes(Value root, Operation *boundary) {
 ///     carried value with `ub.poison`). That value is not loop-invariant, so
 ///     canonicalize cannot drop it and hoisting provably does not help; it
 ///     stays the located `ub.poison` rejection it is today.
+void collectEscapingLoopVar(VariableOp var, SmallVectorImpl<VariableOp> &hoist,
+                            bool &rejected) {
+  if (var.getInitAttr() || var.getIsConst())
+    return;
+  Operation *owner = var->getParentRegion()->getParentOp();
+  if (!isa<scf::WhileOp>(owner))
+    return;
+  if (!valueEscapes(var.getResult(), owner))
+    return;
+  llvm::DenseSet<StringRef> visiting;
+  Type valueType = cast<LValueType>(var.getResult().getType()).getValueType();
+  if (typeMayDrop(var, valueType, visiting)) {
+    // Rejection is a feature: this shape is unsupported, and saying so
+    // at the declaration beats the `failed to legalize operation
+    // 'scf.while'` the pipeline would otherwise report three stages
+    // later.
+    std::string named;
+    if (std::optional<StringRef> cName = var.getCName())
+      named = (" '" + *cName + "'").str();
+    InFlightDiagnostic diag = var.emitError()
+                              << "unsupported: local" << named
+                              << " has a destructor, is declared inside a "
+                                 "loop body, and escapes the loop";
+    diag.attachNote()
+        << "moving the declaration out of the loop would delete every "
+           "per-iteration drop but the last";
+    rejected = true;
+    return;
+  }
+  hoist.push_back(var);
+}
+
 struct HoistEscapingLoopPlacesPass
     : public PassWrapper<HoistEscapingLoopPlacesPass,
                          OperationPass<func::FuncOp>> {
@@ -198,36 +230,8 @@ struct HoistEscapingLoopPlacesPass
       changed = false;
       SmallVector<VariableOp> hoist;
       bool rejected = false;
-      getOperation().walk([&](VariableOp var) {
-        if (var.getInitAttr() || var.getIsConst())
-          return;
-        Operation *owner = var->getParentRegion()->getParentOp();
-        if (!isa<scf::WhileOp>(owner))
-          return;
-        if (!valueEscapes(var.getResult(), owner))
-          return;
-        llvm::DenseSet<StringRef> visiting;
-        Type valueType =
-            cast<LValueType>(var.getResult().getType()).getValueType();
-        if (typeMayDrop(var, valueType, visiting)) {
-          // Rejection is a feature: this shape is unsupported, and saying so
-          // at the declaration beats the `failed to legalize operation
-          // 'scf.while'` the pipeline would otherwise report three stages
-          // later.
-          std::string named;
-          if (std::optional<StringRef> cName = var.getCName())
-            named = (" '" + *cName + "'").str();
-          InFlightDiagnostic diag =
-              var.emitError() << "unsupported: local" << named
-                              << " has a destructor, is declared inside a "
-                                 "loop body, and escapes the loop";
-          diag.attachNote()
-              << "moving the declaration out of the loop would delete every "
-                 "per-iteration drop but the last";
-          rejected = true;
-          return;
-        }
-        hoist.push_back(var);
+      getOperation().walk([&hoist, &rejected](VariableOp var) {
+        collectEscapingLoopVar(var, hoist, rejected);
       });
       if (rejected)
         return signalPassFailure();
@@ -273,6 +277,32 @@ struct HoistEscapingLoopPlacesPass
 /// Reachability is not hypothetical: `_SD_ENUM_FORCE_S64` plants exactly
 /// `INT64_MAX` as an enumerator, so a switch over such an enum's maximum
 /// enumerator hits this from ordinary systemd headers.
+bool checkUnrepresentableSwitchOp(cf::SwitchOp switchOp) {
+  std::optional<DenseIntElementsAttr> caseValues = switchOp.getCaseValues();
+  if (!caseValues)
+    return false;
+  for (const llvm::APInt &value : caseValues->getValues<llvm::APInt>()) {
+    // The comparison is against the value the LIFT will store, which is
+    // the zero-extension: an `unsigned long long` label of
+    // `0x7FFFFFFFFFFFFFFF` is the same empty key as the `long long` one.
+    if (value.getActiveBits() > 64 ||
+        value.getZExtValue() !=
+            static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+      continue;
+    InFlightDiagnostic diag =
+        switchOp.emitError()
+        << "unsupported: switch case value " << value.getZExtValue()
+        << " is i64::MAX, which the upstream 'scf.index_switch' verifier "
+           "cannot represent";
+    diag.attachNote()
+        << "MLIR's scf::IndexSwitchOp::verify collects case values in a "
+           "DenseSet<int64_t> whose EMPTY KEY is i64::MAX, so the value "
+           "is reported as a duplicate even when the switch has none";
+    return true;
+  }
+  return false;
+}
+
 struct RejectUnrepresentableSwitchCasesPass
     : public PassWrapper<RejectUnrepresentableSwitchCasesPass,
                          OperationPass<func::FuncOp>> {
@@ -292,30 +322,9 @@ struct RejectUnrepresentableSwitchCasesPass
 
   void runOnOperation() override {
     bool rejected = false;
-    getOperation().walk([&](cf::SwitchOp switchOp) {
-      std::optional<DenseIntElementsAttr> caseValues = switchOp.getCaseValues();
-      if (!caseValues)
-        return;
-      for (const llvm::APInt &value : caseValues->getValues<llvm::APInt>()) {
-        // The comparison is against the value the LIFT will store, which is
-        // the zero-extension: an `unsigned long long` label of
-        // `0x7FFFFFFFFFFFFFFF` is the same empty key as the `long long` one.
-        if (value.getActiveBits() > 64 ||
-            value.getZExtValue() !=
-                static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
-          continue;
-        InFlightDiagnostic diag =
-            switchOp.emitError()
-            << "unsupported: switch case value " << value.getZExtValue()
-            << " is i64::MAX, which the upstream 'scf.index_switch' verifier "
-               "cannot represent";
-        diag.attachNote()
-            << "MLIR's scf::IndexSwitchOp::verify collects case values in a "
-               "DenseSet<int64_t> whose EMPTY KEY is i64::MAX, so the value "
-               "is reported as a duplicate even when the switch has none";
+    getOperation().walk([&rejected](cf::SwitchOp switchOp) {
+      if (checkUnrepresentableSwitchOp(switchOp))
         rejected = true;
-        break;
-      }
     });
     if (rejected)
       signalPassFailure();

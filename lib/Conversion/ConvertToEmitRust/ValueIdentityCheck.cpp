@@ -246,7 +246,7 @@ private:
     ++callDepth;
     std::string callerFunction = currentFunction;
     currentFunction = SymbolTable::getSymbolName(fn).getValue().str();
-    auto restore = llvm::make_scope_exit([&] {
+    auto restore = llvm::make_scope_exit([this, &callerFunction] {
       --callDepth;
       currentFunction = callerFunction;
     });

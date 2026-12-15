@@ -229,10 +229,10 @@ private:
     return field && field->getParent() == record;
   }
   bool functionHasBundleParam(const clang::FunctionDecl *fn) const {
-    for (const clang::ParmVarDecl *param : fn->parameters())
-      if (pointeeRecordOf(param->getType()) == record)
-        return true;
-    return false;
+    return llvm::any_of(fn->parameters(),
+                        [this](const clang::ParmVarDecl *param) {
+                          return pointeeRecordOf(param->getType()) == record;
+                        });
   }
   clang::Expr *makeLValueRef(clang::VarDecl *decl, clang::QualType type,
                              clang::SourceLocation loc);
@@ -289,32 +289,30 @@ private:
   int currentTopIndex = -1;
 };
 
+bool isScalarizableField(const clang::FieldDecl *field) {
+  if (field->isBitField() || field->isAnonymousStructOrUnion() ||
+      field->getName().empty())
+    return false;
+  clang::QualType type = field->getType().getCanonicalType();
+  if (const auto *pointer = type->getAs<clang::PointerType>()) {
+    clang::QualType pointee = pointer->getPointeeType().getCanonicalType();
+    // Pointer to an ARITHMETIC type only: `void *` has no pointee to
+    // classify from, a struct pointee (which includes the self-referential
+    // node families) and a pointer-to-pointer have no scalar parameter
+    // spelling, and a `const` pointee is out of scope for this wave.
+    if (pointee.hasQualifiers())
+      return false;
+    return pointee->isArithmeticType() && !pointee->isEnumeralType() &&
+           !pointee->isAnyComplexType();
+  }
+  return type->isArithmeticType() && !type->isEnumeralType() &&
+         !type->isAnyComplexType();
+}
+
 bool BundleScalarizer::membersAreScalarizable() const {
   if (!record->isStruct() || !record->isCompleteDefinition() || fields.empty())
     return false;
-  for (const clang::FieldDecl *field : fields) {
-    if (field->isBitField() || field->isAnonymousStructOrUnion() ||
-        field->getName().empty())
-      return false;
-    clang::QualType type = field->getType().getCanonicalType();
-    if (const auto *pointer = type->getAs<clang::PointerType>()) {
-      clang::QualType pointee = pointer->getPointeeType().getCanonicalType();
-      // Pointer to an ARITHMETIC type only: `void *` has no pointee to
-      // classify from, a struct pointee (which includes the self-referential
-      // node families) and a pointer-to-pointer have no scalar parameter
-      // spelling, and a `const` pointee is out of scope for this wave.
-      if (pointee.hasQualifiers())
-        return false;
-      if (!pointee->isArithmeticType() || pointee->isEnumeralType() ||
-          pointee->isAnyComplexType())
-        return false;
-      continue;
-    }
-    if (!type->isArithmeticType() || type->isEnumeralType() ||
-        type->isAnyComplexType())
-      return false;
-  }
-  return true;
+  return llvm::all_of(fields, isScalarizableField);
 }
 
 bool BundleScalarizer::surveyDeclarations(clang::TranslationUnitDecl *unit) {
@@ -581,10 +579,9 @@ bool BundleScalarizer::checkSourcesUnmodified(const clang::Stmt *stmt) {
       if (const clang::VarDecl *target = bareVarRef(unary->getSubExpr()))
         if (sourceDecls.count(target))
           return false;
-  for (const clang::Stmt *child : stmt->children())
-    if (!checkSourcesUnmodified(child))
-      return false;
-  return true;
+  return llvm::all_of(stmt->children(), [this](const clang::Stmt *child) {
+    return checkSourcesUnmodified(child);
+  });
 }
 
 bool BundleScalarizer::walkFunction(clang::FunctionDecl *definition) {

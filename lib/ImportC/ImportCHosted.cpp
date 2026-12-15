@@ -1177,9 +1177,11 @@ LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
       return emitError(loc) << "unsupported: memset over " << desc
                             << " requires a constant fill byte";
     uint64_t fillByte = static_cast<uint64_t>(constFill->getExtValue()) & 0xFFu;
-    uint64_t pattern = elemBytes == 2   ? 0x0101u
-                       : elemBytes == 4 ? 0x01010101u
-                                        : 0x0101010101010101u;
+    uint64_t pattern = 0x0101010101010101u;
+    if (elemBytes == 2)
+      pattern = 0x0101u;
+    else if (elemBytes == 4)
+      pattern = 0x01010101u;
     uint64_t fillWord = fillByte * pattern;
     // Signed elements carry the word's sign-extended bit pattern
     // (0xFF -> -1i16; 0xAB -> -21589i16 / -1414812757i32); unsigned

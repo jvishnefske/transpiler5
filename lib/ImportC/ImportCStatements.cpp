@@ -53,10 +53,7 @@ static bool hasConditionalEvaluation(const clang::Stmt *stmt) {
   if (llvm::isa<clang::AbstractConditionalOperator>(stmt) ||
       llvm::isa<clang::StmtExpr>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (hasConditionalEvaluation(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), hasConditionalEvaluation);
 }
 
 /// FR-238: whether `stmt` anywhere WRITES the variable `var` -- assigns it,
@@ -88,10 +85,9 @@ static bool writesVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
             declared->getInit())
           return true;
   }
-  for (const clang::Stmt *child : stmt->children())
-    if (writesVar(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return writesVar(child, var);
+  });
 }
 
 /// FR-238: collects every pointer-typed local variable `stmt` READS -- a
@@ -360,10 +356,9 @@ static bool referencesVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl())
       return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (referencesVar(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return referencesVar(child, var);
+  });
 }
 
 /// W2.17: whether `stmt` contains a `goto`, an indirect goto, or a label.
@@ -376,10 +371,7 @@ static bool containsGotoOrLabel(const clang::Stmt *stmt) {
   if (llvm::isa<clang::GotoStmt, clang::IndirectGotoStmt, clang::LabelStmt,
                 clang::AddrLabelExpr>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (containsGotoOrLabel(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), containsGotoOrLabel);
 }
 
 /// W2.17: whether `expr` can have an observable side effect of the kind a
@@ -392,10 +384,7 @@ static bool containsCall(const clang::Stmt *stmt) {
     return false;
   if (llvm::isa<clang::CallExpr, clang::CXXConstructExpr>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (containsCall(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), containsCall);
 }
 
 /// The single `CompoundStmt` `node` is a direct child of, or null.
@@ -455,12 +444,11 @@ static bool leavesLoop(const clang::Stmt *stmt, unsigned swallowers,
     // function carrying a label hoists its locals to function top (see
     // `containsGotoOrLabel`).
     return overApproximate;
-  if (const auto *compound = llvm::dyn_cast<clang::CompoundStmt>(stmt)) {
-    for (const clang::Stmt *child : compound->body())
-      if (leavesLoop(child, swallowers, overApproximate))
-        return true;
-    return false;
-  }
+  if (const auto *compound = llvm::dyn_cast<clang::CompoundStmt>(stmt))
+    return llvm::any_of(compound->body(), [swallowers, overApproximate](
+                                              const clang::Stmt *child) {
+      return leavesLoop(child, swallowers, overApproximate);
+    });
   if (const auto *ifStmt = llvm::dyn_cast<clang::IfStmt>(stmt))
     return ifStmt->getElse() &&
            leavesLoop(ifStmt->getThen(), swallowers, overApproximate) &&
@@ -2278,10 +2266,7 @@ static bool stmtContainsRethrow(const clang::Stmt *stmt) {
   if (const auto *throwExpr = llvm::dyn_cast<clang::CXXThrowExpr>(stmt))
     if (!throwExpr->getSubExpr())
       return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (stmtContainsRethrow(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), stmtContainsRethrow);
 }
 
 /// The first destructor-carrying local declared under `stmt`, or null.
@@ -2418,6 +2403,69 @@ LogicalResult CImporter::emitThrowStmt(const clang::CXXThrowExpr *expr) {
   return success();
 }
 
+static void collectVoidFnPtrCandidates(
+    const clang::Stmt *stmt,
+    llvm::DenseMap<const clang::VarDecl *, const clang::FunctionDecl *>
+        &candidates) {
+  if (!stmt)
+    return;
+  if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
+    for (const clang::Decl *decl : declStmt->decls())
+      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+        clang::QualType type = var->getType().getCanonicalType();
+        if (!var->hasLocalStorage() || llvm::isa<clang::ParmVarDecl>(var) ||
+            !type->isPointerType() || !type->getPointeeType()->isVoidType() ||
+            !var->getInit())
+          continue;
+        const clang::Expr *init = var->getInit()->IgnoreParenImpCasts();
+        if (const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(init))
+          if (addrOf->getOpcode() == clang::UO_AddrOf)
+            init = addrOf->getSubExpr()->IgnoreParenImpCasts();
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(init);
+        const auto *target =
+            ref ? llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()) : nullptr;
+        // A prototype-less K&R target (the 00210 `int f()` shape) is
+        // admitted like a directly-typed K&R fn-ptr local: it maps to
+        // the zero-parameter form, and the emission's signature check
+        // (`resolveFunctionPointerDecl`) still guards the binding.
+        if (target && !target->isVariadic())
+          candidates[var] = target;
+      }
+  for (const clang::Stmt *child : stmt->children())
+    collectVoidFnPtrCandidates(child, candidates);
+}
+
+static void consumeVoidFnPtrCastCalls(
+    const clang::Stmt *stmt, clang::ASTContext &ctx,
+    const llvm::DenseMap<const clang::VarDecl *, const clang::FunctionDecl *>
+        &candidates,
+    llvm::SmallPtrSetImpl<const clang::DeclRefExpr *> &consumed) {
+  if (!stmt)
+    return;
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
+    if (const auto *cast = llvm::dyn_cast<clang::ExplicitCastExpr>(
+            call->getCallee()->IgnoreParens())) {
+      const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
+          cast->getSubExpr()->IgnoreParenImpCasts());
+      const auto *var =
+          ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+      auto candidate = var ? candidates.find(var) : candidates.end();
+      if (candidate != candidates.end()) {
+        clang::QualType castType = cast->getType().getCanonicalType();
+        // "Exactly f's signature" is C type compatibility (C11
+        // 6.2.7): it equates the cast's prototype with a
+        // prototype-less target declaration (the 00210 shape) while
+        // rejecting any diverging parameter or result spelling.
+        if (castType->isFunctionPointerType() &&
+            ctx.typesAreCompatible(castType->getPointeeType(),
+                                   candidate->second->getType()))
+          consumed.insert(ref);
+      }
+    }
+  for (const clang::Stmt *child : stmt->children())
+    consumeVoidFnPtrCastCalls(child, ctx, candidates, consumed);
+}
+
 void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
   voidFnPtrHolders.clear();
   if (!body)
@@ -2427,36 +2475,7 @@ void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
   // of) `&f` or the decayed `f` for a known non-variadic function.
   llvm::DenseMap<const clang::VarDecl *, const clang::FunctionDecl *>
       candidates;
-  auto collectCandidates = [&](auto &&self, const clang::Stmt *stmt) {
-    if (!stmt)
-      return;
-    if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-      for (const clang::Decl *decl : declStmt->decls())
-        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-          clang::QualType type = var->getType().getCanonicalType();
-          if (!var->hasLocalStorage() || llvm::isa<clang::ParmVarDecl>(var) ||
-              !type->isPointerType() || !type->getPointeeType()->isVoidType() ||
-              !var->getInit())
-            continue;
-          const clang::Expr *init = var->getInit()->IgnoreParenImpCasts();
-          if (const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(init))
-            if (addrOf->getOpcode() == clang::UO_AddrOf)
-              init = addrOf->getSubExpr()->IgnoreParenImpCasts();
-          const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(init);
-          const auto *target =
-              ref ? llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())
-                  : nullptr;
-          // A prototype-less K&R target (the 00210 `int f()` shape) is
-          // admitted like a directly-typed K&R fn-ptr local: it maps to
-          // the zero-parameter form, and the emission's signature check
-          // (`resolveFunctionPointerDecl`) still guards the binding.
-          if (target && !target->isVariadic())
-            candidates[var] = target;
-        }
-    for (const clang::Stmt *child : stmt->children())
-      self(self, child);
-  };
-  collectCandidates(collectCandidates, body);
+  collectVoidFnPtrCandidates(body, candidates);
   if (candidates.empty())
     return;
 
@@ -2465,39 +2484,14 @@ void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
   // the cast type were already discarded by clang, so the canonical-type
   // comparison sees the plain signature.
   llvm::SmallPtrSet<const clang::DeclRefExpr *, 8> consumed;
-  auto consumeCastCalls = [&](auto &&self, const clang::Stmt *stmt) {
-    if (!stmt)
-      return;
-    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
-      if (const auto *cast = llvm::dyn_cast<clang::ExplicitCastExpr>(
-              call->getCallee()->IgnoreParens())) {
-        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-            cast->getSubExpr()->IgnoreParenImpCasts());
-        const auto *var =
-            ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-        auto candidate = var ? candidates.find(var) : candidates.end();
-        if (candidate != candidates.end()) {
-          clang::QualType castType = cast->getType().getCanonicalType();
-          // "Exactly f's signature" is C type compatibility (C11
-          // 6.2.7): it equates the cast's prototype with a
-          // prototype-less target declaration (the 00210 shape) while
-          // rejecting any diverging parameter or result spelling.
-          if (castType->isFunctionPointerType() &&
-              astContext().typesAreCompatible(castType->getPointeeType(),
-                                              candidate->second->getType()))
-            consumed.insert(ref);
-        }
-      }
-    for (const clang::Stmt *child : stmt->children())
-      self(self, child);
-  };
-  consumeCastCalls(consumeCastCalls, body);
+  consumeVoidFnPtrCastCalls(body, astContext(), candidates, consumed);
 
   // Disqualification pass: any other mention of the holder — a
   // reassignment's left-hand side, an escaping argument, a mismatched
   // cast, its address taken — keeps the existing pointer-region
   // rejection.
-  auto disqualify = [&](auto &&self, const clang::Stmt *stmt) {
+  auto disqualify = [&consumed, &candidates](auto &&self,
+                                             const clang::Stmt *stmt) {
     if (!stmt)
       return;
     if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
@@ -4791,10 +4785,9 @@ static bool referencesDecl(const clang::Stmt *stmt,
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl() == var)
       return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (referencesDecl(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return referencesDecl(child, var);
+  });
 }
 
 LogicalResult
@@ -5255,10 +5248,9 @@ bool stmtWritesVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
     if (unary->isIncrementDecrementOp() && isRefTo(unary->getSubExpr(), var))
       return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (stmtWritesVar(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return stmtWritesVar(child, var);
+  });
 }
 
 /// FR-61f-c: whether the subtree DECLARES `var` (a `DeclStmt` naming it).
@@ -5272,10 +5264,9 @@ bool stmtDeclaresVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
     for (const clang::Decl *decl : decls->decls())
       if (llvm::dyn_cast_or_null<clang::VarDecl>(decl) == var)
         return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (stmtDeclaresVar(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return stmtDeclaresVar(child, var);
+  });
 }
 
 /// Whether the subtree contains a call (used to keep `HI` side-effect free).
@@ -5284,10 +5275,7 @@ bool stmtContainsCall(const clang::Stmt *stmt) {
     return false;
   if (llvm::isa<clang::CallExpr>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (stmtContainsCall(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), stmtContainsCall);
 }
 
 /// Collects the `VarDecl`s a subtree references.
@@ -5320,10 +5308,9 @@ bool readsVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
       return readsVar(bo->getRHS(), var);
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     return ref->getDecl() == var;
-  for (const clang::Stmt *child : stmt->children())
-    if (readsVar(child, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
+    return readsVar(child, var);
+  });
 }
 
 /// `readsVar` over `stmt` with the whole `skip` subtree excluded.
@@ -5336,10 +5323,9 @@ bool readsVarOutside(const clang::Stmt *stmt, const clang::Stmt *skip,
       return readsVarOutside(bo->getRHS(), skip, var);
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     return ref->getDecl() == var;
-  for (const clang::Stmt *child : stmt->children())
-    if (readsVarOutside(child, skip, var))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [skip, var](const clang::Stmt *child) {
+    return readsVarOutside(child, skip, var);
+  });
 }
 
 /// Whether `needle` occurs anywhere in `stmt`.
@@ -5348,10 +5334,9 @@ bool containsStmt(const clang::Stmt *stmt, const clang::Stmt *needle) {
     return false;
   if (stmt == needle)
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (containsStmt(child, needle))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [needle](const clang::Stmt *child) {
+    return containsStmt(child, needle);
+  });
 }
 
 /// Any construct that can move control out of the straight-line sibling
@@ -5364,10 +5349,7 @@ bool transfersControl(const clang::Stmt *stmt) {
   if (llvm::isa<clang::BreakStmt, clang::ContinueStmt, clang::ReturnStmt,
                 clang::GotoStmt, clang::IndirectGotoStmt>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (transfersControl(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), transfersControl);
 }
 
 /// A `goto`, a label, or `&&label` anywhere in the function invalidates the
@@ -5378,10 +5360,7 @@ bool containsJumpMachinery(const clang::Stmt *stmt) {
   if (llvm::isa<clang::GotoStmt, clang::IndirectGotoStmt, clang::LabelStmt,
                 clang::AddrLabelExpr>(stmt))
     return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (containsJumpMachinery(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), containsJumpMachinery);
 }
 
 /// Whether `stmt` UNCONDITIONALLY rewrites the WHOLE of `var` on entry,
@@ -5682,10 +5661,9 @@ bool CImporter::blocksRangeForLift(const clang::Stmt *stmt) {
   if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(stmt))
     if (bo->getOpcode() == clang::BO_LAnd || bo->getOpcode() == clang::BO_LOr)
       return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (blocksRangeForLift(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [this](const clang::Stmt *child) {
+    return blocksRangeForLift(child);
+  });
 }
 
 // True when an automatic-storage variable a range-eligible `for` body
@@ -9107,9 +9085,11 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
       // algorithms (including the glibc %#g rounding-carry quirk) over
       // Rust's exact correctly-rounded decimal conversion; the directive's
       // compile-time parameters travel as i32 constants.
-      int convCode = (spec == 'e' || spec == 'E')   ? 1
-                     : (spec == 'g' || spec == 'G') ? 2
-                                                    : 0;
+      int convCode = 0;
+      if (spec == 'e' || spec == 'E')
+        convCode = 1;
+      else if (spec == 'g' || spec == 'G')
+        convCode = 2;
       if (spec == 'F' || spec == 'E' || spec == 'G')
         flagsMask |= 32;
       needsFloatFormatExtHelper = true;
@@ -9213,10 +9193,13 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     if (!isIntArgument)
       return emitError(loc) << "unsupported: printf argument " << argNumber
                             << " does not match its format specifier";
-    unsigned bits = isLong                       ? 64
-                    : lengthMod == Length::Short ? 16
-                    : lengthMod == Length::Char  ? 8
-                                                 : 32;
+    unsigned bits = 32;
+    if (isLong)
+      bits = 64;
+    else if (lengthMod == Length::Short)
+      bits = 16;
+    else if (lengthMod == Length::Char)
+      bits = 8;
     IntegerType target = isSignedConv
                              ? builder.getIntegerType(bits)
                              : IntegerType::get(builder.getContext(), bits,
@@ -9248,7 +9231,11 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     llvm::StringRef helperName = "__emitrust_fmt_i64";
     if (!isSignedConv) {
       helperName = "__emitrust_fmt_u64";
-      int base = spec == 'o' ? 8 : spec == 'u' ? 10 : 16;
+      int base = 16;
+      if (spec == 'o')
+        base = 8;
+      else if (spec == 'u')
+        base = 10;
       helperArgs.push_back(createIntConstant(loc, i32Type, base));
       needsIntFormatUnsignedHelper = true;
     } else {
