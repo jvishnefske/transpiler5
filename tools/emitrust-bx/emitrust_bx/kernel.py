@@ -1263,11 +1263,7 @@ def closure_captures(c):
     out = []
     for n in walk(c.body):
         name = None
-        if isinstance(n, Var):
-            name = n.name
-        elif isinstance(n, (Assign, CompoundAssign)):
-            name = n.name
-        elif isinstance(n, ClosureCall):
+        if isinstance(n, (Var, Assign, CompoundAssign, ClosureCall)):
             name = n.name
         if name is not None and name not in own and name not in out:
             out.append(name)
@@ -1328,6 +1324,9 @@ def subset_distance(program):
 # ---------------------------------------------------------------- dump
 
 
+_INTERNAL_PREFIX = "internal "
+
+
 def dump(node, indent=0):
     """A stable, location-free textual dump (``--emit=kernel``)."""
     pad = "  " * indent
@@ -1340,7 +1339,7 @@ def dump(node, indent=0):
         )
         s = "%sfunc %s%s%s(%s) -> %s\n" % (
             pad,
-            "internal " if node.internal else "",
+            _INTERNAL_PREFIX if node.internal else "",
             ("%s " % node.recv) if node.recv else "",
             node.path,
             ps,
@@ -1348,13 +1347,17 @@ def dump(node, indent=0):
         )
         return s + dump(node.body, indent + 1)
     if isinstance(node, StructDef):
-        s = "%sstruct %s%s\n" % (pad, "internal " if node.internal else "", node.path)
+        s = "%sstruct %s%s\n" % (
+            pad,
+            _INTERNAL_PREFIX if node.internal else "",
+            node.path,
+        )
         s += "".join("%s  field %s: %s\n" % (pad, f.name, f.ty) for f in node.fields)
         return s + "".join(dump(m, indent + 1) for m in node.methods)
     if isinstance(node, ConstItem):
         return "%sconst %s%s: %s = %s\n" % (
             pad,
-            "internal " if node.internal else "",
+            _INTERNAL_PREFIX if node.internal else "",
             node.path,
             node.ty,
             dump_expr(node.value),

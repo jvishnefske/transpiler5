@@ -214,6 +214,12 @@ F64_HELPER_OPERAND = (
     "unsupported: `bx::f64_to_%s` of an operand that is not an f64 (every other "
     "conversion is spelled `as`)"
 )
+_UNDECLARED_VAR = "use of undeclared variable '%s'"
+_UNDECLARED_STRUCT = "use of undeclared struct '%s'"
+_VOID_CALL_VALUE = "call to void function '%s' used as a value"
+_STR_OUTSIDE_PRINTF = "string literal outside a printf %s argument"
+_BORROW_OUTSIDE_ARG = "unsupported: `&` borrow outside an argument position"
+_MUT_REF_SPELL = "&mut x"
 
 
 class KernelTypeError(Exception):
@@ -599,7 +605,7 @@ ALG_CXX = {
 ORD_ELEMS = K.INT_TYPES + (K.STRING,)
 
 
-def acc_ok(A, E):
+def acc_ok(acc_ty, elem_ty):
     """FR-253: may `std::accumulate` over elements of type E run in an
     accumulator of type A (the INIT's type), with every step exactly
     `a + (e as A)`?  C++ computes `init + *it` in the usual arithmetic
@@ -607,24 +613,24 @@ def acc_ok(A, E):
     E converts to A without changing its value (an integer range inside A's,
     or any integer into f64).  `std::accumulate(b, e, 0)` over long longs
     sums in INT, truncating every step -- refused."""
-    if A not in K.ARITH:
+    if acc_ty not in K.ARITH:
         return False
-    if A == E:
+    if acc_ty == elem_ty:
         return True
-    if A == K.F64:
-        return E in K.INT_TYPES
-    if E not in K.INT_TYPES or A not in K.ARITH_INT:
+    if acc_ty == K.F64:
+        return elem_ty in K.INT_TYPES
+    if elem_ty not in K.INT_TYPES or acc_ty not in K.ARITH_INT:
         return False
-    lo, hi = K.INT_RANGE[E.name]
-    alo, ahi = K.INT_RANGE[A.name]
+    lo, hi = K.INT_RANGE[elem_ty.name]
+    alo, ahi = K.INT_RANGE[acc_ty.name]
     return alo <= lo and hi <= ahi
 
 
-def fold_spelling(A, E):
+def fold_spelling(acc_ty, elem_ty):
     """FR-253: the Rust fold closure of `std::accumulate(b, e, init)`:
     (wrapping, cast type name or '') -- `|a, &e| a + e`, `a.wrapping_add(e)`
     (unsigned: C++ wraps), `a + e as i64` (E converted to A)."""
-    return (K.is_unsigned(A), "" if A == E else A.name)
+    return (K.is_unsigned(acc_ty), "" if acc_ty == elem_ty else acc_ty.name)
 
 
 def overlapping_place(target, e):
@@ -663,7 +669,7 @@ def alg_fn(a, scope, want, what):
         )
     v = scope.lookup(a.name)
     if v is None:
-        raise KernelTypeError(L, "use of undeclared variable '%s'" % a.name)
+        raise KernelTypeError(L, _UNDECLARED_VAR % a.name)
     if isinstance(v[0], K.RefT) and isinstance(v[0].inner, K.FnT):
         raise KernelTypeError(
             L,
@@ -1074,7 +1080,12 @@ def ptr_root(a):
 
 def ptr_root_node(a):
     """The Var node of ``ptr_root`` (its other variables are only read)."""
-    e = a.base if isinstance(a, K.Offset) else a.place if isinstance(a, K.AddrOf) else a
+    if isinstance(a, K.Offset):
+        e = a.base
+    elif isinstance(a, K.AddrOf):
+        e = a.place
+    else:
+        e = a
     while isinstance(e, (K.Index, K.Field)):
         e = e.base
     return e if isinstance(e, K.Var) else None
@@ -1137,7 +1148,7 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(
                 e.loc, "integer literal of non-integer type %s" % e.ty
             )
-        lo, hi = K.INT_RANGE[e.ty.name]
+        _, hi = K.INT_RANGE[e.ty.name]
         if not (0 <= e.value <= hi):
             raise KernelTypeError(
                 e.loc, "integer literal %d out of range for %s" % (e.value, e.ty)
@@ -1167,7 +1178,7 @@ def type_of(e, scope, sigs):
     if isinstance(e, K.Var):
         v = scope.lookup(e.name)
         if v is None:
-            raise KernelTypeError(e.loc, "use of undeclared variable '%s'" % e.name)
+            raise KernelTypeError(e.loc, _UNDECLARED_VAR % e.name)
         return K.deref(v[0])
     if isinstance(e, K.ConstRef):
         t = (getattr(sigs, "consts", None) or {}).get(e.path)
@@ -1260,7 +1271,7 @@ def type_of(e, scope, sigs):
             raise KernelTypeError(e.loc, "member access on a value of type %s" % bt)
         sd = structs_of(sigs).get(bt.path)
         if sd is None:
-            raise KernelTypeError(e.loc, "use of undeclared struct '%s'" % bt.path)
+            raise KernelTypeError(e.loc, _UNDECLARED_STRUCT % bt.path)
         ft = sd.field_ty(e.name)
         if ft is None:
             raise KernelTypeError(
@@ -1270,7 +1281,7 @@ def type_of(e, scope, sigs):
     if isinstance(e, K.StructLit):
         sd = structs_of(sigs).get(e.path)
         if sd is None:
-            raise KernelTypeError(e.loc, "use of undeclared struct '%s'" % e.path)
+            raise KernelTypeError(e.loc, _UNDECLARED_STRUCT % e.path)
         if len(e.values) != len(sd.fields):
             raise KernelTypeError(
                 e.loc,
@@ -1418,9 +1429,7 @@ def type_of(e, scope, sigs):
             )
         v = scope.lookup(e.var.name)
         if v is None:
-            raise KernelTypeError(
-                e.var.loc or e.loc, "use of undeclared variable '%s'" % e.var.name
-            )
+            raise KernelTypeError(e.var.loc or e.loc, _UNDECLARED_VAR % e.var.name)
         t = K.deref(v[0])
         if e.op not in K.INCDEC_OPS:
             raise KernelTypeError(e.loc, "unknown increment op %r" % e.op)
@@ -1512,14 +1521,14 @@ def value_type(e, scope, sigs):
     if t == K.UNIT:
         raise KernelTypeError(
             e.loc,
-            "call to void function '%s' used as a value" % getattr(e, "name", "?"),
+            _VOID_CALL_VALUE % getattr(e, "name", "?"),
         )
     if isinstance(t, K.FnT):
         raise KernelTypeError(e.loc, CLOSURE_VALUE % getattr(e, "name", "?"))
     if isinstance(e, K.StructLit) or K.has_struct(t):
         _struct_known(t, e, sigs)
     if t == K.STR:
-        raise KernelTypeError(e.loc, "string literal outside a printf %s argument")
+        raise KernelTypeError(e.loc, _STR_OUTSIDE_PRINTF)
     _check_value_subexprs(e, scope, sigs)
     return t
 
@@ -1528,9 +1537,7 @@ def _struct_known(t, e, sigs):
     while isinstance(t, (K.VecT, K.RefT, K.PtrT)):
         t = t.elem if isinstance(t, K.VecT) else t.inner
     if isinstance(t, K.StructT) and t.path not in structs_of(sigs):
-        raise KernelTypeError(
-            getattr(e, "loc", None), "use of undeclared struct '%s'" % t.path
-        )
+        raise KernelTypeError(getattr(e, "loc", None), _UNDECLARED_STRUCT % t.path)
 
 
 def _strlit_slots(e, scope, sigs):
@@ -1557,15 +1564,11 @@ def _check_value_subexprs(e, scope, sigs):
         if n is e:
             continue
         if isinstance(n, K.StrLit) and id(n) not in ok:
-            raise KernelTypeError(n.loc, "string literal outside a printf %s argument")
+            raise KernelTypeError(n.loc, _STR_OUTSIDE_PRINTF)
         if isinstance(n, K.Call) and sigs.get(n.name, (None, None))[1] == K.UNIT:
-            raise KernelTypeError(
-                n.loc, "call to void function '%s' used as a value" % n.name
-            )
+            raise KernelTypeError(n.loc, _VOID_CALL_VALUE % n.name)
         if isinstance(n, K.MethodCall) and type_of(n, scope, sigs) == K.UNIT:
-            raise KernelTypeError(
-                n.loc, "call to void function '%s' used as a value" % n.name
-            )
+            raise KernelTypeError(n.loc, _VOID_CALL_VALUE % n.name)
         if isinstance(n, K.ClosureCall) and type_of(n, scope, sigs) == K.UNIT:
             raise KernelTypeError(
                 n.loc, "call to void closure '%s' used as a value" % n.name
@@ -1766,16 +1769,15 @@ def mutated_bases(block, sigs, skip=None):
     FR-252: or modified by a call of a closure (``skip``: except that one)."""
     out = assigned_names(block, sigs, skip)
     for n in K.walk(block):
-        if isinstance(n, (K.Store, K.CompoundStore) + K.MUTATING_STMTS):
+        if isinstance(n, (K.Store, K.CompoundStore) + K.MUTATING_STMTS) or (
+            isinstance(n, K.AlgStmt) and n.target is not None
+        ):
+            # FR-253: AlgStmt (sort / fill / transform / extend) writes n.target too
             b = base_var(n.target)
             if b:
                 out.add(b)
         elif isinstance(n, K.ForEach) and n.mode == "mut":
             b = base_var(n.iterable)
-            if b:
-                out.add(b)
-        elif isinstance(n, K.AlgStmt) and n.target is not None:
-            b = base_var(n.target)  # FR-253: sort / fill / transform / extend write it
             if b:
                 out.add(b)
         elif (
@@ -1998,7 +2000,7 @@ class _Checker:
         L = getattr(e, "loc", None)
         if isinstance(e, K.Borrow):
             if self.surface != "rust" or id(e) not in self.borrow_ok:
-                self.err(L, "unsupported: `&` borrow outside an argument position")
+                self.err(L, _BORROW_OUTSIDE_ARG)
             self.wf(e.operand, scope, "borrow")
             return
         if pos == "consume" and not K.is_copy(t):
@@ -2136,7 +2138,7 @@ class _Checker:
                 self.wf(e.lhs, scope, "value")
                 self.wf(e.rhs, scope, "value")
             if isinstance(e.lhs, K.StrLit) and e.op == "add":
-                self.err(e.lhs.loc, "string literal outside a printf %s argument")
+                self.err(e.lhs.loc, _STR_OUTSIDE_PRINTF)
         elif isinstance(e, K.Call):
             self.call_args(e, scope)
         elif isinstance(e, K.ClosureCall):
@@ -2191,11 +2193,11 @@ class _Checker:
                     wrapping, lit_ty = e.spelling
                     if wrapping != K.is_unsigned(t) or lit_ty != t:
                         sym = "+" if e.op == "add" else "-"
-                        want = (
-                            "x = x.wrapping_%s(1%s)" % (e.op, t.name)
-                            if K.is_unsigned(t)
-                            else "x %s= 1%s" % (sym, "" if t == K.I32 else t.name)
-                        )
+                        if K.is_unsigned(t):
+                            want = "x = x.wrapping_%s(1%s)" % (e.op, t.name)
+                        else:
+                            suffix = "" if t == K.I32 else t.name
+                            want = "x %s= 1%s" % (sym, suffix)
                         self.err(
                             L,
                             "unsupported: increment block not spelled the canonical way (`{ %s; .. }`)"
@@ -2258,12 +2260,20 @@ class _Checker:
                 (scope.lookup(a.place.name) or (None,))[0], K.RefT
             )
             fn = "from_mut" if want.mutable else "from_ref"
-            want_sp = fn + ("()" if bare else "(&mut)" if want.mutable else "(&)")
+            if bare:
+                want_sp = fn + "()"
+                arg_sp = "x"
+            elif want.mutable:
+                want_sp = fn + "(&mut)"
+                arg_sp = _MUT_REF_SPELL
+            else:
+                want_sp = fn + "(&)"
+                arg_sp = "&x"
             if a.spelling != want_sp:
                 self.err(
                     L,
                     "unsupported: %s is not spelled the canonical way (`std::slice::%s(%s)`)"
-                    % (what, fn, "x" if bare else ("&mut x" if want.mutable else "&x")),
+                    % (what, fn, arg_sp),
                 )
 
     def call_args(self, e, scope, name=None, sig=None, recv_use=None):
@@ -2349,38 +2359,38 @@ class _Checker:
                 if self.surface == "rust":
                     if isinstance(raw, K.Borrow):
                         if is_refvar or raw.mutable != pt.mutable:
+                            if is_refvar:
+                                want_sp = "x"
+                            else:
+                                want_sp = _MUT_REF_SPELL if pt.mutable else "&x"
                             self.err(
                                 raw.loc,
                                 "unsupported: argument %d of '%s' is not spelled the canonical "
-                                "way (`%s`)"
-                                % (
-                                    i + 1,
-                                    e_name,
-                                    "x"
-                                    if is_refvar
-                                    else ("&mut x" if pt.mutable else "&x"),
-                                ),
+                                "way (`%s`)" % (i + 1, e_name, want_sp),
                             )
                         self.borrow_ok.add(id(raw))
                     elif not is_refvar:
                         self.err(
                             L,
                             "unsupported: argument %d of '%s' binds a reference; the subset spells it "
-                            "`%s`" % (i + 1, e_name, "&mut x" if pt.mutable else "&x"),
+                            "`%s`"
+                            % (i + 1, e_name, _MUT_REF_SPELL if pt.mutable else "&x"),
                         )
                 self.wf(raw, scope, "borrow")
                 if b is not None:
                     uses.append((b, "mut" if pt.mutable else "shared", i))
                 for n in K.walk(inner):
-                    if (
-                        isinstance(n, K.Var)
-                        and n is not inner
-                        and not (
-                            isinstance(inner, K.Index) and n.name == b and is_place(n)
+                    if isinstance(n, K.Var) and (
+                        b is None
+                        or (
+                            n is not inner
+                            and not (
+                                isinstance(inner, K.Index)
+                                and n.name == b
+                                and is_place(n)
+                            )
                         )
                     ):
-                        uses.append((n.name, "read", i))
-                    elif isinstance(n, K.Var) and b is None:
                         uses.append((n.name, "read", i))
                 continue
             self.wf(a, scope, "value" if K.is_copy(K.deref(pt)) else "consume")
@@ -2824,17 +2834,17 @@ class _Checker:
                     if m.name != "new":
                         self.err(m.loc, "constructor not named 'new'")
                 else:
-                    p = ident_problem(m.name) or (
-                        "identifier '%s' is reserved by the canonical Rust spelling (%s)"
-                        % (
-                            m.name,
+                    p = ident_problem(m.name)
+                    if not p and m.name in METHOD_RESERVED:
+                        why = (
                             "a by-value prelude trait method, found before a `&self` one"
                             if m.name in ("into", "try_into")
-                            else "a method of Vec/String or of the derived Clone",
+                            else "a method of Vec/String or of the derived Clone"
                         )
-                        if m.name in METHOD_RESERVED
-                        else None
-                    )
+                        p = (
+                            "identifier '%s' is reserved by the canonical Rust spelling (%s)"
+                            % (m.name, why)
+                        )
                     if p:
                         self.err(m.loc, p)
                     elif m.name in self.struct_leaves:
@@ -3079,7 +3089,10 @@ class _Checker:
         is_refvar = isinstance(inner, K.Var) and isinstance(
             (scope.lookup(inner.name) or (None,))[0], K.RefT
         )
-        want = "x" if is_refvar else ("&mut x" if mutable else "&x")
+        if is_refvar:
+            want = "x"
+        else:
+            want = _MUT_REF_SPELL if mutable else "&x"
         if isinstance(raw, K.Borrow):
             if is_refvar or raw.mutable != mutable:
                 self.err(
@@ -3135,7 +3148,7 @@ class _Checker:
         if e.op in ("count", "count_if"):
             self.rs_ref(e.src, scope, False, what)  # `bx::count(&v, ..)`
         elif isinstance(e.src, K.Borrow):
-            self.err(e.src.loc, "unsupported: `&` borrow outside an argument position")
+            self.err(e.src.loc, _BORROW_OUTSIDE_ARG)
         self.wf(src, scope, "borrow")
         try:
             E = type_of(src, scope, self.sigs).elem
@@ -3159,11 +3172,8 @@ class _Checker:
                 and e.spelling != fold_spelling(A, E)
             ):
                 w, c = fold_spelling(A, E)
-                body = (
-                    "a.wrapping_add(%s)" % ("e as " + c if c else "e")
-                    if w
-                    else "a + %s" % ("e as " + c if c else "e")
-                )
+                elem_expr = "e as " + c if c else "e"
+                body = "a.wrapping_add(%s)" % elem_expr if w else "a + %s" % elem_expr
                 self.err(
                     e.loc,
                     "unsupported: the fold of std::accumulate is not spelled the canonical way "
@@ -3173,7 +3183,7 @@ class _Checker:
 
     def alg_stmt(self, s, scope):
         what = ALG_CXX.get(s.op, s.op)
-        E = Es = None
+        E = src_elem = None
         tgt = src = None
         if s.target is not None:
             tgt = self.alg_place(s.target, what)
@@ -3193,9 +3203,7 @@ class _Checker:
             if s.op in ("sort_by", "transform"):
                 self.rs_ref(s.target, scope, True, what)  # `bx::..(&mut v, ..)`
             elif isinstance(s.target, K.Borrow):
-                self.err(
-                    s.target.loc, "unsupported: `&` borrow outside an argument position"
-                )
+                self.err(s.target.loc, _BORROW_OUTSIDE_ARG)
             self.wf(tgt, scope, "borrow")
             E = ty.elem
         if s.src is not None:
@@ -3213,7 +3221,7 @@ class _Checker:
                 )
                 return
             self.wf(src, scope, "borrow")
-            Es = ty.elem
+            src_elem = ty.elem
         if s.op in ("sort", "stable_sort"):
             if E == K.F64:
                 self.err(
@@ -3259,20 +3267,20 @@ class _Checker:
                 return
             self.alg_callable(s.args[0], scope, K.FnT((E,), E), what)
         elif s.op == "for_each":
-            if Es not in K.ALL_PRIMS:
+            if src_elem not in K.ALL_PRIMS:
                 self.err(
                     s.loc,
                     "unsupported: std::for_each over a vector of %s (the subset's closures take "
-                    "scalars)" % Es,
+                    "scalars)" % src_elem,
                 )
                 return
-            self.alg_callable(s.args[0], scope, K.FnT((Es,), K.UNIT), what)
+            self.alg_callable(s.args[0], scope, K.FnT((src_elem,), K.UNIT), what)
         elif s.op == "extend_map":
-            if Es not in K.ALL_PRIMS or E not in K.ALL_PRIMS:
+            if src_elem not in K.ALL_PRIMS or E not in K.ALL_PRIMS:
                 self.err(
                     s.loc,
                     "unsupported: std::transform into a std::back_inserter over vectors of %s and %s "
-                    "(the subset's closures take and return scalars)" % (Es, E),
+                    "(the subset's closures take and return scalars)" % (src_elem, E),
                 )
                 return
             if overlapping_place(tgt, src) is not None:
@@ -3282,7 +3290,7 @@ class _Checker:
                     "invalidation in C++, a second borrow in Rust)" % base_var(tgt),
                 )
                 return
-            self.alg_callable(s.args[0], scope, K.FnT((Es,), E), what)
+            self.alg_callable(s.args[0], scope, K.FnT((src_elem,), E), what)
         elif s.op != "reverse":
             self.err(s.loc, "unknown algorithm statement %r" % s.op)
 

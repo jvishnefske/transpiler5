@@ -244,11 +244,9 @@ def test_callable_rows_are_bijections(tmp_path):
     cxx = CP.cxx_print(prog).splitlines()
     for line in CALLABLE_CXX:
         assert line in cxx, line
-    assert (
-        "#include <iterator>" in cxx
-        and "#include <numeric>" in cxx
-        and "#include <algorithm>" in cxx
-    )
+    assert "#include <iterator>" in cxx
+    assert "#include <numeric>" in cxx
+    assert "#include <algorithm>" in cxx
     assert cli.check_roundtrip(prog, "clang++") == []
 
 
@@ -328,18 +326,16 @@ def test_accumulate_runs_in_the_init_type(tmp_path):
 
 
 def test_acc_ok_is_value_preserving():
-    assert (
-        TC.acc_ok(K.I64, K.I32) and TC.acc_ok(K.I32, K.U16) and TC.acc_ok(K.F64, K.I64)
-    )
-    assert TC.acc_ok(K.USIZE, K.U64) and TC.acc_ok(K.U64, K.U8)
-    assert (
-        not TC.acc_ok(K.I32, K.I64)
-        and not TC.acc_ok(K.U32, K.I32)
-        and not TC.acc_ok(K.I64, K.U64)
-    )
-    assert not TC.acc_ok(K.I32, K.F64) and not TC.acc_ok(
-        K.I8, K.I8
-    )  # (char arithmetic promotes: refused)
+    assert TC.acc_ok(K.I64, K.I32)
+    assert TC.acc_ok(K.I32, K.U16)
+    assert TC.acc_ok(K.F64, K.I64)
+    assert TC.acc_ok(K.USIZE, K.U64)
+    assert TC.acc_ok(K.U64, K.U8)
+    assert not TC.acc_ok(K.I32, K.I64)
+    assert not TC.acc_ok(K.U32, K.I32)
+    assert not TC.acc_ok(K.I64, K.U64)
+    assert not TC.acc_ok(K.I32, K.F64)
+    assert not TC.acc_ok(K.I8, K.I8)  # (char arithmetic promotes: refused)
 
 
 @needs_clang
@@ -757,7 +753,8 @@ def test_rust_non_canonical_spellings_are_refused(line, expected):
 def test_rust_iterator_neighbours_are_located(src, expected):
     got = rs_errs(src)
     if expected is None:
-        assert got and got[0][1].startswith(
+        assert got
+        assert got[0][1].startswith(
             "unsupported: closure argument 'cnt' of std::count_if is not spelled "
             "the canonical way (`&mut cnt`"
         )

@@ -134,7 +134,9 @@ def test_first_difference_when_one_side_is_a_prefix():
 def test_canonical_file_is_in(tmp_path):
     p = write(tmp_path, CANON)
     v = S.check_cpp(p)
-    assert v.status == S.CANONICAL and v.accepted and v.diff is None
+    assert v.status == S.CANONICAL
+    assert v.accepted
+    assert v.diff is None
     assert S.summary(p, v).endswith("in the subset (canonical)")
 
 
@@ -148,9 +150,12 @@ def test_reformatted_canonical_file_is_still_canonical(tmp_path):
 def test_implicit_conversion_is_accepted_but_not_canonical(tmp_path):
     src = CANON.replace("return a + b;", "unsigned char c = a + b;\n    return c;")
     v = S.check_cpp(write(tmp_path, src))
-    assert v.status == S.NORMAL_FORM and v.accepted
+    assert v.status == S.NORMAL_FORM
+    assert v.accepted
     line, col, found, canon = v.diff
-    assert found != canon and line >= 1 and col >= 1
+    assert found != canon
+    assert line >= 1
+    assert col >= 1
     assert "accepted, not canonical" in S.summary("f.cpp", v)
     # the canonical member is itself in the subset
     assert S.check_cpp(write(tmp_path, v.canonical, "c.cpp")).status == S.CANONICAL
@@ -162,7 +167,8 @@ def test_outside_the_subset_reports_every_located_reason(tmp_path):
         "int main() {", "int g = 0;\nint main() {"
     )
     v = S.check_cpp(write(tmp_path, src))
-    assert v.status == S.OUT and not v.accepted
+    assert v.status == S.OUT
+    assert not v.accepted
     assert len(v.errs) >= 2
     assert all(loc is not None and m.startswith("unsupported:") for loc, m in v.errs)
     assert "outside the subset (%d located reasons)" % len(v.errs) in S.summary("f", v)
@@ -171,7 +177,8 @@ def test_outside_the_subset_reports_every_located_reason(tmp_path):
 @needs_clang
 def test_a_single_reason_is_not_pluralised(tmp_path):
     v = S.check_cpp(write(tmp_path, CANON.replace("return 0;", "return 3;")))
-    assert v.status == S.OUT and len(v.errs) == 1
+    assert v.status == S.OUT
+    assert len(v.errs) == 1
     assert "(1 located reason)" in S.summary("f", v)
 
 
@@ -187,9 +194,11 @@ def test_a_failing_round_trip_law_is_a_tool_defect(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "check_roundtrip", lambda prog, clang: ["rust: boom"])
     p = write(tmp_path, CANON)
     v = S.check_cpp(p)
-    assert v.status == S.LAW and not v.accepted
+    assert v.status == S.LAW
+    assert not v.accepted
     assert "ROUND-TRIP LAW FAILURE" in S.summary(p, v)
-    assert S.EXIT[S.LAW] == 2 and len({S.EXIT[S.LAW], S.EXIT[S.OUT]}) == 2
+    assert S.EXIT[S.LAW] == 2
+    assert len({S.EXIT[S.LAW], S.EXIT[S.OUT]}) == 2
 
 
 def test_exit_statuses_distinguish_every_verdict_class():
@@ -209,7 +218,8 @@ def test_rust_side_canonical_and_refused(tmp_path):
     loose = rs.replace("    let", "      let")
     assert S.check(write(tmp_path, loose, "b.rs"), "rust").status == S.CANONICAL
     bad = S.check(write(tmp_path, "fn main() { loop { } }\n", "c.rs"), "rust")
-    assert bad.status == S.OUT and bad.errs[0][0] is not None
+    assert bad.status == S.OUT
+    assert bad.errs[0][0] is not None
 
 
 @needs_clang
@@ -241,11 +251,9 @@ def test_cli_check_subset_exit_statuses(tmp_path, capsys):
     bad = write(tmp_path, CANON.replace("return 0;", "return 3;"), "bad.cpp")
     assert cli.main(["--check-subset", bad]) == 1
     cap = capsys.readouterr()
-    assert (
-        "outside the subset" in cap.out
-        and "bad.cpp:" in cap.err
-        and "error:" in cap.err
-    )
+    assert "outside the subset" in cap.out
+    assert "bad.cpp:" in cap.err
+    assert "error:" in cap.err
     broken = write(tmp_path, "int main( {\n", "broken.cpp")
     assert cli.main(["--check-subset", broken]) == 1
     assert "not C++ that clang accepts" in capsys.readouterr().out
@@ -279,7 +287,8 @@ def rs_ok(body, extra=""):
 
 def test_bare_pop_is_refused_and_unwrap_pop_is_the_spelling():
     prog, errs = rs_ok("    let mut v: Vec<i32> = vec![1];\n    v.pop();\n")
-    assert prog is None and "`.pop()` without `.unwrap()`" in errs[0][1]
+    assert prog is None
+    assert "`.pop()` without `.unwrap()`" in errs[0][1]
     assert errs[0][0] is not None
     prog, errs = rs_ok("    let mut v: Vec<i32> = vec![1];\n    v.pop().unwrap();\n")
     assert errs == []
@@ -292,14 +301,16 @@ def test_pop_unwrap_must_be_a_statement():
     prog, errs = rs_ok(
         "    let mut v: Vec<i32> = vec![1];\n    let a: i32 = v.pop().unwrap();\n"
     )
-    assert prog is None and errs
+    assert prog is None
+    assert errs
 
 
 def test_as_bytes_is_refused_in_favour_of_byte_at():
     prog, errs = rs_ok(
         "    let s: String = String::new();\n    let c: i8 = s.as_bytes()[0usize] as i8;\n"
     )
-    assert prog is None and "bx::byte_at(&s, i)" in errs[0][1]
+    assert prog is None
+    assert "bx::byte_at(&s, i)" in errs[0][1]
 
 
 def test_byte_at_round_trips_and_prints_s_index():
@@ -331,7 +342,8 @@ mod bx {
 
 def test_f64_as_integer_is_refused_and_the_helper_is_the_spelling():
     prog, errs = rs_ok("    let e: f64 = 2.5;\n    let f: i32 = e as i32;\n")
-    assert prog is None and "`as i32` of an f64" in errs[0][1]
+    assert prog is None
+    assert "`as i32` of an f64" in errs[0][1]
     assert "bx::f64_to_i32(..)" in errs[0][1]
     helper = (
         "\nmod bx {\n    pub const fn f64_to_i32(x: f64) -> i32 {\n"
@@ -388,7 +400,8 @@ def test_cpp_pop_back_and_string_index_round_trip(tmp_path):
     prog, errs = cli.load_cpp(p, "clang++")
     assert errs == []
     rs = RSP.rs_print(prog)
-    assert "v.pop().unwrap();" in rs and "bx::byte_at(&s, s.len())" in rs
+    assert "v.pop().unwrap();" in rs
+    assert "bx::byte_at(&s, s.len())" in rs
     assert cli.check_roundtrip(prog, "clang++") == []
     assert S.check_cpp(p).accepted
 
@@ -433,11 +446,13 @@ def test_validator_compare_is_a_ratchet_in_both_directions():
     }
     probs = V.compare(rows, old, sorted(rows))
     text = "\n".join(probs)
-    assert "ok.cpp" not in text and "loud.cpp:" not in text
+    assert "ok.cpp" not in text
+    assert "loud.cpp:" not in text
     assert "new.cpp: not in the ledger" in text
     assert "worse.cpp: MISCOMPILED" in text
     assert "better.cpp: ledger says" in text
-    assert "loud2.cpp" in text and "KNOWN:" in text
+    assert "loud2.cpp" in text
+    assert "KNOWN:" in text
     assert len(probs) == 4
 
 
@@ -457,7 +472,8 @@ def test_validator_sample_files_and_shards(tmp_path):
     assert names == ["a.rs", "b.cpp", "c.cpp"]
     s0 = [os.path.basename(p) for p in V.sample_files(str(tmp_path), (0, 2))]
     s1 = [os.path.basename(p) for p in V.sample_files(str(tmp_path), (1, 2))]
-    assert sorted(s0 + s1) == names and not set(s0) & set(s1)
+    assert sorted(s0 + s1) == names
+    assert not set(s0) & set(s1)
 
 
 def test_validator_helpers():

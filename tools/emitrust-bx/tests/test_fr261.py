@@ -89,20 +89,21 @@ def test_pointer_spellings():
     # FR-259 moved this pin forward: int8_t (`signed char`) is an N20 spelling of
     # i8; a look-alike name is still not a typedef
     assert P("int8_t *") == (K.PtrT(K.I8, True), False)
-    assert P("my_size_t *")[0] is None and P("uint8_t_t *")[0] is None
+    assert P("my_size_t *")[0] is None
+    assert P("uint8_t_t *")[0] is None
     # outside the model: T**, void*, a function pointer, a reference to a pointer
     for q in ("int **", "const int *const *", "void *", "int (*)(int)", "int *&"):
         assert P(q)[0] is None, q
 
 
 def test_pointer_is_copy_and_qualification_conversion():
-    assert K.is_copy(K.PtrT(K.I32, True)) and not K.is_owned_nc(K.PtrT(K.I32, True))
+    assert K.is_copy(K.PtrT(K.I32, True))
+    assert not K.is_owned_nc(K.PtrT(K.I32, True))
     assert K.ptr_fits(K.PtrT(K.I32, True), K.PtrT(K.I32, False))  # T* -> const T*
     assert not K.ptr_fits(K.PtrT(K.I32, False), K.PtrT(K.I32, True))
     assert not K.ptr_fits(K.PtrT(K.I32, True), K.PtrT(K.I64, True))
-    assert (
-        str(K.PtrT(K.U8, False)) == "&[u8]" and str(K.PtrT(K.U8, True)) == "&mut [u8]"
-    )
+    assert str(K.PtrT(K.U8, False)) == "&[u8]"
+    assert str(K.PtrT(K.U8, True)) == "&mut [u8]"
 
 
 # ------------------------------------------------------------------ Kernel
@@ -225,7 +226,8 @@ def test_handbuilt_cxx_law1_and_spellings(tmp_path):
     p = tmp_path / "rt.cpp"
     p.write_text(text)
     back, es = cli.load_cpp(str(p), "clang++")
-    assert es == [] and back == prog
+    assert es == []
+    assert back == prog
     assert CP.cxx_print(back) == text
 
 
@@ -251,9 +253,8 @@ def test_n16_deref_spellings_are_one_term(tmp_path):
         )
     )
     cxx = CP.cxx_print(prog)
-    assert (
-        "    return *p;" in cxx and "    return s->f + s->f + s->f + s->get();" in cxx
-    )
+    assert "    return *p;" in cxx
+    assert "    return s->f + s->f + s->f + s->get();" in cxx
 
 
 @needs_clang
@@ -284,11 +285,14 @@ def test_n18_reslice_spellings_are_one_term(tmp_path):
         K.CompoundAssign("add", "q", K.IntLit(3, K.USIZE)),
     ]
     rs = RSP.rs_print(prog)
-    assert "    p = &p[2usize..];" in rs and "    q = &mut q[3usize..];" in rs
+    assert "    p = &p[2usize..];" in rs
+    assert "    q = &mut q[3usize..];" in rs
     # the Rust surface `p = &p[k..];` is the same term
     assert RP.rs_parse(rs) == prog
     cxx = CP.cxx_print(prog)
-    assert "    p += 2;" in cxx and "    ++p;" in cxx and "    q += 3;" in cxx
+    assert "    p += 2;" in cxx
+    assert "    ++p;" in cxx
+    assert "    q += 3;" in cxx
 
 
 @needs_clang

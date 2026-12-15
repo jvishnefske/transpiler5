@@ -186,9 +186,10 @@ def test_pointer_local_and_other_pointer_reads(tmp_path):
         "    for (size_t i = 0; i < n; ++i) {\n        *(q++) = e[i] + 1;\n    }\n}\n",
     )
     assert notes == [(4, 11, NOTE)]
-    assert ["*q = e[i] + 1;", "++q;"] == cxx_lines(prog)[
-        cxx_lines(prog).index("*q = e[i] + 1;") :
-    ][:2]
+    assert cxx_lines(prog)[cxx_lines(prog).index("*q = e[i] + 1;") :][:2] == [
+        "*q = e[i] + 1;",
+        "++q;",
+    ]
 
 
 # ------------------------------------------------------------- fresh name
@@ -201,8 +202,10 @@ def test_fresh_return_temporary_skips_spelled_names(tmp_path):
         "    return d[(*p)++] + 1;\n}\n",
     )
     lines = cxx_lines(prog)
-    assert "const int bx_ret1 = d[*p];" in lines and "return bx_ret1;" in lines
-    assert "const int bx_ret2 = d[*p] + 1;" in lines and "return bx_ret2;" in lines
+    assert "const int bx_ret1 = d[*p];" in lines
+    assert "return bx_ret1;" in lines
+    assert "const int bx_ret2 = d[*p] + 1;" in lines
+    assert "return bx_ret2;" in lines
 
 
 # ------------------------------------------------------------- composition
@@ -242,7 +245,9 @@ def test_prefix_and_two_increments_keep_the_importer_refusal(tmp_path, stmt, col
     _, es, notes = imp(tmp_path, src)
     assert notes == []
     off = stmt.count("\n")
-    assert es and es[0][2] == USED and es[0][0] == 2 + off
+    assert es
+    assert es[0][2] == USED
+    assert es[0][0] == 2 + off
 
 
 @needs_clang
@@ -572,7 +577,8 @@ def test_generated_incdec_byte_identical_before_and_after(tmp_path):
     orig = tmp_path / "orig.cpp"
     orig.write_text(text)
     _, es0 = cli.load_cpp(str(orig), "clang++")
-    assert es0 and any(m == USED for _, m in es0)  # outside the subset
+    assert es0
+    assert any(m == USED for _, m in es0)  # outside the subset
     notes = []
     prog, es = cli.load_cpp(str(orig), "clang++", True, notes)
     assert es == [], es

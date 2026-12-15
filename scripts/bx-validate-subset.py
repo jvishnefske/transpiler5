@@ -89,6 +89,7 @@ DEFECTS = (
 )
 HAND_ONLY = "diverges-loud"
 KNOWN = "KNOWN:"
+ERROR_MARKER = "error:"
 RUN_TIMEOUT = 20
 # what a C++ run prints when it hit undefined behaviour: UBSan, ASan, or a
 # libstdc++ precondition assertion (`Assertion '!this->empty()' failed`)
@@ -213,7 +214,7 @@ def classify(path, work):
         return "RUSTC-REFUSED", first_line(r.stderr)
     c = build_cxx(cx, os.path.join(d, "cx.bin"))
     if c.returncode != 0:
-        err = [x for x in c.stderr.split("\n") if "error:" in x]
+        err = [x for x in c.stderr.split("\n") if ERROR_MARKER in x]
         tag = "CLANG-REFUSED-IMAGE" if lang == "rust" else "clang-refused"
         return tag, first_line(err[0] if err else c.stderr)
     rk, rout = execute(os.path.join(d, "rs.bin"))
@@ -256,8 +257,8 @@ def _located(err):
 
 
 def _clang_error(v):
-    lines = [x for x in v.errs[0][1].split("\n") if "error:" in x]
-    return lines[0].split("error:", 1)[1] if lines else v.errs[0][1]
+    lines = [x for x in v.errs[0][1].split("\n") if ERROR_MARKER in x]
+    return lines[0].split(ERROR_MARKER, 1)[1] if lines else v.errs[0][1]
 
 
 def _job(args):

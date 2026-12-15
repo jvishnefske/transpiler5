@@ -73,7 +73,8 @@ def test_fprintf_stderr_imports_as_an_err_print(tmp_path):
     assert cli.check_roundtrip(prog, "clang++") == []
     rs = RSP.rs_print(prog)
     assert 'eprint!("negative: {}\\n", x);' in rs
-    assert 'print!("ok {}\\n", x);' in rs and 'eprint!("done {} {}\\n"' in rs
+    assert 'print!("ok {}\\n", x);' in rs
+    assert 'eprint!("done {} {}\\n"' in rs
     cx = CP.cxx_print(prog)
     assert 'std::fprintf(stderr, "negative: %d\\n", x);' in cx
     assert 'std::printf("ok %d\\n", x);' in cx
@@ -85,7 +86,9 @@ def test_cxx_text_is_a_fixed_point(tmp_path):
     out = tmp_path / "o.cpp"
     out.write_text(CP.cxx_print(prog))
     again, errs = cli.load_cpp(str(out), "clang++")
-    assert errs == [] and again == prog and CP.cxx_print(again) == out.read_text()
+    assert errs == []
+    assert again == prog
+    assert CP.cxx_print(again) == out.read_text()
 
 
 def test_rust_side_parses_eprint_and_eprintln():
@@ -100,8 +103,10 @@ def test_rust_side_parses_eprint_and_eprintln():
     prints = [n for n in K.walk(prog) if isinstance(n, K.Print)]
     assert [p.err for p in prints] == [True, True, False]
     out = RSP.rs_print(prog)
-    assert 'eprint!("a {}\\n", 1);' in out and 'eprint!("b {}\\n", 2);' in out
-    assert 'print!("c\\n");' in out and "eprintln" not in out
+    assert 'eprint!("a {}\\n", 1);' in out
+    assert 'eprint!("b {}\\n", 2);' in out
+    assert 'print!("c\\n");' in out
+    assert "eprintln" not in out
     assert RP.rs_parse(out) == prog
     assert 'std::fprintf(stderr, "a %d\\n", 1);' in CP.cxx_print(prog)
 

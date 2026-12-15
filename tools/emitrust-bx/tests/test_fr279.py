@@ -229,7 +229,8 @@ def test_accepted_struct_and_its_users_are_untouched(tmp_path):
         '    std::printf("%d\\n", user(g, w));\n    return 0;\n}\n'
     )
     prog, errs = imp(tmp_path, src)
-    assert errs == [] and prog is not None
+    assert errs == []
+    assert prog is not None
 
 
 @needs_clang
@@ -312,7 +313,8 @@ SPLIT = {
 def test_census_splits_struct_member_per_reason(reason, tag):
     c = _census()
     got = c.classify("unsupported: " + reason)
-    assert got[0] == tag and got[2], (reason, got)
+    assert got[0] == tag, (reason, got)
+    assert got[2], (reason, got)
     assert got[0] != "struct: member"
 
 

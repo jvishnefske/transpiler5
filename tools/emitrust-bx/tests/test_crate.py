@@ -28,11 +28,9 @@ def test_write_crate_layout(tmp_path):
     )
     assert name == "bx_demo"
     toml = (tmp_path / "out" / "Cargo.toml").read_text()
-    assert (
-        'name = "bx_demo"' in toml
-        and "[workspace]" in toml
-        and "[dependencies]\n\n" in toml
-    )
+    assert 'name = "bx_demo"' in toml
+    assert "[workspace]" in toml
+    assert "[dependencies]\n\n" in toml
     assert (tmp_path / "out" / "src" / "main.rs").read_text() == "fn main() {\n}\n"
 
 

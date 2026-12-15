@@ -163,11 +163,14 @@ def test_lazy_transitive_import_in_first_user_order(tmp_path):
     ], got
     assert cli.check_roundtrip(prog, "clang++") == []
     cxx = CP.cxx_print(prog)
-    assert "Unused" not in cxx and "Id" not in cxx and '#include "' not in cxx
+    assert "Unused" not in cxx
+    assert "Id" not in cxx
+    assert '#include "' not in cxx
     assert "unsafe" not in RSP.rs_print(prog)
     # imported functions carry header locations; main-file ones do not
     locs = {f.path: f.loc for f in prog.funcs()}
-    assert locs["Put16"].file == hdr and locs["main"].file is None
+    assert locs["Put16"].file == hdr
+    assert locs["main"].file is None
 
 
 @needs_clang
@@ -175,7 +178,8 @@ def test_header_outside_the_root_and_templates_stay_library(tmp_path):
     p = project(tmp_path)
     (tmp_path / "other").mkdir()
     prog, es, notes = load(p, str(tmp_path / "other"))
-    assert prog is None and notes == []
+    assert prog is None
+    assert notes == []
     assert {m for _, m in es} == {
         "unsupported: call to library function '%s'" % n
         for n in ("Put16", "Shift", "SumSq")
@@ -467,8 +471,6 @@ int main() {
 def test_loc_file_is_not_part_of_kernel_equality():
     a = K.Var("x", K.Loc(1, 2))
     b = K.Var("x", K.Loc(1, 2, "h.h"))
-    assert (
-        a == b
-        and K.Loc(1, 2) != K.Loc(1, 2, "h.h")
-        and str(K.Loc(1, 2, "h.h")) == "1:2"
-    )
+    assert a == b
+    assert K.Loc(1, 2) != K.Loc(1, 2, "h.h")
+    assert str(K.Loc(1, 2, "h.h")) == "1:2"

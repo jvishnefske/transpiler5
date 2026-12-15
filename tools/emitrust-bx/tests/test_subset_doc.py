@@ -144,7 +144,8 @@ def test_the_ledger_records_no_defect():
 def test_probe_table_is_what_the_validator_renders():
     table = V.markdown(SAMPLES, os.path.join(SAMPLES, "outcomes.txt"))
     m = re.search(r"<!-- bx-probes -->\n(.*?)<!-- /bx-probes -->", TEXT, re.S)
-    assert m and m.group(1) == table
+    assert m
+    assert m.group(1) == table
 
 
 def test_scylla_trap_table_names_only_real_samples():
@@ -255,23 +256,25 @@ def test_section7_frontier_numbers_are_the_recorded_ones():
     f0 = frontier_row("frontier-before-plain.md")
     f1 = frontier_row("frontier-before-normalize.md")
     f2 = frontier_row("frontier-after-normalize.md")
-    assert f0 == (392, 19) and f1 == (392, 31) and f2 == (392, 31)
+    assert f0 == (392, 19)
+    assert f1 == (392, 31)
+    assert f2 == (392, 31)
     assert (
         "| C woff2 + brunsli | EMIT functions | 19 of 392 (4.8%) | **31** (7.9%) | 31 |"
         in TEXT
     )
-    assert (
-        round(100.0 * f0[1] / f0[0], 1) == 4.8
-        and round(100.0 * f1[1] / f1[0], 1) == 7.9
-    )
+    assert round(100.0 * f0[1] / f0[0], 1) == 4.8
+    assert round(100.0 * f1[1] / f1[0], 1) == 7.9
 
 
 def test_section7_census_numbers_are_the_recorded_ones():
     # (functions, own-clean, closure-clean, programs, in subset)
     a0 = census_head("census-local-before.txt")
     a1 = census_head("census-local-after-normalize.txt")
-    assert a0[:2] == (2034, 50) and a1[:2] == (2034, 50)
-    assert a0[3:] == (148, 10) and a1[3:] == (148, 10)
+    assert a0[:2] == (2034, 50)
+    assert a1[:2] == (2034, 50)
+    assert a0[3:] == (148, 10)
+    assert a1[3:] == (148, 10)
     assert a0[2] == a1[2] == 42
     assert closure_head("closure-local-before.md") == (2034, 50, 42)
     assert closure_head("closure-local-after-normalize.md") == (2034, 50, 42)
@@ -283,7 +286,8 @@ def test_section7_census_numbers_are_the_recorded_ones():
     assert "| A local | functions whose whole closure is clean | 42 | 42 | 42 |" in TEXT
     b0 = closure_head("closure-zlib-bzip2-before.md")
     b1 = closure_head("closure-zlib-bzip2-after-normalize.md")
-    assert b0 == (196, 1, 1) and b1 == (196, 19, 6)
+    assert b0 == (196, 1, 1)
+    assert b1 == (196, 19, 6)
     assert (
         "| B zlib + bzip2 | functions with no residual of their own | 1 of 196 | 1 | **19** |"
         in TEXT

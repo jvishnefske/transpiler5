@@ -111,14 +111,16 @@ def test_every_spelling_is_one_normal_form_and_both_laws_hold(tmp_path):
         "namespace ns {\nconst unsigned kE = 5U;\nnamespace {\nconst int kF = 9;\n}  // namespace",
     ):
         assert line + "\n" in cxx, cxx
-    assert "static const" not in cxx and "constexpr" not in cxx
+    assert "static const" not in cxx
+    assert "constexpr" not in cxx
     # every spelling is the same Kernel: rewrite all four to plain `const`
     plain = SPELLINGS.replace("static const", "const").replace(
         "inline constexpr", "const"
     )
     plain = plain.replace("constexpr", "const")
     prog2, errs2 = imp(tmp_path, plain, "plain.cpp")
-    assert errs2 == [] and prog2 == prog
+    assert errs2 == []
+    assert prog2 == prog
     rs = RSP.rs_print(prog)
     assert rs.startswith(ALLOW + "\n"), rs
     for line in (
@@ -213,7 +215,8 @@ def test_constant_is_never_captured_by_a_lambda(tmp_path):
     assert [list(K.closure_captures(c)) for c in closures] == [[], ["y"]]
     assert not any(isinstance(n, K.Var) and n.name == "kA" for n in K.walk(prog))
     cxx = CP.cxx_print(prog)
-    assert "[](int x) -> int {" in cxx and "[y](int x) -> int {" in cxx, cxx
+    assert "[](int x) -> int {" in cxx, cxx
+    assert "[y](int x) -> int {" in cxx, cxx
     assert cli.check_roundtrip(prog, "clang++") == []
 
 
@@ -272,9 +275,8 @@ def test_qualified_spellings_across_namespaces_and_members(tmp_path):
         "const int kA = 3;\nnamespace a {\nconst int kB = ::kA + 1;\n}  // namespace a\n"
         in cxx
     ), cxx
-    assert (
-        "return kA + kB + ::kA;" in cxx and "return this->kA + ::kA + ::a::kB;" in cxx
-    ), cxx
+    assert "return kA + kB + ::kA;" in cxx, cxx
+    assert "return this->kA + ::kA + ::a::kB;" in cxx, cxx
     rs = RSP.rs_print(prog)
     assert "    pub const kB: i32 = crate::kA + 1;\n" in rs, rs
     assert "return kA + kB + crate::kA;" in rs, rs
@@ -570,10 +572,8 @@ def test_function_locals_are_unchanged(tmp_path):
     )
     assert prog is None
     msgs = [m for _, m in errs]
-    assert (
-        "unsupported: static local variable" in msgs
-        and "unsupported: constexpr variable" in msgs
-    ), errs
+    assert "unsupported: static local variable" in msgs, errs
+    assert "unsupported: constexpr variable" in msgs, errs
     assert not any(
         ln.startswith("13:") or ln.startswith("14:") for ln, _ in located(errs)
     ), errs
@@ -651,12 +651,14 @@ def test_header_constants_are_imported_lazily_and_transitively(tmp_path):
         (("consts.h", 7, 18), "normalized: header constant 'kPrec' from " + hdr),
     ], got
     cxx = CP.cxx_print(prog)
-    assert "kUnused" not in cxx and "kArr" not in cxx
+    assert "kUnused" not in cxx
+    assert "kArr" not in cxx
     assert cli.check_roundtrip(prog, "clang++") == []
     # OFF: without --project-root a header constant is a library global
     p = project(tmp_path)
     prog, errs = cli.load_cpp(str(p), "clang++", True, [], None)
-    assert prog is None and "unsupported: global variable" in [m for _, m in errs]
+    assert prog is None
+    assert "unsupported: global variable" in [m for _, m in errs]
 
 
 @needs_clang
@@ -730,7 +732,8 @@ def test_census_classifies_the_new_wordings():
     }
     for msg, tag in cases.items():
         got = c.classify(msg)
-        assert got[0] == tag and got[2], (msg, got)
+        assert got[0] == tag, (msg, got)
+        assert got[2], (msg, got)
     assert c.classify("unsupported: global variable")[0] == "global variable"
 
 

@@ -52,7 +52,8 @@ RECORD = {
 
 def test_closure_counts():
     own, clo, hidden, total, blocked, sole = C.closure_tags([RECORD])
-    assert total == 9 and hidden == 1
+    assert total == 9
+    assert hidden == 1
     assert own == 6  # everything but blocked, two and hidden; calls_hidden is own-clean
     assert clo == 2  # clean, calls_clean -- a caller of anything blocked is not
     assert blocked["T1"] == 5  # blocked, calls_blocked, two, rec_a, rec_b
@@ -83,8 +84,10 @@ def test_same_named_functions_each_count_once_and_share_callee_tags():
         ],
     }
     own, clo, hidden, total, blocked, sole = C.closure_tags([rec])
-    assert total == 4 and own == 3
-    assert blocked["T1"] == 2 and clo == 2  # the m that reaches x, and y
+    assert total == 4
+    assert own == 3
+    assert blocked["T1"] == 2
+    assert clo == 2  # the m that reaches x, and y
 
 
 def test_render_and_main(tmp_path, capsys):

@@ -140,8 +140,8 @@ class TestLedgerDriftGuard(SyntheticEpoch):
     def test_append_refuses_a_drifted_epoch(self):
         self.freeze()
         self.touch("a.c")
-        with self.assertRaises(SystemExit) as cm:
-            with redirect_stdout(io.StringIO()):
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
                 epoch_mod.ledger_append(9, "cafe" * 10, self.metrics)
         msg = str(cm.exception)
         self.assertIn("DRIFTED", msg)
@@ -156,8 +156,8 @@ class TestLedgerDriftGuard(SyntheticEpoch):
         with redirect_stdout(io.StringIO()):
             epoch_mod.ledger_append(9, "aa" * 20, self.metrics)
         self.touch("b.c")
-        with self.assertRaises(SystemExit):
-            with redirect_stdout(io.StringIO()):
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit):
                 epoch_mod.ledger_append(9, "bb" * 20, self.metrics)
         with open(epoch_mod.LEDGER) as f:
             ledger = json.load(f)
@@ -196,8 +196,8 @@ class TestClose(SyntheticEpoch):
         self.freeze()
         with redirect_stdout(io.StringIO()):
             epoch_mod.close_epoch(9, "first")
-        with self.assertRaises(SystemExit) as cm:
-            with redirect_stdout(io.StringIO()):
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
                 epoch_mod.close_epoch(9, "second")
         self.assertIn("already closed", str(cm.exception))
 
@@ -213,8 +213,8 @@ class TestClose(SyntheticEpoch):
         self.freeze()
         with redirect_stdout(io.StringIO()):
             epoch_mod.close_epoch(9, "superseded by epoch-10")
-        with self.assertRaises(SystemExit) as cm:
-            with redirect_stdout(io.StringIO()):
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
                 epoch_mod.ledger_append(9, "cc" * 20, self.metrics)
         self.assertIn("CLOSED", str(cm.exception))
 
@@ -250,25 +250,26 @@ class TestRatchetPinGuard(SyntheticEpoch):
     def test_drifted_corpus_is_refused(self):
         self.freeze()
         self.touch("c.c")
+        baseline = self.pinned_baseline()
         with self.assertRaises(clippy_mod.PinError) as cm:
-            clippy_mod.pinned_population(self.pinned_baseline())
+            clippy_mod.pinned_population(baseline)
         self.assertIn("DRIFTED", str(cm.exception))
 
     def test_closed_epoch_is_refused(self):
         self.freeze()
         with redirect_stdout(io.StringIO()):
             epoch_mod.close_epoch(9, "history")
+        baseline = self.pinned_baseline()
         with self.assertRaises(clippy_mod.PinError) as cm:
-            clippy_mod.pinned_population(self.pinned_baseline())
+            clippy_mod.pinned_population(baseline)
         self.assertIn("CLOSED", str(cm.exception))
 
     def test_baseline_pinned_to_another_hash_is_refused(self):
         """The baseline was measured over a DIFFERENT sample of the same id."""
         self.freeze()
+        baseline = self.pinned_baseline(corpus_hash="sha256:" + "0" * 64)
         with self.assertRaises(clippy_mod.PinError) as cm:
-            clippy_mod.pinned_population(
-                self.pinned_baseline(corpus_hash="sha256:" + "0" * 64)
-            )
+            clippy_mod.pinned_population(baseline)
         self.assertIn("corpus_hash", str(cm.exception))
 
 

@@ -89,6 +89,12 @@ RUST_TYPES = {
 MAX_NESTING = 48
 MAX_TREE_DEPTH = 200
 
+_NESTED_TOO_DEEPLY = "program nested too deeply"
+_EOF_BEFORE_BRACE = "expected `}`, found end of file"
+_RESTRICTED_PUB = "restricted visibility `pub(..)`"
+_ARITY_ERR = "`%s` with %d arguments"
+_BX_PUSH_BYTE = "bx::push_byte"
+
 BIN_LEVELS = [
     {"||": "or"},
     {"&&": "and"},
@@ -291,7 +297,7 @@ class _Parser:
         self.nesting += 1
         try:
             if self.nesting > MAX_NESTING:
-                raise ParseError(self.tok.loc, "program nested too deeply")
+                raise ParseError(self.tok.loc, _NESTED_TOO_DEEPLY)
             return self._type_()
         finally:
             self.nesting -= 1
@@ -411,7 +417,7 @@ class _Parser:
         while not (self.tok.kind == "eof" if top else self.at("}")):
             t = self.tok
             if self.tok.kind == "eof":
-                raise ParseError(t.loc, "expected `}`, found end of file")
+                raise ParseError(t.loc, _EOF_BEFORE_BRACE)
             derive = None
             if t.text == "#" and t.kind == "punct":
                 derive = self.attribute()
@@ -419,7 +425,7 @@ class _Parser:
             pub = False
             if self.at("pub"):
                 if self.peek().text == "(":
-                    self.unsupported(t, "restricted visibility `pub(..)`")
+                    self.unsupported(t, _RESTRICTED_PUB)
                 if top:
                     self.unsupported(
                         t,
@@ -567,7 +573,7 @@ class _Parser:
                 )
             self.next()
             if self.at("("):
-                self.unsupported(ft, "restricted visibility `pub(..)`")
+                self.unsupported(ft, _RESTRICTED_PUB)
             fname = self.ident()
             self.expect(":")
             fty = self.type_()
@@ -592,14 +598,14 @@ class _Parser:
         while not self.at("}"):
             mt = self.tok
             if self.tok.kind == "eof":
-                raise ParseError(mt.loc, "expected `}`, found end of file")
+                raise ParseError(mt.loc, _EOF_BEFORE_BRACE)
             if not self.at("pub"):
                 self.unsupported(
                     mt, "private member function (the subset spells it `pub fn`)"
                 )
             self.next()
             if self.at("("):
-                self.unsupported(mt, "restricted visibility `pub(..)`")
+                self.unsupported(mt, _RESTRICTED_PUB)
             if not self.at("fn"):
                 self.unsupported(self.tok, "`impl` item other than `pub fn`")
             methods.append(self.func(owner=name))
@@ -706,7 +712,7 @@ class _Parser:
         self.nesting += 1
         try:
             if self.nesting > MAX_NESTING:
-                raise ParseError(self.tok.loc, "program nested too deeply")
+                raise ParseError(self.tok.loc, _NESTED_TOO_DEEPLY)
             return self._block()
         finally:
             self.nesting -= 1
@@ -718,7 +724,7 @@ class _Parser:
         try:
             while not self.at("}"):
                 if self.tok.kind == "eof":
-                    raise ParseError(self.tok.loc, "expected `}`, found end of file")
+                    raise ParseError(self.tok.loc, _EOF_BEFORE_BRACE)
                 stmts.append(self.stmt())
         finally:
             self.closures.pop()
@@ -1106,7 +1112,7 @@ class _Parser:
         self.nesting += 1
         try:
             if self.nesting > MAX_NESTING:
-                raise ParseError(self.tok.loc, "program nested too deeply")
+                raise ParseError(self.tok.loc, _NESTED_TOO_DEEPLY)
             return self._expr()
         finally:
             self.nesting -= 1
@@ -1192,7 +1198,7 @@ class _Parser:
         self.nesting += 1
         try:
             if self.nesting > MAX_NESTING:
-                raise ParseError(self.tok.loc, "program nested too deeply")
+                raise ParseError(self.tok.loc, _NESTED_TOO_DEEPLY)
             return self.unary()
         finally:
             self.nesting -= 1
@@ -1553,7 +1559,7 @@ class _Parser:
             self.bx_uses.append((m.text, t))
             args = self.call_args()
             if len(args) != 2:
-                self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
+                self.unsupported(m, _ARITY_ERR % (path, len(args)))
             if m.text in ("count", "count_if"):
                 return K.Alg(m.text, args[0], (args[1],), t.loc)
             return _MStmt(
@@ -1567,24 +1573,24 @@ class _Parser:
             self.bx_uses.append((m.text, t))
             args = self.call_args()
             if len(args) != 2:
-                self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
+                self.unsupported(m, _ARITY_ERR % (path, len(args)))
             return K.ByteAt(args[0], args[1], t.loc)
         if path.startswith("bx::f64_to_") and m.text in fmt.F64_TO:
             # FR-284: static_cast<T>(double), panicking where C++ is undefined
             self.bx_uses.append((m.text, t))
             args = self.call_args()
             if len(args) != 1:
-                self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
+                self.unsupported(m, _ARITY_ERR % (path, len(args)))
             return K.Cast(
                 RUST_TYPES[m.text[len("f64_to_") :]], args[0], t.loc, "helper"
             )
-        if path in ("bx::substr", "bx::substr_from", "bx::push_byte"):
+        if path in ("bx::substr", "bx::substr_from", _BX_PUSH_BYTE):
             self.bx_uses.append((m.text, t))
             args = self.call_args()
-            want = {"bx::substr": 3, "bx::substr_from": 2, "bx::push_byte": 2}[path]
+            want = {"bx::substr": 3, "bx::substr_from": 2, _BX_PUSH_BYTE: 2}[path]
             if len(args) != want:
-                self.unsupported(m, "`%s` with %d arguments" % (path, len(args)))
-            if path == "bx::push_byte":
+                self.unsupported(m, _ARITY_ERR % (path, len(args)))
+            if path == _BX_PUSH_BYTE:
                 return _MStmt("push_byte", args[0], (args[1],), t.loc)
             return K.Substr(
                 args[0], args[1], args[2] if len(args) == 3 else None, t.loc
@@ -1997,7 +2003,7 @@ def _check_tree_depth(prog):
             continue
         loc = getattr(node, "loc", None) or loc
         if depth > MAX_TREE_DEPTH:
-            raise ParseError(loc or Loc(1, 1), "program nested too deeply")
+            raise ParseError(loc or Loc(1, 1), _NESTED_TOO_DEEPLY)
         for f in fields(node):
             stack.append((getattr(node, f.name), depth + 1, loc))
 

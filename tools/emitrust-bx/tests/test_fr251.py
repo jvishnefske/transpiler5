@@ -401,10 +401,10 @@ def test_copy_and_move_are_read_from_the_ast(tmp_path):
     assert pass_.body.stmts == (K.Return(V("v")),)
     assert copy_.body.stmts == (K.Return(K.Clone(V("v"))),)
     st = main.body.stmts
-    assert st[1].init == K.Clone(V("a")) and st[2].init == V("a")
-    assert st[4] == K.Push(V("all"), K.Clone(V("b"))) and st[5] == K.Push(
-        V("all"), V("c")
-    )
+    assert st[1].init == K.Clone(V("a"))
+    assert st[2].init == V("a")
+    assert st[4] == K.Push(V("all"), K.Clone(V("b")))
+    assert st[5] == K.Push(V("all"), V("c"))
 
 
 @needs_clang
@@ -554,6 +554,8 @@ def test_bx_helpers_are_safe_and_only_when_used():
         K.Let("t", K.STRING, False, K.Substr(V("s"), INT(0, K.USIZE), INT(1, K.USIZE))),
     )
     text = RSP.rs_print(K.Program((K.Func("main", (), K.UNIT, p.funcs()[0].body),)))
-    assert "pub fn push_byte(" in text and "pub fn substr(" in text
-    assert "substr_from" not in text and "fmt_f" not in text
+    assert "pub fn push_byte(" in text
+    assert "pub fn substr(" in text
+    assert "substr_from" not in text
+    assert "fmt_f" not in text
     assert "unsafe" not in text

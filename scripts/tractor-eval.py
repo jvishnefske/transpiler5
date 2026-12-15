@@ -158,6 +158,7 @@ from typing import Optional
 
 EMIT_TIMEOUT = 900
 CMAKE_TIMEOUT = 120
+CMAKE_DIR = ".cmake"
 BUILD_TIMEOUT = 900
 #: The corpus runner's own default (``runtests/cli.py``). Kept as-is so this
 #: harness measures what the real evaluation measures.
@@ -424,8 +425,8 @@ def cmake_configure(case: Case, out_dir: Path, extra_cflags: str) -> tuple:
     """
     build = out_dir / "cdb" / case.rel_name.replace("/", "__")
     shutil.rmtree(build, ignore_errors=True)
-    (build / ".cmake" / "api" / "v1" / "query").mkdir(parents=True, exist_ok=True)
-    (build / ".cmake" / "api" / "v1" / "query" / "codemodel-v2").touch()
+    (build / CMAKE_DIR / "api" / "v1" / "query").mkdir(parents=True, exist_ok=True)
+    (build / CMAKE_DIR / "api" / "v1" / "query" / "codemodel-v2").touch()
     cmd = [
         "cmake",
         "-S",
@@ -461,7 +462,7 @@ def target_closure(build: Path, target: str) -> tuple:
     handing the transpiler all fourteen would emit a crate full of duplicate
     definitions for four different hash backends.
     """
-    reply = build / ".cmake" / "api" / "v1" / "reply"
+    reply = build / CMAKE_DIR / "api" / "v1" / "reply"
     indexes = sorted(reply.glob("index-*.json"))
     if not indexes:
         return None, "cmake file API produced no index"

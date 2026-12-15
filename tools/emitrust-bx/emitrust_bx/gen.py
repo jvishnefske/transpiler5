@@ -79,6 +79,8 @@ import random
 from . import kernel as K
 from . import typecheck as TC
 
+_CTOR_SUFFIX = "::new"
+
 FLOATS = [
     "0.0",
     "0.5",
@@ -331,7 +333,7 @@ class Gen:
             if r.random() < 0.35:
                 ms.append(
                     (
-                        sd.path + "::new",
+                        sd.path + _CTOR_SUFFIX,
                         tuple(
                             K.Param("p%d" % j, f.ty, True)
                             for j, f in enumerate(sd.fields)
@@ -571,9 +573,7 @@ class Gen:
             kinds += ["if", "if", "while", "for", "block", "foreach", "foreach"]
         if loop:
             kinds += ["break", "continue"]
-        if self.ret != K.UNIT:
-            kinds += ["return"]
-        elif r.random() < 0.3:
+        if self.ret != K.UNIT or r.random() < 0.3:
             kinds += ["return"]
         k = self.choice(kinds)
         if k == "let":
@@ -593,13 +593,9 @@ class Gen:
         if k == "assign":
             vs = self.vars_of(scope, lambda t, m: not isinstance(t, K.PtrT), write=True)
             if not vs:
-                return (
-                    self.stmt(scope, depth, loop)
-                    if r.random() < 0.5
-                    else K.Break()
-                    if loop
-                    else self.print_(scope)
-                )
+                if r.random() < 0.5:
+                    return self.stmt(scope, depth, loop)
+                return K.Break() if loop else self.print_(scope)
             name, t, _ = self.choice(vs)
             self.stmt_seen.add(name)
             self.stmt_hidden.add(name)  # `x = f(&mut x)`-style aliasing stays out
@@ -627,8 +623,8 @@ class Gen:
         if k == "print":
             return self.print_(scope)
         if k == "call":
-            name, params, ret = self.choice(
-                [c for c in self.callable_sigs() if not c[0].endswith("::new")]
+            name, params, _ = self.choice(
+                [c for c in self.callable_sigs() if not c[0].endswith(_CTOR_SUFFIX)]
             )
             try:
                 return K.ExprStmt(self.call(name, params, scope, 2))
@@ -1051,7 +1047,7 @@ class Gen:
             return K.BoolLit(r.random() < 0.5)
         if t == K.F64:
             return K.FloatLit(self.choice(FLOATS))
-        lo, hi = K.INT_RANGE[t.name]
+        _, hi = K.INT_RANGE[t.name]
         if t == K.I8:
             hi = 127
         roll = r.random()
@@ -1066,7 +1062,7 @@ class Gen:
     def call(self, name, params, scope, d, counted=False):
         """A call obeying the alias rules: a `T&` argument is a variable
         not mentioned anywhere else in the statement."""
-        if not counted and not name.endswith("::new"):
+        if not counted and not name.endswith(_CTOR_SUFFIX):
             self.count_call()
         args = [None] * len(params)
         for i, p in enumerate(params):
@@ -1154,10 +1150,10 @@ class Gen:
                 return e
         return None
 
-    def pv_var(self, scope, T, mut):
+    def pv_var(self, scope, ty, mut):
         cands = []
         for name, t, w in self.vars_of(
-            scope, lambda t, m: isinstance(t, K.PtrT) and t.inner == T
+            scope, lambda t, m: isinstance(t, K.PtrT) and t.inner == ty
         ):
             if mut and (not t.mutable or name in self.frozen or name in self.stmt_seen):
                 continue
@@ -1171,10 +1167,10 @@ class Gen:
             return K.Offset(K.Var(name), start)
         return K.Var(name)
 
-    def pv_vec(self, scope, T, mut):
-        if not K.elem_ok(T):
+    def pv_vec(self, scope, ty, mut):
+        if not K.elem_ok(ty):
             return None
-        pred = lambda tt: tt == K.VecT(T)  # noqa: E731
+        pred = lambda tt: tt == K.VecT(ty)  # noqa: E731
         pl = (
             self.write_places(scope, pred, 1, ptr=True)
             if mut
@@ -1196,11 +1192,11 @@ class Gen:
             base, self.index_for(scope, root) if mut else self.expr(K.USIZE, scope, 1)
         )
 
-    def pv_addr(self, scope, T, mut):
+    def pv_addr(self, scope, ty, mut):
         me = scope.lookup("self")
         if (
             me is not None
-            and K.deref(me[0]) == T
+            and K.deref(me[0]) == ty
             and self.visible("self")
             and self.pr.random() < 0.8
             and (
@@ -1213,7 +1209,7 @@ class Gen:
             )
         ):
             return K.AddrOf(K.Var("self"))  # `this`
-        pred = lambda tt: tt == T  # noqa: E731
+        pred = lambda tt: tt == ty  # noqa: E731
         pl = (
             self.write_places(scope, pred, 1, ptr=True)
             if mut
@@ -1357,7 +1353,7 @@ class Gen:
         if not cands:
             raise _NoCall()
         self.count_call()
-        mp, params, ret, recv, owner = self.choice(cands)
+        mp, params, _, recv, owner = self.choice(cands)
         st = K.StructT(owner)
         if recv == "mut":
             places = self.write_places(scope, lambda tt: tt == st, 1, ptr=ptr)
@@ -1413,7 +1409,9 @@ class Gen:
         r = self.r
         d = depth - 1
         fs = [
-            s for s in self.callable_sigs() if s[2] == t and not s[0].endswith("::new")
+            s
+            for s in self.callable_sigs()
+            if s[2] == t and not s[0].endswith(_CTOR_SUFFIX)
         ]
         if fs and depth > 1 and r.random() < 0.2:
             try:

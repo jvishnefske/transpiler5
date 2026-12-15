@@ -95,7 +95,8 @@ SPELLED = (
 @needs_clang
 def test_default_off_keeps_every_refusal(tmp_path):
     prog, es, notes = imp(tmp_path, SRC, normalize=False)
-    assert prog is None and notes == []
+    assert prog is None
+    assert notes == []
     msgs = [m for _, _, m in es]
     assert "unsupported: typedef" in msgs
     assert "unsupported: type alias" in msgs
@@ -107,7 +108,8 @@ def test_normalized_program_is_the_spelled_out_program(tmp_path):
     prog, es, notes = imp(tmp_path, SRC)
     assert es == [], es
     spelled, es2, notes2 = imp(tmp_path, SPELLED, name="spelled.cpp")
-    assert es2 == [] and notes2 == []
+    assert es2 == []
+    assert notes2 == []
     assert prog == spelled
     assert CP.cxx_print(prog) == CP.cxx_print(spelled)
     assert RSP.rs_print(prog) == RSP.rs_print(spelled)
@@ -132,7 +134,8 @@ def test_output_reimports_without_normalize_and_round_trips(tmp_path):
     out = tmp_path / "out.cpp"
     out.write_text(CP.cxx_print(prog))
     again, errs = cli.load_cpp(str(out), "clang++")
-    assert errs == [] and again == prog
+    assert errs == []
+    assert again == prog
 
 
 @needs_clang
@@ -166,7 +169,8 @@ int main() {
         .replace("Flag", "bool")
     )
     want, es2, _ = imp(tmp_path, spelled, name="s.cpp")
-    assert es2 == [] and prog == want
+    assert es2 == []
+    assert prog == want
 
 
 # ----------------------------------------------------------------- guards
@@ -187,7 +191,8 @@ int main() {
 }
 """
     prog, es, notes = imp(tmp_path, src)
-    assert prog is None and notes == []
+    assert prog is None
+    assert notes == []
     assert (4, 1, "unsupported: typedef") in es or any(
         m == "unsupported: typedef" for _, _, m in es
     )
@@ -343,7 +348,8 @@ def test_substitute_text_replaces_whole_identifiers_only():
     )
     assert f("std::vector<Byte>", known) == "std::vector<unsigned char>"
     assert f("a::Byte", known) == "a::Byte"  # qualified: another entity
-    assert f("Bytes", known) == "Bytes" and f("MyByte", known) == "MyByte"
+    assert f("Bytes", known) == "Bytes"
+    assert f("MyByte", known) == "MyByte"
     assert (
         f("(lambda at /home/Byte/f.cpp:3:5)", known)
         == "(lambda at /home/Byte/f.cpp:3:5)"
@@ -404,7 +410,8 @@ def test_typedef_plan_guards():
     known, done = NZ.typedef_plan(
         [(a, "f.cpp"), (again, "f.cpp")], {1, 11}, always, scalar, ident
     )
-    assert known == {"A": "int"} and len(done) == 2
+    assert known == {"A": "int"}
+    assert len(done) == 2
     # no typed declaration, no rewrite
     assert NZ.typedef_plan(
         [(_decl("TypedefDecl", "Z", 1), "f.cpp")], {1}, always, scalar, ident
@@ -515,7 +522,8 @@ def test_generated_programs_byte_identical_before_and_after(tmp_path):
     orig = tmp_path / "orig.cpp"
     orig.write_text(text)
     _, es0 = cli.load_cpp(str(orig), "clang++")
-    assert es0 and any(m == "unsupported: typedef" for _, m in es0)
+    assert es0
+    assert any(m == "unsupported: typedef" for _, m in es0)
     notes = []
     prog, es = cli.load_cpp(str(orig), "clang++", True, notes)
     assert es == [], es[:3]
@@ -526,7 +534,8 @@ def test_generated_programs_byte_identical_before_and_after(tmp_path):
     sp = tmp_path / "spelled.cpp"
     sp.write_text(generate(285, count, spelled=True))
     sprog, es2 = cli.load_cpp(str(sp), "clang++")
-    assert es2 == [] and sprog == prog
+    assert es2 == []
+    assert sprog == prog
     assert _run_cxx(tmp_path, "norm", CP.cxx_print(prog)) == want
     rs = tmp_path / "norm.rs"
     rs.write_text(RSP.rs_print(prog))

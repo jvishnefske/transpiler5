@@ -275,7 +275,7 @@ def for_guard(n):
     parts = _for_parts(n)
     if parts is None:
         return FOR_CVAR
-    init, cvar, cond, inc, body = parts
+    _, cvar, _, _, body = parts
     if cvar:
         return FOR_CVAR
     if bound_continue(body) is not None:

@@ -111,18 +111,20 @@ def test_n20_typedef_spellings():
         K.RefT(K.VecT(K.VecT(K.U16)), True),
         False,
     )
-    assert P("int64_t") == (K.I64, False) and P("std::ptrdiff_t") == (K.I64, False)
-    assert P("uint64_t") == (K.USIZE, False) and P("size_t") == (K.USIZE, False)
-    assert P("int8_t") == (K.I8, False) and P("signed char") == (K.I8, False)
-    assert P("int16_t") == (K.I16, False) and P("unsigned short") == (K.U16, False)
+    assert P("int64_t") == (K.I64, False)
+    assert P("std::ptrdiff_t") == (K.I64, False)
+    assert P("uint64_t") == (K.USIZE, False)
+    assert P("size_t") == (K.USIZE, False)
+    assert P("int8_t") == (K.I8, False)
+    assert P("signed char") == (K.I8, False)
+    assert P("int16_t") == (K.I16, False)
+    assert P("unsigned short") == (K.U16, False)
     # deduced types are spelled east-const by clang
     assert P("unsigned char const &") == (K.RefT(K.U8, False), False)
     # look-alikes are not typedefs, and the resolution can be turned off
-    assert (
-        P("my_uint8_t")[0] is None
-        and P("uint8_t_t")[0] is None
-        and P("a::uint8_t")[0] is None
-    )
+    assert P("my_uint8_t")[0] is None
+    assert P("uint8_t_t")[0] is None
+    assert P("a::uint8_t")[0] is None
     assert P("uint8_t", typedefs=False)[0] is None
 
 
@@ -205,11 +207,14 @@ def test_n21_static_and_inline_free_functions(tmp_path):
     )
     assert a == b
     q = [f for f in a.funcs() if f.name == "q"][0]
-    assert q.internal and q.ns == ("n",)
+    assert q.internal
+    assert q.ns == ("n",)
     assert not any(f.internal for f in a.funcs() if not f.ns)
     rs, cxx = laws(tmp_path, a)
     assert "    fn q(mut x: i32) -> i32 {" in rs
-    assert "static" not in cxx and "inline" not in cxx and "namespace {" in cxx
+    assert "static" not in cxx
+    assert "inline" not in cxx
+    assert "namespace {" in cxx
 
 
 @needs_clang
@@ -371,7 +376,8 @@ def test_increment_as_a_value_import(tmp_path):
         "    let mut w: u32 = { *u = (*u).wrapping_add(1u32); (*u).wrapping_sub(1u32) };"
         in rs
     )
-    assert "        out[pos++] = ++i;" in cxx and "unsigned w = u++;" in cxx
+    assert "        out[pos++] = ++i;" in cxx
+    assert "unsigned w = u++;" in cxx
 
 
 @needs_clang
@@ -454,7 +460,8 @@ def test_rust_surface_parses_to_the_kernel():
     assert s[2].init == K.IncDec(V("u"), "add", True)
     assert s[3].init == K.IncDec(V("z"), "sub", False)
     assert s[4].init == K.Cast(K.I64, K.Cond(V("c"), V("a"), V("b")))
-    assert isinstance(s[5].init, K.Cond) and isinstance(s[5].init.els, K.Cond)
+    assert isinstance(s[5].init, K.Cond)
+    assert isinstance(s[5].init.els, K.Cond)
     assert RSP.rs_print(p) == RS_OK
 
 

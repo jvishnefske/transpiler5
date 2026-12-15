@@ -62,6 +62,7 @@ CLIPPY_BASELINE = os.path.join(
     REPO, "nix", "clippy-eval", "clippy-baseline-epoch8.json"
 )
 CHAMPION = os.path.join(HERE, "champion.json")
+CANDIDATE_JSON = ".candidate.json"
 
 
 def _default_emitrust_cc():
@@ -352,7 +353,7 @@ def cmd_score(args):
     print(f"  held-out: {ch:>5} -> {nh:>5}  ({nh - ch:+d})")
 
     # persist the candidate measurement so accept can ratchet without re-running.
-    with open(os.path.join(HERE, ".candidate.json"), "w") as f:
+    with open(os.path.join(HERE, CANDIDATE_JSON), "w") as f:
         json.dump({"epoch_id": args.id, "train": train, "held_out": held}, f, indent=2)
 
     if nt >= ct:
@@ -371,7 +372,7 @@ def cmd_score(args):
 def cmd_accept(args):
     """Ratchet the baselines and commit the emitter + baselines atomically.
     Champion advances to the candidate; the ledger records the descent."""
-    cand_path = os.path.join(HERE, ".candidate.json")
+    cand_path = os.path.join(HERE, CANDIDATE_JSON)
     if not os.path.exists(cand_path):
         raise SystemExit("no .candidate.json -- run `score` before `accept`")
     with open(cand_path) as f:
@@ -487,7 +488,7 @@ def cmd_accept(args):
 def cmd_revert(args):
     """Discard the candidate edit; the loop never ships red."""
     sh(["git", "checkout", "--", "lib", "tools", "include"])
-    for scratch in (".candidate.json", ".score-train.json", ".score-heldout.json"):
+    for scratch in (CANDIDATE_JSON, ".score-train.json", ".score-heldout.json"):
         p = os.path.join(HERE, scratch)
         if os.path.exists(p):
             os.remove(p)

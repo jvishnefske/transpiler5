@@ -144,10 +144,8 @@ def test_handbuilt_kernel_is_wellformed_and_rust_law1():
     text = RSP.rs_print(prog)
     assert "pub fn new(mut x: i32) -> P {" in text
     assert "        return P { x, tag: String::new() };" in text
-    assert (
-        "pub fn get(&self) -> i32 {" in text
-        and "pub fn bump(&mut self, mut k: i32) {" in text
-    )
+    assert "pub fn get(&self) -> i32 {" in text
+    assert "pub fn bump(&mut self, mut k: i32) {" in text
     assert (
         "    p.bump(p.get());" in text
     )  # two-phase borrow: the argument READS the receiver
@@ -162,16 +160,20 @@ def test_handbuilt_kernel_cxx_law1(tmp_path):
     prog = point_program()
     back, text = cxx_roundtrip(tmp_path, prog)
     assert back == prog
-    assert "    P(const int x);" not in text and "    P(int x);" in text
+    assert "    P(const int x);" not in text
+    assert "    P(int x);" in text
     assert "P::P(int x) : x(x), tag(std::string{}) {}" in text
-    assert "int P::get() const {" in text and "    return this->x;" in text
+    assert "int P::get() const {" in text
+    assert "    return this->x;" in text
     assert "    static int zero();" in text
     assert "    ::geo::P p = ::geo::P(3);" in text
     assert CP.cxx_print(back) == text
 
 
 def test_struct_is_not_copy_and_has_no_equality():
-    assert not K.is_copy(SP) and K.is_owned_nc(SP) and K.elem_ok(SP)
+    assert not K.is_copy(SP)
+    assert K.is_owned_nc(SP)
+    assert K.elem_ok(SP)
     sigs = TC.sigs_of(point_program())
     sc = TC.Scope()
     sc.declare("p", SP, True)
@@ -249,7 +251,8 @@ def test_cxx_ctor_spellings_one_kernel(tmp_path):
     ] * 4
     ctor = prog.structs()[0].methods[0]
     # written `b(y), a(x * 2)`: clang lists (and C++ runs) them in DECLARATION order
-    assert ctor.recv == "ctor" and ctor.body.stmts[0].value.values == (
+    assert ctor.recv == "ctor"
+    assert ctor.body.stmts[0].value.values == (
         K.Binary("mul", K.Var("x"), K.IntLit(2, I32)),
         K.Var("y"),
     )
@@ -274,7 +277,8 @@ def test_cxx_methods_receivers_and_this(tmp_path):
     )
     assert errs == []
     sd = prog.structs()[0]
-    assert sd.path == "a::C" and [(m.name, m.recv) for m in sd.methods] == [
+    assert sd.path == "a::C"
+    assert [(m.name, m.recv) for m in sd.methods] == [
         ("get", "ref"),
         ("add", "mut"),
         ("unit", "static"),
@@ -390,7 +394,7 @@ def test_cxx_struct_use_rejections(tmp_path, body, expected):
     )
     prog, errs = imp(tmp_path, src)
     assert prog is None
-    assert ["unsupported: " + expected] == [m for _, m in errs]
+    assert [m for _, m in errs] == ["unsupported: " + expected]
 
 
 @needs_clang
@@ -682,7 +686,8 @@ def test_internal_struct_both_sides(tmp_path):
     )
     assert errs == []
     by = {sd.path: sd for sd in prog.structs()}
-    assert by["codec::State"].internal and not by["Root"].internal
+    assert by["codec::State"].internal
+    assert not by["Root"].internal
     text = RSP.rs_print(prog)
     assert "    struct State {\n        pub pos: i32,\n    }" in text
     assert "        pub fn next(&mut self) -> i32 {" in text

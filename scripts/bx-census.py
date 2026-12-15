@@ -224,6 +224,9 @@ def generic(reason):
     return s
 
 
+_TAG_LITERAL_NON_KERNEL = "literal of non-kernel type"
+_TAG_RESERVED_IDENT = "identifier: reserved by canonical spelling"
+
 # (regex on the reason with any leading "unsupported: " removed, TAG, SUB-KIND)
 # SUB-KIND: None | "type" (group 1 is a C++ type spelling) | "libfn" | "struct" | "op" |
 #           "cast" | "kty" | "init" | "generic" (sub = generic-normalized text)
@@ -235,9 +238,9 @@ RULES = [
     (r"^variable of type '(.*)'$", "local variable of non-kernel type", "type"),
     (r"^conversion to '(.*)'$", "conversion to non-kernel type", "type"),
     (r"^cast to '(.*)'$", "explicit cast to non-kernel type", "type"),
-    (r"^integer literal of type '(.*)'$", "literal of non-kernel type", "type"),
-    (r"^character literal of type '(.*)'$", "literal of non-kernel type", "type"),
-    (r"^floating literal of type '(.*)'$", "literal of non-kernel type", "type"),
+    (r"^integer literal of type '(.*)'$", _TAG_LITERAL_NON_KERNEL, "type"),
+    (r"^character literal of type '(.*)'$", _TAG_LITERAL_NON_KERNEL, "type"),
+    (r"^floating literal of type '(.*)'$", _TAG_LITERAL_NON_KERNEL, "type"),
     (
         r"^compound assignment computed in type '(.*)'$",
         "compound assignment in non-kernel type",
@@ -707,7 +710,7 @@ RULES = [
     ),
     (
         r"^identifier '.*' is reserved by the canonical Rust spelling",
-        "identifier: reserved by canonical spelling",
+        _TAG_RESERVED_IDENT,
         None,
     ),
     (r"^struct '.*' contains itself by value", "struct: contains itself", None),
@@ -786,7 +789,7 @@ RULES = [
     ),
     (
         r"^identifier '.*' is reserved by the canonical Rust spelling",
-        "identifier: reserved by canonical spelling",
+        _TAG_RESERVED_IDENT,
         None,
     ),
     # clang kinds with no FRIENDLY name (friendly() falls back to the kind)
@@ -921,7 +924,7 @@ RULES = [
     (r"^identifier '.*' is a C\+\+ keyword", "identifier: C++ keyword", None),
     (
         r"^identifier '.*' is reserved by the canonical spelling",
-        "identifier: reserved by canonical spelling",
+        _TAG_RESERVED_IDENT,
         None,
     ),
 ]
@@ -1436,7 +1439,7 @@ def table_counts(prog_sets, func_sets, events):
     return rows
 
 
-def render(records, corpus, notes, B, args):
+def render(records, corpus, notes, built, args):
     out = []
     w = out.append
     w(
@@ -1487,12 +1490,14 @@ def render(records, corpus, notes, B, args):
             )
         )
 
-    pt, ft = B["prog_tags"], B["func_tags"]
+    pt, ft = built["prog_tags"], built["func_tags"]
     nprog = len(pt)
     nclean = sum(1 for s in pt.values() if not s)
     nf = len(ft)
     fclean = sum(1 for s in ft.values() if not s)
-    only_container = sum(1 for F, s in ft.items() if s and not B["func_short"][F][4])
+    only_container = sum(
+        1 for F, s in ft.items() if s and not built["func_short"][F][4]
+    )
     w("\n(a) FULLY INSIDE THE SUBSET")
     w("  programs analyzed: %d   in subset: %d" % (nprog, nclean))
     w(
@@ -1501,7 +1506,7 @@ def render(records, corpus, notes, B, args):
     )
     w(
         "  ... and transitively clean (every same-file callee also clean; name-based, APPROXIMATE): %d"
-        % len(B["trans_clean"])
+        % len(built["trans_clean"])
     )
     w(
         "  functions whose ONLY blockers come from an enclosing rejected class/namespace/template: %d"
@@ -1510,14 +1515,14 @@ def render(records, corpus, notes, B, args):
     w(
         "  OBSERVED functions (bx actually inspected the body): %d, of which clean: %d"
         % (
-            sum(1 for F in ft if not B["func_short"][F][3]),
-            sum(1 for F, s in ft.items() if not B["func_short"][F][3] and not s),
+            sum(1 for F in ft if not built["func_short"][F][3]),
+            sum(1 for F, s in ft.items() if not built["func_short"][F][3] and not s),
         )
     )
 
-    conc = collections.Counter(B["func_short"][F][0] for F in ft)
+    conc = collections.Counter(built["func_short"][F][0] for F in ft)
     hid = collections.Counter(
-        B["func_short"][F][0] for F in ft if B["func_short"][F][3]
+        built["func_short"][F][0] for F in ft if built["func_short"][F][3]
     )
     w(
         "  functions HIDDEN inside a rejected container or rejected whole as an out-of-line"
@@ -1534,7 +1539,7 @@ def render(records, corpus, notes, B, args):
         if not s:
             w("    %s  [%d function definitions]" % (P, conc[P]))
 
-    ev = B["tag_events"]
+    ev = built["tag_events"]
     rows = table_counts(pt, ft, ev)
     tot_ev = sum(ev.values())
     pairs_p = sum(len(s) for s in pt.values())
@@ -1560,10 +1565,10 @@ def render(records, corpus, notes, B, args):
             "%4d %8d %7.2f %6d  %s"
             % (i, r["marginal"], r["frac_weight"], r["cumulative"], mark(r["key"]))
         )
-    fs = B["func_short"]
+    fs = built["func_short"]
     pof = lambda F: fs[F][0]  # noqa: E731
     observed = {F: s for F, s in ft.items() if not fs[F][3]}
-    observed_sub = {F: s for F, s in B["func_subs"].items() if not fs[F][3]}
+    observed_sub = {F: s for F, s in built["func_subs"].items() if not fs[F][3]}
 
     def fcover(title, sets):
         base = sum(1 for x in sets.values() if not x)
@@ -1603,7 +1608,7 @@ def render(records, corpus, notes, B, args):
     )
     w("\n(c4) GREEDY SET COVER over PROGRAMS (fine granularity)")
     w("%4s %8s %7s %6s  %s" % ("step", "marginal", "fracW", "cum", "tag [sub]"))
-    for i, r in enumerate(greedy_cover(B["prog_subs"], args.cover_steps), 1):
+    for i, r in enumerate(greedy_cover(built["prog_subs"], args.cover_steps), 1):
         w(
             "%4d %8d %7.2f %6d  %s"
             % (i, r["marginal"], r["frac_weight"], r["cumulative"], mark(r["key"]))
@@ -1615,7 +1620,7 @@ def render(records, corpus, notes, B, args):
         " every member, so the function ratio can be < 1)"
         % (tot_ev, pairs_p, tot_ev / max(1, pairs_p), pairs_f, tot_ev / max(1, pairs_f))
     )
-    ot = B["other_events"]
+    ot = built["other_events"]
     w(
         "\n(e) `other` BUCKET (reasons no mapping rule matched): %d raw events, %d distinct reasons,"
         " %d programs touched"
@@ -1628,7 +1633,7 @@ def render(records, corpus, notes, B, args):
     for reason, c in ot.most_common(40):
         w("  %5d  %s" % (c, reason))
     w("\nTop sub-tags by PROGRAMS (fine granularity):")
-    sp = B["prog_subs"]
+    sp = built["prog_subs"]
     sc = collections.Counter(k for s in sp.values() for k in s)
     for k, c in sc.most_common(40):
         w("  %5d  %s" % (c, k))

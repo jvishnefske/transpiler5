@@ -94,6 +94,7 @@ from _safe_paths import checked_path
 REPO_DEFAULT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LEDGER_CPP = "lib/ImportC/RejectionLedger.cpp"
+EXPRESSIONS_CPP = "lib/ImportC/ImportCExpressions.cpp"
 MIRROR_PY = "test/RealWorld/run_realworld.py"
 SCAN_DIR = "lib/ImportC"
 
@@ -108,11 +109,11 @@ LIVE_VIA = {
     # `"unsupported cast (" << cast->getCastKindName() << ")"`, so the
     # UserDefinedConversion spelling only ever exists at runtime.
     "unsupported cast (UserDefinedConversion)": [
-        ("lib/ImportC/ImportCExpressions.cpp", 536, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 553, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 608, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 715, "getCastKindName"),
-        ("lib/ImportC/ImportCExpressions.cpp", 964, "getCastKindName"),
+        (EXPRESSIONS_CPP, 536, "getCastKindName"),
+        (EXPRESSIONS_CPP, 553, "getCastKindName"),
+        (EXPRESSIONS_CPP, 608, "getCastKindName"),
+        (EXPRESSIONS_CPP, 715, "getCastKindName"),
+        (EXPRESSIONS_CPP, 964, "getCastKindName"),
     ],
 }
 

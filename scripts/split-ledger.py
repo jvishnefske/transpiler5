@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import NoReturn
 
 REPO = Path(__file__).resolve().parent.parent
+DESIGN_MD = "design.md"
 sys.path.insert(0, str(REPO / "docs/plans"))
 import plan  # noqa: E402  (segmentation regexes + ledger_files live there)
 
@@ -99,7 +100,7 @@ def main():
     args = ap.parse_args()
     repo = args.repo
 
-    raw = (repo / "design.md").read_bytes()
+    raw = (repo / DESIGN_MD).read_bytes()
     original_sha = hashlib.sha256(raw).hexdigest()
     try:
         text = raw.decode("utf-8", errors="strict")
@@ -141,7 +142,7 @@ def main():
         "interstitials": 0,
     }
     fr_ids, entry_names = set(), {}
-    sink = "design.md"  # the preamble, until the first entry box
+    sink = DESIGN_MD  # the preamble, until the first entry box
     in_preamble, current_chapter = True, None
 
     def emit(relpath, seg_lines):
@@ -185,7 +186,7 @@ def main():
             fname = eid if n_prev == 1 else f"{eid}--{n_prev}"
             emit(f"{plan.ENTRIES_REL}/{fname}.md", seg_lines)
         elif in_preamble:
-            emit("design.md", seg_lines)
+            emit(DESIGN_MD, seg_lines)
         elif current_chapter is not None:
             emit(f"{plan.CHAPTERS_REL}/{current_chapter}.md", seg_lines)
         else:
@@ -193,7 +194,7 @@ def main():
             emit(f"{plan.ENTRIES_REL}/_{slug(first.lstrip('# '))}.md", seg_lines)
 
     inventory["fr_ids"] = len(fr_ids)
-    inventory["preamble_lines"] = len(by_path.get("design.md", []))
+    inventory["preamble_lines"] = len(by_path.get(DESIGN_MD, []))
     if inventory["fr_lines"] == 0:
         die("input has no FR entries -- refusing (already-split design.md?)")
 

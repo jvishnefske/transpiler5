@@ -141,12 +141,12 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
         cmd.append("--c-abi-exports")
     cmd += ["--recover", "--incremental", "-o", str(crate)]
 
-    build, err = TE.cmake_configure(case, out_dir, extra_cflags)
+    build, _ = TE.cmake_configure(case, out_dir, extra_cflags)
     sources = None
     if build is not None:
-        sources, err = TE.target_closure(build, case.crate_name)
+        sources, _ = TE.target_closure(build, case.crate_name)
     if sources is not None:
-        db, err = TE.filtered_compdb(
+        db, _ = TE.filtered_compdb(
             build,
             sources,
             case.crate_name,
