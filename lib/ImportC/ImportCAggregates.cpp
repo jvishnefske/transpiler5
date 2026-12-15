@@ -1638,10 +1638,13 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
       if (totalBits > 64)
         return emitError(fieldLoc)
                << "unsupported: bit-field run wider than 64 bits";
-      unsigned backingWidth = totalBits <= 8    ? 8
-                              : totalBits <= 16 ? 16
-                              : totalBits <= 32 ? 32
-                                                : 64;
+      unsigned backingWidth = 64;
+      if (totalBits <= 8)
+        backingWidth = 8;
+      else if (totalBits <= 16)
+        backingWidth = 16;
+      else if (totalBits <= 32)
+        backingWidth = 32;
       auto backingType = IntegerType::get(builder.getContext(), backingWidth,
                                           IntegerType::Unsigned);
       llvm::StringRef backingName =
@@ -2324,7 +2327,7 @@ CImporter::collectUnionOneSlot(const clang::RecordDecl *definition,
     // rejection.
     bool allArmsAggregate =
         !astContext().getLangOpts().CPlusPlus &&
-        llvm::all_of(definition->fields(), [&](const clang::FieldDecl *f) {
+        llvm::all_of(definition->fields(), [this](const clang::FieldDecl *f) {
           return f->getType()->isRecordType() ||
                  astContext().getAsConstantArrayType(f->getType());
         });

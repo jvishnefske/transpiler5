@@ -1060,6 +1060,7 @@ private:
   /// Decides, for each candidate binding in the function, whether its init is a
   /// dead store; fills `deferredInits`.
   void computeDeferredInits(Block &block);
+  void considerDeferredInit(Operation *op);
 
   /// Emits the deferred declaration `let [mut] <name>: <type>;` for a binding
   /// whose dead initializer was dropped (see `deferredInits`).
@@ -1158,6 +1159,7 @@ private:
   /// Whether the function holds a store rustc's `unused_assignments` may
   /// flag: one with no read on ANY continuation.
   bool uaFunctionAtRisk(Operation *funcOp);
+  bool uaOpAtRisk(Operation *op);
 
   /// FR-61a: the function-final `emitrust.return` of the current function --
   /// the last op the entry-block walk emits -- rendered as a tail expression
@@ -1234,6 +1236,7 @@ private:
   /// `computeInlineCandidates` (the statement scan skips inline-consumed and
   /// dropped ops, which render nothing at their program point).
   void computeFieldInitFuses(emitrust::FuncOp funcOp);
+  void considerFieldInitFuse(emitrust::VariableOp variableOp);
 
   /// Emits the fused functional-update `let` for `variableOp` (see
   /// `fieldInitFuses`); called from `emitAssign` at the fuse's last assign.
@@ -1259,6 +1262,7 @@ private:
   /// `computeInlineCandidates`, `computeDeadStores` and
   /// `computeFieldInitFuses` -- because the gap scan asks which ops render.
   void computeLateInitMerges(emitrust::FuncOp funcOp);
+  void considerLateInitMerge(Operation *op);
 
   /// Conservative "a binding of this type may own drop glue" test, used by the
   /// merge's drop-order gate. Deliberately WIDER than `bindingHasDrop`, which
@@ -1287,6 +1291,7 @@ private:
   /// every other per-function set (the fold is decided on the IR shape alone),
   /// but it must run BEFORE emission.
   void computeBoxDerefFolds(emitrust::FuncOp funcOp);
+  void considerBoxDerefFold(emitrust::DerefOp derefOp);
 
   /// FR-190 constraint 1: whether a WHOLE-VALUE load of a Box payload of
   /// `type` is safe to render as `*p`.
@@ -1318,6 +1323,7 @@ private:
   /// spelling without the `Option`), `computeDeadStores`, `computeDroppedOps`
   /// and `computeLateInitMerges`.
   void computeUnwrappedFnPtrs(emitrust::FuncOp funcOp);
+  void considerUnwrappedFnPtr(emitrust::VariableOp variableOp);
 
   /// Emits the bare `fn(A, B) -> R` spelling (no `Option` wrapper).
   LogicalResult emitFnPtrSignature(Location loc, emitrust::FnPtrType type);
@@ -1406,6 +1412,7 @@ private:
   /// `tailFoldCandidate` is selected (the candidate itself is excluded)
   /// and after `computeDroppedOps` (dropped consumers are not real uses).
   void computeInlineCandidates(emitrust::FuncOp funcOp);
+  void considerInlineCandidate(Operation *op);
 
   /// The precedence rank `op`'s just-captured text renders at.
   Prec capturedPrec(Operation *op, StringRef text);
@@ -2203,108 +2210,111 @@ RustEmitter::analyzeSeq(Block::iterator begin, Block::iterator end,
   return r;
 }
 
+void RustEmitter::considerDeferredInit(Operation *op) {
+  Value binding;
+  if (auto letOp = dyn_cast<emitrust::LetOp>(op)) {
+    binding = letOp.getResult();
+  } else if (auto variableOp = dyn_cast<emitrust::VariableOp>(op)) {
+    // Only a synthesized default (no explicit initializer attribute) is a
+    // candidate. The definite-assignment analysis is what keeps deferral
+    // safe: a projection of the binding (a partial write `v.x = ..` or a
+    // read) counts as a use, so if it precedes the first whole write the
+    // binding is `readFirst` and is not deferred (an aggregate filled purely
+    // field-by-field keeps its synthesized default). A whole reassignment
+    // (`v = other`) of any type fully initializes the binding, after which
+    // partial writes are fine.
+    if (variableOp.getInitAttr())
+      return;
+    binding = variableOp.getResult();
+  } else {
+    return;
+  }
+  // W2.17: a binding whose struct carries a `Drop` impl is (almost) never
+  // deferred. `let x: T;` is an uninitialized Rust binding and is never
+  // dropped, so deferring the initializer deletes the destructor's side
+  // effects outright -- a compile-clean miscompile. (`drop()` is a read
+  // of the whole object on every path, so the initializer is by
+  // definition live.)
+  //
+  // W2.23 carves out the ONE shape where the placeholder itself is the
+  // miscompile: a droppy binding whose first touch on EVERY path is a
+  // WHOLE-value assignment (`Loud lt = loud_two(..)`, and the SCF
+  // result-lets of a two-return copy function). There the synthesized
+  // `Loud::default()` stands in for an object the C++ program never
+  // constructed, and the whole assignment DROPS it -- a phantom `dtor 0`
+  // against nothing in native (measured). Deferring is exactly correct:
+  // definite assignment on every fall-through path (`writtenAtExit`, or
+  // a diverging path on which native constructs nothing either)
+  // reproduces "the object exists from its constructing assignment".
+  // Every W2.17 shape keeps its placeholder: a constructor call is a
+  // &mut borrow (a READ, so `readFirst` holds), a never-touched guard
+  // binding has no whole write (`writtenAtExit` fails), and the
+  // reassignment/loop-carry shapes the importer never emits for droppy
+  // bindings stay conservatively undeferred.
+  bool hasDrop = bindingHasDrop(binding);
+  // Only worth deferring when the binding is actually read; an unread
+  // binding is `_`-prefixed instead (its dead init then draws no
+  // warning). A droppy binding proceeds regardless: its scope-end drop
+  // is an observable read no user list shows.
+  bool isRead = false;
+  for (Operation *user : binding.getUsers()) {
+    if (unreachableOps.count(user) || droppedOps.count(user) ||
+        isBindingWrite(user, binding))
+      continue;
+    isRead = true;
+    break;
+  }
+  if (!isRead && !hasDrop)
+    return;
+  Liveness info =
+      analyzeSeq(std::next(op->getIterator()), op->getBlock()->end(), binding,
+                 /*enteringWritten=*/false, /*enteringAnyWrite=*/false,
+                 /*brk=*/nullptr, /*partialWriteBlocks=*/true);
+  if (info.readFirst)
+    return; // the initializer is live: some path reads before writing
+  if (hasDrop && (!(info.writtenAtExit || info.diverges) ||
+                  info.maxWrites >= 2 || info.loopReassign))
+    return; // W2.17 posture for every shape but the proven one above
+  // `mut` is needed when a path assigns more than once, when the binding is
+  // reassigned across loop iterations, or when it is mutably borrowed after
+  // its (single) initializing assignment.
+  bool postInitMutation = false;
+  for (Operation *user : binding.getUsers()) {
+    if (unreachableOps.count(user))
+      continue;
+    // `emitrust.addr_of` has a SINGLE operand, so a use through it is
+    // necessarily a borrow OF the binding; the identity test is spelled out
+    // anyway so this arm cannot rot into the `slice_of` defect below if the
+    // op ever grows an operand.
+    if (auto addrOf = dyn_cast<emitrust::AddrOfOp>(user))
+      postInitMutation |= addrOf.getIsMut() && addrOf.getOperand() == binding;
+    // FR-142: `emitrust.slice_of` has TWO operands -- `$base` and `$index` --
+    // and `getUsers()` returns the op through EITHER. Only a mutable borrow
+    // of the BASE mutates the binding; `&mut other[binding as usize..]`
+    // merely READS the binding as the start index (the same rule the comment
+    // below states for projections, and the same identity test the
+    // `MethodCallOp` arm applies to its receiver). Scoring the index use as
+    // a mutation left the binding `let mut` with no reassignment anywhere,
+    // which the emitted crate's own `unused_mut = "deny"` rejects: exit 0,
+    // an unbuildable crate, and no diagnostic.
+    if (auto sliceOf = dyn_cast<emitrust::SliceOfOp>(user))
+      postInitMutation |= sliceOf.getIsMut() && sliceOf.getBase() == binding;
+    if (auto call = dyn_cast<emitrust::MethodCallOp>(user))
+      postInitMutation |=
+          call.getReceiver() == binding && methodCallMutatesReceiver(call);
+    // A partial write (`v.x = ..`, `v[i] = ..`) mutates the binding after
+    // its initializing whole assignment -- but only when the binding is the
+    // refined BASE, not a subscript index (`other[binding]` merely reads it).
+    if (refinesBase(user, binding))
+      postInitMutation |= lvalueIsMutated(user->getResult(0));
+  }
+  deferredInits[op] =
+      info.maxWrites >= 2 || info.loopReassign || postInitMutation;
+}
+
 void RustEmitter::computeDeferredInits(Block &block) {
-  block.getParentOp()->walk([&](Operation *op) {
-    Value binding;
-    if (auto letOp = dyn_cast<emitrust::LetOp>(op)) {
-      binding = letOp.getResult();
-    } else if (auto variableOp = dyn_cast<emitrust::VariableOp>(op)) {
-      // Only a synthesized default (no explicit initializer attribute) is a
-      // candidate. The definite-assignment analysis is what keeps deferral
-      // safe: a projection of the binding (a partial write `v.x = ..` or a
-      // read) counts as a use, so if it precedes the first whole write the
-      // binding is `readFirst` and is not deferred (an aggregate filled purely
-      // field-by-field keeps its synthesized default). A whole reassignment
-      // (`v = other`) of any type fully initializes the binding, after which
-      // partial writes are fine.
-      if (variableOp.getInitAttr())
-        return;
-      binding = variableOp.getResult();
-    } else {
-      return;
-    }
-    // W2.17: a binding whose struct carries a `Drop` impl is (almost) never
-    // deferred. `let x: T;` is an uninitialized Rust binding and is never
-    // dropped, so deferring the initializer deletes the destructor's side
-    // effects outright -- a compile-clean miscompile. (`drop()` is a read
-    // of the whole object on every path, so the initializer is by
-    // definition live.)
-    //
-    // W2.23 carves out the ONE shape where the placeholder itself is the
-    // miscompile: a droppy binding whose first touch on EVERY path is a
-    // WHOLE-value assignment (`Loud lt = loud_two(..)`, and the SCF
-    // result-lets of a two-return copy function). There the synthesized
-    // `Loud::default()` stands in for an object the C++ program never
-    // constructed, and the whole assignment DROPS it -- a phantom `dtor 0`
-    // against nothing in native (measured). Deferring is exactly correct:
-    // definite assignment on every fall-through path (`writtenAtExit`, or
-    // a diverging path on which native constructs nothing either)
-    // reproduces "the object exists from its constructing assignment".
-    // Every W2.17 shape keeps its placeholder: a constructor call is a
-    // &mut borrow (a READ, so `readFirst` holds), a never-touched guard
-    // binding has no whole write (`writtenAtExit` fails), and the
-    // reassignment/loop-carry shapes the importer never emits for droppy
-    // bindings stay conservatively undeferred.
-    bool hasDrop = bindingHasDrop(binding);
-    // Only worth deferring when the binding is actually read; an unread
-    // binding is `_`-prefixed instead (its dead init then draws no
-    // warning). A droppy binding proceeds regardless: its scope-end drop
-    // is an observable read no user list shows.
-    bool isRead = false;
-    for (Operation *user : binding.getUsers()) {
-      if (unreachableOps.count(user) || droppedOps.count(user) ||
-          isBindingWrite(user, binding))
-        continue;
-      isRead = true;
-      break;
-    }
-    if (!isRead && !hasDrop)
-      return;
-    Liveness info =
-        analyzeSeq(std::next(op->getIterator()), op->getBlock()->end(), binding,
-                   /*enteringWritten=*/false, /*enteringAnyWrite=*/false,
-                   /*brk=*/nullptr, /*partialWriteBlocks=*/true);
-    if (info.readFirst)
-      return; // the initializer is live: some path reads before writing
-    if (hasDrop && (!(info.writtenAtExit || info.diverges) ||
-                    info.maxWrites >= 2 || info.loopReassign))
-      return; // W2.17 posture for every shape but the proven one above
-    // `mut` is needed when a path assigns more than once, when the binding is
-    // reassigned across loop iterations, or when it is mutably borrowed after
-    // its (single) initializing assignment.
-    bool postInitMutation = false;
-    for (Operation *user : binding.getUsers()) {
-      if (unreachableOps.count(user))
-        continue;
-      // `emitrust.addr_of` has a SINGLE operand, so a use through it is
-      // necessarily a borrow OF the binding; the identity test is spelled out
-      // anyway so this arm cannot rot into the `slice_of` defect below if the
-      // op ever grows an operand.
-      if (auto addrOf = dyn_cast<emitrust::AddrOfOp>(user))
-        postInitMutation |= addrOf.getIsMut() && addrOf.getOperand() == binding;
-      // FR-142: `emitrust.slice_of` has TWO operands -- `$base` and `$index` --
-      // and `getUsers()` returns the op through EITHER. Only a mutable borrow
-      // of the BASE mutates the binding; `&mut other[binding as usize..]`
-      // merely READS the binding as the start index (the same rule the comment
-      // below states for projections, and the same identity test the
-      // `MethodCallOp` arm applies to its receiver). Scoring the index use as
-      // a mutation left the binding `let mut` with no reassignment anywhere,
-      // which the emitted crate's own `unused_mut = "deny"` rejects: exit 0,
-      // an unbuildable crate, and no diagnostic.
-      if (auto sliceOf = dyn_cast<emitrust::SliceOfOp>(user))
-        postInitMutation |= sliceOf.getIsMut() && sliceOf.getBase() == binding;
-      if (auto call = dyn_cast<emitrust::MethodCallOp>(user))
-        postInitMutation |=
-            call.getReceiver() == binding && methodCallMutatesReceiver(call);
-      // A partial write (`v.x = ..`, `v[i] = ..`) mutates the binding after
-      // its initializing whole assignment -- but only when the binding is the
-      // refined BASE, not a subscript index (`other[binding]` merely reads it).
-      if (refinesBase(user, binding))
-        postInitMutation |= lvalueIsMutated(user->getResult(0));
-    }
-    deferredInits[op] =
-        info.maxWrites >= 2 || info.loopReassign || postInitMutation;
-  });
+  block.getParentOp()->walk(
+      [this](Operation *op) { considerDeferredInit(op); });
 }
 
 /// Whether `binding` is ever borrowed (`&v` / `&mut v` / a slice borrow). A
@@ -2625,42 +2635,43 @@ bool RustEmitter::uaReadAfter(Operation *from, Value binding) {
   return false;
 }
 
+bool RustEmitter::uaOpAtRisk(Operation *op) {
+  Value binding;
+  if (auto assign = dyn_cast<emitrust::AssignOp>(op)) {
+    binding = assign.getVar();
+    Operation *def = binding.getDefiningOp();
+    // Only a local `let`/`variable` binding is an `unused_assignments`
+    // site the emitter owns. A store through a projection, a global cell
+    // or a parameter is left to answer "assume a read" -- the safe
+    // direction, since a missed mark is the loud build error.
+    if (!def || !isa<emitrust::LetOp, emitrust::VariableOp>(def))
+      return false;
+  } else if (isa<emitrust::LetOp, emitrust::VariableOp>(op)) {
+    binding = op->getResult(0);
+    if (!uaStoresBinding(op, binding))
+      return false;
+  } else {
+    return false;
+  }
+  // Stores that render nothing cannot be flagged by rustc.
+  if (unreachableOps.count(op) || deadStores.count(op) || droppedOps.count(op))
+    return false;
+  // A borrowed binding can be read through the reference, which this scan
+  // does not track; rustc's own liveness gives up on borrowed locals too.
+  if (bindingIsBorrowed(binding))
+    return false;
+  // A never-read binding is emitted `_`-prefixed (`claimName`), and rustc
+  // EXEMPTS `_`-prefixed locals from `unused_assignments` outright --
+  // measured with a rustc probe, not assumed.
+  if (!valueIsRead(binding))
+    return false;
+  return !uaReadAfter(op, binding);
+}
+
 bool RustEmitter::uaFunctionAtRisk(Operation *funcOp) {
   bool risk = false;
-  funcOp->walk([&](Operation *op) {
-    if (risk)
-      return;
-    Value binding;
-    if (auto assign = dyn_cast<emitrust::AssignOp>(op)) {
-      binding = assign.getVar();
-      Operation *def = binding.getDefiningOp();
-      // Only a local `let`/`variable` binding is an `unused_assignments`
-      // site the emitter owns. A store through a projection, a global cell
-      // or a parameter is left to answer "assume a read" -- the safe
-      // direction, since a missed mark is the loud build error.
-      if (!def || !isa<emitrust::LetOp, emitrust::VariableOp>(def))
-        return;
-    } else if (isa<emitrust::LetOp, emitrust::VariableOp>(op)) {
-      binding = op->getResult(0);
-      if (!uaStoresBinding(op, binding))
-        return;
-    } else {
-      return;
-    }
-    // Stores that render nothing cannot be flagged by rustc.
-    if (unreachableOps.count(op) || deadStores.count(op) ||
-        droppedOps.count(op))
-      return;
-    // A borrowed binding can be read through the reference, which this scan
-    // does not track; rustc's own liveness gives up on borrowed locals too.
-    if (bindingIsBorrowed(binding))
-      return;
-    // A never-read binding is emitted `_`-prefixed (`claimName`), and rustc
-    // EXEMPTS `_`-prefixed locals from `unused_assignments` outright --
-    // measured with a rustc probe, not assumed.
-    if (!valueIsRead(binding))
-      return;
-    if (!uaReadAfter(op, binding))
+  funcOp->walk([this, &risk](Operation *op) {
+    if (!risk && uaOpAtRisk(op))
       risk = true;
   });
   return risk;
@@ -3155,117 +3166,118 @@ static bool isClassifiedConsumerUse(OpOperand &use) {
       .Default([](Operation *) { return false; });
 }
 
-void RustEmitter::computeInlineCandidates(emitrust::FuncOp funcOp) {
-  funcOp->walk([&](Operation *op) {
-    // FR-61d-2: `emitrust.global_load` joins the SINGLE-use inline set (a
-    // pure module-state read behind the same barrier wall as local loads);
-    // it stays out of `isPureProducer` so unused ones are not dropped.
-    // `emitrust.cell_get` stays out entirely: its defs live in
-    // `emitrust.global_cells` bodies, which are rendered by a loop that
-    // bypasses `emitBlockBody`'s capture, so promotion would be inert.
-    if (op->getNumResults() != 1 ||
-        (!isPureProducer(op) && !isa<emitrust::GlobalLoadOp>(op)))
+void RustEmitter::considerInlineCandidate(Operation *op) {
+  // FR-61d-2: `emitrust.global_load` joins the SINGLE-use inline set (a
+  // pure module-state read behind the same barrier wall as local loads);
+  // it stays out of `isPureProducer` so unused ones are not dropped.
+  // `emitrust.cell_get` stays out entirely: its defs live in
+  // `emitrust.global_cells` bodies, which are rendered by a loop that
+  // bypasses `emitBlockBody`'s capture, so promotion would be inert.
+  if (op->getNumResults() != 1 ||
+      (!isPureProducer(op) && !isa<emitrust::GlobalLoadOp>(op)))
+    return;
+  if (unreachableOps.count(op) || droppedOps.count(op))
+    return;
+  // Producer-specific gates.
+  bool selfReadsPlace = false;
+  if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
+    Attribute value = constant.getValue();
+    Type type = constant.getResult().getType();
+    if (isa<emitrust::FnPtrType>(type))
+      return; // `None` inlined loses its inference anchor (E0282)
+    auto intAttr = dyn_cast<IntegerAttr>(value);
+    auto floatAttr = dyn_cast<FloatAttr>(value);
+    if (floatAttr && !floatAttr.getValue().isFinite())
+      return; // renders as a path expr; a suffix would corrupt it
+    bool isBool = intAttr && intAttr.getType().isInteger(1);
+    bool isOpaque = isa<emitrust::OpaqueAttr>(value);
+    // Numeric constants must carry a literal suffix; a type with no
+    // suffix spelling cannot inline.
+    if (!isBool && !isOpaque && inlineSuffixFor(type).empty())
       return;
-    if (unreachableOps.count(op) || droppedOps.count(op))
+    if (!isBool && !isOpaque && !intAttr && !floatAttr)
+      return; // unknown attribute kind: refuse by default
+  } else if (auto letOp = dyn_cast<emitrust::LetOp>(op)) {
+    if (letOp.getIsMut() || deferredInits.count(op) ||
+        letHasEmittedAssign(letOp.getResult()))
       return;
-    // Producer-specific gates.
-    bool selfReadsPlace = false;
-    if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
-      Attribute value = constant.getValue();
-      Type type = constant.getResult().getType();
-      if (isa<emitrust::FnPtrType>(type))
-        return; // `None` inlined loses its inference anchor (E0282)
-      auto intAttr = dyn_cast<IntegerAttr>(value);
-      auto floatAttr = dyn_cast<FloatAttr>(value);
-      if (floatAttr && !floatAttr.getValue().isFinite())
-        return; // renders as a path expr; a suffix would corrupt it
-      bool isBool = intAttr && intAttr.getType().isInteger(1);
-      bool isOpaque = isa<emitrust::OpaqueAttr>(value);
-      // Numeric constants must carry a literal suffix; a type with no
-      // suffix spelling cannot inline.
-      if (!isBool && !isOpaque && inlineSuffixFor(type).empty())
-        return;
-      if (!isBool && !isOpaque && !intAttr && !floatAttr)
-        return; // unknown attribute kind: refuse by default
-    } else if (auto letOp = dyn_cast<emitrust::LetOp>(op)) {
-      if (letOp.getIsMut() || deferredInits.count(op) ||
-          letHasEmittedAssign(letOp.getResult()))
-        return;
-    } else if (isa<emitrust::LoadOp, emitrust::GlobalLoadOp>(op)) {
-      selfReadsPlace = true;
-    }
-    // The tail-fold candidate keeps the FR-61a rendering (its consumer is
-    // the function-final return); excluding it here keeps the two
-    // mechanisms disjoint by construction.
-    if (op == tailFoldCandidate)
-      return;
-    // Collect the REAL uses (uses inside unreachable code, dropped dead
-    // stores, dropped pure ops, FR-63 vacuous asserts, or the FR-63 folded
-    // zero-shift amount never render).
-    SmallVector<OpOperand *, 4> realUses;
-    for (OpOperand &use : op->getResult(0).getUses()) {
-      Operation *owner = use.getOwner();
-      if (unreachableOps.count(owner) || deadStores.count(owner) ||
-          droppedOps.count(owner) || isVacuousAssert(owner) ||
-          isDroppedZeroShiftAmount(use))
-        continue;
-      realUses.push_back(&use);
-    }
-    if (realUses.empty())
-      return;
-    if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
-      // FR-61d-2: constants are position-independent literals, so neither
-      // the same-block nor the barrier requirement applies at ANY use
-      // count -- but every use must be a classified consumer position. A
-      // MULTI-use constant additionally duplicates its literal at every
-      // site, which only reads well within the measured length threshold: a
-      // long literal repeated at several sites reads worse than a name
-      // (single-use constants stay unthresholded, as in slice 1).
-      if (realUses.size() > 1) {
-        std::optional<size_t> len = inlineConstantTextLength(constant);
-        if (!len || *len > kInlineConstantDupMaxLen)
-          return;
-      }
-      for (OpOperand *use : realUses)
-        if (!isClassifiedConsumerUse(*use))
-          return;
-      inlinedOps.insert(op);
-      inlineTreeReadsPlace[op->getResult(0)] = false;
-      return;
-    }
-    if (realUses.size() > 1)
-      return; // only constants duplicate
-    OpOperand *realUse = realUses.front();
-    Operation *consumer = realUse->getOwner();
-    if (consumer->getBlock() != op->getBlock())
-      return;
-    if (!isClassifiedConsumerUse(*realUse))
-      return;
-    // Does the candidate's transitive inlined tree re-read a place when its
-    // text renders? (Its own load, or an inlined operand's tree.)
-    bool treeReadsPlace = selfReadsPlace;
-    for (Value operand : op->getOperands())
-      if (Operation *def = operand.getDefiningOp())
-        if (inlinedOps.count(def))
-          treeReadsPlace |= inlineTreeReadsPlace.lookup(operand);
-    // A place-projection consumer renders on demand at every consuming
-    // load/assign/borrow -- possibly past a barrier, possibly repeatedly --
-    // so only position-independent (place-read-free) text may inline there.
-    if (isa<emitrust::SubscriptOp, emitrust::DerefOp>(consumer) &&
-        treeReadsPlace)
-      return;
-    // No barrier strictly between def and use.
-    for (Operation *between = op->getNextNode(); between != consumer;
-         between = between->getNextNode()) {
-      if (unreachableOps.count(between) || deadStores.count(between) ||
-          droppedOps.count(between))
-        continue;
-      if (!isInlineNonBarrier(between))
+  } else if (isa<emitrust::LoadOp, emitrust::GlobalLoadOp>(op)) {
+    selfReadsPlace = true;
+  }
+  // The tail-fold candidate keeps the FR-61a rendering (its consumer is
+  // the function-final return); excluding it here keeps the two
+  // mechanisms disjoint by construction.
+  if (op == tailFoldCandidate)
+    return;
+  // Collect the REAL uses (uses inside unreachable code, dropped dead
+  // stores, dropped pure ops, FR-63 vacuous asserts, or the FR-63 folded
+  // zero-shift amount never render).
+  SmallVector<OpOperand *, 4> realUses;
+  for (OpOperand &use : op->getResult(0).getUses()) {
+    Operation *owner = use.getOwner();
+    if (unreachableOps.count(owner) || deadStores.count(owner) ||
+        droppedOps.count(owner) || isVacuousAssert(owner) ||
+        isDroppedZeroShiftAmount(use))
+      continue;
+    realUses.push_back(&use);
+  }
+  if (realUses.empty())
+    return;
+  if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
+    // FR-61d-2: constants are position-independent literals, so neither
+    // the same-block nor the barrier requirement applies at ANY use
+    // count -- but every use must be a classified consumer position. A
+    // MULTI-use constant additionally duplicates its literal at every
+    // site, which only reads well within the measured length threshold: a
+    // long literal repeated at several sites reads worse than a name
+    // (single-use constants stay unthresholded, as in slice 1).
+    if (realUses.size() > 1) {
+      std::optional<size_t> len = inlineConstantTextLength(constant);
+      if (!len || *len > kInlineConstantDupMaxLen)
         return;
     }
+    for (OpOperand *use : realUses)
+      if (!isClassifiedConsumerUse(*use))
+        return;
     inlinedOps.insert(op);
-    inlineTreeReadsPlace[op->getResult(0)] = treeReadsPlace;
-  });
+    inlineTreeReadsPlace[op->getResult(0)] = false;
+    return;
+  }
+  if (realUses.size() > 1)
+    return; // only constants duplicate
+  OpOperand *realUse = realUses.front();
+  Operation *consumer = realUse->getOwner();
+  if (consumer->getBlock() != op->getBlock())
+    return;
+  if (!isClassifiedConsumerUse(*realUse))
+    return;
+  // Does the candidate's transitive inlined tree re-read a place when its
+  // text renders? (Its own load, or an inlined operand's tree.)
+  bool treeReadsPlace = selfReadsPlace;
+  for (Value operand : op->getOperands())
+    if (Operation *def = operand.getDefiningOp())
+      if (inlinedOps.count(def))
+        treeReadsPlace |= inlineTreeReadsPlace.lookup(operand);
+  // A place-projection consumer renders on demand at every consuming
+  // load/assign/borrow -- possibly past a barrier, possibly repeatedly --
+  // so only position-independent (place-read-free) text may inline there.
+  if (isa<emitrust::SubscriptOp, emitrust::DerefOp>(consumer) && treeReadsPlace)
+    return;
+  // No barrier strictly between def and use.
+  for (Operation *between = op->getNextNode(); between != consumer;
+       between = between->getNextNode()) {
+    if (unreachableOps.count(between) || deadStores.count(between) ||
+        droppedOps.count(between))
+      continue;
+    if (!isInlineNonBarrier(between))
+      return;
+  }
+  inlinedOps.insert(op);
+  inlineTreeReadsPlace[op->getResult(0)] = treeReadsPlace;
+}
+
+void RustEmitter::computeInlineCandidates(emitrust::FuncOp funcOp) {
+  funcOp->walk([this](Operation *op) { considerInlineCandidate(op); });
 }
 
 Prec RustEmitter::capturedPrec(Operation *op, StringRef text) {
@@ -3487,101 +3499,105 @@ static bool valueTreeReachesPlace(Value value, Value root,
   return reaches;
 }
 
-void RustEmitter::computeFieldInitFuses(emitrust::FuncOp funcOp) {
-  funcOp->walk([&](emitrust::VariableOp variableOp) {
-    // Gate 1: exactly the `let [mut] s: S = S::default();` rendering — a
-    // struct-typed variable with no initializer whose dead default was NOT
-    // dropped in favor of deferred initialization. (Enums are skipped: an
-    // `!emitrust.enum` place has no fields, only the `.0` raw slot.)
-    Operation *varOp = variableOp.getOperation();
-    if (variableOp.getInitAttr() || variableOp.getIsConst() ||
-        deferredInits.count(varOp) || unreachableOps.count(varOp))
-      return;
-    Value result = variableOp.getResult();
-    if (!isa<emitrust::StructType>(
-            cast<emitrust::LValueType>(result.getType()).getValueType()))
-      return;
-    // Gate 2: the maximal prefix of consecutive statement-position assigns
-    // to DISTINCT single-level fields of this variable. Ops that render
-    // nothing at their own program point — place projections, inlined
-    // single-use producers, dropped pure ops — are skipped: their renders
-    // happen at consumers at-or-after the fuse point, where every field
-    // holds the same value as after the sequential stores. A FR-184 staged
-    // `let` (a variable with a constant init attribute) is skipped too; it
-    // renders ahead of the fuse point and cannot read the variable being
-    // built. ANY other statement (an SSA-initialized `let`, a call, a
-    // nested/indexed or whole-binding store, a dead store, a repeated field,
-    // a value that reads this variable) ends the prefix; everything from
-    // there on renders unchanged.
-    SmallVector<emitrust::AssignOp, 4> fused;
-    llvm::StringSet<> seenFields;
-    for (Operation *op = varOp->getNextNode(); op; op = op->getNextNode()) {
-      if (isPlaceProjection(op) || droppedOps.count(op) || inlinedOps.count(op))
+void RustEmitter::considerFieldInitFuse(emitrust::VariableOp variableOp) {
+  // Gate 1: exactly the `let [mut] s: S = S::default();` rendering — a
+  // struct-typed variable with no initializer whose dead default was NOT
+  // dropped in favor of deferred initialization. (Enums are skipped: an
+  // `!emitrust.enum` place has no fields, only the `.0` raw slot.)
+  Operation *varOp = variableOp.getOperation();
+  if (variableOp.getInitAttr() || variableOp.getIsConst() ||
+      deferredInits.count(varOp) || unreachableOps.count(varOp))
+    return;
+  Value result = variableOp.getResult();
+  if (!isa<emitrust::StructType>(
+          cast<emitrust::LValueType>(result.getType()).getValueType()))
+    return;
+  // Gate 2: the maximal prefix of consecutive statement-position assigns
+  // to DISTINCT single-level fields of this variable. Ops that render
+  // nothing at their own program point — place projections, inlined
+  // single-use producers, dropped pure ops — are skipped: their renders
+  // happen at consumers at-or-after the fuse point, where every field
+  // holds the same value as after the sequential stores. A FR-184 staged
+  // `let` (a variable with a constant init attribute) is skipped too; it
+  // renders ahead of the fuse point and cannot read the variable being
+  // built. ANY other statement (an SSA-initialized `let`, a call, a
+  // nested/indexed or whole-binding store, a dead store, a repeated field,
+  // a value that reads this variable) ends the prefix; everything from
+  // there on renders unchanged.
+  SmallVector<emitrust::AssignOp, 4> fused;
+  llvm::StringSet<> seenFields;
+  for (Operation *op = varOp->getNextNode(); op; op = op->getNextNode()) {
+    if (isPlaceProjection(op) || droppedOps.count(op) || inlinedOps.count(op))
+      continue;
+    // FR-184: a STAGED `let vN: T = <literal>;` does not end the prefix.
+    // FR-62's actor-owner `new()` materializes every aggregate field
+    // initializer by staging it in its own initialized variable, loading
+    // it once, and assigning the member whole, so the staged `let` always
+    // sits between the default and the stores -- before this skip the fuse
+    // fired for NONE of that shape. The skip is safe because an init
+    // ATTRIBUTE is a compile-time constant, not an SSA value: such a
+    // variable structurally CANNOT read the variable being built, which is
+    // why it needs no `valueTreeReachesPlace` check of its own (unlike the
+    // assigned values, which are checked below). Nor can it be written
+    // inside the prefix -- any store to it is an assign whose place is not
+    // a single-level member of `result` and so ends the prefix. Its `let`
+    // renders at its own program point, ahead of the fused literal (which
+    // renders at the LAST fused assign), so the literal always lands after
+    // the bindings it names. A variable with NO init attribute is
+    // SSA-initialized from anything, including the target, and still ends
+    // the prefix.
+    if (auto staged = dyn_cast<emitrust::VariableOp>(op)) {
+      if (staged.getInitAttr())
         continue;
-      // FR-184: a STAGED `let vN: T = <literal>;` does not end the prefix.
-      // FR-62's actor-owner `new()` materializes every aggregate field
-      // initializer by staging it in its own initialized variable, loading
-      // it once, and assigning the member whole, so the staged `let` always
-      // sits between the default and the stores -- before this skip the fuse
-      // fired for NONE of that shape. The skip is safe because an init
-      // ATTRIBUTE is a compile-time constant, not an SSA value: such a
-      // variable structurally CANNOT read the variable being built, which is
-      // why it needs no `valueTreeReachesPlace` check of its own (unlike the
-      // assigned values, which are checked below). Nor can it be written
-      // inside the prefix -- any store to it is an assign whose place is not
-      // a single-level member of `result` and so ends the prefix. Its `let`
-      // renders at its own program point, ahead of the fused literal (which
-      // renders at the LAST fused assign), so the literal always lands after
-      // the bindings it names. A variable with NO init attribute is
-      // SSA-initialized from anything, including the target, and still ends
-      // the prefix.
-      if (auto staged = dyn_cast<emitrust::VariableOp>(op)) {
-        if (staged.getInitAttr())
-          continue;
-        break;
-      }
-      auto assign = dyn_cast<emitrust::AssignOp>(op);
-      if (!assign || deadStores.count(op))
-        break;
-      auto member = assign.getVar().getDefiningOp<emitrust::MemberOp>();
-      if (!member || member.getOperand() != result)
-        break; // whole-binding store, or a nested/indexed place
-      if (!seenFields.insert(member.getMember()).second)
-        break; // a literal cannot repeat a field
-      llvm::SmallPtrSet<Operation *, 16> visited;
-      if (valueTreeReachesPlace(assign.getValue(), result, visited))
-        break; // the value reads the variable being built
-      fused.push_back(assign);
+      break;
     }
-    if (fused.empty())
+    auto assign = dyn_cast<emitrust::AssignOp>(op);
+    if (!assign || deadStores.count(op))
+      break;
+    auto member = assign.getVar().getDefiningOp<emitrust::MemberOp>();
+    if (!member || member.getOperand() != result)
+      break; // whole-binding store, or a nested/indexed place
+    if (!seenFields.insert(member.getMember()).second)
+      break; // a literal cannot repeat a field
+    llvm::SmallPtrSet<Operation *, 16> visited;
+    if (valueTreeReachesPlace(assign.getValue(), result, visited))
+      break; // the value reads the variable being built
+    fused.push_back(assign);
+  }
+  if (fused.empty())
+    return;
+  // W2.17 x FR-111: a destructor-carrying struct fuses ONLY when the
+  // prefix covers EVERY field, because that is exactly the case whose
+  // rendering drops the `..S::default()` functional-update base
+  // (emitFusedFieldInit). A kept base is a whole extra `S` -- constructed,
+  // moved out of field-wise, and then DROPPED; measured: one spurious
+  // `dtor 0 0` line ahead of the real one. `seenFields` keeps the prefix
+  // distinct, so the size compare is exact. The struct_def is a
+  // module-level symbol and `emitrust.impl` is itself a SymbolTable (a
+  // `lookupNearestSymbolFrom` from a method body would miss it): resolve
+  // in the enclosing module directly, like the emission side does. An
+  // UNRESOLVED def must NOT fuse here -- emission's fallback keeps the
+  // base, which has the wrong polarity for Drop types.
+  if (bindingHasDrop(result)) {
+    auto structType = cast<emitrust::StructType>(
+        cast<emitrust::LValueType>(result.getType()).getValueType());
+    emitrust::StructDefOp structDef;
+    if (auto module = varOp->getParentOfType<ModuleOp>())
+      structDef =
+          dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
+              module,
+              StringAttr::get(varOp->getContext(), structType.getName())));
+    if (!structDef || fused.size() != structDef.getFieldNames().size())
       return;
-    // W2.17 x FR-111: a destructor-carrying struct fuses ONLY when the
-    // prefix covers EVERY field, because that is exactly the case whose
-    // rendering drops the `..S::default()` functional-update base
-    // (emitFusedFieldInit). A kept base is a whole extra `S` -- constructed,
-    // moved out of field-wise, and then DROPPED; measured: one spurious
-    // `dtor 0 0` line ahead of the real one. `seenFields` keeps the prefix
-    // distinct, so the size compare is exact. The struct_def is a
-    // module-level symbol and `emitrust.impl` is itself a SymbolTable (a
-    // `lookupNearestSymbolFrom` from a method body would miss it): resolve
-    // in the enclosing module directly, like the emission side does. An
-    // UNRESOLVED def must NOT fuse here -- emission's fallback keeps the
-    // base, which has the wrong polarity for Drop types.
-    if (bindingHasDrop(result)) {
-      auto structType = cast<emitrust::StructType>(
-          cast<emitrust::LValueType>(result.getType()).getValueType());
-      emitrust::StructDefOp structDef;
-      if (auto module = varOp->getParentOfType<ModuleOp>())
-        structDef =
-            dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
-                module,
-                StringAttr::get(varOp->getContext(), structType.getName())));
-      if (!structDef || fused.size() != structDef.getFieldNames().size())
-        return;
-    }
-    for (emitrust::AssignOp assign : fused)
-      fusedAssignOwner[assign.getOperation()] = varOp;
-    fieldInitFuses[varOp] = std::move(fused);
+  }
+  for (emitrust::AssignOp assign : fused)
+    fusedAssignOwner[assign.getOperation()] = varOp;
+  fieldInitFuses[varOp] = std::move(fused);
+}
+
+void RustEmitter::computeFieldInitFuses(emitrust::FuncOp funcOp) {
+  funcOp->walk([this](emitrust::VariableOp variableOp) {
+    considerFieldInitFuse(variableOp);
   });
 }
 
@@ -3644,52 +3660,55 @@ bool RustEmitter::boxPayloadIsCopy(Type type) const {
 /// The match is keyed on the CALLEE, never on "the operand is a reference":
 /// the sibling `std::ops::Index::index` place (W2.20's `m.at(k)`, two
 /// operands) and every ordinary reference deref must be untouched.
-void RustEmitter::computeBoxDerefFolds(emitrust::FuncOp funcOp) {
-  funcOp->walk([&](emitrust::DerefOp derefOp) {
-    auto call = derefOp.getOperand().getDefiningOp<emitrust::CallOpaqueOp>();
-    if (!call || call->getNumOperands() != 1 || call->getNumResults() != 1 ||
-        call.getArgs())
-      return;
-    StringRef callee = call.getCallee();
-    bool isMut = callee == "std::ops::DerefMut::deref_mut";
-    if (!isMut && callee != "std::ops::Deref::deref")
-      return;
-    auto addrOf = call->getOperand(0).getDefiningOp<emitrust::AddrOfOp>();
-    // The borrow's mutability must agree with the trait half it feeds; a
-    // mismatch is not a shape this emitter has ever produced, and guessing at
-    // it could turn a shared borrow into a mutable one.
-    if (!addrOf || addrOf.getIsMut() != isMut)
-      return;
-    // The borrowed place is the Box ITSELF: an lvalue of opaque type (the
-    // rendered Rust spelling `Box<T>`). A struct/scalar lvalue here would be
-    // some other trait use entirely.
-    auto lvalueType =
-        dyn_cast<emitrust::LValueType>(addrOf.getOperand().getType());
-    if (!lvalueType || !isa<emitrust::OpaqueType>(lvalueType.getValueType()))
-      return;
-    // CONSTRAINT 3, single-use chain. Suppressing the TEXT of an op whose
-    // result is read anywhere else orphans that read (rustc E0425), so any
-    // other shape keeps today's three lines in full.
-    if (!addrOf.getResult().hasOneUse() || !call->getResult(0).hasOneUse())
-      return;
-    // A place nothing consumes renders nowhere, so folding it would DELETE
-    // two statements rather than rewrite one. Out of scope: keep them.
-    if (derefOp.getResult().use_empty())
-      return;
-    // CONSTRAINT 1: no fold under a whole-value load of a non-`Copy` payload.
-    Type payload = cast<emitrust::LValueType>(derefOp.getResult().getType())
-                       .getValueType();
-    if (!boxPayloadIsCopy(payload)) {
-      for (Operation *user : derefOp.getResult().getUsers()) {
-        auto load = dyn_cast<emitrust::LoadOp>(user);
-        if (load && load.getOperand() == derefOp.getResult())
-          return;
-      }
+void RustEmitter::considerBoxDerefFold(emitrust::DerefOp derefOp) {
+  auto call = derefOp.getOperand().getDefiningOp<emitrust::CallOpaqueOp>();
+  if (!call || call->getNumOperands() != 1 || call->getNumResults() != 1 ||
+      call.getArgs())
+    return;
+  StringRef callee = call.getCallee();
+  bool isMut = callee == "std::ops::DerefMut::deref_mut";
+  if (!isMut && callee != "std::ops::Deref::deref")
+    return;
+  auto addrOf = call->getOperand(0).getDefiningOp<emitrust::AddrOfOp>();
+  // The borrow's mutability must agree with the trait half it feeds; a
+  // mismatch is not a shape this emitter has ever produced, and guessing at
+  // it could turn a shared borrow into a mutable one.
+  if (!addrOf || addrOf.getIsMut() != isMut)
+    return;
+  // The borrowed place is the Box ITSELF: an lvalue of opaque type (the
+  // rendered Rust spelling `Box<T>`). A struct/scalar lvalue here would be
+  // some other trait use entirely.
+  auto lvalueType =
+      dyn_cast<emitrust::LValueType>(addrOf.getOperand().getType());
+  if (!lvalueType || !isa<emitrust::OpaqueType>(lvalueType.getValueType()))
+    return;
+  // CONSTRAINT 3, single-use chain. Suppressing the TEXT of an op whose
+  // result is read anywhere else orphans that read (rustc E0425), so any
+  // other shape keeps today's three lines in full.
+  if (!addrOf.getResult().hasOneUse() || !call->getResult(0).hasOneUse())
+    return;
+  // A place nothing consumes renders nowhere, so folding it would DELETE
+  // two statements rather than rewrite one. Out of scope: keep them.
+  if (derefOp.getResult().use_empty())
+    return;
+  // CONSTRAINT 1: no fold under a whole-value load of a non-`Copy` payload.
+  Type payload =
+      cast<emitrust::LValueType>(derefOp.getResult().getType()).getValueType();
+  if (!boxPayloadIsCopy(payload)) {
+    for (Operation *user : derefOp.getResult().getUsers()) {
+      auto load = dyn_cast<emitrust::LoadOp>(user);
+      if (load && load.getOperand() == derefOp.getResult())
+        return;
     }
-    boxDerefFoldedPlace[derefOp.getOperation()] = addrOf.getOperand();
-    boxDerefSuppressedOps.insert(addrOf.getOperation());
-    boxDerefSuppressedOps.insert(call.getOperation());
-  });
+  }
+  boxDerefFoldedPlace[derefOp.getOperation()] = addrOf.getOperand();
+  boxDerefSuppressedOps.insert(addrOf.getOperation());
+  boxDerefSuppressedOps.insert(call.getOperation());
+}
+
+void RustEmitter::computeBoxDerefFolds(emitrust::FuncOp funcOp) {
+  funcOp->walk(
+      [this](emitrust::DerefOp derefOp) { considerBoxDerefFold(derefOp); });
 }
 
 /// FR-132's drop-order gate, NARROWED: whether a may-drop value declared in
@@ -3738,66 +3757,68 @@ static bool gapValueIsConsumedByMerge(Value res, Operation *mergeAssign) {
 /// FR-132: find, for each deferred binding, the assignment that may render its
 /// whole `let`. The gate is SCOPE, not adjacency -- intervening statements that
 /// cannot observe the binding are the common case.
-void RustEmitter::computeLateInitMerges(emitrust::FuncOp funcOp) {
-  funcOp->walk([&](Operation *op) {
-    if (!deferredInits.count(op))
-      return;
-    // FR-61b keeps priority: an if-expression binding already folds both
-    // program points, and into a strictly better rendering.
-    if (condExprBindings.count(op))
-      return;
-    // A declaration that renders nothing (or renders as the function's tail)
-    // has no two points to merge.
-    if (unreachableOps.count(op) || droppedOps.count(op) ||
-        inlinedOps.count(op) || op == tailFoldCandidate)
-      return;
-    Value binding = op->getResult(0);
-    // Walk forward IN THE SAME BLOCK. Leaving the block is not an option: the
-    // initializing write inside an `if`/`match`/`loop` region would sink the
-    // declaration into that region and put the binding out of scope for every
-    // read after it.
-    for (Operation *cur = op->getNextNode(); cur; cur = cur->getNextNode()) {
-      if (isBindingWrite(cur, binding)) {
-        // A dead store renders nothing, so it is not the program point the
-        // declaration would move to; keep scanning for the surviving write.
-        if (deadStores.count(cur))
-          continue;
-        if (unreachableOps.count(cur) || droppedOps.count(cur) ||
-            fusedAssignOwner.count(cur) || lateInitOwner.count(cur))
-          return;
-        // DROP ORDER. Rust drops in reverse DECLARATION order, so sinking a
-        // may-drop declaration past ANOTHER may-drop declaration flips two
-        // destructors. Measured on the two hand-written orderings of one
-        // program under rustc -O: `dtor 1; dtor 2` became `dtor 2; dtor 1`,
-        // and BOTH crates compiled clean -- a miscompile no build can see.
-        if (typeMayDrop(binding.getType())) {
-          for (Operation *gap = op->getNextNode(); gap != cur;
-               gap = gap->getNextNode()) {
-            // Skip what renders no binding of its own at this point.
-            if (isPlaceProjection(gap) || inlinedOps.count(gap) ||
-                droppedOps.count(gap))
-              continue;
-            for (Value res : gap->getResults())
-              if (typeMayDrop(res.getType()) &&
-                  !gapValueIsConsumedByMerge(res, cur))
-                return;
-          }
+void RustEmitter::considerLateInitMerge(Operation *op) {
+  if (!deferredInits.count(op))
+    return;
+  // FR-61b keeps priority: an if-expression binding already folds both
+  // program points, and into a strictly better rendering.
+  if (condExprBindings.count(op))
+    return;
+  // A declaration that renders nothing (or renders as the function's tail)
+  // has no two points to merge.
+  if (unreachableOps.count(op) || droppedOps.count(op) ||
+      inlinedOps.count(op) || op == tailFoldCandidate)
+    return;
+  Value binding = op->getResult(0);
+  // Walk forward IN THE SAME BLOCK. Leaving the block is not an option: the
+  // initializing write inside an `if`/`match`/`loop` region would sink the
+  // declaration into that region and put the binding out of scope for every
+  // read after it.
+  for (Operation *cur = op->getNextNode(); cur; cur = cur->getNextNode()) {
+    if (isBindingWrite(cur, binding)) {
+      // A dead store renders nothing, so it is not the program point the
+      // declaration would move to; keep scanning for the surviving write.
+      if (deadStores.count(cur))
+        continue;
+      if (unreachableOps.count(cur) || droppedOps.count(cur) ||
+          fusedAssignOwner.count(cur) || lateInitOwner.count(cur))
+        return;
+      // DROP ORDER. Rust drops in reverse DECLARATION order, so sinking a
+      // may-drop declaration past ANOTHER may-drop declaration flips two
+      // destructors. Measured on the two hand-written orderings of one
+      // program under rustc -O: `dtor 1; dtor 2` became `dtor 2; dtor 1`,
+      // and BOTH crates compiled clean -- a miscompile no build can see.
+      if (typeMayDrop(binding.getType())) {
+        for (Operation *gap = op->getNextNode(); gap != cur;
+             gap = gap->getNextNode()) {
+          // Skip what renders no binding of its own at this point.
+          if (isPlaceProjection(gap) || inlinedOps.count(gap) ||
+              droppedOps.count(gap))
+            continue;
+          for (Value res : gap->getResults())
+            if (typeMayDrop(res.getType()) &&
+                !gapValueIsConsumedByMerge(res, cur))
+              return;
         }
-        lateInitMerges[op] = cur;
-        lateInitOwner[cur] = op;
-        return;
       }
-      // ANY other mention of the binding before its initializing write -- a
-      // read, a projection, or a write nested in a region op -- refuses.
-      // Refusing on the mention rather than reasoning about which mentions
-      // render is what keeps the scope rule a rule.
-      if (opTouchesValue(cur, binding))
-        return;
-      // Emission stops at a diverging op; nothing after it renders.
-      if (opDiverges(cur))
-        return;
+      lateInitMerges[op] = cur;
+      lateInitOwner[cur] = op;
+      return;
     }
-  });
+    // ANY other mention of the binding before its initializing write -- a
+    // read, a projection, or a write nested in a region op -- refuses.
+    // Refusing on the mention rather than reasoning about which mentions
+    // render is what keeps the scope rule a rule.
+    if (opTouchesValue(cur, binding))
+      return;
+    // Emission stops at a diverging op; nothing after it renders.
+    if (opDiverges(cur))
+      return;
+  }
+}
+
+void RustEmitter::computeLateInitMerges(emitrust::FuncOp funcOp) {
+  funcOp->walk([this](Operation *op) { considerLateInitMerge(op); });
 }
 
 /// FR-77's `Some(<identifier>)` reader, defined below alongside the dangling-
@@ -3833,50 +3854,54 @@ static StringRef fnPtrConstantTargetIdent(Attribute attr);
 /// If any leg cannot be proved the binding KEEPS its `Option`. The safe
 /// direction is a redundant unwrap, never a dropped wrapper a later `None`
 /// needs.
-void RustEmitter::computeUnwrappedFnPtrs(emitrust::FuncOp funcOp) {
-  funcOp->walk([&](emitrust::VariableOp variableOp) {
-    Value binding = variableOp.getResult();
-    auto lvalueType = dyn_cast<emitrust::LValueType>(binding.getType());
-    if (!lvalueType || !isa<emitrust::FnPtrType>(lvalueType.getValueType()))
-      return;
-    Operation *declOp = variableOp.getOperation();
-    if (!deferredInits.count(declOp) || unreachableOps.count(declOp) ||
-        droppedOps.count(declOp) || condExprBindings.count(declOp))
-      return;
-    emitrust::ConstantOp init;
-    SmallVector<Value> loadResults;
-    for (OpOperand &use : binding.getUses()) {
-      Operation *user = use.getOwner();
-      if (unreachableOps.count(user) || droppedOps.count(user))
-        return; // a use this emitter silences is still a use: refuse
-      if (auto assign = dyn_cast<emitrust::AssignOp>(user)) {
-        // A partial write reaches the binding through a projection, never
-        // through the assign itself, so `getVar() == binding` is the
-        // whole-binding test; `init` being set already is the SECOND write.
-        if (assign.getVar() != binding || init || deadStores.count(user))
-          return;
-        auto constant = assign.getValue().getDefiningOp<emitrust::ConstantOp>();
-        if (!constant || !constant.getResult().hasOneUse() ||
-            fnPtrConstantTargetIdent(constant.getValue()).empty())
-          return;
-        init = constant;
-        continue;
-      }
-      auto load = dyn_cast<emitrust::LoadOp>(user);
-      if (!load || load.getOperand() != binding)
+void RustEmitter::considerUnwrappedFnPtr(emitrust::VariableOp variableOp) {
+  Value binding = variableOp.getResult();
+  auto lvalueType = dyn_cast<emitrust::LValueType>(binding.getType());
+  if (!lvalueType || !isa<emitrust::FnPtrType>(lvalueType.getValueType()))
+    return;
+  Operation *declOp = variableOp.getOperation();
+  if (!deferredInits.count(declOp) || unreachableOps.count(declOp) ||
+      droppedOps.count(declOp) || condExprBindings.count(declOp))
+    return;
+  emitrust::ConstantOp init;
+  SmallVector<Value> loadResults;
+  for (OpOperand &use : binding.getUses()) {
+    Operation *user = use.getOwner();
+    if (unreachableOps.count(user) || droppedOps.count(user))
+      return; // a use this emitter silences is still a use: refuse
+    if (auto assign = dyn_cast<emitrust::AssignOp>(user)) {
+      // A partial write reaches the binding through a projection, never
+      // through the assign itself, so `getVar() == binding` is the
+      // whole-binding test; `init` being set already is the SECOND write.
+      if (assign.getVar() != binding || init || deadStores.count(user))
         return;
-      for (OpOperand &loadUse : load.getResult().getUses()) {
-        auto call = dyn_cast<emitrust::CallIndirectOp>(loadUse.getOwner());
-        if (!call || loadUse.getOperandNumber() != 0)
-          return; // not a callee: the consuming position keeps the Option
-      }
-      loadResults.push_back(load.getResult());
+      auto constant = assign.getValue().getDefiningOp<emitrust::ConstantOp>();
+      if (!constant || !constant.getResult().hasOneUse() ||
+          fnPtrConstantTargetIdent(constant.getValue()).empty())
+        return;
+      init = constant;
+      continue;
     }
-    if (!init)
-      return; // no literal initializer proved
-    unwrappedFnPtrs.insert(binding);
-    unwrappedFnPtrs.insert(init.getResult());
-    unwrappedFnPtrs.insert_range(loadResults);
+    auto load = dyn_cast<emitrust::LoadOp>(user);
+    if (!load || load.getOperand() != binding)
+      return;
+    for (OpOperand &loadUse : load.getResult().getUses()) {
+      auto call = dyn_cast<emitrust::CallIndirectOp>(loadUse.getOwner());
+      if (!call || loadUse.getOperandNumber() != 0)
+        return; // not a callee: the consuming position keeps the Option
+    }
+    loadResults.push_back(load.getResult());
+  }
+  if (!init)
+    return; // no literal initializer proved
+  unwrappedFnPtrs.insert(binding);
+  unwrappedFnPtrs.insert(init.getResult());
+  unwrappedFnPtrs.insert_range(loadResults);
+}
+
+void RustEmitter::computeUnwrappedFnPtrs(emitrust::FuncOp funcOp) {
+  funcOp->walk([this](emitrust::VariableOp variableOp) {
+    considerUnwrappedFnPtr(variableOp);
   });
 }
 
@@ -5283,6 +5308,76 @@ static CAbiVerdict classifyCAbiSignature(Operation *from, FunctionType type) {
   return verdict;
 }
 
+// Whether any item of a module names a crate-root item that the module does
+// not itself define. The carriers are the same ones FR-159's escape
+// analysis enumerates: named TYPES (however deeply nested), symbol
+// references, and the plain-TEXT payloads (`emitrust.call_opaque`
+// callees, `emitrust.opaque` attributes, an impl's struct name) that no
+// structural rewrite can reach.
+static bool moduleItemsNeedsRootImport(ArrayRef<Operation *> items,
+                                       const llvm::StringSet<> &rootItemNames) {
+  llvm::StringSet<> owned;
+  for (Operation *item : items)
+    if (StringAttr symbol = SymbolTable::getSymbolName(item))
+      owned.insert(itemLeafName(symbol.getValue()));
+  bool needs = false;
+  auto note = [&owned, &rootItemNames, &needs](StringRef name) {
+    if (name.empty() || name.contains("::") || owned.contains(name))
+      return;
+    if (rootItemNames.contains(name))
+      needs = true;
+  };
+  auto noteNamedType = [&note](Type sub) {
+    if (auto structType = dyn_cast<emitrust::StructType>(sub))
+      note(structType.getName());
+    else if (auto enumType = dyn_cast<emitrust::EnumType>(sub))
+      note(enumType.getName());
+    else if (auto dataEnumType = dyn_cast<emitrust::DataEnumType>(sub))
+      note(dataEnumType.getName());
+  };
+  // Whole identifiers of a plain-text carrier, skipping any that is
+  // already `::`-qualified: `Some(crate::tu0::add1)` names nothing at the
+  // root even when the root happens to define an `add1`.
+  auto noteText = [&note](StringRef text) {
+    auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
+    size_t index = 0;
+    while (index < text.size()) {
+      if (!isIdentChar(text[index])) {
+        ++index;
+        continue;
+      }
+      size_t start = index;
+      while (index < text.size() && isIdentChar(text[index]))
+        ++index;
+      bool qualified =
+          start >= 2 && text[start - 1] == ':' && text[start - 2] == ':';
+      if (!qualified)
+        note(text.substr(start, index - start));
+    }
+  };
+  for (Operation *item : items)
+    item->walk([&note, &noteNamedType, &noteText](Operation *inner) {
+      for (Type type : inner->getOperandTypes())
+        type.walk(noteNamedType);
+      for (Type type : inner->getResultTypes())
+        type.walk(noteNamedType);
+      if (auto call = dyn_cast<emitrust::CallOpaqueOp>(inner))
+        noteText(call.getCallee());
+      if (auto implOp = dyn_cast<emitrust::ImplOp>(inner))
+        noteText(implOp.getStructName());
+      for (NamedAttribute attr : inner->getAttrs()) {
+        attr.getValue().walk(noteNamedType);
+        attr.getValue().walk([&note, &noteText](Attribute sub) {
+          if (auto symbol = dyn_cast<FlatSymbolRefAttr>(sub))
+            note(symbol.getValue());
+          else if (auto opaque = dyn_cast<emitrust::OpaqueAttr>(sub))
+            noteText(opaque.getValue());
+        });
+      }
+    });
+  return needs;
+}
+
 LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
   // FR-57a: a module carrying an `emitrust.extern_decl`-marked declaration
   // is one translation unit's SHARD, not a program — the marked symbol's
@@ -5715,74 +5810,6 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
       if (StringAttr symbol = SymbolTable::getSymbolName(&op))
         if (itemModulePath(symbol.getValue()).empty())
           rootItemNames.insert(symbol.getValue());
-  // Whether any item of `path` names a crate-root item that the module does
-  // not itself define. The carriers are the same ones FR-159's escape
-  // analysis enumerates: named TYPES (however deeply nested), symbol
-  // references, and the plain-TEXT payloads (`emitrust.call_opaque`
-  // callees, `emitrust.opaque` attributes, an impl's struct name) that no
-  // structural rewrite can reach.
-  auto moduleNeedsRootImport = [&](StringRef path) {
-    llvm::StringSet<> owned;
-    for (Operation *item : moduleItems[path])
-      if (StringAttr symbol = SymbolTable::getSymbolName(item))
-        owned.insert(itemLeafName(symbol.getValue()));
-    bool needs = false;
-    auto note = [&](StringRef name) {
-      if (name.empty() || name.contains("::") || owned.contains(name))
-        return;
-      if (rootItemNames.contains(name))
-        needs = true;
-    };
-    auto noteNamedType = [&](Type sub) {
-      if (auto structType = dyn_cast<emitrust::StructType>(sub))
-        note(structType.getName());
-      else if (auto enumType = dyn_cast<emitrust::EnumType>(sub))
-        note(enumType.getName());
-      else if (auto dataEnumType = dyn_cast<emitrust::DataEnumType>(sub))
-        note(dataEnumType.getName());
-    };
-    // Whole identifiers of a plain-text carrier, skipping any that is
-    // already `::`-qualified: `Some(crate::tu0::add1)` names nothing at the
-    // root even when the root happens to define an `add1`.
-    auto noteText = [&](StringRef text) {
-      auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
-      size_t index = 0;
-      while (index < text.size()) {
-        if (!isIdentChar(text[index])) {
-          ++index;
-          continue;
-        }
-        size_t start = index;
-        while (index < text.size() && isIdentChar(text[index]))
-          ++index;
-        bool qualified =
-            start >= 2 && text[start - 1] == ':' && text[start - 2] == ':';
-        if (!qualified)
-          note(text.substr(start, index - start));
-      }
-    };
-    for (Operation *item : moduleItems[path])
-      item->walk([&](Operation *inner) {
-        for (Type type : inner->getOperandTypes())
-          type.walk(noteNamedType);
-        for (Type type : inner->getResultTypes())
-          type.walk(noteNamedType);
-        if (auto call = dyn_cast<emitrust::CallOpaqueOp>(inner))
-          noteText(call.getCallee());
-        if (auto implOp = dyn_cast<emitrust::ImplOp>(inner))
-          noteText(implOp.getStructName());
-        for (NamedAttribute attr : inner->getAttrs()) {
-          attr.getValue().walk(noteNamedType);
-          attr.getValue().walk([&](Attribute sub) {
-            if (auto symbol = dyn_cast<FlatSymbolRefAttr>(sub))
-              note(symbol.getValue());
-            else if (auto opaque = dyn_cast<emitrust::OpaqueAttr>(sub))
-              noteText(opaque.getValue());
-          });
-        }
-      });
-    return needs;
-  };
   // One `mod` per distinct path, as an epilogue in first-appearance order,
   // each item in the order it had at the top level.
   //
@@ -5839,7 +5866,7 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
           deeper.push_back(path);
       auto owned = moduleItems.find(full);
       if (owned != moduleItems.end()) {
-        if (moduleNeedsRootImport(full))
+        if (moduleItemsNeedsRootImport(owned->second, rootItemNames))
           os << (depth == 0 ? "use super::*;\n" : "use crate::*;\n");
         llvm::SaveAndRestore moduleScope(moduleItemVisibility,
                                          StringRef("pub(crate) "));

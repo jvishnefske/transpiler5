@@ -317,7 +317,7 @@ void sortCandidates(
     std::vector<Candidate> &candidates,
     const std::map<std::string, unsigned, std::less<>> &distance) {
   llvm::stable_sort(candidates,
-                    [&](const Candidate &lhs, const Candidate &rhs) {
+                    [&distance](const Candidate &lhs, const Candidate &rhs) {
                       if (lhs.rank != rhs.rank)
                         return lhs.rank < rhs.rank;
                       unsigned lhsDistance = candidateDistance(lhs, distance);
@@ -332,7 +332,7 @@ void sortCandidates(
   for (Candidate &candidate : candidates) {
     if (candidate.drops.empty())
       continue;
-    bool seen = llvm::any_of(unique, [&](const Candidate &kept) {
+    bool seen = llvm::any_of(unique, [&candidate](const Candidate &kept) {
       return kept.drops == candidate.drops;
     });
     if (!seen)

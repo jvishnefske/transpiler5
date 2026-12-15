@@ -2108,10 +2108,10 @@ bool CImporter::cursorRegionNeedsMutBorrow(const clang::Stmt *stmt,
           return true;
       }
     }
-  for (const clang::Stmt *child : stmt->children())
-    if (child && cursorRegionNeedsMutBorrow(child, param))
-      return true;
-  return false;
+  return llvm::any_of(
+      stmt->children(), [this, param](const clang::Stmt *child) {
+        return child && cursorRegionNeedsMutBorrow(child, param);
+      });
 }
 
 FailureOr<Type>

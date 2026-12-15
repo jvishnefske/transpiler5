@@ -284,7 +284,7 @@ filterRecordedCommandLine(llvm::ArrayRef<std::string> recorded,
       ++index;
       continue;
     }
-    if (llvm::any_of(operandFlags, [&](llvm::StringRef flag) {
+    if (llvm::any_of(operandFlags, [arg](llvm::StringRef flag) {
           return arg.size() > flag.size() && arg.starts_with(flag);
         }))
       continue;

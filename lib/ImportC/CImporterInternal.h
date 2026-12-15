@@ -391,13 +391,9 @@ static inline bool typeContainsBitField(clang::QualType type) {
   record = record->getDefinition();
   if (!record)
     return false;
-  for (const clang::FieldDecl *field : record->fields()) {
-    if (field->isBitField())
-      return true;
-    if (typeContainsBitField(field->getType()))
-      return true;
-  }
-  return false;
+  return llvm::any_of(record->fields(), [](const clang::FieldDecl *field) {
+    return field->isBitField() || typeContainsBitField(field->getType());
+  });
 }
 
 /// Returns whether `type` is, or contains (through record fields and array
@@ -417,10 +413,9 @@ static inline bool typeContainsLongDouble(clang::QualType type) {
   record = record->getDefinition();
   if (!record)
     return false;
-  for (const clang::FieldDecl *field : record->fields())
-    if (typeContainsLongDouble(field->getType()))
-      return true;
-  return false;
+  return llvm::any_of(record->fields(), [](const clang::FieldDecl *field) {
+    return typeContainsLongDouble(field->getType());
+  });
 }
 
 /// W2.26: returns whether `type` is, or contains (through record fields,
@@ -443,10 +438,9 @@ static inline bool typeContainsPolymorphicRecord(clang::QualType type) {
   if (const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(record))
     if (cxxRecord->isPolymorphic())
       return true;
-  for (const clang::FieldDecl *field : record->fields())
-    if (typeContainsPolymorphicRecord(field->getType()))
-      return true;
-  return false;
+  return llvm::any_of(record->fields(), [](const clang::FieldDecl *field) {
+    return typeContainsPolymorphicRecord(field->getType());
+  });
 }
 
 /// Builds a FloatAttr of `type` from `value`, converting the APFloat to
@@ -1844,6 +1838,9 @@ public:
   /// spellings are tag-free, so the pre-scan needs no per-TU tag. Purely
   /// additive: nothing reads `wholeProgram` yet, so it perturbs no import.
   void collectWholeProgramInfo(clang::ASTContext &context, unsigned tuIndex);
+  void scanWholeProgramStmt(
+      const clang::Stmt *stmt, unsigned tuIndex,
+      llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf);
 
   /// W3.3 G4/G5/G6 pre-pass: scans one TU's function bodies for every direct
   /// call to an externally visible function, recording each data-pointer
@@ -6213,6 +6210,7 @@ private:
   /// check against.
   FailureOr<bool> planByteView(clang::QualType objectType, Location loc,
                                ByteViewPlan &plan);
+  bool planByteViewScalar(clang::QualType type, Location loc, Type &mappedOut);
 
   /// FR-229: matches `(unsigned char *)&obj` in a byte-slice ARGUMENT
   /// position and, when it plans, materializes the object representation
@@ -10197,10 +10195,9 @@ static inline bool voidParamOnlyTruthTested(const clang::Stmt *stmt,
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl() == param)
       return false; // A use that no truth-test context consumed.
-  for (const clang::Stmt *child : stmt->children())
-    if (!voidParamOnlyTruthTested(child, param))
-      return false;
-  return true;
+  return llvm::all_of(stmt->children(), [param](const clang::Stmt *child) {
+    return voidParamOnlyTruthTested(child, param);
+  });
 }
 
 /// FR-71: the byte-cursor admission scan for a `void *` parameter.
@@ -10237,10 +10234,11 @@ static inline bool voidParamByteUsesOk(const clang::Stmt *stmt,
     if (callee && callee->getDeclName().isIdentifier() &&
         !callee->getDefinition() && call->getNumArgs() == 3) {
       llvm::StringRef name = callee->getName();
-      unsigned regionArgs =
-          name == "memset"                                            ? 1
-          : name == "memcpy" || name == "memmove" || name == "memcmp" ? 2
-                                                                      : 0;
+      unsigned regionArgs = 0;
+      if (name == "memset")
+        regionArgs = 1;
+      else if (name == "memcpy" || name == "memmove" || name == "memcmp")
+        regionArgs = 2;
       if (regionArgs) {
         clang::ASTContext &ctx = param->getASTContext();
         for (auto [index, arg] : llvm::enumerate(call->arguments())) {
@@ -10408,7 +10406,11 @@ static inline NullGuardClass nullableGuardClass(const clang::Expr *cond,
       const clang::Expr *rhs = binary->getRHS();
       bool lhsNull = isNullPointerConstantShape(lhs, ctx);
       bool rhsNull = isNullPointerConstantShape(rhs, ctx);
-      const clang::Expr *pointerSide = lhsNull ? rhs : rhsNull ? lhs : nullptr;
+      const clang::Expr *pointerSide = nullptr;
+      if (lhsNull)
+        pointerSide = rhs;
+      else if (rhsNull)
+        pointerSide = lhs;
       if (pointerSide && nullableParamRefUnder(pointerSide) == param) {
         sawTest = true;
         return binary->getOpcode() == clang::BO_EQ ? NullGuardClass::Neg
@@ -10571,9 +10573,11 @@ static inline bool nullableParamUsesOk(const clang::Stmt *stmt,
       // region, so memset's destination and memcpy/memmove's destination
       // never consume the reference (a const argument there is a clang
       // constraint violation anyway).
-      unsigned firstSource = name == "memcpy" || name == "memmove" ? 1
-                             : name == "memcmp"                    ? 0
-                                                                   : 3;
+      unsigned firstSource = 3;
+      if (name == "memcpy" || name == "memmove")
+        firstSource = 1;
+      else if (name == "memcmp")
+        firstSource = 0;
       if (firstSource < 2) {
         for (auto [index, arg] : llvm::enumerate(call->arguments())) {
           if (index >= firstSource && index < 2 &&
@@ -10602,7 +10606,11 @@ static inline bool nullableParamUsesOk(const clang::Stmt *stmt,
       const clang::Expr *rhs = binary->getRHS();
       bool lhsNull = isNullPointerConstantShape(lhs, ctx);
       bool rhsNull = isNullPointerConstantShape(rhs, ctx);
-      const clang::Expr *pointerSide = lhsNull ? rhs : rhsNull ? lhs : nullptr;
+      const clang::Expr *pointerSide = nullptr;
+      if (lhsNull)
+        pointerSide = rhs;
+      else if (rhsNull)
+        pointerSide = lhs;
       if (pointerSide && nullableParamRefUnder(pointerSide) == param) {
         sawTest = true;
         return true;

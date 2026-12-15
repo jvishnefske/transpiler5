@@ -326,11 +326,13 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
               structRefComponent =
                   recordType->getDecl()->getDefinition() != nullptr;
         }
-        FailureOr<Type> mapped =
-            sliceComponent ? mapParamType(param, loc, ParamKind::Slice)
-            : structRefComponent
-                ? mapParamType(param, loc, ParamKind::ScalarRef)
-                : mapType(param, loc);
+        FailureOr<Type> mapped = failure();
+        if (sliceComponent)
+          mapped = mapParamType(param, loc, ParamKind::Slice);
+        else if (structRefComponent)
+          mapped = mapParamType(param, loc, ParamKind::ScalarRef);
+        else
+          mapped = mapType(param, loc);
         if (failed(mapped))
           return failure();
         if (!emitrust::FnPtrType::isValidComponentType(*mapped))

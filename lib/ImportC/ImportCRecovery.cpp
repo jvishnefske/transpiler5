@@ -161,9 +161,11 @@ void CImporter::rollbackTo(const RecoveryCheckpoint &checkpoint) {
   // (nothing has been emitted yet that calls into the failed item, and the
   // item's own recursive self-call lives inside the body being erased).
   SmallVector<func::FuncOp> appended;
-  Operation *first = checkpoint.anchor
-                         ? checkpoint.anchor->getNextNode()
-                         : (body->empty() ? nullptr : &body->front());
+  Operation *first = nullptr;
+  if (checkpoint.anchor)
+    first = checkpoint.anchor->getNextNode();
+  else if (!body->empty())
+    first = &body->front();
   for (Operation *op = first; op; op = op->getNextNode())
     if (auto funcOp = llvm::dyn_cast<func::FuncOp>(op))
       appended.push_back(funcOp);

@@ -2961,9 +2961,13 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
   // Its symbol was mangled at import time via `cxxMethodMangledName`,
   // decoupled from `mlirFuncName`'s per-TU static-storage-class tag.
   const auto *staticMethod = llvm::dyn_cast<clang::CXXMethodDecl>(callee);
-  std::string name = staticMethod ? cxxMethodMangledName(staticMethod)
-                     : vaClone    ? vaClone->name
-                                  : mlirFuncName(callee);
+  std::string name;
+  if (staticMethod)
+    name = cxxMethodMangledName(staticMethod);
+  else if (vaClone)
+    name = vaClone->name;
+  else
+    name = mlirFuncName(callee);
   // FR-195: a callee whose emitted name a DIFFERENT C spelling owns binds
   // to ITS OWN reserved stub, never to the survivor that holds `name`.
   // Without this the recovered crate compiled `foo()` into a call to
@@ -3008,7 +3012,7 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
   // after the call.
   if (const clang::FunctionDecl *definition = callee->getDefinition();
       definition && llvm::any_of(definition->parameters(),
-                                 [&](const clang::ParmVarDecl *param) {
+                                 [this](const clang::ParmVarDecl *param) {
                                    return cursorParams.contains(param) ||
                                           pairedCursorParams.contains(param) ||
                                           globalCursorParams.contains(param);
@@ -3441,10 +3445,10 @@ static bool overridesMethodTransitively(const clang::CXXMethodDecl *candidate,
                                         const clang::CXXMethodDecl *target) {
   if (candidate->getCanonicalDecl() == target->getCanonicalDecl())
     return true;
-  for (const clang::CXXMethodDecl *overridden : candidate->overridden_methods())
-    if (overridesMethodTransitively(overridden, target))
-      return true;
-  return false;
+  return llvm::any_of(candidate->overridden_methods(),
+                      [target](const clang::CXXMethodDecl *overridden) {
+                        return overridesMethodTransitively(overridden, target);
+                      });
 }
 
 // W2.19b: resolves the FINAL OVERRIDER of virtual `method` for an object
@@ -5411,10 +5415,9 @@ bool CImporter::involvesDecomposedPointer(const clang::Stmt *stmt) const {
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
       if (pointerLocals.contains(var))
         return true;
-  for (const clang::Stmt *child : stmt->children())
-    if (involvesDecomposedPointer(child))
-      return true;
-  return false;
+  return llvm::any_of(stmt->children(), [this](const clang::Stmt *child) {
+    return involvesDecomposedPointer(child);
+  });
 }
 
 FailureOr<Value> CImporter::emitCursorParamCall(const clang::CallExpr *call,
@@ -5476,10 +5479,12 @@ FailureOr<Value> CImporter::emitCursorParamCall(const clang::CallExpr *call,
       if (!pointer || !pointerLocals.contains(pointer))
         return emitError(loc) << "unsupported: a cursor argument must be the "
                                  "address of a decomposed pointer local";
-      (isCursorSlot   ? cursorArgs
-       : isPairedSlot ? pairedArgs
-                      : globalArgs)
-          .push_back({index, pointer});
+      if (isCursorSlot)
+        cursorArgs.push_back({index, pointer});
+      else if (isPairedSlot)
+        pairedArgs.push_back({index, pointer});
+      else
+        globalArgs.push_back({index, pointer});
       continue;
     }
     Type input = targetType.getInput(slots[index]);
