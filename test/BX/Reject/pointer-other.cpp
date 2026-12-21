@@ -107,6 +107,6 @@ int main() {
     nulls(nullptr, &k);
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: null pointer (the subset's pointers always point into an object)
     const int* np = 0;
-    std::printf("%d\n", np[0]);
+    std::printf("%d\n", nulls(np, &k));
     return 0;
 }
