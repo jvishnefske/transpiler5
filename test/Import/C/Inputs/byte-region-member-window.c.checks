@@ -1,0 +1,55 @@
+; FileCheck patterns for byte-region-member-window.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+PARAM-LABEL: func.func @expand(
+PARAM-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>, %{{.+}}: !emitrust.ref<!emitrust.slice<ui8>>
+PARAM-LABEL: func.func @init(
+PARAM-SAME: %[[CTX:.+]]: !emitrust.mut_ref<!emitrust.slice<ui8>>
+PARAM: %[[CP:.+]] = emitrust.deref %[[CTX]] : (!emitrust.mut_ref<!emitrust.slice<ui8>>) -> !emitrust.lvalue<!emitrust.slice<ui8>>
+PARAM: %[[IC:.+]] = memref.load
+PARAM: %[[IW:.+]] = emitrust.slice_of mut %[[CP]][%[[IC]]] : (!emitrust.lvalue<!emitrust.slice<ui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+PARAM: call @expand(%[[IW]],
+PARAM-LABEL: func.func @set_iv(
+PARAM: %[[SC:.+]] = memref.load
+PARAM: %[[SO:.+]] = arith.constant 176 : i64
+PARAM: %[[SA:.+]] = arith.addi %[[SO]], %[[SC]] : i64
+PARAM: %[[SW:.+]] = emitrust.slice_of mut %{{.+}}[%[[SA]]] : (!emitrust.lvalue<!emitrust.slice<ui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+PARAM: emitrust.call_opaque "__emitrust_memcpy_u8"(%[[SW]], %{{.+}}, %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, !emitrust.ref<!emitrust.slice<ui8>>, i64) -> ()
+PARAM-LABEL: func.func @out_iv(
+PARAM-SAME: %[[OC:.+]]: !emitrust.ref<!emitrust.slice<ui8>>
+PARAM: %[[OW:.+]] = emitrust.slice_of %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.slice<ui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+PARAM: emitrust.call_opaque "__emitrust_memcpy_u8"(%{{.+}}, %[[OW]], %{{.+}})
+PARAM-LABEL: func.func @wipe(
+PARAM: %[[WW:.+]] = emitrust.slice_of mut %{{.+}}[%{{.+}}]
+PARAM: emitrust.call_opaque "__emitrust_memset_u8"(%[[WW]], %{{.+}}, %{{.+}})
+PARAM-LABEL: func.func @shift(
+PARAM: %[[MC1:.+]] = arith.constant 176 : i64
+PARAM-NEXT: %[[MD:.+]] = arith.addi %[[MC1]], %{{.+}} : i64
+PARAM: %[[MC2:.+]] = arith.constant 176 : i64
+PARAM-NEXT: %[[MS0:.+]] = arith.addi %[[MC2]], %{{.+}} : i64
+PARAM: %[[MSRC:.+]] = arith.addi %[[MS0]], %{{.+}} : i64
+PARAM: %[[MZ:.+]] = arith.constant 0 : i64
+PARAM-NEXT: %[[MW:.+]] = emitrust.slice_of mut %{{.+}}[%[[MZ]]] : (!emitrust.lvalue<!emitrust.slice<ui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+PARAM-NEXT: emitrust.call_opaque "__emitrust_memcpy_within_u8"(%[[MW]], %[[MD]], %[[MSRC]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, i64, i64, i64) -> ()
+PARAM-LABEL: func.func @mix(
+PARAM: emitrust.call_opaque "__emitrust_memcpy_within_u8"(
+PARAM: emitrust.verbatim "fn __emitrust_memset_u8(s: &mut [u8], c: i32, n: i64)
+PARAM: emitrust.verbatim "fn __emitrust_memcpy_u8(dst: &mut [u8], src: &[u8], n: i64)
+PARAM: emitrust.verbatim "fn __emitrust_memcpy_within_u8(s: &mut [u8], dst: i64, src: i64, n: i64)
+PARAM-NOT: unsafe
+LOCAL-LABEL: func.func @win(
+LOCAL-LABEL: func.func @c_main
+LOCAL: %[[MP:.+]] = emitrust.slice_of mut %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+LOCAL: emitrust.call_opaque "__emitrust_memset_u8"(%[[MP]], %{{.+}}, %{{.+}})
+LOCAL: %[[AC:.+]] = arith.constant 8 : i64
+LOCAL: %[[AW:.+]] = emitrust.slice_of mut %{{.+}}[%[[AC]]] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+LOCAL: call @win(%[[AW]])
+LOCAL: %[[OC:.+]] = arith.constant 2 : i64
+LOCAL: %[[OW:.+]] = emitrust.slice_of mut %{{.+}}[%[[OC]]]
+LOCAL: emitrust.call_opaque "__emitrust_memset_u8"(%[[OW]],
+LOCAL: %[[WS:.+]] = emitrust.slice_of mut %{{.+}}[%{{.+}}]
+LOCAL: emitrust.call_opaque "__emitrust_memcpy_within_u8"(%[[WS]], %{{.+}}, %{{.+}}, %{{.+}})
+LOCAL: %[[CL:.+]] = emitrust.slice_of %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+LOCAL: %[[CR:.+]] = emitrust.slice_of %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+LOCAL: emitrust.call_opaque "__emitrust_memcmp_u8"(%[[CL]], %[[CR]], %{{.+}})
+LOCAL: emitrust.verbatim "fn __emitrust_memcpy_within_u8(s: &mut [u8], dst: i64, src: i64, n: i64)
+LOCAL-NOT: unsafe

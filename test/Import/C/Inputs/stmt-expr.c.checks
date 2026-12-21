@@ -1,0 +1,48 @@
+; FileCheck patterns for stmt-expr.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @init_value
+CHECK-NOT: scf.execute_region
+CHECK: arith.addi
+CHECK: arith.muli
+CHECK: memref.store
+CHECK: memref.load
+CHECK: return
+CHECK-LABEL: func.func @in_arith
+CHECK-NOT: scf.execute_region
+CHECK: arith.muli
+CHECK: return
+CHECK-LABEL: func.func @nested
+CHECK-NOT: scf.execute_region
+CHECK: arith.addi
+CHECK: arith.muli
+CHECK: return
+CHECK-LABEL: func.func @const_ternary_live
+CHECK-NOT: side_effect
+CHECK: arith.addi
+CHECK: arith.muli
+CHECK: return
+CHECK-LABEL: func.func @const_ternary_dead_stmtexpr
+CHECK-NOT: side_effect
+CHECK: arith.addi
+CHECK: return
+CHECK-LABEL: func.func @macro_step
+CHECK-NOT: scf.execute_region
+CHECK: arith.divsi
+CHECK: return
+CHECK-LABEL: func.func @label_in_stmtexpr
+CHECK: cf.br ^[[AGAIN:bb[0-9]+]]
+CHECK: ^[[AGAIN]]:
+CHECK: cf.cond_br
+SCF-LABEL: func.func @label_in_stmtexpr
+SCF: scf.while
+SCF-NOT: cf.br
+SCF: return
+CHECK-LABEL: func.func @dead_if_live_label
+CHECK: arith.constant 77
+CHECK: return
+SCF-LABEL: func.func @dead_if_live_label
+SCF-NOT: cf.br
+SCF: return
+CHECK-LABEL: func.func @discarded
+CHECK-NOT: arith.constant 99
+CHECK: return

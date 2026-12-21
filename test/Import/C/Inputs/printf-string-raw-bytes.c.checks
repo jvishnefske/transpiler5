@@ -1,0 +1,36 @@
+; FileCheck patterns for printf-string-raw-bytes.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @raw_bytes
+CHECK: %[[SL0:.*]] = emitrust.slice_of %{{.*}} : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "print!"() {args = ["["]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"(%[[SL0]]) : (!emitrust.ref<!emitrust.slice<i8>>) -> ()
+CHECK: emitrust.call_opaque "println!"() {args = ["]"]}
+CHECK: %[[SL1:.*]] = emitrust.slice_of
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"(%[[SL1]])
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: %[[N:.*]] = arith.constant 2 : i64
+CHECK: emitrust.call_opaque "__emitrust_cstr_n_out"(%{{.*}}, %[[N]]) : (!emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK: emitrust.call_opaque "print!"() {args = ["|"]}
+CHECK: emitrust.call_opaque "print!"() {args = ["f"]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: emitrust.call_opaque "print!"() {args = ["["]}
+CHECK: %[[P0:.*]] = arith.constant -1 : i32
+CHECK: %[[W0:.*]] = arith.constant 10 : i32
+CHECK: %[[F0:.*]] = arith.constant 0 : i32
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%{{.*}}, %[[P0]], %[[W0]], %[[F0]]) : (!emitrust.ref<!emitrust.slice<i8>>, i32, i32, i32) -> ()
+CHECK: emitrust.call_opaque "println!"() {args = ["]"]}
+CHECK-LABEL: func.func @keeps_display_funnel
+CHECK: emitrust.call_opaque "__emitrust_cstr"
+CHECK: emitrust.call_opaque "println!"({{.*}}) {args = ["{} {}", 0 : index, 1 : index]}
+CHECK: emitrust.call_opaque "__emitrust_cstr"
+CHECK: emitrust.call_opaque "format!"
+CHECK-LABEL: func.func @literal_arg
+CHECK: %[[L:.*]] = emitrust.literal "\22abc\22" : !emitrust.opaque<"&'static str">
+CHECK: emitrust.call_opaque "println!"(%[[L]]) {args = ["{}", 0 : index]}
+CHECK-NOT: __emitrust_cstr_out
+CHECK: emitrust.verbatim "fn __emitrust_cstr(s: &[i8]) -> String
+CHECK: emitrust.verbatim "fn __emitrust_cstr_out(s: &[i8]) {
+CHECK: emitrust.verbatim "fn __emitrust_cstr_n_out(s: &[i8], n: i64) {

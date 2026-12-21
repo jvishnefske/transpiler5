@@ -1,0 +1,11 @@
+; FileCheck patterns for vla-dead-elision.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @f1
+CHECK-NOT: !emitrust.array
+CHECK: emitrust.call_opaque "println!"() {args = ["boom!"]}
+CHECK-NOT: !emitrust.array
+CHECK-LABEL: func.func @dead_compound
+CHECK-NOT: !emitrust.array
+CHECK: arith.addi
+CHECK: return
+CHECK-NOT: !emitrust.array
