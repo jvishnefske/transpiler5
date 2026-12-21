@@ -79,7 +79,7 @@ order_incdec_twice.cpp	refused:1	6:19: unsupported: increment/decrement of 'i' u
 order_logical_short.cpp	canonical	'note1 note3 0 1\n'
 order_member_init.cpp	refused:1	15:26: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
 order_ternary.cpp	canonical	'say1 1\n'
-param_by_value_mutation.cpp	canonical	'3 2\n'
+param_by_value_mutation.cpp	normal-form	'3 2\n'
 printf_d_unsigned.cpp	refused:1	6:25: unsupported: printf argument of type 'unsigned int' for '%d'
 printf_hex.cpp	refused:1	6:5: unsupported: printf conversion '%x'
 printf_mismatch.cpp	refused:1	6:25: unsupported: printf argument of type 'long long' for '%d'
