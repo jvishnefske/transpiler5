@@ -145,6 +145,84 @@ CImporter::emitArgvByteLValue(const clang::ArraySubscriptExpr *subscript,
 }
 
 //===----------------------------------------------------------------------===//
+// Nesting-flattening helpers (cpp:S134)
+//===----------------------------------------------------------------------===//
+
+/// The enumerator `e` names directly (a bare `DeclRefExpr`), else null.
+static const clang::EnumConstantDecl *enumConstantOf(const clang::Expr *e) {
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
+  return ref ? llvm::dyn_cast<clang::EnumConstantDecl>(ref->getDecl())
+             : nullptr;
+}
+
+/// Peel pointer-to-pointer `CK_BitCast` implicit casts off `pointerSide`.
+static const clang::Expr *peelPointerBitCasts(const clang::Expr *pointerSide) {
+  while (const auto *cast =
+             llvm::dyn_cast<clang::ImplicitCastExpr>(pointerSide)) {
+    if (cast->getCastKind() != clang::CK_BitCast ||
+        !isPointerType(cast->getSubExpr()->getType()))
+      break;
+    pointerSide = stripTrivia(cast->getSubExpr());
+  }
+  return pointerSide;
+}
+
+/// The relational `emitrust.cmp` predicate for `<`, `<=`, `>`; `>=` otherwise.
+static emitrust::CmpPredicate
+relationalRustPredicate(clang::BinaryOperatorKind opcode) {
+  switch (opcode) {
+  case clang::BO_LT:
+    return emitrust::CmpPredicate::lt;
+  case clang::BO_LE:
+    return emitrust::CmpPredicate::le;
+  case clang::BO_GT:
+    return emitrust::CmpPredicate::gt;
+  default:
+    return emitrust::CmpPredicate::ge;
+  }
+}
+
+/// The variable a lambda `operator()` call's callee argument names, else null.
+static const clang::VarDecl *
+lambdaCallVarOf(const clang::CXXOperatorCallExpr *opCall) {
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
+      opCall->getArg(0)->IgnoreParenImpCasts());
+  return ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+}
+
+/// The variable `e` (paren/implicit-cast peeled) names directly, else null.
+static const clang::VarDecl *declRefVarOf(const clang::Expr *e) {
+  const auto *ref =
+      llvm::dyn_cast<clang::DeclRefExpr>(e->IgnoreParenImpCasts());
+  return ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+}
+
+/// Peel `CK_NoOp` implicit casts (and trivia) off `e`.
+static const clang::Expr *peelNoopCasts(const clang::Expr *e) {
+  while (const auto *noop = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+    if (noop->getCastKind() != clang::CK_NoOp)
+      break;
+    e = stripTrivia(noop->getSubExpr());
+  }
+  return e;
+}
+
+/// The string literal `e` is an array-to-pointer decay of, else null.
+static const clang::StringLiteral *
+decayedStringLiteralOf(const clang::Expr *e) {
+  const auto *decay = llvm::dyn_cast<clang::ImplicitCastExpr>(e);
+  if (!decay || decay->getCastKind() != clang::CK_ArrayToPointerDecay)
+    return nullptr;
+  return llvm::dyn_cast<clang::StringLiteral>(stripTrivia(decay->getSubExpr()));
+}
+
+/// The field a `MemberExpr` names, else null.
+static const clang::FieldDecl *memberFieldOf(const clang::MemberExpr *member) {
+  return member ? llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl())
+                : nullptr;
+}
+
+//===----------------------------------------------------------------------===//
 // Expressions
 //===----------------------------------------------------------------------===//
 
@@ -213,27 +291,28 @@ FailureOr<Value> CImporter::emitRValue(const clang::Expr *expr) {
   // 18446744073709551615 instead of 4294967295, because `as i32` makes it
   // -1 and the widening sign-extends. Every in-range enumerator is
   // byte-identical, since `mapType` sends clang's `int` to i32.
-  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e))
-    if (const auto *enumerator =
-            llvm::dyn_cast<clang::EnumConstantDecl>(ref->getDecl())) {
-      FailureOr<Value> constant = emitEnumConstant(enumerator, loc);
-      if (failed(constant))
+  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
+      ref && llvm::isa<clang::EnumConstantDecl>(ref->getDecl())) {
+    const auto *enumerator =
+        llvm::cast<clang::EnumConstantDecl>(ref->getDecl());
+    FailureOr<Value> constant = emitEnumConstant(enumerator, loc);
+    if (failed(constant))
+      return failure();
+    if (llvm::isa<emitrust::EnumType>((*constant).getType()) &&
+        !namedEnumDeclOf(ref->getType())) {
+      FailureOr<Type> refType = mapType(ref->getType(), loc);
+      if (failed(refType))
         return failure();
-      if (llvm::isa<emitrust::EnumType>((*constant).getType()) &&
-          !namedEnumDeclOf(ref->getType())) {
-        FailureOr<Type> refType = mapType(ref->getType(), loc);
-        if (failed(refType))
-          return failure();
-        // A non-integer mapping is not a shape this seam can normalize;
-        // fall back to the historical i32 rather than emit a cast the op
-        // verifier would reject.
-        if (llvm::isa<IntegerType>(*refType))
-          return builder.create<emitrust::CastOp>(loc, *refType, *constant)
-              .getResult();
-        return castEnumToI32(loc, *constant);
-      }
-      return constant;
+      // A non-integer mapping is not a shape this seam can normalize;
+      // fall back to the historical i32 rather than emit a cast the op
+      // verifier would reject.
+      if (llvm::isa<IntegerType>(*refType))
+        return builder.create<emitrust::CastOp>(loc, *refType, *constant)
+            .getResult();
+      return castEnumToI32(loc, *constant);
     }
+    return constant;
+  }
   // W2.3: an lvalue bound to a C++ reference parameter (e.g. `const T&`)
   // is left as a bare `DeclRefExpr` with NO `CK_LValueToRValue` wrapper —
   // binding a reference does not "read" the value, it aliases existing
@@ -562,14 +641,14 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
     if (isFunctionPointer(cast->getType()) &&
         isFunctionPointer(sub->getType())) {
       const clang::Expr *stripped = stripTrivia(sub);
-      if (const auto *decay = llvm::dyn_cast<clang::ImplicitCastExpr>(stripped))
-        if (decay->getCastKind() == clang::CK_FunctionToPointerDecay)
-          return emitFunctionPointerConstant(decay->getSubExpr(),
-                                             cast->getType(), loc);
-      if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stripped))
-        if (unary->getOpcode() == clang::UO_AddrOf)
-          return emitFunctionPointerConstant(unary->getSubExpr(),
-                                             cast->getType(), loc);
+      if (const auto *decay = llvm::dyn_cast<clang::ImplicitCastExpr>(stripped);
+          decay && decay->getCastKind() == clang::CK_FunctionToPointerDecay)
+        return emitFunctionPointerConstant(decay->getSubExpr(), cast->getType(),
+                                           loc);
+      if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stripped);
+          unary && unary->getOpcode() == clang::UO_AddrOf)
+        return emitFunctionPointerConstant(unary->getSubExpr(), cast->getType(),
+                                           loc);
       FailureOr<Value> value = emitRValue(sub);
       if (failed(value))
         return failure();
@@ -591,19 +670,20 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
           memberExpr
               ? llvm::dyn_cast<clang::FieldDecl>(memberExpr->getMemberDecl())
               : nullptr;
-      if (field && fnPtrMemberTypes.count(field)) {
-        FailureOr<Value> place = emitLValue(memberExpr, nullptr);
-        if (failed(place))
-          return failure();
-        Value value = loadPlace(loc, *place);
-        FailureOr<Type> mapped = mapType(cast->getType(), loc);
-        if (failed(mapped))
-          return failure();
-        if (value.getType() != *mapped)
-          return emitError(loc) << "unsupported: function pointer "
-                                   "conversion changes the signature";
-        return value;
-      }
+      if (!field || !fnPtrMemberTypes.count(field))
+        return emitError(loc)
+               << "unsupported cast (" << cast->getCastKindName() << ")";
+      FailureOr<Value> place = emitLValue(memberExpr, nullptr);
+      if (failed(place))
+        return failure();
+      Value value = loadPlace(loc, *place);
+      FailureOr<Type> mapped = mapType(cast->getType(), loc);
+      if (failed(mapped))
+        return failure();
+      if (value.getType() != *mapped)
+        return emitError(loc) << "unsupported: function pointer "
+                                 "conversion changes the signature";
+      return value;
     }
     return emitError(loc) << "unsupported cast (" << cast->getCastKindName()
                           << ")";
@@ -614,9 +694,10 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
       // FR-61f: a lifted range-`for` induction resolves to its `emitrust.for`
       // block-argument value directly (body-immutable per matcher clause 4);
       // it has no place, so the ordinary load path below would not find it.
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
-        if (Value induction = inductionValues.lookup(var))
-          return induction;
+      const auto *inductionVar = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+      if (Value induction =
+              inductionVar ? inductionValues.lookup(inductionVar) : Value())
+        return induction;
       // A pointer parameter read as a value yields its reference SSA value.
       //
       // FR-48 excludes a C++ reference parameter from that shortcut, and
@@ -666,12 +747,10 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
     }
     // A bit-field member read is the synthesized mask-and-shift accessor
     // over its backing field (C99-45); no lvalue of the member exists.
-    if (const auto *memberExpr =
-            llvm::dyn_cast<clang::MemberExpr>(stripTrivia(sub)))
-      if (const auto *field =
-              llvm::dyn_cast<clang::FieldDecl>(memberExpr->getMemberDecl()))
-        if (field->isBitField())
-          return emitBitFieldRead(memberExpr, loc);
+    const auto *bitMember = llvm::dyn_cast<clang::MemberExpr>(stripTrivia(sub));
+    if (const clang::FieldDecl *bitField = memberFieldOf(bitMember);
+        bitField && bitField->isBitField())
+      return emitBitFieldRead(bitMember, loc);
     // W2.14: `std::get<T>(v)` returns `T&`; the value read of that
     // reference IS the match expansion (there is no place for the
     // result), so the free-function call is intercepted here before the
@@ -753,13 +832,12 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
     // (C99 6.7.2.2, the object holds any value of the underlying type),
     // and so does the emitted Rust.
     if (const clang::EnumDecl *target = namedEnumDeclOf(cast->getType())) {
-      if (const auto *ref =
-              llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(sub)))
-        if (const auto *enumerator =
-                llvm::dyn_cast<clang::EnumConstantDecl>(ref->getDecl()))
-          if (llvm::cast<clang::EnumDecl>(enumerator->getDeclContext())
+      if (const clang::EnumConstantDecl *enumerator =
+              enumConstantOf(stripTrivia(sub));
+          enumerator &&
+          llvm::cast<clang::EnumDecl>(enumerator->getDeclContext())
                   ->getDefinition() == target)
-            return emitEnumConstant(enumerator, loc);
+        return emitEnumConstant(enumerator, loc);
       FailureOr<Value> value = emitRValue(sub);
       if (failed(value))
         return failure();
@@ -775,16 +853,14 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
       // truncation (and, for a signed underlying, the sign-extension back
       // into storage): rendered `Pt(v as u8 as u32)`.
       clang::QualType underlying = target->getIntegerType();
-      if (unsigned width = astContext().getTypeSize(underlying); width < 32) {
-        Type narrowType =
-            underlying->isUnsignedIntegerType()
-                ? Type(IntegerType::get(builder.getContext(), width,
-                                        IntegerType::Unsigned))
-                : Type(builder.getIntegerType(width));
-        if ((*value).getType() != narrowType)
-          value = builder.create<emitrust::CastOp>(loc, narrowType, *value)
-                      .getResult();
-      }
+      unsigned width = astContext().getTypeSize(underlying);
+      Type narrowType = underlying->isUnsignedIntegerType()
+                            ? Type(IntegerType::get(builder.getContext(), width,
+                                                    IntegerType::Unsigned))
+                            : Type(builder.getIntegerType(width));
+      if (width < 32 && (*value).getType() != narrowType)
+        value = builder.create<emitrust::CastOp>(loc, narrowType, *value)
+                    .getResult();
       FailureOr<Type> mapped = mapType(cast->getType(), loc);
       if (failed(mapped))
         return failure();
@@ -953,14 +1029,15 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
     // CK_UserDefinedConversion wrapping the `operator bool` member call, so
     // the cast rejects before the member dispatch ever names unique_ptr.
     // The reason is the wave's central boundary, not a missing cast kind.
-    if (cast->getCastKind() == clang::CK_UserDefinedConversion)
-      if (const auto *conversion =
-              llvm::dyn_cast<clang::CXXMemberCallExpr>(sub->IgnoreImpCasts()))
-        if (isStdUniquePtrRecordType(
-                conversion->getImplicitObjectArgument()->getType()))
-          return emitError(loc)
-                 << "unsupported: a Box<T> cannot be null, so testing a "
-                    "std::unique_ptr for emptiness has no image";
+    const auto *conversion =
+        cast->getCastKind() == clang::CK_UserDefinedConversion
+            ? llvm::dyn_cast<clang::CXXMemberCallExpr>(sub->IgnoreImpCasts())
+            : nullptr;
+    if (conversion && isStdUniquePtrRecordType(
+                          conversion->getImplicitObjectArgument()->getType()))
+      return emitError(loc)
+             << "unsupported: a Box<T> cannot be null, so testing a "
+                "std::unique_ptr for emptiness has no image";
     return emitError(loc) << "unsupported cast (" << cast->getCastKindName()
                           << ")";
   }
@@ -1412,15 +1489,8 @@ FailureOr<Value> CImporter::emitComparison(const clang::BinaryOperator *op) {
       // Clang converts the pointer operand to `void *` when the null
       // constant is `(void*)0`; the conversion does not change the
       // decomposition and is peeled here.
-      const clang::Expr *pointerSide =
-          stripTrivia(lhsNull ? op->getRHS() : op->getLHS());
-      while (const auto *cast =
-                 llvm::dyn_cast<clang::ImplicitCastExpr>(pointerSide)) {
-        if (cast->getCastKind() != clang::CK_BitCast ||
-            !isPointerType(cast->getSubExpr()->getType()))
-          break;
-        pointerSide = stripTrivia(cast->getSubExpr());
-      }
+      const clang::Expr *pointerSide = peelPointerBitCasts(
+          stripTrivia(lhsNull ? op->getRHS() : op->getLHS()));
       // FR-88: a NULLABLE byte-slice parameter's null test is REAL — its
       // `None` call sites are legal — so it must never reach the
       // statically-non-null fold below. It lowers to the Option
@@ -1444,41 +1514,43 @@ FailureOr<Value> CImporter::emitComparison(const clang::BinaryOperator *op) {
       // `is_some` for `!=`) — never the statically-non-null fold below, which
       // would silently delete the guard. A test after the temp was unwrapped
       // has no discriminant left to read and rejects.
-      if (const clang::VarDecl *bound = famNullableBoundLocal(pointerSide)) {
-        Value temp = famOptionTemps.lookup(bound);
-        if (!temp)
-          return emitError(loc)
-                 << "unsupported: null test of '"
-                 << canonicalStreamName(bound->getName())
-                 << "' outside its binding guard (a nullable "
-                    "flexible-array-record allocator result is unwrapped at "
-                    "the guard immediately following the binding)";
+      const clang::VarDecl *bound = famNullableBoundLocal(pointerSide);
+      Value famTemp = bound ? famOptionTemps.lookup(bound) : Value();
+      if (bound && !famTemp)
+        return emitError(loc)
+               << "unsupported: null test of '"
+               << canonicalStreamName(bound->getName())
+               << "' outside its binding guard (a nullable "
+                  "flexible-array-record allocator result is unwrapped at "
+                  "the guard immediately following the binding)";
+      if (bound)
         return builder
             .create<emitrust::MethodCallOp>(
-                loc, TypeRange{builder.getI1Type()}, temp,
+                loc, TypeRange{builder.getI1Type()}, famTemp,
                 builder.getStringAttr(isEq ? "is_none" : "is_some"),
                 ValueRange{})
             .getResult(0);
-      }
       // FR-96: a LIFTED member-held FAM field's null test is REAL — `None`
       // is the unallocated/freed state — so it must never reach the
       // statically-non-null fold below. Same let-bound Option discriminant
       // shape as the FR-88 nullable parameter, on the member's place; a
       // member-read local's own null test projects the same member.
-      if (const clang::MemberExpr *optMember = famOptionMemberOf(pointerSide)) {
-        const auto *optField =
-            llvm::cast<clang::FieldDecl>(optMember->getMemberDecl());
-        FailureOr<Value> place = emitFamOptionMemberPlace(
-            optMember, optField, loc, /*writeback=*/nullptr);
-        if (failed(place))
-          return failure();
+      const clang::MemberExpr *optMember = famOptionMemberOf(pointerSide);
+      FailureOr<Value> optPlace =
+          optMember ? emitFamOptionMemberPlace(optMember,
+                                               llvm::cast<clang::FieldDecl>(
+                                                   optMember->getMemberDecl()),
+                                               loc, /*writeback=*/nullptr)
+                    : FailureOr<Value>(Value());
+      if (optMember && failed(optPlace))
+        return failure();
+      if (optMember)
         return builder
             .create<emitrust::MethodCallOp>(
-                loc, TypeRange{builder.getI1Type()}, *place,
+                loc, TypeRange{builder.getI1Type()}, *optPlace,
                 builder.getStringAttr(isEq ? "is_none" : "is_some"),
                 ValueRange{})
             .getResult(0);
-      }
       FailureOr<PtrExprValue> pointer = emitPointerRValue(pointerSide);
       if (failed(pointer))
         return failure();
@@ -1738,21 +1810,8 @@ FailureOr<Value> CImporter::emitComparison(const clang::BinaryOperator *op) {
       Value lhsInt = castEnumToPromotedInt(loc, *lhsValue);
       Value rhsInt = castEnumToPromotedInt(loc, *rhsValue);
       if (isUnsignedInt(lhsInt.getType())) {
-        emitrust::CmpPredicate rustPredicate;
-        switch (op->getOpcode()) {
-        case clang::BO_LT:
-          rustPredicate = emitrust::CmpPredicate::lt;
-          break;
-        case clang::BO_LE:
-          rustPredicate = emitrust::CmpPredicate::le;
-          break;
-        case clang::BO_GT:
-          rustPredicate = emitrust::CmpPredicate::gt;
-          break;
-        default:
-          rustPredicate = emitrust::CmpPredicate::ge;
-          break;
-        }
+        emitrust::CmpPredicate rustPredicate =
+            relationalRustPredicate(op->getOpcode());
         return builder
             .create<emitrust::CmpOp>(loc, builder.getI1Type(), rustPredicate,
                                      lhsInt, rhsInt)
@@ -1895,6 +1954,22 @@ FailureOr<Value> CImporter::emitComparison(const clang::BinaryOperator *op) {
   return emitError(loc) << "unsupported comparison operand type";
 }
 
+/// The name of the locale-installing callee (`setlocale`/`uselocale`) when
+/// `stmt` is a direct call to one, else empty.
+///
+/// `setlocale` installs a locale for the whole process; `uselocale` installs
+/// one for the calling thread. Either one can move the `<ctype.h>` answers off
+/// the "C"-locale ASCII rule this mapping was measured against, so either one
+/// fences the whole import.
+static llvm::StringRef localeInstallCallName(const clang::Stmt *stmt) {
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
+  if (!callee || !callee->getDeclName().isIdentifier())
+    return {};
+  llvm::StringRef name = callee->getName();
+  return name == "setlocale" || name == "uselocale" ? name : llvm::StringRef();
+}
+
 void CImporter::scanLocaleFence(const clang::TranslationUnitDecl *unit) {
   if (!localeInstallCall.empty())
     return;
@@ -1907,19 +1982,11 @@ void CImporter::scanLocaleFence(const clang::TranslationUnitDecl *unit) {
       const clang::Stmt *current = worklist.pop_back_val();
       if (!current)
         continue;
-      if (const auto *call = llvm::dyn_cast<clang::CallExpr>(current))
-        if (const clang::FunctionDecl *callee = call->getDirectCallee();
-            callee && callee->getDeclName().isIdentifier()) {
-          llvm::StringRef name = callee->getName();
-          // `setlocale` installs a locale for the whole process; `uselocale`
-          // installs one for the calling thread. Either one can move the
-          // `<ctype.h>` answers off the "C"-locale ASCII rule this mapping
-          // was measured against, so either one fences the whole import.
-          if (name == "setlocale" || name == "uselocale") {
-            localeInstallCall = name.str();
-            return;
-          }
-        }
+      if (llvm::StringRef name = localeInstallCallName(current);
+          !name.empty()) {
+        localeInstallCall = name.str();
+        return;
+      }
       for (const clang::Stmt *child : current->children())
         worklist.push_back(child);
     }
@@ -2528,12 +2595,13 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
     // and the wave admits only the always-initialized subset, so the null
     // test names exactly that.
     if (const clang::FunctionDecl *opFn = opCall->getDirectCallee();
-        opFn && opFn->isInStdNamespace())
-      for (const clang::Expr *arg : opCall->arguments())
-        if (isStdUniquePtrRecordType(arg->getType()))
-          return emitError(loc)
-                 << "unsupported: a Box<T> cannot be null, so comparing a "
-                    "std::unique_ptr against nullptr has no image";
+        opFn && opFn->isInStdNamespace() &&
+        llvm::any_of(opCall->arguments(), [&](const clang::Expr *arg) {
+          return isStdUniquePtrRecordType(arg->getType());
+        }))
+      return emitError(loc)
+             << "unsupported: a Box<T> cannot be null, so comparing a "
+                "std::unique_ptr against nullptr has no image";
     // W2.13: a direct `f(args)` operator() call on a RECOGNIZED lifted
     // lambda local rewrites to `lifted(frozen..., args...)`. Any other
     // lambda call shape (an unregistered local means its declaration
@@ -2541,13 +2609,11 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
     // never a local at all) falls through to the located "unsupported
     // callee" rejection below.
     if (opMethod && opMethod->getParent()->isLambda() &&
-        opCall->getOperator() == clang::OO_Call && opCall->getNumArgs() >= 1)
-      if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-              opCall->getArg(0)->IgnoreParenImpCasts()))
-        if (const auto *lambdaVar =
-                llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
-          if (lambdaLocals.contains(lambdaVar))
-            return emitLambdaLocalCall(opCall, lambdaVar);
+        opCall->getOperator() == clang::OO_Call && opCall->getNumArgs() >= 1) {
+      const clang::VarDecl *lambdaVar = lambdaCallVarOf(opCall);
+      if (lambdaVar && lambdaLocals.contains(lambdaVar))
+        return emitLambdaLocalCall(opCall, lambdaVar);
+    }
   }
   const clang::FunctionDecl *callee = call->getDirectCallee();
   if (!callee)
@@ -2606,14 +2672,17 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
       // as the receiver. The lookup gate keeps every OMITTED operator on
       // the honest FR-112 wording below, so still-fenced shapes never
       // silently change their diagnostic.
-      if (const auto *memberOpCall =
-              llvm::dyn_cast<clang::CXXOperatorCallExpr>(call);
+      const auto *memberOpCall =
+          llvm::dyn_cast<clang::CXXOperatorCallExpr>(call);
+      func::FuncOp memberOpTarget =
           memberOpCall && !methodCallee->isImplicit() &&
-          memberOpCall->getNumArgs() >= 1 &&
-          !emitrust::operatorSymbolBaseName(methodCallee).empty())
-        if (func::FuncOp target =
-                functions.lookup(cxxMethodMangledName(methodCallee)))
-          return emitCXXOperatorMemberCall(memberOpCall, methodCallee, target);
+                  memberOpCall->getNumArgs() >= 1 &&
+                  !emitrust::operatorSymbolBaseName(methodCallee).empty()
+              ? functions.lookup(cxxMethodMangledName(methodCallee))
+              : func::FuncOp();
+      if (memberOpTarget)
+        return emitCXXOperatorMemberCall(memberOpCall, methodCallee,
+                                         memberOpTarget);
       const clang::RecordDecl *ownerDefinition =
           methodCallee->getParent()->getDefinition();
       std::string ownerName =
@@ -2683,12 +2752,13 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
       return emitError(loc)
              << "unsupported: std::make_unique is only recognized as the "
                 "initializer of a local std::unique_ptr variable";
-    if (stdName == "move" || stdName == "forward")
-      for (const clang::Expr *arg : call->arguments())
-        if (isStdUniquePtrRecordType(arg->getType()))
-          return emitError(loc)
-                 << "unsupported: a moved-from std::unique_ptr is null and "
-                    "testable, but Rust cannot read a moved-from binding";
+    if ((stdName == "move" || stdName == "forward") &&
+        llvm::any_of(call->arguments(), [&](const clang::Expr *arg) {
+          return isStdUniquePtrRecordType(arg->getType());
+        }))
+      return emitError(loc)
+             << "unsupported: a moved-from std::unique_ptr is null and "
+                "testable, but Rust cannot read a moved-from binding";
   }
   // W2.25: an admitted free operator reaches this dispatch with a
   // non-identifier DeclarationName, where `getName()` would assert; every
@@ -3071,12 +3141,11 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
       // A forwarded cell-slice parameter passes as the same SSA value:
       // shared references are freely duplicable, so permuted recursive
       // forwarding needs no reborrow discipline.
-      if (const clang::ParmVarDecl *param = asPointerParamRead(argument)) {
-        auto it = symbols.find(param);
-        if (it != symbols.end() && it->second.getType() == input) {
-          arguments[index] = it->second;
-          continue;
-        }
+      const clang::ParmVarDecl *param = asPointerParamRead(argument);
+      auto it = param ? symbols.find(param) : symbols.end();
+      if (it != symbols.end() && it->second.getType() == input) {
+        arguments[index] = it->second;
+        continue;
       }
       // A directly decayed global array borrows its cell-slice for the
       // extent of the call (Pass A pinned exactly these two shapes).
@@ -3609,40 +3678,47 @@ CImporter::emitCXXMemberCall(const clang::CXXMemberCallExpr *call) {
     pointerExpr = unary->getSubExpr();
   bool devirtualized = false;
   clang::QualType devirtReceiverClass;
-  if (pointerExpr && method->isVirtual()) {
+  auto tryDevirtualize = [&]() {
     const auto *callee =
         llvm::dyn_cast<clang::MemberExpr>(call->getCallee()->IgnoreParens());
-    if (!(callee && callee->hasQualifier()))
-      if (const clang::VarDecl *object =
-              singleObjectLocalPointerBase(pointerExpr))
-        if (const clang::CXXRecordDecl *mostDerived =
-                object->getType().getCanonicalType()->getAsCXXRecordDecl())
-          if (const clang::CXXMethodDecl *resolved =
-                  resolveDevirtualizedTarget(method, mostDerived)) {
-            clang::QualType targetClass =
-                astContext().getRecordType(resolved->getParent());
-            // The receiver hop chain (most-derived -> declaring class)
-            // must exist for the inherited-virtual case; refusing here
-            // keeps the fence, never a wrong bind.
-            if (resolved->getParent()->getCanonicalDecl() ==
-                    mostDerived->getCanonicalDecl() ||
-                uniquePublicSingleBaseChain(object->getType(), targetClass,
-                                            /*allowPolymorphic=*/true)) {
-              method = resolved;
-              devirtReceiverClass = targetClass;
-              devirtualized = true;
-              // Devirt owns the WHOLE receiver projection: the reconcile
-              // walks from the bound object's most-derived class to the
-              // target's class. The call-site hops peeled above describe
-              // the POINTER's static view (`pd->geta()` for a `D2 *`
-              // wraps a pointer-form DerivedToBase cast) and replaying
-              // them on the reconciled place would double-project
-              // (measured: `member ["base"]` on the base's own place --
-              // no field-existence check catches it before rustc).
-              baseHops.clear();
-            }
-          }
-  }
+    if (callee && callee->hasQualifier())
+      return;
+    const clang::VarDecl *object = singleObjectLocalPointerBase(pointerExpr);
+    if (!object)
+      return;
+    const clang::CXXRecordDecl *mostDerived =
+        object->getType().getCanonicalType()->getAsCXXRecordDecl();
+    if (!mostDerived)
+      return;
+    const clang::CXXMethodDecl *resolved =
+        resolveDevirtualizedTarget(method, mostDerived);
+    if (!resolved)
+      return;
+    clang::QualType targetClass =
+        astContext().getRecordType(resolved->getParent());
+    // The receiver hop chain (most-derived -> declaring class)
+    // must exist for the inherited-virtual case; refusing here
+    // keeps the fence, never a wrong bind.
+    if (resolved->getParent()->getCanonicalDecl() !=
+            mostDerived->getCanonicalDecl() &&
+        !uniquePublicSingleBaseChain(object->getType(), targetClass,
+                                     /*allowPolymorphic=*/true))
+      return;
+    method = resolved;
+    devirtReceiverClass = targetClass;
+    devirtualized = true;
+    // Devirt owns the WHOLE receiver projection: the reconcile
+    // walks from the bound object's most-derived class to the
+    // target's class. The call-site hops peeled above describe
+    // the POINTER's static view (`pd->geta()` for a `D2 *`
+    // wraps a pointer-form DerivedToBase cast) and replaying
+    // them on the reconciled place would double-project
+    // (measured: `member ["base"]` on the base's own place --
+    // no field-existence check catches it before rustc).
+    baseHops.clear();
+  };
+  if (pointerExpr && method->isVirtual())
+    tryDevirtualize();
   std::string name = cxxMethodMangledName(method);
   func::FuncOp target = functions.lookup(name);
   if (!target)
@@ -4510,21 +4586,20 @@ CImporter::emitStlMemberCall(const clang::CXXMemberCallExpr *call) {
   if (receiverLValueType) {
     if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
             receiverLValueType.getValueType())) {
-      if (methodName == "size" && call->getNumArgs() == 0) {
-        Value n = builder
-                      .create<arith::ConstantOp>(
-                          loc, builder.getIndexAttr(arrayType.getSize()))
-                      .getResult();
-        FailureOr<Type> resultType = mapType(call->getType(), loc);
-        if (failed(resultType))
-          return failure();
-        auto intType = llvm::dyn_cast<IntegerType>(*resultType);
-        if (!intType)
-          return emitError(loc) << "unsupported: size result type";
-        return builder.create<emitrust::CastOp>(loc, intType, n).getResult();
-      }
-      return emitError(loc) << "unsupported: std::array::" << methodName
-                            << " is not a recognized STL method";
+      if (methodName != "size" || call->getNumArgs() != 0)
+        return emitError(loc) << "unsupported: std::array::" << methodName
+                              << " is not a recognized STL method";
+      Value n = builder
+                    .create<arith::ConstantOp>(
+                        loc, builder.getIndexAttr(arrayType.getSize()))
+                    .getResult();
+      FailureOr<Type> resultType = mapType(call->getType(), loc);
+      if (failed(resultType))
+        return failure();
+      auto intType = llvm::dyn_cast<IntegerType>(*resultType);
+      if (!intType)
+        return emitError(loc) << "unsupported: size result type";
+      return builder.create<emitrust::CastOp>(loc, intType, n).getResult();
     }
     // W2.14: a std::variant receiver (a synthesized `!emitrust.data_enum`
     // place). Its one recognized method is `index()`, expanded to a
@@ -4536,28 +4611,27 @@ CImporter::emitStlMemberCall(const clang::CXXMemberCallExpr *call) {
     // located rejection naming the entity.
     if (auto dataEnum = llvm::dyn_cast<emitrust::DataEnumType>(
             receiverLValueType.getValueType())) {
-      if (methodName == "index" && call->getNumArgs() == 0) {
-        Value scrutinee = loadPlace(loc, *receiver);
-        IntegerType i32Type = builder.getIntegerType(32);
-        emitrust::MatchOp match = createVariantMatch(
-            loc, scrutinee, dataEnum, i32Type, [&](unsigned index, Value) {
-              Value constant = createIntConstant(loc, i32Type, index);
-              builder.create<emitrust::YieldOp>(loc, ValueRange{constant});
-            });
-        FailureOr<Type> resultType = mapType(call->getType(), loc);
-        if (failed(resultType))
-          return failure();
-        auto intType = llvm::dyn_cast<IntegerType>(*resultType);
-        if (!intType)
-          return emitError(loc) << "unsupported: index result type";
-        Value result = match.getResult();
-        if (intType != i32Type)
-          result = builder.create<emitrust::CastOp>(loc, intType, result)
-                       .getResult();
-        return result;
-      }
-      return emitError(loc) << "unsupported: std::variant::" << methodName
-                            << " is not a recognized STL method";
+      if (methodName != "index" || call->getNumArgs() != 0)
+        return emitError(loc) << "unsupported: std::variant::" << methodName
+                              << " is not a recognized STL method";
+      Value scrutinee = loadPlace(loc, *receiver);
+      IntegerType i32Type = builder.getIntegerType(32);
+      emitrust::MatchOp match = createVariantMatch(
+          loc, scrutinee, dataEnum, i32Type, [&](unsigned index, Value) {
+            Value constant = createIntConstant(loc, i32Type, index);
+            builder.create<emitrust::YieldOp>(loc, ValueRange{constant});
+          });
+      FailureOr<Type> resultType = mapType(call->getType(), loc);
+      if (failed(resultType))
+        return failure();
+      auto intType = llvm::dyn_cast<IntegerType>(*resultType);
+      if (!intType)
+        return emitError(loc) << "unsupported: index result type";
+      Value result = match.getResult();
+      if (intType != i32Type)
+        result =
+            builder.create<emitrust::CastOp>(loc, intType, result).getResult();
+      return result;
     }
   }
   auto opaque = receiverLValueType ? llvm::dyn_cast<emitrust::OpaqueType>(
@@ -4748,16 +4822,17 @@ CImporter::emitStlMemberCall(const clang::CXXMemberCallExpr *call) {
                   builder.getStringAttr(isMap ? "contains_key" : "contains"),
                   ValueRange{*keyRef})
               .getResult(0);
+      std::optional<std::string> valueSpelling =
+          methodName == "erase" && isMap ? rustSpellingForElementType(valueType)
+                                         : std::nullopt;
+      if (methodName == "erase" && isMap && !valueSpelling)
+        return emitError(loc) << "unsupported: std::map element type";
       if (methodName == "erase") {
         // The removal's own result is DISCARDED: C++ erase(key) reports
         // the count, which the probe above already holds. Giving the op a
         // result (typed `Option<V>` for a map, `bool` for a set) rather
         // than none keeps the emitter's `_vN` naming, which absorbs
         // `Option`'s #[must_use].
-        std::optional<std::string> valueSpelling =
-            isMap ? rustSpellingForElementType(valueType) : std::nullopt;
-        if (isMap && !valueSpelling)
-          return emitError(loc) << "unsupported: std::map element type";
         Type removeResult =
             isMap ? Type(emitrust::OpaqueType::get(
                         builder.getContext(), "Option<" + *valueSpelling + ">"))
@@ -4985,25 +5060,22 @@ CImporter::emitStlOperatorCall(const clang::CXXOperatorCallExpr *call) {
   // below. `sv[i]` loads the backing[cursor + i] byte place; every other
   // operator (operator= rebinding after init included) is a located
   // rejection naming the entity.
-  if (const auto *svRef = llvm::dyn_cast<clang::DeclRefExpr>(
-          call->getArg(0)->IgnoreParenImpCasts()))
-    if (const auto *svVar = llvm::dyn_cast<clang::VarDecl>(svRef->getDecl()))
-      if (stringViewLocals.contains(svVar)) {
-        if (call->getOperator() == clang::OO_Subscript) {
-          if (call->getNumArgs() != 2)
-            return emitError(loc)
-                   << "unsupported: operator[] requires exactly one index "
-                      "argument";
-          FailureOr<Value> place =
-              emitStringViewIndexPlace(svVar, call->getArg(1), loc);
-          if (failed(place))
-            return failure();
-          return loadPlace(loc, *place);
-        }
-        return emitError(loc) << "unsupported: std::string_view::operator"
-                              << clang::getOperatorSpelling(call->getOperator())
-                              << " is not a recognized STL method";
-      }
+  if (const clang::VarDecl *svVar = declRefVarOf(call->getArg(0));
+      svVar && stringViewLocals.contains(svVar)) {
+    if (call->getOperator() != clang::OO_Subscript)
+      return emitError(loc) << "unsupported: std::string_view::operator"
+                            << clang::getOperatorSpelling(call->getOperator())
+                            << " is not a recognized STL method";
+    if (call->getNumArgs() != 2)
+      return emitError(loc)
+             << "unsupported: operator[] requires exactly one index "
+                "argument";
+    FailureOr<Value> place =
+        emitStringViewIndexPlace(svVar, call->getArg(1), loc);
+    if (failed(place))
+      return failure();
+    return loadPlace(loc, *place);
+  }
   FailureOr<Value> receiver =
       emitLValue(call->getArg(0)->IgnoreParenImpCasts());
   if (failed(receiver))
@@ -5893,6 +5965,94 @@ bool CImporter::matchMemberChainRoot(
     SmallVectorImpl<const clang::FieldDecl *> &path) {
   SmallVector<const clang::FieldDecl *, 4> reversed;
   const clang::MemberExpr *link = member;
+  auto rootDecomposedArrow = [&](const clang::Expr *base) -> bool {
+    const auto *ref =
+        llvm::dyn_cast<clang::DeclRefExpr>(base->IgnoreParenImpCasts());
+    const auto *var =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    if (!var || !var->hasLocalStorage())
+      return false;
+    // FR-94: an owned FAM-record local roots the chain at its own
+    // struct place (the degenerate whole-object decomposition); its
+    // symbols place is the owned lvalue, always mutably borrowable.
+    if (famAllocLocals.contains(var)) {
+      auto ownedIt = symbols.find(var);
+      if (ownedIt == symbols.end())
+        return false;
+      auto ownedLValue =
+          llvm::dyn_cast<emitrust::LValueType>(ownedIt->second.getType());
+      if (!ownedLValue ||
+          !llvm::isa<emitrust::StructType>(ownedLValue.getValueType()))
+        return false;
+      chainRoot = var;
+      return true;
+    }
+    auto localIt = pointerLocals.find(var);
+    if (localIt == pointerLocals.end())
+      return false;
+    const PointerLocalInfo &info = localIt->second;
+    if (info.base != var || info.nonNullCell || info.baseIndexCell ||
+        info.literalBacking || info.backing || info.member)
+      return false;
+    auto it = symbols.find(var);
+    if (it == symbols.end())
+      return false;
+    auto lvalue = llvm::dyn_cast<emitrust::LValueType>(it->second.getType());
+    if (!lvalue)
+      return false;
+    Type regionElement;
+    bool ownerDataRegion = false;
+    if (auto sliceType =
+            llvm::dyn_cast<emitrust::SliceType>(lvalue.getValueType())) {
+      regionElement = sliceType.getElementType();
+    } else if (auto arrayType =
+                   llvm::dyn_cast<emitrust::ArrayType>(lvalue.getValueType())) {
+      regionElement = arrayType.getElementType();
+      ownerDataRegion = true;
+    }
+    if (!regionElement || !llvm::isa<emitrust::StructType>(regionElement))
+      return false;
+    if (isMutParam && !ownerDataRegion) {
+      auto deref = it->second.getDefiningOp<emitrust::DerefOp>();
+      if (!deref ||
+          !llvm::isa<emitrust::MutRefType>(deref->getOperand(0).getType()))
+        return false;
+    }
+    chainRoot = var;
+    return true;
+  };
+  auto rootParamArrow = [&](const clang::Expr *base) -> bool {
+    // The pointer READ under `->` arrives as an LValueToRValue cast
+    // over the parameter reference; peel it to name the root.
+    const auto *ref =
+        llvm::dyn_cast<clang::DeclRefExpr>(base->IgnoreParenImpCasts());
+    const auto *var =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    if (!var || !var->hasLocalStorage())
+      return false;
+    auto it = symbols.find(var);
+    if (it == symbols.end())
+      return false;
+    Type held = it->second.getType();
+    if (auto lvalue = llvm::dyn_cast<emitrust::LValueType>(held))
+      held = lvalue.getValueType();
+    Type pointeeType;
+    if (auto mutRef = llvm::dyn_cast<emitrust::MutRefType>(held)) {
+      pointeeType = mutRef.getPointee();
+    } else if (auto sharedRef = llvm::dyn_cast<emitrust::RefType>(held)) {
+      // `&S` cannot yield `&mut s.field`; only a shared slice may
+      // borrow through a shared struct reference.
+      if (isMutParam)
+        return false;
+      pointeeType = sharedRef.getPointee();
+    } else {
+      return false;
+    }
+    if (!llvm::isa<emitrust::StructType>(pointeeType))
+      return false;
+    chainRoot = var;
+    return true;
+  };
   while (true) {
     const auto *field = llvm::dyn_cast<clang::FieldDecl>(link->getMemberDecl());
     // Union arms OVERLAP by construction (disjoint-field admission is a
@@ -5926,92 +6086,9 @@ bool CImporter::matchMemberChainRoot(
       // decomposed shape (and an erased-global return base, which
       // resolves to a staged copy) falls through to the historical
       // rejection.
-      if (isDecomposedPointerExpr(base)) {
-        const auto *ref =
-            llvm::dyn_cast<clang::DeclRefExpr>(base->IgnoreParenImpCasts());
-        const auto *var =
-            ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-        if (!var || !var->hasLocalStorage())
-          return false;
-        // FR-94: an owned FAM-record local roots the chain at its own
-        // struct place (the degenerate whole-object decomposition); its
-        // symbols place is the owned lvalue, always mutably borrowable.
-        if (famAllocLocals.contains(var)) {
-          auto ownedIt = symbols.find(var);
-          if (ownedIt == symbols.end())
-            return false;
-          auto ownedLValue =
-              llvm::dyn_cast<emitrust::LValueType>(ownedIt->second.getType());
-          if (!ownedLValue ||
-              !llvm::isa<emitrust::StructType>(ownedLValue.getValueType()))
-            return false;
-          chainRoot = var;
-          break;
-        }
-        auto localIt = pointerLocals.find(var);
-        if (localIt == pointerLocals.end())
-          return false;
-        const PointerLocalInfo &info = localIt->second;
-        if (info.base != var || info.nonNullCell || info.baseIndexCell ||
-            info.literalBacking || info.backing || info.member)
-          return false;
-        auto it = symbols.find(var);
-        if (it == symbols.end())
-          return false;
-        auto lvalue =
-            llvm::dyn_cast<emitrust::LValueType>(it->second.getType());
-        if (!lvalue)
-          return false;
-        Type regionElement;
-        bool ownerDataRegion = false;
-        if (auto sliceType =
-                llvm::dyn_cast<emitrust::SliceType>(lvalue.getValueType())) {
-          regionElement = sliceType.getElementType();
-        } else if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
-                       lvalue.getValueType())) {
-          regionElement = arrayType.getElementType();
-          ownerDataRegion = true;
-        }
-        if (!regionElement || !llvm::isa<emitrust::StructType>(regionElement))
-          return false;
-        if (isMutParam && !ownerDataRegion) {
-          auto deref = it->second.getDefiningOp<emitrust::DerefOp>();
-          if (!deref ||
-              !llvm::isa<emitrust::MutRefType>(deref->getOperand(0).getType()))
-            return false;
-        }
-        chainRoot = var;
-        break;
-      }
-      // The pointer READ under `->` arrives as an LValueToRValue cast
-      // over the parameter reference; peel it to name the root.
-      const auto *ref =
-          llvm::dyn_cast<clang::DeclRefExpr>(base->IgnoreParenImpCasts());
-      const auto *var =
-          ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-      if (!var || !var->hasLocalStorage())
+      if (!(isDecomposedPointerExpr(base) ? rootDecomposedArrow(base)
+                                          : rootParamArrow(base)))
         return false;
-      auto it = symbols.find(var);
-      if (it == symbols.end())
-        return false;
-      Type held = it->second.getType();
-      if (auto lvalue = llvm::dyn_cast<emitrust::LValueType>(held))
-        held = lvalue.getValueType();
-      Type pointeeType;
-      if (auto mutRef = llvm::dyn_cast<emitrust::MutRefType>(held)) {
-        pointeeType = mutRef.getPointee();
-      } else if (auto sharedRef = llvm::dyn_cast<emitrust::RefType>(held)) {
-        // `&S` cannot yield `&mut s.field`; only a shared slice may
-        // borrow through a shared struct reference.
-        if (isMutParam)
-          return false;
-        pointeeType = sharedRef.getPointee();
-      } else {
-        return false;
-      }
-      if (!llvm::isa<emitrust::StructType>(pointeeType))
-        return false;
-      chainRoot = var;
       break;
     }
     if (const auto *inner = llvm::dyn_cast<clang::MemberExpr>(base)) {
@@ -6075,10 +6152,13 @@ CImporter::classifyMemberArrayDecay(const clang::MemberExpr *member) {
             llvm::dyn_cast<clang::DeclRefExpr>(base->IgnoreParenImpCasts());
         const auto *param =
             ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
-        if (!param || !isPointerType(param->getType()))
-          return std::nullopt;
-        return std::make_pair(static_cast<const clang::VarDecl *>(param),
-                              static_cast<const clang::FieldDecl *>(nullptr));
+        using RegionRoot = std::optional<
+            std::pair<const clang::VarDecl *, const clang::FieldDecl *>>;
+        return param && isPointerType(param->getType())
+                   ? RegionRoot(std::make_pair(
+                         static_cast<const clang::VarDecl *>(param),
+                         static_cast<const clang::FieldDecl *>(nullptr)))
+                   : RegionRoot(std::nullopt);
       }
       if (const auto *inner = llvm::dyn_cast<clang::MemberExpr>(base)) {
         link = inner;
@@ -6115,11 +6195,12 @@ CImporter::classifyMemberArrayDecay(const clang::MemberExpr *member) {
     // FR-94: an owned FAM-record LOCAL is an admitted arrow root for its
     // own tail (`p = d->buffers` / `p = &d->buffers[k]`): the member place
     // projects on the owned struct local.
-    if (famLeaf && ref)
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-          var && !llvm::isa<clang::ParmVarDecl>(var) &&
-          famAllocLocals.contains(var))
-        return std::make_pair(var, leaf);
+    const clang::VarDecl *famVar =
+        famLeaf && ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl())
+                       : nullptr;
+    if (famVar && !llvm::isa<clang::ParmVarDecl>(famVar) &&
+        famAllocLocals.contains(famVar))
+      return std::make_pair(famVar, leaf);
     // FR-98: a recognized MEMBER-READ local over a lifted member-held FAM
     // field (FR-96, `hsi = hse->search_index`) is an admitted arrow root
     // for the POINTEE record's own tail (`index = hsi->index`,
@@ -6129,17 +6210,17 @@ CImporter::classifyMemberArrayDecay(const clang::MemberExpr *member) {
     // famMemberLocals arm). The famOptionMemberPointee gate is the poison
     // mirror of famOptionMemberOf: an unlifted or poisoned field keeps the
     // historical non-address rejection.
-    if (famLeaf && ref)
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-          var && !llvm::isa<clang::ParmVarDecl>(var))
-        if (const clang::MemberExpr *rootInit = famMemberLocals.lookup(var))
-          if (const auto *rootField =
-                  llvm::dyn_cast<clang::FieldDecl>(rootInit->getMemberDecl()))
-            if (const clang::RecordDecl *pointee =
-                    famOptionMemberPointee(rootField);
-                pointee &&
-                pointee->getDefinition() == leaf->getParent()->getDefinition())
-              return std::make_pair(var, leaf);
+    const clang::MemberExpr *rootInit =
+        famVar && !llvm::isa<clang::ParmVarDecl>(famVar)
+            ? famMemberLocals.lookup(famVar)
+            : nullptr;
+    const clang::RecordDecl *famPointee =
+        memberFieldOf(rootInit)
+            ? famOptionMemberPointee(memberFieldOf(rootInit))
+            : nullptr;
+    if (famPointee &&
+        famPointee->getDefinition() == leaf->getParent()->getDefinition())
+      return std::make_pair(famVar, leaf);
     const auto *param =
         ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
     if (!param)
@@ -6871,32 +6952,21 @@ FailureOr<Value> CImporter::emitBorrowArgument(
     // storage in C, but writing through a pointer to a string literal is
     // undefined behavior, so no defined program can distinguish a copy
     // from C's shared read-only storage.
-    const clang::Expr *strippedArg = stripTrivia(argument);
-    while (const auto *noop =
-               llvm::dyn_cast<clang::ImplicitCastExpr>(strippedArg)) {
-      if (noop->getCastKind() != clang::CK_NoOp)
-        break;
-      strippedArg = stripTrivia(noop->getSubExpr());
+    const clang::Expr *strippedArg = peelNoopCasts(stripTrivia(argument));
+    if (const auto *literal = decayedStringLiteralOf(strippedArg)) {
+      if (sliceType.getElementType() != builder.getIntegerType(8))
+        return emitError(loc) << "unsupported: argument element type does not "
+                                 "match the slice parameter";
+      FailureOr<Value> backing =
+          createLiteralBacking(literal, loc, /*isConst=*/false);
+      if (failed(backing))
+        return failure();
+      Value zero = createIntConstant(loc, builder.getIntegerType(64), 0);
+      return builder
+          .create<emitrust::SliceOfOp>(loc, paramType, *backing, zero,
+                                       /*is_mut=*/isMutParam)
+          .getResult();
     }
-    if (const auto *decay =
-            llvm::dyn_cast<clang::ImplicitCastExpr>(strippedArg))
-      if (decay->getCastKind() == clang::CK_ArrayToPointerDecay)
-        if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
-                stripTrivia(decay->getSubExpr()))) {
-          if (sliceType.getElementType() != builder.getIntegerType(8))
-            return emitError(loc)
-                   << "unsupported: argument element type does not "
-                      "match the slice parameter";
-          FailureOr<Value> backing =
-              createLiteralBacking(literal, loc, /*isConst=*/false);
-          if (failed(backing))
-            return failure();
-          Value zero = createIntConstant(loc, builder.getIntegerType(64), 0);
-          return builder
-              .create<emitrust::SliceOfOp>(loc, paramType, *backing, zero,
-                                           /*is_mut=*/isMutParam)
-              .getResult();
-        }
     // FR-89: a member-array argument to a void*-ADMITTED byte-cursor
     // parameter (FR-71 body-scan / FR-75 consensus) arrives WRAPPED in
     // the implicit void* BitCast Sema inserts at the conversion site
@@ -6917,13 +6987,7 @@ FailureOr<Value> CImporter::emitBorrowArgument(
     // unchanged.
     while (const clang::Expr *peeled =
                peelVoidMediatedArgumentCast(astContext(), strippedArg)) {
-      strippedArg = stripTrivia(peeled);
-      while (const auto *noop =
-                 llvm::dyn_cast<clang::ImplicitCastExpr>(strippedArg)) {
-        if (noop->getCastKind() != clang::CK_NoOp)
-          break;
-        strippedArg = stripTrivia(noop->getSubExpr());
-      }
+      strippedArg = peelNoopCasts(stripTrivia(peeled));
     }
     // FR-74: a MEMBER-ARRAY argument (`bump(s.iv, s.n)` — tinycrypt's
     // compress shape): a dot/arrow projection chain ending at an
@@ -6997,19 +7061,20 @@ FailureOr<Value> CImporter::emitBorrowArgument(
         return emitError(loc) << "unsupported: argument element type does not "
                                  "match the slice parameter";
       Value backing = pointer->literalBacking;
-      if (isMutParam) {
-        auto sourceVar =
-            pointer->literalBacking.getDefiningOp<emitrust::VariableOp>();
-        if (!sourceVar)
-          return emitError(loc)
-                 << "unsupported: string-literal argument to a mutable slice "
-                    "parameter has no backing to copy";
+      auto sourceVar =
+          isMutParam
+              ? pointer->literalBacking.getDefiningOp<emitrust::VariableOp>()
+              : emitrust::VariableOp();
+      if (isMutParam && !sourceVar)
+        return emitError(loc)
+               << "unsupported: string-literal argument to a mutable slice "
+                  "parameter has no backing to copy";
+      if (isMutParam)
         backing = builder
                       .create<emitrust::VariableOp>(
                           loc, pointer->literalBacking.getType(),
                           sourceVar.getInitAttr(), /*isConst=*/false)
                       .getResult();
-      }
       Value cursor =
           pointer->cursor
               ? pointer->cursor
@@ -7271,31 +7336,28 @@ FailureOr<Value> CImporter::emitBorrowArgument(
   if (memberAddrOf && memberAddrOf->getOpcode() == clang::UO_AddrOf &&
       involvesDecomposedPointer(argument) &&
       llvm::isa<emitrust::StructType>(pointee)) {
-    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(
-            stripTrivia(memberAddrOf->getSubExpr()))) {
-      const auto *leaf =
-          llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-      const clang::VarDecl *chainRoot = nullptr;
-      SmallVector<const clang::FieldDecl *, 2> chainPath;
-      if (leaf && leaf->getType().getCanonicalType()->isStructureType() &&
-          matchMemberChainRoot(member, isMutParam, chainRoot, chainPath)) {
-        FailureOr<Value> memberPlace =
-            emitMemberLValue(member, loc, /*writeback=*/nullptr);
-        if (failed(memberPlace))
-          return failure();
-        auto memberLValue =
-            llvm::dyn_cast<emitrust::LValueType>((*memberPlace).getType());
-        if (!memberLValue || memberLValue.getValueType() != pointee)
-          return emitError(loc) << "unsupported: argument type does not "
-                                   "match the pointer parameter";
-        root = chainRoot;
-        if (rootPath)
-          rootPath->assign(chainPath.begin(), chainPath.end());
-        return builder
-            .create<emitrust::AddrOfOp>(loc, paramType, *memberPlace,
-                                        isMutParam)
-            .getResult();
-      }
+    const auto *member = llvm::dyn_cast<clang::MemberExpr>(
+        stripTrivia(memberAddrOf->getSubExpr()));
+    const clang::FieldDecl *leaf = memberFieldOf(member);
+    const clang::VarDecl *chainRoot = nullptr;
+    SmallVector<const clang::FieldDecl *, 2> chainPath;
+    if (leaf && leaf->getType().getCanonicalType()->isStructureType() &&
+        matchMemberChainRoot(member, isMutParam, chainRoot, chainPath)) {
+      FailureOr<Value> memberPlace =
+          emitMemberLValue(member, loc, /*writeback=*/nullptr);
+      if (failed(memberPlace))
+        return failure();
+      auto memberLValue =
+          llvm::dyn_cast<emitrust::LValueType>((*memberPlace).getType());
+      if (!memberLValue || memberLValue.getValueType() != pointee)
+        return emitError(loc) << "unsupported: argument type does not "
+                                 "match the pointer parameter";
+      root = chainRoot;
+      if (rootPath)
+        rootPath->assign(chainPath.begin(), chainPath.end());
+      return builder
+          .create<emitrust::AddrOfOp>(loc, paramType, *memberPlace, isMutParam)
+          .getResult();
     }
   }
   // FR-92: pointer-to-array parameters (`state_t *` =
@@ -7386,21 +7448,21 @@ FailureOr<Value> CImporter::emitBorrowArgument(
       // a constant start cursor either covers R*C bytes or provably
       // panics on every run — refuse the latter here, with a located
       // diagnostic, instead of emitting the guaranteed panic.
-      if (auto sliceOf = (*byteView).getDefiningOp<emitrust::SliceOfOp>()) {
-        auto baseLValue =
-            llvm::dyn_cast<emitrust::LValueType>(sliceOf.getBase().getType());
-        auto baseArray =
-            baseLValue
-                ? llvm::dyn_cast<emitrust::ArrayType>(baseLValue.getValueType())
-                : emitrust::ArrayType();
-        llvm::APInt start;
-        if (baseArray &&
-            matchPattern(sliceOf.getIndex(), m_ConstantInt(&start)) &&
-            static_cast<int64_t>(baseArray.getSize()) - start.getSExtValue() <
-                rows * cols)
-          return emitError(loc) << "unsupported: cast source region is "
-                                   "smaller than the destination array";
-      }
+      auto sliceOf = (*byteView).getDefiningOp<emitrust::SliceOfOp>();
+      auto baseLValue = sliceOf ? llvm::dyn_cast<emitrust::LValueType>(
+                                      sliceOf.getBase().getType())
+                                : emitrust::LValueType();
+      auto baseArray =
+          baseLValue
+              ? llvm::dyn_cast<emitrust::ArrayType>(baseLValue.getValueType())
+              : emitrust::ArrayType();
+      llvm::APInt start;
+      if (baseArray &&
+          matchPattern(sliceOf.getIndex(), m_ConstantInt(&start)) &&
+          static_cast<int64_t>(baseArray.getSize()) - start.getSExtValue() <
+              rows * cols)
+        return emitError(loc) << "unsupported: cast source region is "
+                                 "smaller than the destination array";
       neededChunkHelpers.insert({rows, cols});
       std::string helperName =
           ("__emitrust_chunk_" + llvm::Twine(rows) + "x" + llvm::Twine(cols))
@@ -7431,23 +7493,21 @@ FailureOr<Value> CImporter::emitBorrowArgument(
     // `ip_addr_t *p = &ip_addr_any; f(p);` flow — and only into a SHARED
     // parameter, the borrow shape the `&'static` getter lends.
     if (pointer->base && !pointer->base->hasLocalStorage()) {
-      if (!isMutParam && !pointer->cursor && !pointer->baseIndex &&
-          !pointer->literalBacking && !pointer->backing) {
-        SmallVector<const clang::FieldDecl *, 2> fieldPath;
-        if (pointer->member)
-          fieldPath.push_back(pointer->member);
-        if (addressableRequirementGlobal(pointer->base, fieldPath)) {
-          FailureOr<Value> addr =
-              emitRequirementGlobalAddress(loc, pointer->base, fieldPath);
-          if (failed(addr))
-            return failure();
-          if ((*addr).getType() != paramType)
-            return emitError(loc) << "unsupported: argument type does not "
-                                     "match the pointer parameter";
-          return *addr;
-        }
-      }
-      return rejectGlobalPointerArgument(loc, pointer->base);
+      SmallVector<const clang::FieldDecl *, 2> fieldPath;
+      if (pointer->member)
+        fieldPath.push_back(pointer->member);
+      if (isMutParam || pointer->cursor || pointer->baseIndex ||
+          pointer->literalBacking || pointer->backing ||
+          !addressableRequirementGlobal(pointer->base, fieldPath))
+        return rejectGlobalPointerArgument(loc, pointer->base);
+      FailureOr<Value> addr =
+          emitRequirementGlobalAddress(loc, pointer->base, fieldPath);
+      if (failed(addr))
+        return failure();
+      if ((*addr).getType() != paramType)
+        return emitError(loc) << "unsupported: argument type does not "
+                                 "match the pointer parameter";
+      return *addr;
     }
     // FR-121: a string-literal element handed to a MUTABLE scalar-reference
     // parameter (`sink(__FILE__, ..)` against `fn sink(v0: &mut i8, ..)`,
@@ -8229,16 +8289,15 @@ bool CImporter::isDecomposedPointerExpr(const clang::Expr *expr) const {
   // DeclRefExpr case immediately below).
   if (llvm::isa<clang::CXXThisExpr>(e))
     return false;
-  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e))
-    if (cast->getCastKind() == clang::CK_LValueToRValue)
-      if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-              stripTrivia(cast->getSubExpr()))) {
-        auto it = symbols.find(ref->getDecl());
-        if (it != symbols.end() &&
-            llvm::isa<emitrust::MutRefType, emitrust::RefType>(
-                it->second.getType()))
-          return false; // Pointer parameter: existing reference path.
-      }
+  const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e);
+  const auto *ref =
+      cast && cast->getCastKind() == clang::CK_LValueToRValue
+          ? llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(cast->getSubExpr()))
+          : nullptr;
+  auto it = ref ? symbols.find(ref->getDecl()) : symbols.end();
+  if (it != symbols.end() &&
+      llvm::isa<emitrust::MutRefType, emitrust::RefType>(it->second.getType()))
+    return false; // Pointer parameter: existing reference path.
   // Every other pointer rvalue shape belongs to the decomposition, which
   // rejects the unsupported ones with located diagnostics.
   return true;
