@@ -109,7 +109,9 @@
 // Input file Inputs/stdin-scan-invalid/length-h.c.
 // LENGTHH: length-h.c:4:3: error: unsupported: scanf length modifier in '%hd'
 
-// Input file Inputs/stdin-scan-invalid/nonliteral.c.
+// Input file Inputs/stdin-scan-invalid/nonliteral.c. The format is a
+// const pointer to a literal: the compiler can still check it, but the
+// importer reads only a literal written at the call.
 // NONLIT: nonliteral.c:5:3: error: unsupported: scanf format must be an ordinary string literal
 
 // Input file Inputs/stdin-scan-invalid/literal-match.c.

@@ -38,6 +38,11 @@ struct Case {
   /// own; `build` is then unused. The change finds its nodes through the
   /// context and allocates new ones in it, so a const context suffices.
   void (*change)(const clang::ASTContext &) = nullptr;
+  /// Likewise, for a change that declares something new: declarations are
+  /// created through a mutable context.
+  void (*declare)(clang::ASTContext &) = nullptr;
+
+  bool mutates() const { return change || declare; }
 };
 
 /// The chain cases (ChainCases.cpp), appended to the probe's case table.
@@ -109,8 +114,9 @@ inline clang::Expr *implicitCast(const clang::ASTContext &ctx,
 inline clang::Expr *ref(const clang::ASTContext &ctx, clang::ValueDecl *decl,
                         clang::ExprValueKind kind,
                         clang::SourceLocation loc = {}) {
-  return clang::DeclRefExpr::Create(ctx, clang::NestedNameSpecifierLoc(), loc,
-                                    decl, false, loc, decl->getType(), kind);
+  return clang::DeclRefExpr::Create(ctx, clang::NestedNameSpecifierLoc(),
+                                    /*TemplateKWLoc=*/{}, decl, false, loc,
+                                    decl->getType(), kind);
 }
 
 /// The rvalue read of a variable or parameter, as Sema builds it: an lvalue

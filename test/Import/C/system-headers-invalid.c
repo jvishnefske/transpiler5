@@ -1,4 +1,4 @@
-// RUN: not emitrust-import-c %S/Inputs/system-headers-invalid/fopen-call.c 2>&1 | FileCheck %s --check-prefix=FOPEN
+// RUN: not emitrust-import-c %S/Inputs/system-headers-invalid/perror-call.c 2>&1 | FileCheck %s --check-prefix=PERROR
 // RUN: not emitrust-import-c %S/Inputs/system-headers-invalid/stdin-ref.c 2>&1 | FileCheck %s --check-prefix=STDIN
 // RUN: not emitrust-import-c %S/Inputs/system-headers-invalid/addr-of.c 2>&1 | FileCheck %s --check-prefix=ADDROF
 // RUN: not emitrust-import-c %S/Inputs/system-headers-invalid/main.c -isystem %S/Inputs/system-headers-invalid/sys 2>&1 | FileCheck %s --check-prefix=SYSVAR
@@ -11,8 +11,8 @@
 // the eager whole-file import (its unsupported declaration is rejected even
 // when unreferenced), while on `-isystem` only actual uses are rejected.
 
-// Input file Inputs/system-headers-invalid/fopen-call.c.
-// FOPEN: fopen-call.c:3:3: error: unsupported: call to 'fopen' declared in a system header; not part of the supported C subset
+// Input file Inputs/system-headers-invalid/perror-call.c.
+// PERROR: perror-call.c:3:3: error: unsupported: call to 'perror' declared in a system header; not part of the supported C subset
 
 // Input file Inputs/system-headers-invalid/stdin-ref.c.
 // A FILE* use trips the pointer-expression rejections before the name
