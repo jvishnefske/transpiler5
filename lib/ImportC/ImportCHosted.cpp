@@ -167,14 +167,13 @@ FailureOr<Value> CImporter::emitFileHandleArg(const clang::Expr *expr,
     if (var && var->getDeclName().isIdentifier() &&
         isFilePtrType(var->getType())) {
       llvm::StringRef stream = canonicalStreamName(var->getName());
-      if (stream == "stdin" || stream == "stdout" || stream == "stderr") {
-        if (stream == "stdin" && allowStdin)
-          return emitStdinHandle(loc, isMut);
+      if (stream == "stdin" && allowStdin)
+        return emitStdinHandle(loc, isMut);
+      if (stream == "stdin" || stream == "stdout" || stream == "stderr")
         return emitError(loc)
                << "unsupported: '" << stream
                << "' as a FILE* stream here (only sequential reads of "
                   "'stdin' are supported)";
-      }
     }
     return emitError(loc) << "unsupported: a FILE* stream argument must be "
                              "a function-local FILE* variable";
@@ -719,17 +718,19 @@ FailureOr<PtrExprValue> CImporter::emitCharRegionArg(const clang::Expr *expr) {
   // reuses) the literal's read-only backing; unlike a literal bound to a
   // pointer variable, this shape may appear with no pointer region
   // referring to the literal.
-  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e))
-    if (cast->getCastKind() == clang::CK_ArrayToPointerDecay)
-      if (const clang::StringLiteral *literal =
-              underlyingStringLiteral(stripTrivia(cast->getSubExpr()))) {
-        FailureOr<Value> backing = getOrCreateLiteralBacking(literal, loc);
-        if (failed(backing))
-          return failure();
-        return PtrExprValue{
-            nullptr, createIntConstant(loc, builder.getIntegerType(64), 0),
-            *backing};
-      }
+  const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e);
+  const clang::StringLiteral *decayedLiteral =
+      cast && cast->getCastKind() == clang::CK_ArrayToPointerDecay
+          ? underlyingStringLiteral(stripTrivia(cast->getSubExpr()))
+          : nullptr;
+  if (decayedLiteral) {
+    FailureOr<Value> backing = getOrCreateLiteralBacking(decayedLiteral, loc);
+    if (failed(backing))
+      return failure();
+    return PtrExprValue{nullptr,
+                        createIntConstant(loc, builder.getIntegerType(64), 0),
+                        *backing};
+  }
   FailureOr<PtrExprValue> pointer = emitPointerRValue(e);
   if (failed(pointer))
     return failure();
@@ -1149,16 +1150,18 @@ LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
     // element with the char-array wording), restricted to the plain
     // single-base whole-object pointer shape.
     auto it = symbols.find(ptr.base);
-    if (it != symbols.end()) {
-      if (auto lvalueType =
-              llvm::dyn_cast<emitrust::LValueType>(it->second.getType()))
-        if (auto arrayType =
-                llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType()))
-          if (typedSplatWidthBytes(arrayType.getElementType())) {
-            splatElement = arrayType.getElementType();
-            splatPlace = it->second;
-            splatCursor = ptr.cursor;
-          }
+    auto lvalueType =
+        it != symbols.end()
+            ? llvm::dyn_cast<emitrust::LValueType>(it->second.getType())
+            : emitrust::LValueType();
+    auto arrayType =
+        lvalueType
+            ? llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType())
+            : emitrust::ArrayType();
+    if (arrayType && typedSplatWidthBytes(arrayType.getElementType())) {
+      splatElement = arrayType.getElementType();
+      splatPlace = it->second;
+      splatCursor = ptr.cursor;
     }
   }
   if (splatElement) {

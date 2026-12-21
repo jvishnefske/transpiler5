@@ -52,6 +52,84 @@ LogicalResult CImporter::rejectSystemHeaderUse(Location loc,
                            "supported C subset";
 }
 
+/// FR-75: whether every direct call site of `func` in the translation unit
+/// passes an admissible byte view at `index` with one consistent element
+/// (recorded in `elem`), and at least one such call exists.
+static bool voidParamCalledOnlyWithByteViews(clang::ASTContext &context,
+                                             const clang::FunctionDecl *func,
+                                             unsigned index,
+                                             clang::QualType &elem) {
+  bool sawCall = false;
+  for (const clang::Decl *decl : context.getTranslationUnitDecl()->decls()) {
+    const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+    if (!fn || !fn->doesThisDeclarationHaveABody())
+      continue;
+    if (!voidParamCallSitesAllByteViews(fn->getBody(), func, index, elem,
+                                        sawCall))
+      return false;
+  }
+  return sawCall && !elem.isNull();
+}
+
+LogicalResult CImporter::mapFnPtrInputs(const clang::FunctionProtoType *proto,
+                                        Location loc, bool classifyComponents,
+                                        SmallVectorImpl<Type> &inputs) {
+  if (proto->isVariadic())
+    return emitError(loc) << "unsupported: variadic function pointer type";
+  for (clang::QualType param : proto->getParamTypes()) {
+    bool sliceComponent = false;
+    bool structRefComponent = false;
+    if (classifyComponents && isDataPointer(param)) {
+      clang::QualType pointee = param.getCanonicalType()->getPointeeType();
+      sliceComponent = pointee.getCanonicalType()->isArithmeticType();
+      // FR-102: a COMPLETE record pointee takes the ordinary
+      // struct-pointer parameter mapping. The completeness test is the
+      // gate, not an afterthought — routing an incomplete pointee into
+      // `mapParamType` would replace the frontier's pointer residual
+      // with the incomplete-struct wording.
+      const auto *recordType =
+          pointee.getCanonicalType()->getAs<clang::RecordType>();
+      if (!sliceComponent && recordType)
+        structRefComponent = recordType->getDecl()->getDefinition() != nullptr;
+    }
+    FailureOr<Type> mapped = failure();
+    if (sliceComponent)
+      mapped = mapParamType(param, loc, ParamKind::Slice);
+    else if (structRefComponent)
+      mapped = mapParamType(param, loc, ParamKind::ScalarRef);
+    else
+      mapped = mapType(param, loc);
+    if (failed(mapped))
+      return failure();
+    if (!emitrust::FnPtrType::isValidComponentType(*mapped))
+      return emitError(loc) << "unsupported: function pointer parameter type";
+    inputs.push_back(*mapped);
+  }
+  return success();
+}
+
+LogicalResult CImporter::mapFnPtrResult(const clang::FunctionType *fnType,
+                                        Location loc,
+                                        SmallVectorImpl<Type> &results) {
+  clang::QualType returnType = fnType->getReturnType();
+  if (isDataPointer(returnType)) {
+    // A data-pointer fn-ptr result (CTS-S, 00089) is representable
+    // only when every possible target erases it to one global base;
+    // the result then erases from the fn_ptr signature too, and
+    // indirect calls route to the base (`erasedGlobalReturnCallBase`).
+    if (failed(classifyFnPtrPointerResult(fnType, loc)))
+      return failure();
+    return success();
+  }
+  FailureOr<Type> mapped = mapType(returnType, loc);
+  if (failed(mapped))
+    return failure();
+  if (!emitrust::FnPtrType::isValidComponentType(*mapped))
+    return emitError(loc) << "unsupported: function pointer result type";
+  results.push_back(*mapped);
+  return success();
+}
+
 FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
   clang::QualType canonical = type.getCanonicalType();
 
@@ -306,41 +384,9 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
         !astContext().getLangOpts().CPlusPlus && !mappingFnPtrComponent;
     llvm::SaveAndRestore<bool> componentGuard(mappingFnPtrComponent, true);
     SmallVector<Type> inputs;
-    if (const auto *proto = llvm::dyn_cast<clang::FunctionProtoType>(fnType)) {
-      if (proto->isVariadic())
-        return emitError(loc) << "unsupported: variadic function pointer type";
-      for (clang::QualType param : proto->getParamTypes()) {
-        bool sliceComponent = false;
-        bool structRefComponent = false;
-        if (classifyComponents && isDataPointer(param)) {
-          clang::QualType pointee = param.getCanonicalType()->getPointeeType();
-          sliceComponent = pointee.getCanonicalType()->isArithmeticType();
-          // FR-102: a COMPLETE record pointee takes the ordinary
-          // struct-pointer parameter mapping. The completeness test is the
-          // gate, not an afterthought — routing an incomplete pointee into
-          // `mapParamType` would replace the frontier's pointer residual
-          // with the incomplete-struct wording.
-          if (!sliceComponent)
-            if (const auto *recordType =
-                    pointee.getCanonicalType()->getAs<clang::RecordType>())
-              structRefComponent =
-                  recordType->getDecl()->getDefinition() != nullptr;
-        }
-        FailureOr<Type> mapped = failure();
-        if (sliceComponent)
-          mapped = mapParamType(param, loc, ParamKind::Slice);
-        else if (structRefComponent)
-          mapped = mapParamType(param, loc, ParamKind::ScalarRef);
-        else
-          mapped = mapType(param, loc);
-        if (failed(mapped))
-          return failure();
-        if (!emitrust::FnPtrType::isValidComponentType(*mapped))
-          return emitError(loc)
-                 << "unsupported: function pointer parameter type";
-        inputs.push_back(*mapped);
-      }
-    }
+    if (const auto *proto = llvm::dyn_cast<clang::FunctionProtoType>(fnType);
+        proto && failed(mapFnPtrInputs(proto, loc, classifyComponents, inputs)))
+      return failure();
     // A prototype-less K&R `int (*f)()` maps to the zero-parameter form.
     // A local-storage decl whose call sites carry arguments is refined to
     // its callsite-inferred signature at declaration/parameter mapping
@@ -349,23 +395,9 @@ FailureOr<Type> CImporter::mapType(clang::QualType type, Location loc) {
     // rejected at the call site.
     SmallVector<Type> results;
     clang::QualType returnType = fnType->getReturnType();
-    if (!returnType->isVoidType()) {
-      if (isDataPointer(returnType)) {
-        // A data-pointer fn-ptr result (CTS-S, 00089) is representable
-        // only when every possible target erases it to one global base;
-        // the result then erases from the fn_ptr signature too, and
-        // indirect calls route to the base (`erasedGlobalReturnCallBase`).
-        if (failed(classifyFnPtrPointerResult(fnType, loc)))
-          return failure();
-      } else {
-        FailureOr<Type> mapped = mapType(returnType, loc);
-        if (failed(mapped))
-          return failure();
-        if (!emitrust::FnPtrType::isValidComponentType(*mapped))
-          return emitError(loc) << "unsupported: function pointer result type";
-        results.push_back(*mapped);
-      }
-    }
+    if (!returnType->isVoidType() &&
+        failed(mapFnPtrResult(fnType, loc, results)))
+      return failure();
     return Type(
         emitrust::FnPtrType::get(builder.getContext(), inputs, results));
   }
@@ -879,12 +911,14 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
       if (arg.getKind() != clang::TemplateArgument::Pack)
         return emitError(loc)
                << "unsupported: std::variant shape could not be determined";
-      for (const clang::TemplateArgument &element : arg.pack_elements()) {
-        if (element.getKind() != clang::TemplateArgument::Type)
-          return emitError(loc)
-                 << "unsupported: std::variant shape could not be determined";
+      if (llvm::any_of(
+              arg.pack_elements(), [](const clang::TemplateArgument &element) {
+                return element.getKind() != clang::TemplateArgument::Type;
+              }))
+        return emitError(loc)
+               << "unsupported: std::variant shape could not be determined";
+      for (const clang::TemplateArgument &element : arg.pack_elements())
         alternatives.push_back(element.getAsType());
-      }
     }
     if (alternatives.size() != 2)
       return emitError(loc)
@@ -1208,16 +1242,15 @@ FailureOr<Type> CImporter::mapParamType(clang::QualType type, Location loc,
     // pointee itself carries the constness, so `const void *` borrows
     // shared exactly like a walked `const uint8_t *`).
     if (pointee.getCanonicalType()->isVoidType()) {
-      if (kind == ParamKind::Slice && !voidByteElem.isNull()) {
-        FailureOr<Type> inner = mapType(voidByteElem, loc);
-        if (failed(inner))
-          return failure();
-        auto slice = emitrust::SliceType::get(*inner);
-        if (pointee.isConstQualified())
-          return Type(emitrust::RefType::get(slice));
-        return Type(emitrust::MutRefType::get(slice));
-      }
-      return emitError(loc) << "unsupported: void pointer parameter";
+      if (kind != ParamKind::Slice || voidByteElem.isNull())
+        return emitError(loc) << "unsupported: void pointer parameter";
+      FailureOr<Type> inner = mapType(voidByteElem, loc);
+      if (failed(inner))
+        return failure();
+      auto slice = emitrust::SliceType::get(*inner);
+      if (pointee.isConstQualified())
+        return Type(emitrust::RefType::get(slice));
+      return Type(emitrust::MutRefType::get(slice));
     }
     // A pointee that is itself a *data* pointer has no representation
     // (CTS-P5); a function-pointer pointee is an ordinary Copy value
@@ -1441,31 +1474,33 @@ CImporter::classifyPointerParams(const clang::FunctionDecl *func) {
         continue;
       clang::QualType pointee =
           type.getCanonicalType()->getPointeeType().getCanonicalType();
-      if (pointee->isVoidType()) {
-        clang::QualType elem;
-        bool sawCall = false;
-        bool allByteViews = true;
-        for (const clang::Decl *decl :
-             astContext().getTranslationUnitDecl()->decls()) {
-          const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
-          if (!fn || !fn->doesThisDeclarationHaveABody())
-            continue;
-          if (!voidParamCallSitesAllByteViews(fn->getBody(), func, index, elem,
-                                              sawCall)) {
-            allByteViews = false;
-            break;
-          }
-        }
-        if (allByteViews && sawCall && !elem.isNull()) {
-          kinds[index] = ParamKind::Slice;
-          byteElems[index] = elem;
-        }
-        continue;
+      bool voidPointee = pointee->isVoidType();
+      clang::QualType elem;
+      if (voidPointee &&
+          voidParamCalledOnlyWithByteViews(astContext(), func, index, elem)) {
+        kinds[index] = ParamKind::Slice;
+        byteElems[index] = elem;
       }
+      if (voidPointee)
+        continue;
       if (pointee->isArithmeticType())
         kinds[index] = ParamKind::Slice;
     }
   }
+  auto isNullableCandidate = [&](const clang::Stmt *body,
+                                 const clang::ParmVarDecl *param) {
+    if (!isDataPointer(param->getType()))
+      return false;
+    clang::QualType pointee =
+        param->getType().getCanonicalType()->getPointeeType();
+    if (!pointee.isConstQualified() || !isU8ScalarType(pointee))
+      return false;
+    bool sawTest = false;
+    bool sawUse = false;
+    return nullableParamUsesOk(body, param,
+                               /*nonNull=*/false, sawTest, sawUse) &&
+           sawTest && sawUse;
+  };
   if (definition && definition->hasBody() &&
       definition->getNumParams() == kinds.size()) {
     // FR-100 (C only): the TU-wide forwarding fixpoint answers the slice
@@ -1510,13 +1545,12 @@ CImporter::classifyPointerParams(const clang::FunctionDecl *func) {
       // this and keeps its verbatim rejection. Any `void *` parameter
       // neither scan admits keeps the historical rejection in
       // `mapParamType`.
-      if (isVoidPointerParam && !astContext().getLangOpts().CPlusPlus) {
-        clang::QualType elem;
-        if (voidParamByteUsesOk(definition->getBody(), param, elem) &&
-            !elem.isNull()) {
-          kinds[index] = ParamKind::Slice;
-          byteElems[index] = elem;
-        }
+      clang::QualType byteElem;
+      if (isVoidPointerParam && !astContext().getLangOpts().CPlusPlus &&
+          voidParamByteUsesOk(definition->getBody(), param, byteElem) &&
+          !byteElem.isNull()) {
+        kinds[index] = ParamKind::Slice;
+        byteElems[index] = byteElem;
       }
       // FR-88: a `const uint8_t *` parameter whose body null-tests it and
       // uses its region ONLY under a proven null guard (the tinycrypt
@@ -1532,18 +1566,9 @@ CImporter::classifyPointerParams(const clang::FunctionDecl *func) {
       // a never-used or never-tested parameter gains nothing from the
       // signature change.
       if (!astContext().getLangOpts().CPlusPlus &&
-          kinds[index] == ParamKind::Slice && isDataPointer(param->getType())) {
-        clang::QualType pointee =
-            param->getType().getCanonicalType()->getPointeeType();
-        if (pointee.isConstQualified() && isU8ScalarType(pointee)) {
-          bool sawTest = false;
-          bool sawUse = false;
-          if (nullableParamUsesOk(definition->getBody(), param,
-                                  /*nonNull=*/false, sawTest, sawUse) &&
-              sawTest && sawUse)
-            kinds[index] = ParamKind::Nullable;
-        }
-      }
+          kinds[index] == ParamKind::Slice &&
+          isNullableCandidate(definition->getBody(), param))
+        kinds[index] = ParamKind::Nullable;
     }
   }
   // FR-76 unification (option (b) of the spike): a function whose ADDRESS

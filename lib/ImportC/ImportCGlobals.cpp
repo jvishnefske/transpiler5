@@ -893,6 +893,14 @@ LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
   return success();
 }
 
+/// Whether any code unit of `literal` is outside the ASCII range.
+static bool stringLiteralHasNonAscii(const clang::StringLiteral *literal) {
+  for (unsigned i = 0, n = literal->getLength(); i != n; ++i)
+    if (literal->getCodeUnit(i) > 127)
+      return true;
+  return false;
+}
+
 FailureOr<Attribute> CImporter::convertGlobalInit(const clang::VarDecl *decl,
                                                   Type type, Location loc) {
   const clang::Expr *init = significantInit(decl);
@@ -905,15 +913,12 @@ FailureOr<Attribute> CImporter::convertGlobalInit(const clang::VarDecl *decl,
   // byte-string helpers, so they carry no ASCII limit (matching the
   // block-scope `emitStringArrayInit` policy).
   if (init) {
-    if (const auto *literal =
-            llvm::dyn_cast<clang::StringLiteral>(init->IgnoreParenImpCasts())) {
-      if (!literal->isWide())
-        for (unsigned i = 0, n = literal->getLength(); i != n; ++i)
-          if (literal->getCodeUnit(i) > 127)
-            return emitError(initLoc)
-                   << "unsupported: non-ASCII byte in string literal "
-                      "initializer";
-    }
+    const auto *literal =
+        llvm::dyn_cast<clang::StringLiteral>(init->IgnoreParenImpCasts());
+    if (literal && !literal->isWide() && stringLiteralHasNonAscii(literal))
+      return emitError(initLoc)
+             << "unsupported: non-ASCII byte in string literal "
+                "initializer";
   }
   // A function-pointer global initializer is either the null constant
   // (`None`) or a direct function reference (`Some(name)`, after the
@@ -1086,10 +1091,11 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
       // byte image, which the blob model does not carry this wave; a
       // located rejection at the global keeps the record importable
       // while the constant stays out (never silently wrong bytes).
-      if (opaqueUnions.contains(unionRecord)) {
+      bool isOpaqueUnion = opaqueUnions.contains(unionRecord);
+      if (isOpaqueUnion && !isZeroAPValue(value))
+        return emitError(loc) << "unsupported: opaque union arm initializer";
+      if (isOpaqueUnion) {
         auto blobType = llvm::cast<emitrust::ArrayType>(slotType);
-        if (!isZeroAPValue(value))
-          return emitError(loc) << "unsupported: opaque union arm initializer";
         SmallVector<Attribute> zeros(
             blobType.getSize(),
             builder.getIntegerAttr(blobType.getElementType(), 0));
@@ -1168,6 +1174,25 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
   return emitError(loc) << "unsupported: global initializer for this type";
 }
 
+LogicalResult CImporter::convertAnonymousMemberAPValue(
+    const clang::APValue &fieldValue, const clang::RecordDecl *member,
+    ArrayAttr fieldTypes, unsigned &typeIndex,
+    SmallVectorImpl<Attribute> &fields, Location loc) {
+  if (!member->isUnion())
+    return convertRecordAPValue(fieldValue, member, fieldTypes, typeIndex,
+                                fields, loc);
+  if (typeIndex >= fieldTypes.size())
+    return emitError(loc)
+           << "unsupported: global initializer does not match its type";
+  Type slotType = llvm::cast<TypeAttr>(fieldTypes[typeIndex++]).getValue();
+  FailureOr<Attribute> slot =
+      convertAnonymousSlotInit(fieldValue, member, slotType, loc);
+  if (failed(slot))
+    return failure();
+  fields.push_back(*slot);
+  return success();
+}
+
 LogicalResult CImporter::convertRecordAPValue(
     const clang::APValue &value, const clang::RecordDecl *record,
     ArrayAttr fieldTypes, unsigned &typeIndex,
@@ -1204,21 +1229,8 @@ LogicalResult CImporter::convertRecordAPValue(
     if (field->isAnonymousStructOrUnion()) {
       const clang::RecordDecl *member =
           field->getType()->getAsRecordDecl()->getDefinition();
-      if (member->isUnion()) {
-        if (typeIndex >= fieldTypes.size())
-          return emitError(loc)
-                 << "unsupported: global initializer does not match its type";
-        Type slotType =
-            llvm::cast<TypeAttr>(fieldTypes[typeIndex++]).getValue();
-        FailureOr<Attribute> slot =
-            convertAnonymousSlotInit(fieldValue, member, slotType, loc);
-        if (failed(slot))
-          return failure();
-        fields.push_back(*slot);
-        continue;
-      }
-      if (failed(convertRecordAPValue(fieldValue, member, fieldTypes, typeIndex,
-                                      fields, loc)))
+      if (failed(convertAnonymousMemberAPValue(fieldValue, member, fieldTypes,
+                                               typeIndex, fields, loc)))
         return failure();
       continue;
     }
