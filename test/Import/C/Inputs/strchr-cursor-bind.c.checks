@@ -23,3 +23,16 @@ CHECK: arith.cmpi ne
 CHECK: arith.select
 CHECK-LABEL: func.func @unguarded
 CHECK: emitrust.call_opaque "assert!"({{.*}}) {args = [0 : index, "null pointer dereference"]}
+ASSIGN-LABEL: case:
+ASSIGN:       function 'count_for'
+ASSIGN:         ForStmt
+ASSIGN:             DeclStmt 's' 'const char *'
+ASSIGN:           BinaryOperator 'const char *' prvalue '='
+ASSIGN-NEXT:        DeclRefExpr 'const char *' lvalue Var 's'
+ASSIGN-NEXT:        ImplicitCastExpr 'const char *' prvalue <NoOp>
+ASSIGN-NEXT:          CallExpr 'char *' prvalue
+ASSIGN-LABEL: parsed:
+ASSIGN:       function 'count_for'
+ASSIGN:         ForStmt
+ASSIGN:             DeclStmt 's' 'const char *'
+ASSIGN:           CallExpr 'char *' prvalue
