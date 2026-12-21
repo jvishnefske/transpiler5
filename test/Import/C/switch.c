@@ -10,6 +10,7 @@ int classify(int x) {
   case 1:
     r = 11;
     // Falls through into case 2.
+    __attribute__((fallthrough));
   case 2:
     r = r + 12;
     break;
