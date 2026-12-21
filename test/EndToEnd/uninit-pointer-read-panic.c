@@ -21,175 +21,47 @@
 // constant fold on either side can hide a miscompile by evaluating the
 // choice at compile time.
 //
-// RUN: split-file %s %t
+// The sub-units live in Inputs/uninit-pointer-read-panic-<name>.c, one translation unit each.
 //
 // 1: the defined half of PUBLIC-Test-Corpus 011_uninit_char_ptr. argc == 1,
 //    so `good()` runs and prints; the panic in `bad()` is never reached.
-// RUN: emitrust-cc --emit=crate %t/charptr.c -o %t/charptr.crate --crate-name uninit_charptr --build
-// RUN: clang -std=c11 -w %t/charptr.c -o %t/charptr.native
-// RUN: %t/charptr.native > %t/charptr.native.out
-// RUN: %t/charptr.crate/target/release/uninit_charptr > %t/charptr.rust.out
-// RUN: diff %t/charptr.native.out %t/charptr.rust.out
+// RUN: emitrust-cc --emit=crate %S/Inputs/uninit-pointer-read-panic-charptr.c -o %t.charptr.crate --crate-name uninit_charptr --build
+// RUN: clang -std=c11 -w %S/Inputs/uninit-pointer-read-panic-charptr.c -o %t.charptr.native
+// RUN: %t.charptr.native > %t.charptr.native.out
+// RUN: %t.charptr.crate/target/release/uninit_charptr > %t.charptr.rust.out
+// RUN: diff %t.charptr.native.out %t.charptr.rust.out
 //
 // 2: the defined half of PUBLIC-Test-Corpus 012_uninit_int_ptr, whose callee
 //    DEREFERENCES the pointer, so there is not even a null test to fold.
-// RUN: emitrust-cc --emit=crate %t/intptr.c -o %t/intptr.crate --crate-name uninit_intptr --build
-// RUN: clang -std=c11 -w %t/intptr.c -o %t/intptr.native
-// RUN: %t/intptr.native > %t/intptr.native.out
-// RUN: %t/intptr.crate/target/release/uninit_intptr > %t/intptr.rust.out
-// RUN: diff %t/intptr.native.out %t/intptr.rust.out
+// RUN: emitrust-cc --emit=crate %S/Inputs/uninit-pointer-read-panic-intptr.c -o %t.intptr.crate --crate-name uninit_intptr --build
+// RUN: clang -std=c11 -w %S/Inputs/uninit-pointer-read-panic-intptr.c -o %t.intptr.native
+// RUN: %t.intptr.native > %t.intptr.native.out
+// RUN: %t.intptr.crate/target/release/uninit_intptr > %t.intptr.rust.out
+// RUN: diff %t.intptr.native.out %t.intptr.rust.out
 //
 // 3: the UNREACHABILITY proof. `data` is read under `if (argc >= 2)`, which
 //    is false, and the else arm plus everything after it is DEFINED. If the
 //    panic had been hoisted to function entry this would abort; instead it
 //    byte-diffs. The native is a legitimate oracle here precisely because
 //    this execution never performs the indeterminate read.
-// RUN: emitrust-cc --emit=crate %t/guarded.c -o %t/guarded.crate --crate-name uninit_guarded --build
-// RUN: clang -std=c11 -w %t/guarded.c -o %t/guarded.native
-// RUN: %t/guarded.native > %t/guarded.native.out
-// RUN: %t/guarded.crate/target/release/uninit_guarded > %t/guarded.rust.out
-// RUN: diff %t/guarded.native.out %t/guarded.rust.out
+// RUN: emitrust-cc --emit=crate %S/Inputs/uninit-pointer-read-panic-guarded.c -o %t.guarded.crate --crate-name uninit_guarded --build
+// RUN: clang -std=c11 -w %S/Inputs/uninit-pointer-read-panic-guarded.c -o %t.guarded.native
+// RUN: %t.guarded.native > %t.guarded.native.out
+// RUN: %t.guarded.crate/target/release/uninit_guarded > %t.guarded.rust.out
+// RUN: diff %t.guarded.native.out %t.guarded.rust.out
 //
 // 4: the UB path, reached because `argc >= 1` is true. The crate stops
 //    loudly, at the offending statement, naming the variable. The native is
 //    NOT run and NOT compared: it has no defined answer.
-// RUN: emitrust-cc --emit=crate %t/reached.c -o %t/reached.crate --crate-name uninit_reached --build
-// RUN: not %t/reached.crate/target/release/uninit_reached 2>&1 | FileCheck %s --check-prefix=PANIC
+// RUN: emitrust-cc --emit=crate %S/Inputs/uninit-pointer-read-panic-reached.c -o %t.reached.crate --crate-name uninit_reached --build
+// RUN: not %t.reached.crate/target/release/uninit_reached 2>&1 | FileCheck %s --check-prefix=PANIC
 // PANIC: read of uninitialized pointer 'data'
 //
 // 5: the side effects BEFORE the UB statement still happen, and the ones
 //    after it do not. A refinement that swallowed the whole function would
 //    lose the first line.
-// RUN: emitrust-cc --emit=crate %t/ordered.c -o %t/ordered.crate --crate-name uninit_ordered --build
-// RUN: not %t/ordered.crate/target/release/uninit_ordered 2>&1 | FileCheck %s --check-prefix=ORDER
+// RUN: emitrust-cc --emit=crate %S/Inputs/uninit-pointer-read-panic-ordered.c -o %t.ordered.crate --crate-name uninit_ordered --build
+// RUN: not %t.ordered.crate/target/release/uninit_ordered 2>&1 | FileCheck %s --check-prefix=ORDER
 // ORDER: before
 // ORDER-NOT: after
 // ORDER: read of uninitialized pointer 'data'
-
-//--- charptr.c
-#include <stdio.h>
-
-void printLine(const char *line) {
-  if (line != NULL) {
-    printf("%s\n", line);
-  }
-}
-
-void bad(void) {
-  char *data;
-  printLine(data);
-}
-
-void good(void) {
-  char *data;
-  data = "string";
-  printLine(data);
-}
-
-int main(int argc, char **argv) {
-  if (argc >= 2) {
-    bad();
-  } else {
-    good();
-  }
-  printf("done %d\n", argc);
-  return 0;
-}
-
-//--- intptr.c
-#include <stdio.h>
-
-void printIntPtrLine(const int *intNumber) {
-  printf("%d\n", *intNumber);
-}
-
-void bad(void) {
-  int *data;
-  printIntPtrLine(data);
-}
-
-void good(int seed) {
-  int data;
-  data = 4 + seed;
-  int *data_addr;
-  data_addr = &data;
-  printIntPtrLine(data_addr);
-}
-
-int main(int argc, char **argv) {
-  if (argc >= 2) {
-    bad();
-  } else {
-    good(argc);
-  }
-  printf("done %d\n", argc);
-  return 0;
-}
-
-//--- guarded.c
-#include <stdio.h>
-
-void printLine(const char *line) {
-  if (line != NULL) {
-    printf("%s\n", line);
-  }
-}
-
-int main(int argc, char **argv) {
-  char *data;
-  int i;
-  printf("start %d\n", argc);
-  for (i = 0; i < argc + 1; i++) {
-    if (argc >= 2) {
-      printLine(data);
-    } else {
-      printf("defined %d\n", i);
-    }
-  }
-  printf("end %d\n", argc);
-  return 0;
-}
-
-//--- reached.c
-#include <stdio.h>
-
-void printLine(const char *line) {
-  if (line != NULL) {
-    printf("%s\n", line);
-  }
-}
-
-void bad(void) {
-  char *data;
-  printLine(data);
-}
-
-int main(int argc, char **argv) {
-  if (argc >= 1) {
-    bad();
-  }
-  return 0;
-}
-
-//--- ordered.c
-#include <stdio.h>
-
-void printLine(const char *line) {
-  if (line != NULL) {
-    printf("%s\n", line);
-  }
-}
-
-void bad(int seed) {
-  char *data;
-  printf("before %d\n", seed);
-  printLine(data);
-  printf("after %d\n", seed);
-}
-
-int main(int argc, char **argv) {
-  if (argc >= 1) {
-    bad(argc);
-  }
-  return 0;
-}
