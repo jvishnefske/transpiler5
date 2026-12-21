@@ -20,7 +20,8 @@
 struct S { int *p; };
 int main(void) {
   struct S s;
-  int a = 1, b = 2;
+  int a = 1;
+  int b = 2;
   s.p = &a;
   s.p = &b;
   return *s.p;
@@ -60,7 +61,8 @@ int main(void) {
 // binding survives it.
 struct S { int *p; };
 int main(void) {
-  struct S s, t;
+  struct S s;
+  struct S t;
   int a = 1;
   s.p = &a;
   t = s;

@@ -201,8 +201,10 @@ static void drive(uint8_t *p, size_t pn, size_t *po,
   run(&x, &y, n);
 }
 int main(int argc, char **argv) {
-  uint8_t a[6], b[6];
-  size_t na = 0, nb = 0;
+  uint8_t a[6];
+  uint8_t b[6];
+  size_t na = 0;
+  size_t nb = 0;
   drive(a, sizeof(a), &na, b, sizeof(b), &nb, argc + 2);
   return (int)(na + nb);
 }
@@ -281,8 +283,10 @@ static void drive(uint8_t *p, size_t n, size_t *o, uint8_t *q, size_t qn,
   for (i = 0; i < 4; i++) { mid(&oi, q, qn, qo, (uint8_t)(seed + i)); }
 }
 int main(int argc, char **argv) {
-  uint8_t a[8], b[8];
-  size_t na = 0, nb = 0;
+  uint8_t a[8];
+  uint8_t b[8];
+  size_t na = 0;
+  size_t nb = 0;
   drive(a, sizeof(a), &na, b, sizeof(b), &nb, argc);
   return (int)(na + nb);
 }
@@ -329,7 +333,8 @@ int main(int argc, char **argv) {
 //--- nopass.c
 int deref_local(void) {
   int t = 41;
-  struct Q { int *ip; int pad; } q;
+  struct Q { int *ip; int pad; };
+  struct Q q;
   q.ip = &t;
   *q.ip = *q.ip + 1;
   return t;

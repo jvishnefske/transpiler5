@@ -14,7 +14,7 @@
 // RUN: emitrust-import-c %s | FileCheck %s --implicit-check-not=emitrust.struct_def
 
 typedef unsigned char u8;
-struct S { u8 a, b; u8 c[2]; };
+struct S { u8 a; u8 b; u8 c[2]; };
 struct T { u8 s[16]; u8 a; };
 struct U { u8 a; struct S s; u8 b; struct T t; };
 

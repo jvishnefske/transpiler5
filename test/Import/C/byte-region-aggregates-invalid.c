@@ -91,7 +91,7 @@ int main(void) {
 // image) but has no runtime-readable storage behind sizeof: any access
 // to the tail member rejects at the access site.
 typedef unsigned char u8;
-struct V { u8 a, b; };
+struct V { u8 a; u8 b; };
 struct W {
   struct V v;
   u8 tail[];

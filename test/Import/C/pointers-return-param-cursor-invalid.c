@@ -24,7 +24,8 @@ const char *pick(const char *a, const char *b, int w) {
   return b;
 }
 int main(void) {
-  char x[2] = "x", y[2] = "y";
+  char x[2] = "x";
+  char y[2] = "y";
   return *pick(x, y, 1) == 'x' ? 0 : 1;
 }
 // MULTIPARAM: multi-param.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: returned pointer value (only a returned function address has a representation; a cursor into a callee-local region would dangle)
