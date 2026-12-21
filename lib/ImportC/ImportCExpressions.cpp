@@ -3473,7 +3473,8 @@ resolveDevirtualizedTarget(const clang::CXXMethodDecl *method,
         return candidate;
     if (record->getCanonicalDecl() == methodClass)
       return method;
-    if (record->getNumBases() != 1 || ++depth > 64)
+    ++depth;
+    if (record->getNumBases() != 1 || depth > 64)
       return nullptr;
     record = record->bases_begin()->getType()->getAsCXXRecordDecl();
     record = record ? record->getDefinition() : nullptr;
@@ -8170,7 +8171,7 @@ Value CImporter::castEnumToI32(Location loc, Value value) {
   // i32 from `mapType` and never reaches here.
   Type target = builder.getI32Type();
   if (auto enumType = llvm::dyn_cast<emitrust::EnumType>(value.getType()))
-    if (auto def = emitrust::EnumDefOp::lookupFrom(module.getOperation(),
+    if (auto def = emitrust::EnumDefOp::lookupFrom(moduleOp.getOperation(),
                                                    enumType.getName()))
       if (def.getWideUnderlying())
         target = builder.getI64Type();
@@ -8187,7 +8188,7 @@ Value CImporter::castEnumToPromotedInt(Location loc, Value value) {
   unsigned width = 32;
   bool isUnsigned = false;
   if (auto enumType = llvm::dyn_cast<emitrust::EnumType>(value.getType()))
-    if (auto def = emitrust::EnumDefOp::lookupFrom(module.getOperation(),
+    if (auto def = emitrust::EnumDefOp::lookupFrom(moduleOp.getOperation(),
                                                    enumType.getName())) {
       if (def.getWideUnderlying())
         width = 64;

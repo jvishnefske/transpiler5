@@ -486,9 +486,9 @@ ProgressReport::rootBlockerRanking() const {
   return rankTags(items, offGraphItems, &ProgressItem::rootBlockerTag);
 }
 
-llvm::StringSet<> collectEmittedSymbols(ModuleOp module) {
+llvm::StringSet<> collectEmittedSymbols(ModuleOp moduleOp) {
   llvm::StringSet<> symbols;
-  for (Operation &op : module.getBody()->getOperations()) {
+  for (Operation &op : moduleOp.getBody()->getOperations()) {
     if (auto symbol = llvm::dyn_cast<SymbolOpInterface>(&op))
       symbols.insert(symbol.getName());
     // FR-143: an emitted item does not have to be a DIRECT child of the

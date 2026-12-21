@@ -125,6 +125,11 @@ struct ActorLiftExport {
 
 /// What `attachActorLiftAttributes` did.
 struct ActorLiftAttachment {
+  ActorLiftAttachment() = default;
+  ActorLiftAttachment(const ActorLiftAttachment &) = default;
+  ActorLiftAttachment(ActorLiftAttachment &&) noexcept = default;
+  ActorLiftAttachment &operator=(const ActorLiftAttachment &) = default;
+  ActorLiftAttachment &operator=(ActorLiftAttachment &&) noexcept = default;
   /// Whether any lift attribute was attached — i.e. whether running the
   /// emitrust-actor-lift pass can change the module.
   bool attachedAny = false;
@@ -143,7 +148,7 @@ struct ActorLiftAttachment {
 /// decided before certification — FR-62 F1b's partition demotions; each
 /// demotes its actor with the given reason before any table rule runs.
 ActorLiftAttachment attachActorLiftAttributes(
-    mlir::ModuleOp module, const mlir::emitrust::ItemGraph &graph,
+    mlir::ModuleOp moduleOp, const mlir::emitrust::ItemGraph &graph,
     const ActorPlan &plan, bool preserveCNames,
     llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions = {});
 

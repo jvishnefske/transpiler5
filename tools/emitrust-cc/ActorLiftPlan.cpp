@@ -42,6 +42,11 @@ namespace {
 /// One actor the pass will lift: a certified plan actor or a synthesized
 /// static-cell actor.
 struct LiftEntry {
+  LiftEntry() = default;
+  LiftEntry(const LiftEntry &) = default;
+  LiftEntry(LiftEntry &&) noexcept = default;
+  LiftEntry &operator=(const LiftEntry &) = default;
+  LiftEntry &operator=(LiftEntry &&) noexcept = default;
   std::string typeName;
   std::string varName;
   /// (global symbol, field name), in field order.
@@ -56,8 +61,8 @@ struct LiftEntry {
 /// or null when uses span functions, sit outside any top-level function,
 /// or do not exist at all.
 mlir::emitrust::FuncOp uniqueUsingFunction(mlir::emitrust::GlobalOp global,
-                                           mlir::ModuleOp module) {
-  auto uses = mlir::SymbolTable::getSymbolUses(global, module);
+                                           mlir::ModuleOp moduleOp) {
+  auto uses = mlir::SymbolTable::getSymbolUses(global, moduleOp);
   mlir::emitrust::FuncOp owner;
   if (!uses)
     return {};
@@ -67,7 +72,7 @@ mlir::emitrust::FuncOp uniqueUsingFunction(mlir::emitrust::GlobalOp global,
       return {};
     // Only direct children of the module qualify (an owner METHOD inside
     // an impl is out of scope for cell lifting).
-    if (fn->getParentOp() != module.getOperation())
+    if (fn->getParentOp() != moduleOp.getOperation())
       return {};
     owner = fn;
   }
@@ -75,9 +80,9 @@ mlir::emitrust::FuncOp uniqueUsingFunction(mlir::emitrust::GlobalOp global,
 }
 
 /// Whether every symbol use of `global` sits inside `fn`.
-bool allUsesInside(mlir::emitrust::GlobalOp global, mlir::ModuleOp module,
+bool allUsesInside(mlir::emitrust::GlobalOp global, mlir::ModuleOp moduleOp,
                    mlir::emitrust::FuncOp fn) {
-  auto uses = mlir::SymbolTable::getSymbolUses(global, module);
+  auto uses = mlir::SymbolTable::getSymbolUses(global, moduleOp);
   if (!uses)
     return true;
   return llvm::all_of(*uses, [&](const mlir::SymbolTable::SymbolUse &use) {
@@ -131,11 +136,11 @@ std::string cellBaseName(llvm::StringRef cellSymbol,
 } // namespace
 
 ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
-    mlir::ModuleOp module, const ItemGraph &graph, const ActorPlan &plan,
+    mlir::ModuleOp moduleOp, const ItemGraph &graph, const ActorPlan &plan,
     bool preserveCNames,
     llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions) {
   ActorLiftAttachment result;
-  mlir::MLIRContext *context = module.getContext();
+  mlir::MLIRContext *context = moduleOp.getContext();
   // FR-53's verbatim opt-out applies to every name DERIVED from a C
   // spelling; synthesized type/variable names are new names and keep the
   // idiomatic rules.
@@ -168,7 +173,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   // -- Module indices.
   llvm::StringMap<mlir::emitrust::FuncOp> funcOps;
   llvm::StringMap<mlir::emitrust::GlobalOp> globalOps;
-  for (mlir::Operation &op : module.getBody()->getOperations()) {
+  for (mlir::Operation &op : moduleOp.getBody()->getOperations()) {
     if (auto fn = llvm::dyn_cast<mlir::emitrust::FuncOp>(op))
       funcOps[fn.getSymName()] = fn;
     else if (auto global = llvm::dyn_cast<mlir::emitrust::GlobalOp>(op))
@@ -415,12 +420,12 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
   };
   std::map<std::string, llvm::SmallVector<mlir::emitrust::GlobalOp>>
       freeFnCells; // owner symbol -> cells
-  for (mlir::Operation &op : module.getBody()->getOperations()) {
+  for (mlir::Operation &op : moduleOp.getBody()->getOperations()) {
     auto global = llvm::dyn_cast<mlir::emitrust::GlobalOp>(op);
     if (!global || global.getIsConst() ||
         planUniverse.count(global.getSymName().str()))
       continue;
-    mlir::emitrust::FuncOp owner = uniqueUsingFunction(global, module);
+    mlir::emitrust::FuncOp owner = uniqueUsingFunction(global, moduleOp);
     if (!owner)
       continue; // Multi-function, method-owned, or unused: keep today's
                 // form.
@@ -490,7 +495,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
     llvm::SmallVector<LiftEntry> guarded;
     for (LiftEntry &entry : entries) {
       bool collides = mlir::SymbolTable::lookupSymbolIn(
-                          module, entry.typeName) != nullptr ||
+                          moduleOp, entry.typeName) != nullptr ||
                       !seenTypeNames.insert(entry.typeName).second;
       if (collides) {
         if (entry.planActor >= 0)
@@ -519,7 +524,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
         entry.arms.empty() && driverFn && entry.planActor >= 0 &&
         !crossThreadedActors.count((unsigned)entry.planActor) &&
         llvm::all_of(entry.fields, [&](const auto &field) {
-          return allUsesInside(globalOps[field.first], module, driverFn);
+          return allUsesInside(globalOps[field.first], moduleOp, driverFn);
         });
     if (!driverOnly) {
       structEntries.push_back(std::move(entry));
@@ -550,7 +555,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       // existing "collision: keep today's shape" fallback. Gated on the
       // symbol being a path so no flagless compile can reach it.
       if (llvm::StringRef(local.first).contains("::") &&
-          mlir::SymbolTable::lookupSymbolIn(module, local.second))
+          mlir::SymbolTable::lookupSymbolIn(moduleOp, local.second))
         continue;
       if (takenLocalNames.insert(local.second).second)
         guardedLocals.push_back(std::move(local));
@@ -584,8 +589,8 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       }
       actorDicts.push_back(builder.getDictionaryAttr(dict));
     }
-    module->setAttr(mlir::emitrust::kActorLiftActorsAttrName,
-                    builder.getArrayAttr(actorDicts));
+    moduleOp->setAttr(mlir::emitrust::kActorLiftActorsAttrName,
+                      builder.getArrayAttr(actorDicts));
     result.attachedAny = true;
   }
   if (!localGlobals.empty()) {
@@ -594,8 +599,8 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       localDicts.push_back(builder.getDictionaryAttr(
           {builder.getNamedAttr("global", builder.getStringAttr(globalSymbol)),
            builder.getNamedAttr("name", builder.getStringAttr(name))}));
-    module->setAttr(mlir::emitrust::kActorLiftLocalsAttrName,
-                    builder.getArrayAttr(localDicts));
+    moduleOp->setAttr(mlir::emitrust::kActorLiftLocalsAttrName,
+                      builder.getArrayAttr(localDicts));
     result.attachedAny = true;
   }
   if (result.attachedAny) {

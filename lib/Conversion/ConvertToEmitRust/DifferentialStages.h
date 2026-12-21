@@ -45,11 +45,12 @@ struct StagedModulePair {
 /// pair when `module` holds exactly two nested `builtin.module` ops tagged
 /// with an `emitrust.stage` string attribute covering both stages, and
 /// `std::nullopt` otherwise (the caller falls back to the primary mode).
-inline std::optional<StagedModulePair> detectStagedModulePair(ModuleOp module) {
+inline std::optional<StagedModulePair>
+detectStagedModulePair(ModuleOp moduleOp) {
   ModuleOp before;
   ModuleOp after;
   unsigned stagedCount = 0;
-  for (Operation &op : module.getBody()->getOperations()) {
+  for (Operation &op : moduleOp.getBody()->getOperations()) {
     auto nested = dyn_cast<ModuleOp>(op);
     if (!nested)
       continue;
@@ -71,9 +72,9 @@ inline std::optional<StagedModulePair> detectStagedModulePair(ModuleOp module) {
 /// convert-to-emitrust pipeline on the clone in a nested pass manager.
 /// Returns the converted clone, or failure when the internal pipeline
 /// fails (the caller emits its own located diagnostic).
-inline FailureOr<OwningOpRef<ModuleOp>> cloneAndConvert(ModuleOp module) {
-  OwningOpRef<ModuleOp> converted(module.clone());
-  PassManager pipeline(module.getContext(), ModuleOp::getOperationName());
+inline FailureOr<OwningOpRef<ModuleOp>> cloneAndConvert(ModuleOp moduleOp) {
+  OwningOpRef<ModuleOp> converted(moduleOp.clone());
+  PassManager pipeline(moduleOp.getContext(), ModuleOp::getOperationName());
   pipeline.addPass(createConvertToEmitRust());
   if (failed(pipeline.run(*converted)))
     return failure();

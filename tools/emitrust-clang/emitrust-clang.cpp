@@ -338,10 +338,11 @@ classifyCompileJobs(llvm::ArrayRef<const char *> args, llvm::StringRef realCC,
 /// FR-52 lowering must NOT run here because this artifact is an FR-58 shard
 /// — its unresolved externals are the link step's input, so resolving them
 /// per-shard would resolve them too early.
-static mlir::LogicalResult runPipeline(mlir::ModuleOp module) {
-  mlir::PassManager pm(module.getContext(), mlir::ModuleOp::getOperationName());
+static mlir::LogicalResult runPipeline(mlir::ModuleOp moduleOp) {
+  mlir::PassManager pm(moduleOp.getContext(),
+                       mlir::ModuleOp::getOperationName());
   mlir::emitrust::buildLoweringPipeline(pm);
-  return pm.run(module);
+  return pm.run(moduleOp);
 }
 
 /// Returns the `--add-section` name for the emitrust payload, spelled for
@@ -488,7 +489,8 @@ static std::string absoluteInputPath(const CompileJob &job) {
 /// embeds that payload into the object file as its `.emitrust` section (the
 /// sidecar stays as the non-ELF fallback and the easy-inspection path).
 /// Every failure warns and returns; the build's outcome is never touched.
-static void writeAndEmbedArtifact(mlir::ModuleOp module, const CompileJob &job,
+static void writeAndEmbedArtifact(mlir::ModuleOp moduleOp,
+                                  const CompileJob &job,
                                   llvm::raw_ostream *log) {
   std::string artifactPath = job.output + ".emitrust.mlirbc";
   {
@@ -499,7 +501,7 @@ static void writeAndEmbedArtifact(mlir::ModuleOp module, const CompileJob &job,
                    << "': " << ec.message() << "\n";
       return;
     }
-    if (mlir::failed(mlir::writeBytecodeToFile(module, out))) {
+    if (mlir::failed(mlir::writeBytecodeToFile(moduleOp, out))) {
       llvm::errs() << "emitrust-clang: warning: bytecode serialization "
                       "failed for '"
                    << artifactPath << "'\n";
@@ -529,7 +531,7 @@ static void emitRejectedTuArtifact(const CompileJob &job,
   mlir::MLIRContext context;
   mlir::Location loc = mlir::FileLineColLoc::get(
       mlir::StringAttr::get(&context, job.input), 1, 1);
-  mlir::OwningOpRef<mlir::ModuleOp> module = mlir::ModuleOp::create(loc);
+  mlir::OwningOpRef<mlir::ModuleOp> moduleOp = mlir::ModuleOp::create(loc);
   mlir::emitrust::RejectionLedger ledger;
   for (const std::string &flag : job.unsupportedAbiFlags) {
     std::string diagnostic =
@@ -546,9 +548,9 @@ static void emitRejectedTuArtifact(const CompileJob &job,
         mlir::emitrust::classifyBlocker(diagnostic, loc), /*stubbed=*/false,
         ""});
   }
-  mlir::emitrust::attachShardMetadata(*module, "", ledger.getItems(),
+  mlir::emitrust::attachShardMetadata(*moduleOp, "", ledger.getItems(),
                                       absoluteInputPath(job), job.importArgs);
-  writeAndEmbedArtifact(*module, job, log);
+  writeAndEmbedArtifact(*moduleOp, job, log);
 }
 
 /// Runs the EmitRust import + lowering pipeline on one compile job, writes
@@ -595,18 +597,18 @@ static void sideEmitArtifact(const CompileJob &job, llvm::raw_ostream *log) {
   // marked `emitrust.extern_decl` for the FR-58 link step), not an
   // import failure that would cost the whole artifact.
   options.deferExternals = true;
-  mlir::OwningOpRef<mlir::ModuleOp> module =
+  mlir::OwningOpRef<mlir::ModuleOp> moduleOp =
       mlir::emitrust::importC(job.input, job.importArgs, options, context);
 
   if (log && !diagnostics.empty())
     *log << "import-diagnostics for " << job.input << ":\n" << diagnostics;
 
-  if (!module || mlir::failed(runPipeline(*module))) {
+  if (!moduleOp || mlir::failed(runPipeline(*moduleOp))) {
     llvm::errs() << "emitrust-clang: warning: emitrust "
-                 << (module ? "lowering" : "import") << " failed for '"
+                 << (moduleOp ? "lowering" : "import") << " failed for '"
                  << job.input << "'; no artifact written\n";
     if (log)
-      *log << (module ? "pipeline" : "import") << ": FAILED for " << job.input
+      *log << (moduleOp ? "pipeline" : "import") << ": FAILED for " << job.input
            << "\n"
            << diagnostics;
     return;
@@ -631,11 +633,11 @@ static void sideEmitArtifact(const CompileJob &job, llvm::raw_ostream *log) {
       *log << "item-graph: FAILED for " << job.input << "\n";
     return;
   }
-  mlir::emitrust::attachShardMetadata(*module, graph->print(),
+  mlir::emitrust::attachShardMetadata(*moduleOp, graph->print(),
                                       ledger.getItems(), absoluteInputPath(job),
                                       job.importArgs);
 
-  writeAndEmbedArtifact(*module, job, log);
+  writeAndEmbedArtifact(*moduleOp, job, log);
 }
 
 /// FR-56 import-crash isolation: runs the whole artifact side-emission for

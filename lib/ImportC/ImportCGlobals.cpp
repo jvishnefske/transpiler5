@@ -171,7 +171,7 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
                              "'__emitrust_tl' is reserved for the "
                              "thread-local accessor binder";
   auto checkFreshSymbol = [&](llvm::StringRef name) -> LogicalResult {
-    if (SymbolTable::lookupSymbolIn(module, name))
+    if (SymbolTable::lookupSymbolIn(moduleOp, name))
       return emitError(loc) << "unsupported: global variable '" << name
                             << "' collides with an existing symbol";
     return success();
@@ -269,7 +269,7 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
     return emitError(translateLoc(facts.bases.front().loc))
            << "unsupported: global pointer bound to a struct member";
 
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
   IntegerType i64Type = builder.getIntegerType(64);
   auto createCursorGlobal = [&](llvm::StringRef name,
                                 int64_t start) -> LogicalResult {
@@ -540,8 +540,8 @@ LogicalResult CImporter::deferExternPointerGlobal(const clang::VarDecl *key,
 
   if (baseIsArray) {
     std::string cursorSymbol = symbolName.str();
-    if (!SymbolTable::lookupSymbolIn(module, cursorSymbol)) {
-      OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    if (!SymbolTable::lookupSymbolIn(moduleOp, cursorSymbol)) {
+      OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
       IntegerType i64Type = builder.getIntegerType(64);
       moduleBuilder.create<emitrust::GlobalOp>(
           loc, moduleBuilder.getStringAttr(cursorSymbol),
@@ -742,7 +742,7 @@ LogicalResult CImporter::createStringTableGlobal(const clang::VarDecl *key,
                  IntegerAttr::get(byteType, llvm::APInt(8, 0)));
     rows.push_back(builder.getArrayAttr(bytes));
   }
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
   moduleBuilder.create<emitrust::GlobalOp>(
       loc, moduleBuilder.getStringAttr(symbolName), TypeAttr::get(tableType),
       moduleBuilder.getArrayAttr(rows), moduleBuilder.getUnitAttr());
@@ -806,7 +806,7 @@ LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
     return emitError(loc) << "unsupported: global variable name "
                              "'__emitrust_tl' is reserved for the "
                              "thread-local accessor binder";
-  if (Operation *existing = SymbolTable::lookupSymbolIn(module, symbolName)) {
+  if (Operation *existing = SymbolTable::lookupSymbolIn(moduleOp, symbolName)) {
     auto existingGlobal = llvm::dyn_cast<emitrust::GlobalOp>(existing);
     if (!deferExternGlobals || !existingGlobal)
       return emitError(loc) << "unsupported: global variable '" << symbolName
@@ -885,7 +885,7 @@ LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
       qualType.isConstQualified() &&
       !llvm::isa<emitrust::StructType, emitrust::FnPtrType>(*mlirType);
 
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
   moduleBuilder.create<emitrust::GlobalOp>(
       loc, moduleBuilder.getStringAttr(symbolName), TypeAttr::get(*mlirType),
       initAttr, isConst ? moduleBuilder.getUnitAttr() : UnitAttr());
@@ -1063,7 +1063,7 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
   }
   if (auto structType = llvm::dyn_cast<emitrust::StructType>(type)) {
     auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
-        SymbolTable::lookupSymbolIn(module, structType.getName()));
+        SymbolTable::lookupSymbolIn(moduleOp, structType.getName()));
     if (!structDef)
       return emitError(loc) << "unsupported: global initializer for this type";
     // A union global carries a Union APValue, not a Struct one; it
@@ -1379,12 +1379,12 @@ bool CImporter::addressableRequirementGlobal(
   const GlobalInfo *info = lookupGlobal(var->getCanonicalDecl());
   if (!info || !pendingExternGlobals.contains(info->symbol))
     return false;
-  if (SymbolTable::lookupSymbolIn(module, info->symbol))
+  if (SymbolTable::lookupSymbolIn(moduleOp, info->symbol))
     return false;
   auto structType = llvm::dyn_cast<emitrust::StructType>(info->type);
   if (!structType ||
       !llvm::isa_and_nonnull<emitrust::StructDefOp>(
-          SymbolTable::lookupSymbolIn(module, structType.getName())))
+          SymbolTable::lookupSymbolIn(moduleOp, structType.getName())))
     return false;
   // Every projected field must be a plain named field of a plain struct:
   // the shapes with their own storage model (byte regions, union slots and

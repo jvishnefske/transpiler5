@@ -58,6 +58,11 @@ namespace emitrustcc {
 /// is ONE unit — its members were merged into one module and are
 /// inseparable at materialization time).
 struct PartitionUnit {
+  PartitionUnit() = default;
+  PartitionUnit(const PartitionUnit &) = default;
+  PartitionUnit(PartitionUnit &&) noexcept = default;
+  PartitionUnit &operator=(const PartitionUnit &) = default;
+  PartitionUnit &operator=(PartitionUnit &&) noexcept = default;
   /// The unit's C source paths (one per member TU, in link-line order).
   llvm::SmallVector<std::string> sourcePaths;
   /// The unit's FR-57d item-graph texts, parallel to `sourcePaths`.
@@ -70,6 +75,11 @@ struct PartitionUnit {
 
 /// One planned workspace member.
 struct PartitionCrate {
+  PartitionCrate() = default;
+  PartitionCrate(const PartitionCrate &) = default;
+  PartitionCrate(PartitionCrate &&) noexcept = default;
+  PartitionCrate &operator=(const PartitionCrate &) = default;
+  PartitionCrate &operator=(PartitionCrate &&) noexcept = default;
   /// The sanitized cargo package name; also the member directory name.
   std::string name;
   /// True for the binary member (the crate whose unit defines `c_main`).
@@ -83,6 +93,11 @@ struct PartitionCrate {
 
 /// The planned workspace.
 struct PartitionPlan {
+  PartitionPlan() = default;
+  PartitionPlan(const PartitionPlan &) = default;
+  PartitionPlan(PartitionPlan &&) noexcept = default;
+  PartitionPlan &operator=(const PartitionPlan &) = default;
+  PartitionPlan &operator=(PartitionPlan &&) noexcept = default;
   /// Crate index per unit, parallel to the input units.
   llvm::SmallVector<unsigned> unitCrate;
   /// The workspace members, ordered by their earliest unit's link-line

@@ -54,6 +54,11 @@ namespace emitrustcc {
 
 /// One shard's decoded facts, as the driver hands them to both renderers.
 struct ShardFacts {
+  ShardFacts() = default;
+  ShardFacts(const ShardFacts &) = default;
+  ShardFacts(ShardFacts &&) noexcept = default;
+  ShardFacts &operator=(const ShardFacts &) = default;
+  ShardFacts &operator=(ShardFacts &&) noexcept = default;
   /// The shard's recorded source path (used for the manifest key), or the
   /// link-line attribution name when the artifact records none.
   std::string sourcePath;

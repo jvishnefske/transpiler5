@@ -28,7 +28,7 @@ using namespace mlir;
 bool CImporter::ordinaryNameTaken(llvm::StringRef name) const {
   if (ordinaryTuNames.contains(name))
     return true;
-  Operation *existing = SymbolTable::lookupSymbolIn(module, name);
+  Operation *existing = SymbolTable::lookupSymbolIn(moduleOp, name);
   return existing && !llvm::isa<emitrust::StructDefOp>(existing);
 }
 
@@ -535,7 +535,7 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
                 "scope";
     llvm::StringRef mangledRef = known->second;
     structDefRecords[mangledRef] = definition;
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     auto structDef = moduleBuilder.create<emitrust::StructDefOp>(
         defLoc, moduleBuilder.getStringAttr(mangledRef),
         moduleBuilder.getStrArrayAttr(fieldNames),
@@ -805,7 +805,7 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
   // either side of a clash may be the hand-written one.
   structNameOwnerTuTags[structName] = currentTuTag;
 
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
   auto structDef = moduleBuilder.create<emitrust::StructDefOp>(
       defLoc, moduleBuilder.getStringAttr(structName),
       moduleBuilder.getStrArrayAttr(fieldNames),
@@ -2569,7 +2569,7 @@ LogicalResult CImporter::importEnumUncached(const clang::EnumDecl *definition) {
 
   SmallVector<llvm::StringRef> variantNameRefs(variantNames.begin(),
                                                variantNames.end());
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
   moduleBuilder.create<emitrust::EnumDefOp>(
       defLoc, moduleBuilder.getStringAttr(enumSymbol),
       moduleBuilder.getStrArrayAttr(variantNameRefs),

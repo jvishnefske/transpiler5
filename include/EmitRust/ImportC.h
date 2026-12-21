@@ -379,7 +379,7 @@ OwningOpRef<ModuleOp> importC(llvm::StringRef path,
 ///
 /// \param module the module to print.
 /// \param os the stream to print it to.
-void printRoundTrippableModule(ModuleOp module, llvm::raw_ostream &os);
+void printRoundTrippableModule(ModuleOp moduleOp, llvm::raw_ostream &os);
 
 /// Overload importing a single file whose clang command line comes from a
 /// `compile_commands.json` (FR-45).

@@ -2166,7 +2166,7 @@ CImporter::getOrCreateThrowsEnum(Location loc) {
     // both variants carry one payload field "v" of the SHARED payload
     // type — the wave-1 return-type gate is what makes Ok and Err agree,
     // and the single-payload-match unwrap depends on it.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::DataEnumDefOp>(
         loc, moduleBuilder.getStringAttr(throwsEnumName),
         moduleBuilder.getStrArrayAttr({"Ok0", "Err0"}),
@@ -2631,11 +2631,11 @@ LogicalResult CImporter::emitOwnerLocal(const clang::VarDecl *var,
   // derived from C spellings, so a collision with any existing module
   // symbol is a located rejection (mirroring createGlobal).
   if (!plan.structDefCreated) {
-    if (SymbolTable::lookupSymbolIn(module, plan.structName))
+    if (SymbolTable::lookupSymbolIn(moduleOp, plan.structName))
       return emitError(loc)
              << "unsupported: owner struct name '" << plan.structName
              << "' collides with an existing symbol";
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::StructDefOp>(
         loc, moduleBuilder.getStringAttr(plan.structName),
         moduleBuilder.getStrArrayAttr(llvm::StringRef("data")),

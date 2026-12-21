@@ -109,8 +109,8 @@ struct EmitRustCanonicalRoundTrip
   }
 
   void runOnOperation() override {
-    ModuleOp module = getOperation();
-    std::string before = printGeneric(module);
+    ModuleOp moduleOp = getOperation();
+    std::string before = printGeneric(moduleOp);
 
     // A FRESH context, not the current one. Reusing the live context would
     // let interned types, attributes and strings mask exactly the round-trip
@@ -127,14 +127,14 @@ struct EmitRustCanonicalRoundTrip
     OwningOpRef<ModuleOp> reparsed =
         parseSourceString<ModuleOp>(before, &fresh);
     if (!reparsed) {
-      module.emitError("canonical round-trip failed: the module's own "
-                       "generic form does not parse back");
+      moduleOp.emitError("canonical round-trip failed: the module's own "
+                         "generic form does not parse back");
       return signalPassFailure();
     }
 
     std::string after = printGeneric(*reparsed);
     if (before != after) {
-      reportFirstDifference(module, before, after);
+      reportFirstDifference(moduleOp, before, after);
       return signalPassFailure();
     }
 
