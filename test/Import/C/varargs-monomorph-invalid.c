@@ -15,7 +15,8 @@
 // object; the cloned-cursor lifetime rules are out of scope.
 //--- va-copy.c
 void vc(int n, ...) {
-  __builtin_va_list ap, aq;
+  __builtin_va_list ap;
+  __builtin_va_list aq;
   __builtin_va_start(ap, n);
   __builtin_va_copy(aq, ap);
   int v = __builtin_va_arg(aq, int);

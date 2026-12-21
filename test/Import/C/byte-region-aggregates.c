@@ -45,11 +45,11 @@ struct contains_empty ce = { { (1) }, (empty_s){}, 022, };
 
 // An array of u8-only structs flattens to ONE region of n*sizeof bytes;
 // the partial brace {1} and the bare 2 land at their layout offsets.
-struct SS { u8 a[3], b; };
+struct SS { u8 a[3]; u8 b; };
 struct SS sinit16[] = { { 1 }, 2 };
 
 // A compound-literal initializer folds like a brace list.
-struct S { u8 a, b; u8 c[2]; };
+struct S { u8 a; u8 b; u8 c[2]; };
 struct S gs = ((struct S){1, 2, 3, 4});
 
 // A string-literal member initializer contributes its bytes plus the
@@ -67,7 +67,7 @@ struct SU gsu = {5, 6};
 // of the sizeof(union)==4 region, and the bytes past the initialized
 // arm keep the zero fill.
 union UV {
-    struct { u8 a, b; };
+    struct { u8 a; u8 b; };
     struct S s;
 };
 union UV guv = {{6, 5}};
@@ -85,7 +85,8 @@ struct in6_addr {
     } u;
 };
 struct pkthdr {
-    struct in6_addr daddr, saddr;
+    struct in6_addr daddr;
+    struct in6_addr saddr;
 };
 struct pkthdr phdr = { { { 6, 5, 4, 3 } }, { { 9, 8, 7, 6 } } };
 
@@ -95,10 +96,10 @@ struct pkthdr phdr = { { { 6, 5, 4, 3 } }, { { 9, 8, 7, 6 } } };
 // `(u8 *)&x` = region base view feeding the 00216 print_ walker;
 // `&x.member` = base + offset.
 typedef unsigned char u8;
-struct S { u8 a, b; u8 c[2]; };
+struct S { u8 a; u8 b; u8 c[2]; };
 struct S gs = {1, 2, {3, 4}};
 union UV {
-    struct { u8 a, b; };
+    struct { u8 a; u8 b; };
     struct S s;
 };
 union UV guv = {{6, 5}};
@@ -146,7 +147,7 @@ int main(void) {
 // {1,2,3,4,5} folds into an EXTENDED 30-byte image (two 4-byte struct S
 // elements, the second zero-filled past the 5).
 typedef unsigned char u8;
-struct S { u8 a, b; u8 c[2]; };
+struct S { u8 a; u8 b; u8 c[2]; };
 struct T { u8 s[16]; u8 a; };
 struct V { struct S s; struct T t; u8 a; };
 struct W {
