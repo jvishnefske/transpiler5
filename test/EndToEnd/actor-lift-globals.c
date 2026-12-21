@@ -34,7 +34,7 @@ int bump(void) {
 }
 
 int accumulate(int x) {
-  static int total = 7;  /* static local: becomes AccumulateActor{total} */
+  static int total = 7;  /* a static local: the lift turns it into a field of AccumulateActor */
   total += x;
   return total;
 }

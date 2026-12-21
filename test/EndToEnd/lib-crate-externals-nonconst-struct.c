@@ -53,7 +53,7 @@
 // RUN:   --extern lib_crate_externals_nonconst_struct=%t.rlib \
 // RUN:   %S/Inputs/lib-crate-externals-nonconst-struct-consumer.rs \
 // RUN:   -o %t.consumer
-// RUN: %t.consumer > %t.rust.out
+// RUN: %t.consumer 1> %t.rust.out
 //
 // RUN: clang -std=c11 -DLIB_CRATE_MAIN %s -o %t.native
 // RUN: %t.native > %t.native.out

@@ -11,7 +11,8 @@
 // null-checked, the program has no UB.
 // RUN: emitrust-cc --emit=crate %s %S/Inputs/fnptr-extern-def-lib.c \
 // RUN:   -o %t.crate --crate-name fnptr_extern_def --build
-// RUN: clang -std=c11 %s %S/Inputs/fnptr-extern-def-lib.c -o %t.native
+// RUN: clang -std=c11 %s %S/Inputs/fnptr-extern-def-lib.c \
+// RUN:   -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/fnptr_extern_def > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
