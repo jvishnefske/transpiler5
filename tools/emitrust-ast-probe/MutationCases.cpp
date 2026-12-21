@@ -442,6 +442,33 @@ void assignInCondition(const ASTContext &ctx) {
   llvm::report_fatal_error("no for loop in 'count_for'");
 }
 
+/// fn-prototypes-local.c block-scope.c: the file-scope prototype
+/// `int f1(const char *);` moves into main as its first statement, a
+/// block-scope (local extern) declaration; the call and the later
+/// definition keep referring to that same declaration.
+void blockScopePrototype(const ASTContext &ctx) {
+  clang::TranslationUnitDecl *unit = ctx.getTranslationUnitDecl();
+  clang::FunctionDecl *prototype = nullptr;
+  for (clang::Decl *decl : unit->decls())
+    if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+        fn && fn->getName() == "f1" && !fn->doesThisDeclarationHaveABody()) {
+      prototype = fn;
+      break;
+    }
+  if (!prototype)
+    llvm::report_fatal_error("no prototype of 'f1'");
+  clang::FunctionDecl *main = findFunction(ctx, "main");
+  unit->removeDecl(prototype);
+  prototype->setLexicalDeclContext(main);
+  prototype->setLocalExternDecl();
+  auto *body = llvm::cast<clang::CompoundStmt>(main->getBody());
+  clang::SourceLocation loc = body->getLBracLoc();
+  std::vector<clang::Stmt *> stmts{
+      new (ctx) clang::DeclStmt(clang::DeclGroupRef(prototype), loc, loc)};
+  stmts.insert(stmts.end(), body->body_begin(), body->body_end());
+  main->setBody(compound(ctx, stmts, loc));
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -480,6 +507,7 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"cast-away-const", false, nullptr, {}, false, castAwayConst},
       {"oversized-copy", false, nullptr, {}, false, oversizedCopy},
       {"assign-in-condition", false, nullptr, {}, false, assignInCondition},
+      {"block-scope-prototype", false, nullptr, {}, false, blockScopePrototype},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
