@@ -10,6 +10,10 @@
 // Out-of-shape holders keep the existing rejection (see
 // fnptr-void-local-invalid.c).
 // RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-ast-probe fn-decay-init %s > %t.decay.mlir
+// RUN: emitrust-ast-probe --twin fn-decay-init %s > %t.addr.mlir
+// RUN: diff %t.addr.mlir %t.decay.mlir
+// RUN: emitrust-ast-probe --shape fn-decay-init %s | FileCheck %s --check-prefix=DECAY
 
 int forty_two(void) { return 42; }
 int add_three(int x) { return x + 3; }
@@ -30,9 +34,25 @@ int call_plain(void) {
 // The decayed init spelling (`= f`, no ampersand) and the two 00210
 // attributed cast spellings through ONE holder: `((ATTR int (*)(void))fp)`
 // and `((int (ATTR *)(void))fp)` both peel to the same call_indirect.
+// Static analysis reports a bare function designator in every spelling,
+// so the init below is spelled `&forty_two` and emitrust-ast-probe's
+// `fn-decay-init` case makes it the implicit function-to-pointer decay of
+// `forty_two` in the parsed AST; the RUN lines above show both spellings
+// import to the same module.
+// DECAY-LABEL: case:
+// DECAY:       function 'call_attr' 'int (void)'
+// DECAY:             ImplicitCastExpr 'void *' prvalue <BitCast>
+// DECAY-NEXT:          ImplicitCastExpr 'int (*)(void)' prvalue <FunctionToPointerDecay>
+// DECAY-NEXT:            DeclRefExpr 'int (void)' {{.*}}Function 'forty_two'
+// DECAY-LABEL: parsed:
+// DECAY:       function 'call_attr' 'int (void)'
+// DECAY:             ImplicitCastExpr 'void *' prvalue <BitCast>
+// DECAY-NEXT:          UnaryOperator 'int (*)(void)' prvalue '&'
+// DECAY-NEXT:            DeclRefExpr 'int (void)' {{.*}}Function 'forty_two'
+
 #define ATTR __attribute__((__noinline__))
 int call_attr(void) {
-  void *fp = forty_two;
+  void *fp = &forty_two;
   int a = ((ATTR int (*)(void))fp)();
   int b = ((int (ATTR *)(void))fp)();
   return a + b;
