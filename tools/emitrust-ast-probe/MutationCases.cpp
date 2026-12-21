@@ -400,6 +400,26 @@ void deadVlas(clang::ASTContext &ctx) {
   prependDeadVla(ctx, compoundFn, "scratch", product);
 }
 
+/// byte-view-array-invalid short-dest.c: `memcpy(raw, &x, sizeof(raw))`
+/// becomes `memcpy(raw, &x, sizeof(x))`, copying all 8 bytes of x into
+/// the 4-byte raw.
+void oversizedCopy(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "main");
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+    const clang::FunctionDecl *callee =
+        call ? call->getDirectCallee() : nullptr;
+    if (!callee || callee->getName() != "memcpy")
+      continue;
+    auto *size = llvm::cast<clang::UnaryExprOrTypeTraitExpr>(call->getArg(2));
+    clang::SourceLocation loc = size->getArgumentExpr()->getBeginLoc();
+    size->setArgument(new (ctx) clang::ParenExpr(
+        loc, loc, ref(ctx, findVar(fn, "x"), clang::VK_LValue, loc)));
+    return;
+  }
+  llvm::report_fatal_error("no memcpy in 'main'");
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -436,6 +456,7 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"printf-length-L", false, nullptr, {}, false, printfLengthL},
       {"scanf-count-extra", false, nullptr, {}, false, scanfCountExtra},
       {"cast-away-const", false, nullptr, {}, false, castAwayConst},
+      {"oversized-copy", false, nullptr, {}, false, oversizedCopy},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());

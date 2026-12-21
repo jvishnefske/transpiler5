@@ -65,7 +65,8 @@
 // RUN: not emitrust-import-c %S/Inputs/byte-view-array-invalid/escape-array.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
 // RUN: not emitrust-import-c %S/Inputs/byte-view-array-invalid/partial-view.c 2>&1 | FileCheck %s --check-prefix=PARTIAL
 // RUN: not emitrust-import-c %S/Inputs/byte-view-array-invalid/partial-memcpy.c 2>&1 | FileCheck %s --check-prefix=PMEMCPY
-// RUN: not emitrust-import-c %S/Inputs/byte-view-array-invalid/short-dest.c 2>&1 | FileCheck %s --check-prefix=SHORTDST
+// RUN: not emitrust-ast-probe oversized-copy %S/Inputs/byte-view-array-invalid/short-dest.c 2>&1 | FileCheck %s --check-prefix=SHORTDST
+// RUN: emitrust-ast-probe --shape oversized-copy %S/Inputs/byte-view-array-invalid/short-dest.c | FileCheck %s --check-prefix=SHORTDST-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/byte-view-array-invalid/method-call.cpp 2>&1 | FileCheck %s --check-prefix=METHOD
 // RUN: emitrust-cc --recover --emit=import %S/Inputs/byte-view-array-invalid/memcpy-padded.c -o /dev/null 2>&1 | FileCheck %s --check-prefix=TAGPAD
 // RUN: emitrust-cc --recover --emit=import %S/Inputs/byte-view-array-invalid/global-array.c -o /dev/null 2>&1 | FileCheck %s --check-prefix=TAGGLOBAL
@@ -94,7 +95,19 @@
 // Input file Inputs/byte-view-array-invalid/partial-memcpy.c.
 // PMEMCPY: partial-memcpy.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: the address of a scalar object is not a string region
 
-// Input file Inputs/byte-view-array-invalid/short-dest.c.
+// Input file Inputs/byte-view-array-invalid/short-dest.c. Static analysis
+// reports the overflowing memcpy in every spelling, so the file copies
+// sizeof(raw) and emitrust-ast-probe's `oversized-copy` case makes the
+// parsed size sizeof(x), 8 bytes (-SHAPE).
+// SHORTDST-SHAPE-LABEL: case:
+// SHORTDST-SHAPE:         CallExpr 'void *' prvalue
+// SHORTDST-SHAPE:           UnaryExprOrTypeTraitExpr 'unsigned long' prvalue
+// SHORTDST-SHAPE-NEXT:        ParenExpr 'long long' lvalue
+// SHORTDST-SHAPE-NEXT:          DeclRefExpr 'long long' lvalue Var 'x'
+// SHORTDST-SHAPE-LABEL: parsed:
+// SHORTDST-SHAPE:         CallExpr 'void *' prvalue
+// SHORTDST-SHAPE:           UnaryExprOrTypeTraitExpr 'unsigned long' prvalue
+// SHORTDST-SHAPE-NEXT:        ParenExpr 'unsigned char[4]' lvalue
 // SHORTDST: short-dest.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 8-byte access at offset 0 runs past the end of 'raw' (4 bytes)
 
 // Input file Inputs/byte-view-array-invalid/method-call.cpp.
