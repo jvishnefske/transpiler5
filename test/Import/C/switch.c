@@ -28,6 +28,9 @@ int sum_selected(int n) {
     case 0:
       total += 1;
       break;
+    case 1:
+      total += 3;
+      break;
     default:
       total += 2;
       break;
@@ -62,6 +65,9 @@ int nested(int a, int b) {
     switch (b) {
     case 0:
       r = 9;
+      break;
+    case 1:
+      r = 3;
       break;
     default:
       r = 7;
@@ -105,7 +111,8 @@ int nested(int a, int b) {
 // CHECK-LABEL: func.func @sum_selected
 // CHECK: cf.switch %{{[0-9]+}} : i32, [
 // CHECK-NEXT: default: ^bb{{[0-9]+}},
-// CHECK-NEXT: 0: ^bb{{[0-9]+}}
+// CHECK-NEXT: 0: ^bb{{[0-9]+}},
+// CHECK-NEXT: 1: ^bb{{[0-9]+}}
 // CHECK-NEXT: ]
 // CHECK-DAG: arith.cmpi sgt
 // CHECK-DAG: return
@@ -129,7 +136,8 @@ int nested(int a, int b) {
 // CHECK: ^[[ODEF]]:
 // CHECK: cf.switch %{{[0-9]+}} : i32, [
 // CHECK-NEXT: default: ^bb{{[0-9]+}},
-// CHECK-NEXT: 0: ^bb{{[0-9]+}}
+// CHECK-NEXT: 0: ^bb{{[0-9]+}},
+// CHECK-NEXT: 1: ^bb{{[0-9]+}}
 // CHECK-NEXT: ]
 // CHECK: return
 

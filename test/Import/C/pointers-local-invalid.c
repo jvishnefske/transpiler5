@@ -320,7 +320,7 @@ int main(void) {
 // MULTIARG: multi-arg.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: passing a pointer bound to multiple objects to a function
 
 //--- multi-arg.c
-int first(int *s) { return s[0]; }
+static int first(int *s) { return s[0]; }
 int main(void) {
   int a[2];
   int b[2];

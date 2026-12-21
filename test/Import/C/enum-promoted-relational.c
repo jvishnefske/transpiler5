@@ -132,6 +132,9 @@ int untouched(enum U32 a, const int *tbl) {
   case U32_A:
     r = r + 10;
     break;
+  case U32_B:
+    r = r + 30;
+    break;
   default:
     r = r + 20;
     break;

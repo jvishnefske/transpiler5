@@ -7,14 +7,15 @@
 // expression; the shapes below would abandon or fabricate a value
 // mid-expression and stay located rejections.
 
-// A StmtExpr whose last statement is not an expression has void type;
+// A StmtExpr whose last statement has no value (a `void` expression here;
+// a null statement or a declaration does the same) has void type;
 // consuming it as a value is ill-formed C and clang itself rejects it
 // before import.
 // VOIDVAL: void-value.c:{{[0-9]+}}:{{[0-9]+}}: error: initializing 'int' with an expression of incompatible type 'void'
 
 //--- void-value.c
 int f(void) {
-  int v = ({ ; });
+  int v = ({ (void)0; });
   return v;
 }
 
@@ -25,7 +26,11 @@ int f(void) {
 
 //--- goto-out.c
 int g(int n) {
-  int v = ({ if (n) goto out; n + 1; });
+  int v = ({
+    if (n)
+      goto out;
+    n + 1;
+  });
   return v;
 out:
   return -1;
