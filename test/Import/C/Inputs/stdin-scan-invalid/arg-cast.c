@@ -1,6 +1,6 @@
 #include <stdio.h>
 int main(void) {
   int x = 0;
-  scanf("%d", (int *)&x);
+  scanf("%u", (unsigned *)&x);
   return x;
 }

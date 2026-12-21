@@ -5,5 +5,7 @@ int run(void) {
   u8 *h = (u8 *)malloc(64);
   h[0] = 3;
   h[4] = 5;
-  return f(h, h + 4);
+  int r = f(h, h + 4);
+  free(h);
+  return r;
 }

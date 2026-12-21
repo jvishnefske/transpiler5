@@ -40,6 +40,7 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "clang/Tooling/Tooling.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -178,6 +179,13 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
        << declRef->getDecl()->getName() << "'";
   if (const auto *literal = llvm::dyn_cast<clang::IntegerLiteral>(stmt))
     os << " " << literal->getValue().getZExtValue();
+  if (const auto *character = llvm::dyn_cast<clang::CharacterLiteral>(stmt))
+    os << " " << character->getValue();
+  if (const auto *string = llvm::dyn_cast<clang::StringLiteral>(stmt)) {
+    os << " \"";
+    llvm::printEscapedString(string->getString(), os);
+    os << "\"";
+  }
   if (const auto *thrown = llvm::dyn_cast<clang::CXXThrowExpr>(stmt);
       thrown && thrown->isThrownVariableInScope())
     os << " thrown-variable-in-scope";
@@ -218,10 +226,17 @@ void printFunctionShape(const clang::FunctionDecl *fn, llvm::raw_ostream &os) {
 std::string shapeOf(const ASTContext &ctx) {
   std::string text;
   llvm::raw_string_ostream os(text);
-  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
     if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
         fn && fn->hasBody())
       printFunctionShape(fn, os);
+    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+        var && var->hasInit()) {
+      os << "global '" << var->getName() << "' '"
+         << var->getType().getAsString() << "'\n";
+      printShape(var->getInit(), 1, os);
+    }
+  }
   return text;
 }
 
@@ -320,7 +335,7 @@ std::unique_ptr<clang::ASTUnit> parseInput(llvm::StringRef path) {
 /// mutation case, the parsed input.
 std::unique_ptr<clang::ASTUnit> baseUnit(const Case &entry,
                                          llvm::StringRef input) {
-  if (!entry.mutate)
+  if (!entry.change)
     return parse(entry, "");
   if (input.empty()) {
     llvm::errs() << "error: case '" << entry.name
@@ -371,7 +386,7 @@ int checkMutationShape(const Case &entry, llvm::StringRef input) {
   std::unique_ptr<clang::ASTUnit> parsed = baseUnit(entry, input);
   if (!changed || !parsed)
     return 2;
-  entry.build(changed->getASTContext(), /*twin=*/false);
+  entry.change(changed->getASTContext());
   llvm::outs() << "case:\n"
                << shapeOf(changed->getASTContext()) << "parsed:\n"
                << shapeOf(parsed->getASTContext());
@@ -379,7 +394,7 @@ int checkMutationShape(const Case &entry, llvm::StringRef input) {
 }
 
 int checkShape(const Case &entry, llvm::StringRef input) {
-  if (entry.mutate)
+  if (entry.change)
     return checkMutationShape(entry, input);
   std::unique_ptr<clang::ASTUnit> built = parse(entry, "");
   std::unique_ptr<clang::ASTUnit> parsed = parse(entry, entry.twinSource);
@@ -445,7 +460,9 @@ int importCase(const Case &entry, const Options &options) {
     return 2;
   }
   ASTContext &ctx = unit->getASTContext();
-  if (!options.twin)
+  if (entry.change && !options.twin)
+    entry.change(ctx);
+  else if (!entry.change)
     entry.build(ctx, /*twin=*/false);
 
   mlir::MLIRContext context;

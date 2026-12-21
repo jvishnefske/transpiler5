@@ -99,16 +99,6 @@ public:
     return returns(ctx, readVar(ctx, var, loc), loc);
   }
 
-  /// `return -<value>;`
-  clang::Stmt *returnNegative(int value, unsigned depth) {
-    clang::SourceLocation loc = next(depth);
-    clang::Expr *negated = clang::UnaryOperator::Create(
-        ctx, intLiteral(ctx, value, loc), clang::UO_Minus, ctx.IntTy,
-        clang::VK_PRValue, clang::OK_Ordinary, loc, /*CanOverflow=*/true,
-        clang::FPOptionsOverride());
-    return returns(ctx, negated, loc);
-  }
-
   /// A case value as Sema folds it: a ConstantExpr over the literal, or over
   /// `-literal` for a negative value.
   clang::Expr *caseValue(int value, clang::SourceLocation loc) {
@@ -218,10 +208,16 @@ public:
     return assign(var, intLiteral(ctx, value, loc), loc);
   }
 
-  /// `return <value>;`
+  /// `return <value>;`, spelled `return -<literal>;` for a negative value.
   clang::Stmt *returnValue(int value, unsigned depth) {
     clang::SourceLocation loc = next(depth);
-    return returns(ctx, intLiteral(ctx, value, loc), loc);
+    clang::Expr *result = intLiteral(ctx, value < 0 ? -value : value, loc);
+    if (value < 0)
+      result = clang::UnaryOperator::Create(
+          ctx, result, clang::UO_Minus, ctx.IntTy, clang::VK_PRValue,
+          clang::OK_Ordinary, loc, /*CanOverflow=*/true,
+          clang::FPOptionsOverride());
+    return returns(ctx, result, loc);
   }
 
   /// `if (<cond>) <then> else <otherwise>`
@@ -300,7 +296,7 @@ private:
   /// node the writer makes stays reachable from the writer until the
   /// function it belongs to is finished.
   template <typename T, typename... Args> T *make(Args &&...args) {
-    T *node = new (ctx) T(std::forward<Args>(args)...);
+    auto *node = new (ctx) T(std::forward<Args>(args)...);
     made.push_back(node);
     return node;
   }

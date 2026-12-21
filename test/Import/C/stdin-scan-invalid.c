@@ -18,7 +18,9 @@
 // RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/nonliteral.c 2>&1 | FileCheck %s --check-prefix=NONLIT
 // RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/literal-match.c 2>&1 | FileCheck %s --check-prefix=LITMATCH
 // RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/count-mismatch.c 2>&1 | FileCheck %s --check-prefix=COUNT
-// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/count-extra.c 2>&1 | FileCheck %s --check-prefix=EXTRA
+// RUN: not emitrust-ast-probe scanf-count-extra %S/Inputs/stdin-scan-invalid/count-extra.c 2>&1 | FileCheck %s --check-prefix=EXTRA
+// RUN: emitrust-ast-probe --twin scanf-count-extra %S/Inputs/stdin-scan-invalid/count-extra.c | FileCheck %s --check-prefix=EXTRA-TWIN
+// RUN: emitrust-ast-probe --shape scanf-count-extra %S/Inputs/stdin-scan-invalid/count-extra.c | FileCheck %s --check-prefix=EXTRA-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/sscanf.c 2>&1 | FileCheck %s --check-prefix=SSCANF
 // RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-element.c 2>&1 | FileCheck %s --check-prefix=ARGELEM
 // RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-field.c 2>&1 | FileCheck %s --check-prefix=ARGFIELD
@@ -116,7 +118,16 @@
 // Input file Inputs/stdin-scan-invalid/count-mismatch.c.
 // COUNT: count-mismatch.c:4:3: error: unsupported: scanf conversion count does not match the argument count
 
-// Input file Inputs/stdin-scan-invalid/count-extra.c.
+// Input file Inputs/stdin-scan-invalid/count-extra.c. Static analysis
+// reports an argument the format does not use in every spelling, so the
+// file passes two arguments to "%d %d" and emitrust-ast-probe's
+// `scanf-count-extra` case shortens the parsed format to "%d" (-SHAPE);
+// --twin shows the matching call is accepted.
+// EXTRA-TWIN: func.func @c_main
+// EXTRA-SHAPE-LABEL: case:
+// EXTRA-SHAPE:         StringLiteral 'char[3]' lvalue "%d"
+// EXTRA-SHAPE-LABEL: parsed:
+// EXTRA-SHAPE:         StringLiteral 'char[6]' lvalue "%d %d"
 // EXTRA: count-extra.c:5:3: error: unsupported: scanf conversion count does not match the argument count
 
 // Input file Inputs/stdin-scan-invalid/sscanf.c.
@@ -134,7 +145,9 @@
 // Input file Inputs/stdin-scan-invalid/arg-pointer.c.
 // ARGPTR: arg-pointer.c:5:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-// Input file Inputs/stdin-scan-invalid/arg-cast.c.
+// Input file Inputs/stdin-scan-invalid/arg-cast.c. A cast around the
+// address (int * to unsigned *, the type %u stores through) hides the
+// variable just the same.
 // ARGCAST: arg-cast.c:4:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
 // Input file Inputs/stdin-scan-invalid/type-long.c.
