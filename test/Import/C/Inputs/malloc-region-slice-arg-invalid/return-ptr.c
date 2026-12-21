@@ -5,5 +5,7 @@ int f(void) {
   p[0] = 3;
   p[1] = 9;
   const char *z = walk(p);
-  return z[0];
+  int result = z[0];
+  free(p);
+  return result;
 }

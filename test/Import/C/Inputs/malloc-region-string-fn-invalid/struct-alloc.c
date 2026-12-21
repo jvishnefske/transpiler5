@@ -8,6 +8,7 @@ int f(void) {
     memset(node, 0, sizeof *node);
     node->k = i;
     s += node->k;
+    free(node);
   }
   return s;
 }

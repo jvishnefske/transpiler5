@@ -4,7 +4,7 @@
 int printf(const char *, ...);
 int main(void) {
   char a[4];
-  unsigned char *p;
+  const unsigned char *p;
   a[0] = 1;
   a[1] = 2;
   a[2] = 3;

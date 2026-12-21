@@ -1,6 +1,6 @@
 #include <string.h>
 struct C { unsigned int a[8]; unsigned int b[8]; unsigned int n; };
-int f(struct C *c) {
+int f(const struct C *c) {
   return memcmp(c->a, c->b, 32);
 }
 int main(void) {

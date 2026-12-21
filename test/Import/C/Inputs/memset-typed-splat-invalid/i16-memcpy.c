@@ -8,5 +8,5 @@ int main(void) {
   struct S s;
   s.b[0] = 5;
   f(&s);
-  return (int)(s.a[0] & 1);
+  return s.a[0] & 1;
 }

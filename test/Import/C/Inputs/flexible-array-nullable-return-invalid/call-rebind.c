@@ -12,5 +12,7 @@ static bag *bag_alloc(unsigned short n) {
 unsigned use(unsigned short n) {
   bag *b;
   b = bag_alloc(n);
-  return b->n;
+  unsigned result = b->n;
+  free(b);
+  return result;
 }

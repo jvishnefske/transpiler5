@@ -6,7 +6,7 @@
 #include <stdlib.h>
 int main(void) {
   char buf[16] = "xx42y";
-  char *p = buf + 2;
+  const char *p = buf + 2;
   char *end;
   long v = strtol(p, &end, 10);
   printf("%ld %ld\n", v, end - buf);

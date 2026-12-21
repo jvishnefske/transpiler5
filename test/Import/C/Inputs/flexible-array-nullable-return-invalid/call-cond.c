@@ -10,5 +10,7 @@ static bag *bag_alloc(unsigned short n) {
 }
 unsigned use(int c, unsigned short n) {
   bag *b = c ? bag_alloc(n) : bag_alloc(n + 1);
-  return b->n;
+  unsigned result = b->n;
+  free(b);
+  return result;
 }
