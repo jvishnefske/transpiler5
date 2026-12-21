@@ -43,9 +43,8 @@ int match(const char **s, const char *f) {
 // CHECK-SAME: -> i32
 
 int scan(void) {
-  const char *s;
   int hits = 0;
-  for (s = "ab%dc%dd"; *s; s++) {
+  for (const char *s = "ab%dc%dd"; *s; s++) {
     if (match(&s, "%d"))
       hits = hits + 1;
     else

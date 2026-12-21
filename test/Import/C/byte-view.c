@@ -96,8 +96,7 @@ void view_struct(int x) {
 // bytes back into `x`.
 int printf(const char *, ...);
 static void zap(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = 0xaa;
 }
 void mutate(int x) {

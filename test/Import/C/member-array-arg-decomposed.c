@@ -51,9 +51,8 @@ void compress_(unsigned int *iv, const unsigned char *data) {
 /* The callee's OWN null check of its slice parameter folds away too
    (tinycrypt's arrInc guards `if (0 != arr)`). */
 void arrInc(unsigned char *arr, unsigned int len) {
-  unsigned int i;
   if (0 != arr) {
-    for (i = len; i > 0u; i--) {
+    for (unsigned int i = len; i > 0u; i--) {
       arr[i - 1u] = (unsigned char)(arr[i - 1u] + 1u);
       if (arr[i - 1u] != 0u)
         break;
@@ -63,8 +62,8 @@ void arrInc(unsigned char *arr, unsigned int len) {
 
 /* Shared byte-slice callee for the offset (A+B) shape. */
 unsigned int csum_(const unsigned char *p, unsigned int len) {
-  unsigned int i, s = 0u;
-  for (i = 0u; i < len; i++)
+  unsigned int s = 0u;
+  for (unsigned int i = 0u; i < len; i++)
     s += p[i];
   return s;
 }

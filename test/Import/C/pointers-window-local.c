@@ -21,8 +21,7 @@ struct B { u8 rk[8]; u8 iv[4]; };
 
 static u8 fold(const u8 *xs, int n) {
   u8 acc = 0;
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     acc = (u8)(acc ^ xs[i]);
   return acc;
 }

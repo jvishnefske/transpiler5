@@ -30,8 +30,7 @@ const fptr table[3] = {
 };
 
 void test_multi_relocs(void) {
-  int i;
-  for (i = 0; i < sizeof(table) / sizeof(table[0]); i++)
+  for (int i = 0; i < sizeof(table) / sizeof(table[0]); i++)
     table[i]();
 }
 

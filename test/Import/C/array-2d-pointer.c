@@ -41,9 +41,8 @@ typedef uint8_t state_t[4][4];
 // CHECK: %[[ROW:.+]] = emitrust.subscript %[[P]][{{.+}}] : (!emitrust.lvalue<!emitrust.array<4x!emitrust.array<4xui8>>>, {{.+}}) -> !emitrust.lvalue<!emitrust.array<4xui8>>
 // CHECK: emitrust.subscript %[[ROW]][{{.+}}] : (!emitrust.lvalue<!emitrust.array<4xui8>>, {{.+}}) -> !emitrust.lvalue<ui8>
 static void SubOne(state_t* state) {
-  uint8_t i, j;
-  for (i = 0; i < 4; ++i)
-    for (j = 0; j < 4; ++j)
+  for (uint8_t i = 0; i < 4; ++i)
+    for (uint8_t j = 0; j < 4; ++j)
       (*state)[i][j] ^= (uint8_t)(i * 4u + j);
 }
 
@@ -55,8 +54,7 @@ static void SubOne(state_t* state) {
 // CHECK: call @SubOne(%[[CST]]) : (!emitrust.mut_ref<!emitrust.array<4x!emitrust.array<4xui8>>>) -> ()
 // CHECK: call @SubOne(%[[CST]]) : (!emitrust.mut_ref<!emitrust.array<4x!emitrust.array<4xui8>>>) -> ()
 static void Cipher(state_t* state, const uint8_t* rk) {
-  uint8_t r;
-  for (r = 0; r < rk[0]; ++r)
+  for (uint8_t r = 0; r < rk[0]; ++r)
     SubOne(state);
   SubOne(state);
 }
@@ -82,8 +80,7 @@ void ecb(uint8_t* buf, const uint8_t* rk) {
 // CHECK: %[[CK:.+]] = emitrust.call_opaque "__emitrust_chunk_4x4"(%[[CW]])
 // CHECK: call @Cipher(%[[CK]],
 void cbc(uint8_t* buf, unsigned len, const uint8_t* rk) {
-  unsigned off;
-  for (off = 0; off < len; off += 16) {
+  for (unsigned off = 0; off < len; off += 16) {
     Cipher((state_t*)buf, rk);
     buf += 16;
   }

@@ -35,15 +35,13 @@ typedef unsigned long size_t_;
 struct C { u8 rk[8]; u8 iv[4]; };
 
 static void xw(u8 *buf, const u8 *iv) {
-  unsigned i;
-  for (i = 0u; i < 4u; i++)
+  for (unsigned i = 0u; i < 4u; i++)
     buf[i] ^= iv[i];
 }
 
 static void enc(struct C *ctx, u8 *buf, size_t_ len) {
-  size_t_ i;
   const u8 *Iv = ctx->iv;
-  for (i = 0; i < len; i += 4) {
+  for (size_t_ i = 0; i < len; i += 4) {
     xw(buf, Iv);
     Iv = buf;
     buf += 4;

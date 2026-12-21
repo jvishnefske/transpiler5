@@ -39,15 +39,13 @@ struct S {
 
 /* Mutable byte-slice callee: Phase-1b slice classification. */
 static void bump(unsigned char *buf, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++)
+  for (unsigned i = 0; i < len; i++)
     buf[i] = (unsigned char)(buf[i] + 1u);
 }
 
 /* TWO mutable byte-slice parameters, fed by SIBLING fields below. */
 static void mix(unsigned char *x, unsigned char *y, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++) {
+  for (unsigned i = 0; i < len; i++) {
     x[i] = (unsigned char)(x[i] + y[i]);
     y[i] = (unsigned char)(y[i] ^ x[i]);
   }
@@ -55,8 +53,8 @@ static void mix(unsigned char *x, unsigned char *y, unsigned len) {
 
 /* Shared (const) byte-slice callee. */
 static unsigned csum(const unsigned char *p, unsigned len) {
-  unsigned i, s = 0;
-  for (i = 0; i < len; i++)
+  unsigned s = 0;
+  for (unsigned i = 0; i < len; i++)
     s += p[i];
   return s;
 }

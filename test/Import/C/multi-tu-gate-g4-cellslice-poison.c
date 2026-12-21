@@ -26,8 +26,7 @@ static int helper(const int *a) { return a[0]; }
 int pub_fn(int *a) { return helper(a); }
 
 int main(void) {
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     A[i] = i + 1;
   return pub_fn(A);
 }

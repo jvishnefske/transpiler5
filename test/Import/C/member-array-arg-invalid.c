@@ -33,8 +33,7 @@
 //--- same-field.c
 struct S { unsigned char a[8]; unsigned int n; };
 static void two(unsigned char *x, unsigned char *y, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++) {
+  for (unsigned i = 0; i < len; i++) {
     x[i] = (unsigned char)(x[i] + y[i]);
     y[i] = 1;
   }
@@ -54,8 +53,7 @@ int main(void) {
 //--- whole-plus-member.c
 struct S { unsigned char a[8]; unsigned int n; };
 static void both(struct S *w, unsigned char *x, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++)
+  for (unsigned i = 0; i < len; i++)
     x[i] = (unsigned char)(x[i] + 1u);
   w->n = len;
 }
@@ -75,8 +73,7 @@ int main(void) {
 struct S { unsigned char iv[8]; unsigned int n; };
 static struct S g;
 static void bump(unsigned char *buf, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++)
+  for (unsigned i = 0; i < len; i++)
     buf[i] = (unsigned char)(buf[i] + 1u);
 }
 int main(void) {
