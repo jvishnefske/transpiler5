@@ -282,6 +282,69 @@ void identityCastLocal(const ASTContext &ctx) {
       ctx.getTrivialTypeSourceInfo(read->getType(), loc), loc, loc));
 }
 
+/// char-constants-invalid.c multichar.c: `return 'a';` becomes
+/// `return 'ab';`. Clang gives a multi-character constant the value of its
+/// bytes packed big-endian into an int, 'a' * 256 + 'b'.
+void multiCharConstant(const ASTContext &ctx) {
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main")))
+    if (auto *literal = llvm::dyn_cast<clang::CharacterLiteral>(stmt)) {
+      literal->setValue(('a' << 8) | 'b');
+      return;
+    }
+  llvm::report_fatal_error("no character constant in 'main'");
+}
+
+/// bool-to-floating.c promoted: `return (int)b * 2.5;` becomes
+/// `return b * 2.5;` -- the explicit `(int)` turns into the implicit
+/// IntegralCast that the usual arithmetic conversions insert for `_Bool`.
+void implicitBoolPromotion(const ASTContext &ctx) {
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "promoted"))) {
+    auto *product = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+    if (!product || product->getOpcode() != clang::BO_Mul)
+      continue;
+    auto *toFloating = llvm::cast<clang::ImplicitCastExpr>(product->getLHS());
+    auto *explicitCast =
+        llvm::cast<clang::CStyleCastExpr>(toFloating->getSubExpr());
+    auto *read =
+        llvm::cast<clang::ImplicitCastExpr>(explicitCast->getSubExpr());
+    read->setIsPartOfExplicitCast(false);
+    toFloating->setSubExpr(implicitCast(ctx, explicitCast->getType(),
+                                        clang::CK_IntegralCast, read));
+    return;
+  }
+  llvm::report_fatal_error("no product in 'promoted'");
+}
+
+/// Replaces the first string literal in `fn` (a format string, decayed to
+/// a pointer) with an ordinary literal of `text`.
+void replaceFormat(const ASTContext &ctx, const clang::FunctionDecl *fn,
+                   llvm::StringRef text) {
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (auto *decay = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt);
+        decay && llvm::isa<clang::StringLiteral>(decay->getSubExpr())) {
+      clang::SourceLocation loc = decay->getSubExpr()->getBeginLoc();
+      clang::QualType type = ctx.getConstantArrayType(
+          ctx.CharTy, llvm::APInt(32, text.size() + 1), nullptr,
+          clang::ArraySizeModifier::Normal, 0);
+      decay->setSubExpr(clang::StringLiteral::Create(
+          ctx, text, clang::StringLiteralKind::Ordinary, /*Pascal=*/false, type,
+          loc));
+      return;
+    }
+  llvm::report_fatal_error("no string literal");
+}
+
+/// printf-extended-invalid.c long-double.c: `"%d\n"` becomes `"%Ld\n"`.
+void printfLengthL(const ASTContext &ctx) {
+  replaceFormat(ctx, findFunction(ctx, "main"), "%Ld\n");
+}
+
+/// stdin-scan-invalid/count-extra.c: `"%d %d"` becomes `"%d"`, one
+/// conversion for two arguments.
+void scanfCountExtra(const ASTContext &ctx) {
+  replaceFormat(ctx, findFunction(ctx, "main"), "%d");
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -308,6 +371,15 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"paren-values-local", false, nullptr, {}, false, parenValuesLocal},
       {"paren-values-global", false, nullptr, {}, false, parenValuesGlobal},
       {"identity-cast-local", false, nullptr, {}, false, identityCastLocal},
+      {"multichar-constant", false, nullptr, {}, false, multiCharConstant},
+      {"implicit-bool-promotion",
+       false,
+       nullptr,
+       {},
+       false,
+       implicitBoolPromotion},
+      {"printf-length-L", false, nullptr, {}, false, printfLengthL},
+      {"scanf-count-extra", false, nullptr, {}, false, scanfCountExtra},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
 }
