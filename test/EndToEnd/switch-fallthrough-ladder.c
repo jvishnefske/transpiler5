@@ -161,8 +161,9 @@ int nested_switch(int x) {
     acc += 1;
   __attribute__((fallthrough));
   case 1:
-    switch (acc & 1) {
+    switch (acc & 3) {
     case 0: acc += 10; break;
+    case 1: acc += 30; break;
     default: acc += 20; break;
     }
   __attribute__((fallthrough));

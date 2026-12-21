@@ -55,7 +55,12 @@ static void scrub(struct C *c, unsigned int k) {
   /* Only memcmp's SIGN is specified by C (the magnitude is
      implementation-defined), so normalize before printing. */
   int r = memcmp(c->V, c->W, 16);
-  c->n = r > 0 ? 1u : (r < 0 ? 2u : 0u);
+  if (r > 0)
+    c->n = 1u;
+  else if (r < 0)
+    c->n = 2u;
+  else
+    c->n = 0u;
 }
 
 /* tinycrypt tc_ctr_prng_uninstantiate, verbatim shape: decomposed

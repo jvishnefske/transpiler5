@@ -69,6 +69,8 @@ int nested(int a, int b) {
     switch (b) {
     case 1:
       return 91;
+    case 2:
+      return 92;
     default:
       return 90;
     }
