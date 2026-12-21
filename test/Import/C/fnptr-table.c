@@ -43,14 +43,14 @@ void inc_global(void) {
 }
 
 struct Wrap global_wrap[] = {
-    ((struct Wrap) {inc_global}),
-    inc_global,
+    ((struct Wrap) {&inc_global}),
+    &inc_global,
 };
 
 void test_compound_with_relocs(void) {
   struct Wrap local_wrap[] = {
-      ((struct Wrap) {inc_global}),
-      inc_global,
+      ((struct Wrap) {&inc_global}),
+      &inc_global,
   };
   void (*p)(void);
   p = global_wrap[0].func;

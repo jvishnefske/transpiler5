@@ -36,7 +36,7 @@ int member_call(int (*fp)()) {
 //--- bound.c
 int two(int a, int b) { return a + b; }
 int bound_mismatch(void) {
-  int (*np)() = two;
+  int (*np)() = &two;
   return np(1);
 }
 // BOUND: error: unsupported: function 'two' does not match the function pointer signature
@@ -45,7 +45,7 @@ int bound_mismatch(void) {
 int zero(void) { return 0; }
 int taker(int (*fp)(), int i) { return (*fp)(i); }
 int pass_unrefined(void) {
-  int (*np)() = zero;
+  int (*np)() = &zero;
   return taker(np, 3);
 }
 // UNREFINED: unrefined.c:5:{{[0-9]+}}: error: unsupported: call argument type mismatch

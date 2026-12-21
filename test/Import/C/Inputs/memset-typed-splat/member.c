@@ -22,5 +22,5 @@ int main(void) {
   memset(s.last, 0xAB, 8);
   s.n = 0u;
   touch(&s);
-  return (int)(s.last[0] & 1);
+  return s.last[0] & 1;
 }

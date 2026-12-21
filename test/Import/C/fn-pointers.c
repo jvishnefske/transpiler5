@@ -51,14 +51,14 @@ int apply(int (*f)(int, int), int a, int b) { return f(a, b); }
 // reference and from NULL.
 int (*pick(int which))(int, int) {
   if (which)
-    return add;
+    return &add;
   return 0;
 }
 
 // A prototype-less K&R pointer maps to the zero-parameter form; the
 // zero-argument call through it is checkable and allowed.
 int noproto_fn_ptr(void) {
-  int (*np)() = zero;
+  int (*np)() = &zero;
   return np();
 }
 
@@ -66,7 +66,7 @@ int noproto_fn_ptr(void) {
 // emitrust.cmp on the fn_ptr type.
 int compare_fn_ptr(void) {
   int (*fp)(int, int) = add;
-  if (fp == sub)
+  if (fp == &sub)
     return 1;
   if (fp != 0)
     return 2;

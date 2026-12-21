@@ -31,7 +31,7 @@ int f1(fptr1 fp, int i) { return (*fp)(i); }
 // signature (the opaque Some(target) constant carries the refined
 // type).
 int local_infer(void) {
-  int (*np)() = add_three;
+  int (*np)() = &add_three;
   return np(4);
 }
 // CHECK-LABEL: func.func @local_infer
