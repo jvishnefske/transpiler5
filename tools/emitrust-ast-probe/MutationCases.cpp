@@ -202,6 +202,93 @@ void decayInit(ASTContext &ctx, bool twin) {
   decayAddressOf(ctx, castOverFunctionAddress(findFunction(ctx, "call_attr")));
 }
 
+/// Wraps `leaf` in `depth` pairs of parentheses wherever it hangs in `tree`
+/// (under a cast or directly in a brace list, both forms of the list).
+/// Implicit casts stay outside the parentheses, which is where Sema puts
+/// them for a parenthesized operand.
+void parenthesize(ASTContext &ctx, clang::Stmt *tree, const clang::Expr *leaf,
+                  unsigned depth) {
+  auto wrapped = [&](clang::Expr *expr) {
+    for (unsigned i = 0; i < depth; ++i)
+      expr = new (ctx)
+          clang::ParenExpr(leaf->getBeginLoc(), leaf->getEndLoc(), expr);
+    return expr;
+  };
+  std::vector<clang::Stmt *> nodes;
+  collect(tree, nodes);
+  for (clang::Stmt *node : nodes) {
+    if (auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(node);
+        cast && cast->getSubExpr() == leaf) {
+      cast->setSubExpr(wrapped(cast->getSubExpr()));
+      return;
+    }
+    auto *list = llvm::dyn_cast<clang::InitListExpr>(node);
+    if (!list)
+      continue;
+    for (unsigned i = 0; i < list->getNumInits(); ++i) {
+      if (list->getInit(i) != leaf)
+        continue;
+      clang::Expr *expr = wrapped(list->getInit(i));
+      list->setInit(i, expr);
+      if (clang::InitListExpr *syntactic = list->getSyntacticForm())
+        for (unsigned j = 0; j < syntactic->getNumInits(); ++j)
+          if (syntactic->getInit(j) == leaf)
+            syntactic->setInit(j, expr);
+      return;
+    }
+  }
+  llvm::report_fatal_error("parenthesize: operand not found");
+}
+
+/// The first integer literal of value `value` in `tree`, in pre-order.
+const clang::Expr *literalOf(clang::Stmt *tree, uint64_t value) {
+  std::vector<clang::Stmt *> nodes;
+  collect(tree, nodes);
+  for (clang::Stmt *node : nodes)
+    if (const auto *literal = llvm::dyn_cast<clang::IntegerLiteral>(node);
+        literal && literal->getValue() == value)
+      return literal;
+  llvm::report_fatal_error("no such literal");
+}
+
+/// The first reference to a variable named `name` in `tree`.
+const clang::Expr *referenceTo(clang::Stmt *tree, llvm::StringRef name) {
+  std::vector<clang::Stmt *> nodes;
+  collect(tree, nodes);
+  for (clang::Stmt *node : nodes)
+    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(node);
+        ref && ref->getDecl()->getName() == name)
+      return ref;
+  llvm::report_fatal_error("no such reference");
+}
+
+/// byte-region-init.c: `{3, ls, ...}` in lu2 becomes `{3, (ls), ...}` and
+/// `{1, 2, {3, 4}}` in ls3 becomes `{(1), (2), {(((3))), 4}}`.
+void parenValuesLocal(ASTContext &ctx, bool twin) {
+  if (twin)
+    return;
+  clang::Expr *lu2 = findVar(findFunction(ctx, "elements"), "lu2")->getInit();
+  parenthesize(ctx, lu2, referenceTo(lu2, "ls"), 1);
+  clang::Expr *ls3 = findVar(findFunction(ctx, "literals"), "ls3")->getInit();
+  parenthesize(ctx, ls3, literalOf(ls3, 1), 1);
+  parenthesize(ctx, ls3, literalOf(ls3, 2), 1);
+  parenthesize(ctx, ls3, literalOf(ls3, 3), 3);
+}
+
+/// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
+/// `ce = { { (1) }, ...}`.
+void parenValuesGlobal(ASTContext &ctx, bool twin) {
+  if (twin)
+    return;
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+    if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+        var && var->getName() == "ce") {
+      parenthesize(ctx, var->getInit(), literalOf(var->getInit(), 1), 1);
+      return;
+    }
+  llvm::report_fatal_error("no global 'ce'");
+}
+
 } // namespace
 
 void appendMutationCases(std::vector<Case> &cases) {
@@ -213,6 +300,8 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"nested-conditional", false, nestedConditional, {}, false, true},
       {"fn-decay-return", false, decayReturn, {}, false, true},
       {"fn-decay-init", false, decayInit, {}, false, true},
+      {"paren-values-local", false, parenValuesLocal, {}, false, true},
+      {"paren-values-global", false, parenValuesGlobal, {}, false, true},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
 }

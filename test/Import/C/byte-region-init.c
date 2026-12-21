@@ -12,20 +12,55 @@
 // (implicit-check-not).
 //
 // RUN: emitrust-import-c %s | FileCheck %s --implicit-check-not=emitrust.struct_def
+// RUN: emitrust-ast-probe paren-values-local %s > %t.paren.mlir
+// RUN: emitrust-ast-probe --twin paren-values-local %s > %t.plain.mlir
+// RUN: diff %t.plain.mlir %t.paren.mlir
+// RUN: emitrust-ast-probe --shape paren-values-local %s | FileCheck %s --check-prefix=PAREN
+//
+// Parenthesized values: static analysis reports redundant parentheses in
+// every spelling, so lu2 and ls3 below spell their values bare and
+// emitrust-ast-probe's `paren-values-local` case adds the parentheses in
+// the parsed AST exactly where Sema puts them for 00216's spelling
+// (`(ls)`, `(1), (2), {(((3))), 4}`: ParenExpr under the implicit cast).
+// The diff shows they import to the very same module.
+// PAREN-LABEL: case:
+// PAREN:         DeclStmt 'lu2' 'struct U'
+// PAREN:           ImplicitCastExpr 'struct S' prvalue <LValueToRValue>
+// PAREN-NEXT:        ParenExpr 'struct S' lvalue
+// PAREN-NEXT:          DeclRefExpr 'struct S' lvalue Var 'ls'
+// PAREN:         DeclStmt 'ls3' 'struct S'
+// PAREN-NEXT:      InitListExpr 'struct S' prvalue
+// PAREN-NEXT:        ImplicitCastExpr 'u8' prvalue <IntegralCast>
+// PAREN-NEXT:          ParenExpr 'int' prvalue
+// PAREN-NEXT:            IntegerLiteral 'int' prvalue 1
+// PAREN-NEXT:        ImplicitCastExpr 'u8' prvalue <IntegralCast>
+// PAREN-NEXT:          ParenExpr 'int' prvalue
+// PAREN-NEXT:            IntegerLiteral 'int' prvalue 2
+// PAREN-NEXT:        InitListExpr 'u8[2]' prvalue
+// PAREN-NEXT:          ImplicitCastExpr 'u8' prvalue <IntegralCast>
+// PAREN-NEXT:            ParenExpr 'int' prvalue
+// PAREN-NEXT:              ParenExpr 'int' prvalue
+// PAREN-NEXT:                ParenExpr 'int' prvalue
+// PAREN-NEXT:                  IntegerLiteral 'int' prvalue 3
+// PAREN-LABEL: parsed:
+// PAREN:         DeclStmt 'lu2' 'struct U'
+// PAREN:           ImplicitCastExpr 'struct S' prvalue <LValueToRValue>
+// PAREN-NEXT:        DeclRefExpr 'struct S' lvalue Var 'ls'
 
 typedef unsigned char u8;
 struct S { u8 a; u8 b; u8 c[2]; };
 struct T { u8 s[16]; u8 a; };
 struct U { u8 a; struct S s; u8 b; struct T t; };
 
-// Struct-value elements: a named local, its parenthesized spelling, a
-// deref of a pointer to it, and the incomplete-bracing form. Each lu*
+// Struct-value elements: a named local, its parenthesized spelling (the
+// probe's, see above), a deref of a pointer to it, and the
+// incomplete-bracing form. Each lu*
 // is the 23-byte U region; ls's 4 bytes are copied to offset 1.
 int elements(void) {
   struct S ls = {1, 2, 3, 4};
   const struct S *pls = &ls;
   struct U lu1 = {3, ls, 4, {"huhu", 43}};
-  struct U lu2 = {3, (ls), 4, {"huhu", 43}};
+  struct U lu2 = {3, ls, 4, {"huhu", 43}};
   struct U lu22 = {3, *pls, 4, {"huhu", 43}};
   struct U lu21 = {3, ls, 4, "huhu", 43};
   return lu1.b + lu2.b + lu22.b + lu21.b;
@@ -59,13 +94,14 @@ int copies(void) {
 
 // String-literal members, compound literals in initializer position,
 // superfluous braces, a hole (lu4 leaves U.s.c[1] out), and useless
-// parens around values: all fold into the same region shapes.
+// parens around values (the probe's, see above): all fold into the same
+// region shapes.
 int literals(void) {
   struct T lt = {"hello", 42};
   struct S cl = (struct S){7, 8, {9, 10}};
   struct U lu3 = { 3, {5, 6, 7, 8,}, 4, {"huhu", 43}};
   struct U lu4 = { 3, {5, 6, 7,}, 5, { "bla", 44} };
-  struct S ls3 = { (1), (2), {(((3))), 4}};
+  struct S ls3 = { 1, 2, {3, 4}};
   return lt.a + cl.a + lu3.a + lu4.a + ls3.a;
 }
 // CHECK-LABEL: func.func @literals

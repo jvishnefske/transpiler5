@@ -46,3 +46,16 @@ TYPEDFAM: emitrust.variable named "d" : !emitrust.lvalue<!emitrust.struct<"SED">
 TYPEDFAM: call @test_correct_filling
 TYPEDFAM: call @test_correct_filling
 TYPEDFAM: call @test_correct_filling
+PARENG-LABEL: case:
+PARENG:       global 'ce' 'struct contains_empty'
+PARENG-NEXT:    InitListExpr 'struct contains_empty' prvalue
+PARENG-NEXT:      InitListExpr 'u8' prvalue
+PARENG-NEXT:        ImplicitCastExpr 'u8' prvalue <IntegralCast>
+PARENG-NEXT:          ParenExpr 'int' prvalue
+PARENG-NEXT:            IntegerLiteral 'int' prvalue 1
+PARENG-LABEL: parsed:
+PARENG:       global 'ce' 'struct contains_empty'
+PARENG-NEXT:    InitListExpr 'struct contains_empty' prvalue
+PARENG-NEXT:      InitListExpr 'u8' prvalue
+PARENG-NEXT:        ImplicitCastExpr 'u8' prvalue <IntegralCast>
+PARENG-NEXT:          IntegerLiteral 'int' prvalue 1
