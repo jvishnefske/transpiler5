@@ -1,4 +1,4 @@
-// A `///` or `/** */` doc comment is a FullComment child of the declaration
+// A triple-slash or a slash-star-star doc comment is a FullComment child of the declaration
 // it documents in clang's JSON AST. It is a comment -- dropped like any `//`
 // comment -- not a class member, an initializer or a namespace item. Before
 // this fix a doc comment on a struct rejected the struct ("FullComment inside

@@ -31,7 +31,7 @@ int main() {
     while (n) {
         n = n / 2;
     }
-    std::printf("%lld %u\n", widen(-3, c, 200, true), mix(5u, 9ull, 44, 3.75));
+    std::printf("%lld %u\n", widen(-3, c, 200, true), mix(5U, 9ULL, 44, 3.75));
     return 0;
 }
 
