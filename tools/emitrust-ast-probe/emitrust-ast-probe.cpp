@@ -327,7 +327,7 @@ std::unique_ptr<clang::ASTUnit> parseInput(llvm::StringRef path) {
 /// mutation case, the parsed input.
 std::unique_ptr<clang::ASTUnit> baseUnit(const Case &entry,
                                          llvm::StringRef input) {
-  if (!entry.mutate)
+  if (!entry.change)
     return parse(entry, "");
   if (input.empty()) {
     llvm::errs() << "error: case '" << entry.name
@@ -378,7 +378,7 @@ int checkMutationShape(const Case &entry, llvm::StringRef input) {
   std::unique_ptr<clang::ASTUnit> parsed = baseUnit(entry, input);
   if (!changed || !parsed)
     return 2;
-  entry.build(changed->getASTContext(), /*twin=*/false);
+  entry.change(changed->getASTContext());
   llvm::outs() << "case:\n"
                << shapeOf(changed->getASTContext()) << "parsed:\n"
                << shapeOf(parsed->getASTContext());
@@ -386,7 +386,7 @@ int checkMutationShape(const Case &entry, llvm::StringRef input) {
 }
 
 int checkShape(const Case &entry, llvm::StringRef input) {
-  if (entry.mutate)
+  if (entry.change)
     return checkMutationShape(entry, input);
   std::unique_ptr<clang::ASTUnit> built = parse(entry, "");
   std::unique_ptr<clang::ASTUnit> parsed = parse(entry, entry.twinSource);
@@ -452,7 +452,9 @@ int importCase(const Case &entry, const Options &options) {
     return 2;
   }
   ASTContext &ctx = unit->getASTContext();
-  if (!options.twin)
+  if (entry.change && !options.twin)
+    entry.change(ctx);
+  else if (!entry.change)
     entry.build(ctx, /*twin=*/false);
 
   mlir::MLIRContext context;

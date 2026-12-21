@@ -33,9 +33,11 @@ struct Case {
   /// The case locates its nodes on a blank canvas (`chainCanvas`), so its
   /// translation unit is parsed from that canvas rather than from nothing.
   bool canvas = false;
-  /// The case changes one construct of a C input file given on the command
-  /// line (MutationCases.cpp) instead of building a unit of its own.
-  bool mutate = false;
+  /// Set for a case that changes one construct of a C input file given on
+  /// the command line (MutationCases.cpp) instead of building a unit of its
+  /// own; `build` is then unused. The change finds its nodes through the
+  /// context and allocates new ones in it, so a const context suffices.
+  void (*change)(const clang::ASTContext &) = nullptr;
 };
 
 /// The chain cases (ChainCases.cpp), appended to the probe's case table.

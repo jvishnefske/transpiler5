@@ -49,23 +49,32 @@ void collect(clang::Stmt *stmt, std::vector<clang::Stmt *> &out) {
     collect(child, out);
 }
 
-std::vector<clang::Stmt *> statementsOf(clang::FunctionDecl *fn) {
+std::vector<clang::Stmt *> statementsOf(const clang::FunctionDecl *fn) {
   std::vector<clang::Stmt *> out;
   collect(fn->getBody(), out);
   return out;
 }
 
+/// The variable named `name` that `stmt` declares, if it is a declaration.
+clang::VarDecl *declaredIn(clang::Stmt *stmt, llvm::StringRef name) {
+  const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
+  if (!declStmt)
+    return nullptr;
+  for (clang::Decl *decl : declStmt->decls())
+    if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+        var && var->getName() == name)
+      return var;
+  return nullptr;
+}
+
 /// The parameter or local of `fn` named `name`.
-clang::VarDecl *findVar(clang::FunctionDecl *fn, llvm::StringRef name) {
+clang::VarDecl *findVar(const clang::FunctionDecl *fn, llvm::StringRef name) {
   for (clang::ParmVarDecl *param : fn->parameters())
     if (param->getName() == name)
       return param;
   for (clang::Stmt *stmt : statementsOf(fn))
-    if (auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-      for (clang::Decl *decl : declStmt->decls())
-        if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
-            var && var->getName() == name)
-          return var;
+    if (clang::VarDecl *var = declaredIn(stmt, name))
+      return var;
   llvm::report_fatal_error(llvm::Twine("no variable '") + name + "' in '" +
                            fn->getName() + "'");
 }
@@ -74,8 +83,8 @@ clang::VarDecl *findVar(clang::FunctionDecl *fn, llvm::StringRef name) {
 /// declaration and every reference to it in `fn` change, and nothing else
 /// does (a read keeps its LValueToRValue cast to the unqualified type,
 /// which is what Sema builds for the qualified spelling too).
-void retype(ASTContext &ctx, clang::FunctionDecl *fn, clang::VarDecl *var,
-            clang::QualType type) {
+void retype(const ASTContext &ctx, const clang::FunctionDecl *fn,
+            clang::VarDecl *var, clang::QualType type) {
   var->setType(type);
   var->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(type));
   for (clang::Stmt *stmt : statementsOf(fn))
@@ -87,18 +96,18 @@ void retype(ASTContext &ctx, clang::FunctionDecl *fn, clang::VarDecl *var,
 /// `&f` -> `f`: the operand of the address-of, a function designator, now
 /// reaches the enclosing cast through C's implicit function-to-pointer
 /// decay instead.
-void decayAddressOf(ASTContext &ctx, clang::CastExpr *cast) {
-  auto *addressOf = llvm::cast<clang::UnaryOperator>(cast->getSubExpr());
+void decayAddressOf(const ASTContext &ctx, clang::CastExpr *cast) {
+  const auto *addressOf = llvm::cast<clang::UnaryOperator>(cast->getSubExpr());
   clang::Expr *designator = addressOf->getSubExpr();
   cast->setSubExpr(implicitCast(ctx, addressOf->getType(),
                                 clang::CK_FunctionToPointerDecay, designator));
 }
 
 /// The cast over the first `&<function>` in `fn`.
-clang::CastExpr *castOverFunctionAddress(clang::FunctionDecl *fn) {
+clang::CastExpr *castOverFunctionAddress(const clang::FunctionDecl *fn) {
   for (clang::Stmt *stmt : statementsOf(fn))
     if (auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt))
-      if (auto *unary =
+      if (const auto *unary =
               llvm::dyn_cast<clang::UnaryOperator>(cast->getSubExpr());
           unary && unary->getOpcode() == clang::UO_AddrOf &&
           unary->getSubExpr()->getType()->isFunctionType())
@@ -108,13 +117,11 @@ clang::CastExpr *castOverFunctionAddress(clang::FunctionDecl *fn) {
 
 /// qualifiers.c: `const int *p` and `const int *a` become
 /// `const int *restrict p` / `const int *restrict a`.
-void restrictParams(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
-  for (auto [fnName, paramName] :
+void restrictParams(const ASTContext &ctx) {
+  for (const auto &[fnName, paramName] :
        {std::pair<llvm::StringRef, llvm::StringRef>{"deref_restrict", "p"},
         {"sum_restrict", "a"}}) {
-    clang::FunctionDecl *fn = findFunction(ctx, fnName);
+    const clang::FunctionDecl *fn = findFunction(ctx, fnName);
     clang::VarDecl *param = findVar(fn, paramName);
     retype(ctx, fn, param, param->getType().withRestrict());
   }
@@ -122,11 +129,9 @@ void restrictParams(ASTContext &ctx, bool twin) {
 
 /// array-params.c: `const int a[4]` and `int a[1]` become
 /// `const int a[static 4]` / `int a[static 1]`; both still decay.
-void staticArrayParams(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
+void staticArrayParams(const ASTContext &ctx) {
   for (llvm::StringRef fnName : {"head4", "bump"}) {
-    clang::FunctionDecl *fn = findFunction(ctx, fnName);
+    const clang::FunctionDecl *fn = findFunction(ctx, fnName);
     clang::VarDecl *param = findVar(fn, "a");
     const auto *array = llvm::cast<clang::ConstantArrayType>(ctx.getAsArrayType(
         llvm::cast<clang::ParmVarDecl>(param)->getOriginalType()));
@@ -138,20 +143,16 @@ void staticArrayParams(ASTContext &ctx, bool twin) {
 }
 
 /// qualifiers-invalid.c volatile-local.c: `int x` becomes `volatile int x`.
-void volatileLocal(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
-  clang::FunctionDecl *fn = findFunction(ctx, "main");
+void volatileLocal(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "main");
   clang::VarDecl *var = findVar(fn, "x");
   retype(ctx, fn, var, var->getType().withVolatile());
 }
 
 /// qualifiers-invalid.c volatile-pointer-itself.c: `int *p` becomes
 /// `int *volatile p`.
-void volatilePointer(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
-  clang::FunctionDecl *fn = findFunction(ctx, "main");
+void volatilePointer(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "main");
   clang::VarDecl *var = findVar(fn, "p");
   retype(ctx, fn, var, var->getType().withVolatile());
 }
@@ -159,15 +160,14 @@ void volatilePointer(ASTContext &ctx, bool twin) {
 /// conditional.c: `return c ? d : 3;` becomes `return c ? (d ? 1 : 2) : 3;`
 /// -- the read of `d` turns into the condition of a parenthesized inner
 /// conditional.
-void nestedConditional(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
-  clang::FunctionDecl *fn = findFunction(ctx, "nested");
+void nestedConditional(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "nested");
   for (clang::Stmt *stmt : statementsOf(fn)) {
     auto *ret = llvm::dyn_cast<clang::ReturnStmt>(stmt);
     if (!ret)
       continue;
-    auto *outer = llvm::cast<clang::ConditionalOperator>(ret->getRetValue());
+    const auto *outer =
+        llvm::cast<clang::ConditionalOperator>(ret->getRetValue());
     clang::Expr *innerCond = outer->getTrueExpr();
     clang::SourceLocation loc = innerCond->getBeginLoc();
     clang::Expr *one = intLiteral(ctx, 1, loc);
@@ -188,17 +188,13 @@ void nestedConditional(ASTContext &ctx, bool twin) {
 
 /// pointers-return.c fn-address.c: `return &target;` in `decay` becomes
 /// `return target;`.
-void decayReturn(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
+void decayReturn(const ASTContext &ctx) {
   decayAddressOf(ctx, castOverFunctionAddress(findFunction(ctx, "decay")));
 }
 
 /// fnptr-void-local.c: `void *fp = &forty_two;` in `call_attr` becomes
 /// `void *fp = forty_two;`.
-void decayInit(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
+void decayInit(const ASTContext &ctx) {
   decayAddressOf(ctx, castOverFunctionAddress(findFunction(ctx, "call_attr")));
 }
 
@@ -206,8 +202,8 @@ void decayInit(ASTContext &ctx, bool twin) {
 /// (under a cast or directly in a brace list, both forms of the list).
 /// Implicit casts stay outside the parentheses, which is where Sema puts
 /// them for a parenthesized operand.
-void parenthesize(ASTContext &ctx, clang::Stmt *tree, const clang::Expr *leaf,
-                  unsigned depth) {
+void parenthesize(const ASTContext &ctx, clang::Stmt *tree,
+                  const clang::Expr *leaf, unsigned depth) {
   auto wrapped = [&](clang::Expr *expr) {
     for (unsigned i = 0; i < depth; ++i)
       expr = new (ctx)
@@ -264,9 +260,7 @@ const clang::Expr *referenceTo(clang::Stmt *tree, llvm::StringRef name) {
 
 /// byte-region-init.c: `{3, ls, ...}` in lu2 becomes `{3, (ls), ...}` and
 /// `{1, 2, {3, 4}}` in ls3 becomes `{(1), (2), {(((3))), 4}}`.
-void parenValuesLocal(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
+void parenValuesLocal(const ASTContext &ctx) {
   clang::Expr *lu2 = findVar(findFunction(ctx, "elements"), "lu2")->getInit();
   parenthesize(ctx, lu2, referenceTo(lu2, "ls"), 1);
   clang::Expr *ls3 = findVar(findFunction(ctx, "literals"), "ls3")->getInit();
@@ -277,9 +271,7 @@ void parenValuesLocal(ASTContext &ctx, bool twin) {
 
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
-void parenValuesGlobal(ASTContext &ctx, bool twin) {
-  if (twin)
-    return;
+void parenValuesGlobal(const ASTContext &ctx) {
   for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
     if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
         var && var->getName() == "ce") {
@@ -293,15 +285,15 @@ void parenValuesGlobal(ASTContext &ctx, bool twin) {
 
 void appendMutationCases(std::vector<Case> &cases) {
   const std::vector<Case> mutations = {
-      {"restrict-params", false, restrictParams, {}, false, true},
-      {"static-array-params", false, staticArrayParams, {}, false, true},
-      {"volatile-local", false, volatileLocal, {}, false, true},
-      {"volatile-pointer-itself", false, volatilePointer, {}, false, true},
-      {"nested-conditional", false, nestedConditional, {}, false, true},
-      {"fn-decay-return", false, decayReturn, {}, false, true},
-      {"fn-decay-init", false, decayInit, {}, false, true},
-      {"paren-values-local", false, parenValuesLocal, {}, false, true},
-      {"paren-values-global", false, parenValuesGlobal, {}, false, true},
+      {"restrict-params", false, nullptr, {}, false, restrictParams},
+      {"static-array-params", false, nullptr, {}, false, staticArrayParams},
+      {"volatile-local", false, nullptr, {}, false, volatileLocal},
+      {"volatile-pointer-itself", false, nullptr, {}, false, volatilePointer},
+      {"nested-conditional", false, nullptr, {}, false, nestedConditional},
+      {"fn-decay-return", false, nullptr, {}, false, decayReturn},
+      {"fn-decay-init", false, nullptr, {}, false, decayInit},
+      {"paren-values-local", false, nullptr, {}, false, parenValuesLocal},
+      {"paren-values-global", false, nullptr, {}, false, parenValuesGlobal},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
 }
