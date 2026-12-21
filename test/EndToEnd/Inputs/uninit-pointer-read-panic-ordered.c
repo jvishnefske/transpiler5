@@ -7,7 +7,7 @@ void printLine(const char *line) {
 }
 
 void bad(int seed) {
-  char *data;
+  const char *data;
   printf("before %d\n", seed);
   printLine(data);
   printf("after %d\n", seed);

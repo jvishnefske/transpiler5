@@ -7,7 +7,7 @@ void printLine(const char *line) {
 }
 
 void bad(void) {
-  char *data;
+  const char *data;
   printLine(data);
 }
 

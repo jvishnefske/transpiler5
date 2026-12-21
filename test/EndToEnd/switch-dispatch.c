@@ -116,7 +116,7 @@ int case_in_loop_break(int x) {
     for (k = 0; k < 10; k++) {
       if (k == 4)
         break; /* binds to the for, not the switch */
-        __attribute__((fallthrough));
+      __attribute__((fallthrough));
   case 5:
       r = r + 1;
     }

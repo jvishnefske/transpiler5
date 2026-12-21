@@ -7,10 +7,9 @@ void printLine(const char *line) {
 }
 
 int main(int argc, char **argv) {
-  char *data;
-  int i;
+  const char *data;
   printf("start %d\n", argc);
-  for (i = 0; i < argc + 1; i++) {
+  for (int i = 0; i < argc + 1; i++) {
     if (argc >= 2) {
       printLine(data);
     } else {
