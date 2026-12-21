@@ -91,6 +91,7 @@ int copies(int seed) {
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is used after closure 'peek' captures it by copy (C++ copies it, Rust moves it into the closure: the subset requires no later mention of 'v')
     auto peek = [v, s]() mutable {
         v.push_back(1);
+        s.push_back('y');
         return v[0] + static_cast<int>(s.size());
     };
     int a = peek() + static_cast<int>(v.size());
