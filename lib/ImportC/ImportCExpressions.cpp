@@ -266,40 +266,74 @@ FailureOr<Value> CImporter::emitRewrittenComparison(
 /// `valueType` yields (shared by that cast and, FR-292, by a std::print
 /// argument, which binds to a forwarding reference and carries no such
 /// conversion).
+/// The DeclRefExpr reads that need no place: a lifted range-`for`
+/// induction, a pointer parameter's reference value, a whole global. A null
+/// Value when `sub` is none of them.
+Value CImporter::emitDeclRefReadShortcut(const clang::Expr *sub, Location loc) {
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub->IgnoreParens());
+  if (!ref)
+    return Value();
+  // FR-61f: a lifted range-`for` induction resolves to its `emitrust.for`
+  // block-argument value directly (body-immutable per matcher clause 4);
+  // it has no place, so the ordinary load path below would not find it.
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
+    if (Value induction = inductionValues.lookup(var))
+      return induction;
+  // A pointer parameter read as a value yields its reference SSA value.
+  //
+  // FR-48 excludes a C++ reference parameter from that shortcut, and
+  // the exclusion is the whole semantic difference between the two: a
+  // pointer's value IS the borrow (`p` reads the pointer), whereas a
+  // reference's value is its REFERENT (`x` reads the pointee). Falling
+  // through sends it to the ordinary `emitLValue` + `loadPlace` path,
+  // where `emitDeclRefLValue`'s reference branch derefs the borrow
+  // first — one `emitrust.deref` plus one `emitrust.load`, exactly
+  // what `*p` on the equivalent pointer parameter emits.
+  auto it = symbols.find(ref->getDecl());
+  if (it != symbols.end() && !isCxxReferenceDecl(ref->getDecl()) &&
+      llvm::isa<emitrust::MutRefType, emitrust::RefType>(it->second.getType()))
+    return it->second;
+  // A whole-value read of a global is a direct emitrust.global_load.
+  if (const GlobalInfo *global = lookupGlobal(ref->getDecl()))
+    return builder
+        .create<emitrust::GlobalLoadOp>(loc, global->type,
+                                        globalSymbol(global->symbol))
+        .getResult();
+  return Value();
+}
+
+/// The ordinary read of a scalar glvalue: its place, loaded (and, through
+/// a reinterpret-back site or a union pun arm, reinterpreted).
+FailureOr<Value> CImporter::emitPlaceRead(const clang::Expr *sub,
+                                          clang::QualType valueType,
+                                          Location loc) {
+  FailureOr<Value> place = emitLValue(sub);
+  if (failed(place))
+    return failure();
+  Value loaded = loadPlace(loc, *place);
+  // A same-width integer view through a reinterpret-back site
+  // (`u = *(unsigned int *)p` over an int base, CTS-P9) loads the base
+  // element and bitcasts it to the viewed type: Rust's same-width
+  // cross-sign `as` reinterprets the bit pattern, exactly C's
+  // effective-type-compatible read.
+  if (classifyByteViewDeref(sub).reinterpreted) {
+    FailureOr<Type> viewed = mapType(valueType, loc);
+    if (failed(viewed))
+      return failure();
+    if (*viewed != loaded.getType())
+      loaded =
+          builder.create<emitrust::CastOp>(loc, *viewed, loaded).getResult();
+  }
+  // A union pun arm reads the slot and reinterprets the loaded value
+  // as its own (differently-signed) type.
+  return reinterpretUnionArmRead(sub, loaded, loc);
+}
+
 FailureOr<Value> CImporter::emitScalarRead(const clang::Expr *sub,
                                            clang::QualType valueType,
                                            Location loc) {
-  if (const auto *ref =
-          llvm::dyn_cast<clang::DeclRefExpr>(sub->IgnoreParens())) {
-    // FR-61f: a lifted range-`for` induction resolves to its `emitrust.for`
-    // block-argument value directly (body-immutable per matcher clause 4);
-    // it has no place, so the ordinary load path below would not find it.
-    const auto *inductionVar = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-    if (Value induction =
-            inductionVar ? inductionValues.lookup(inductionVar) : Value())
-      return induction;
-    // A pointer parameter read as a value yields its reference SSA value.
-    //
-    // FR-48 excludes a C++ reference parameter from that shortcut, and
-    // the exclusion is the whole semantic difference between the two: a
-    // pointer's value IS the borrow (`p` reads the pointer), whereas a
-    // reference's value is its REFERENT (`x` reads the pointee). Falling
-    // through sends it to the ordinary `emitLValue` + `loadPlace` path,
-    // where `emitDeclRefLValue`'s reference branch derefs the borrow
-    // first — one `emitrust.deref` plus one `emitrust.load`, exactly
-    // what `*p` on the equivalent pointer parameter emits.
-    auto it = symbols.find(ref->getDecl());
-    if (it != symbols.end() && !isCxxReferenceDecl(ref->getDecl()) &&
-        llvm::isa<emitrust::MutRefType, emitrust::RefType>(
-            it->second.getType()))
-      return it->second;
-    // A whole-value read of a global is a direct emitrust.global_load.
-    if (const GlobalInfo *global = lookupGlobal(ref->getDecl()))
-      return builder
-          .create<emitrust::GlobalLoadOp>(loc, global->type,
-                                          globalSymbol(global->symbol))
-          .getResult();
-  }
+  if (Value shortcut = emitDeclRefReadShortcut(sub, loc))
+    return shortcut;
   // An element read through a cell-slice parameter (CTS-P10) is an
   // `emitrust.cell_get` on the reference itself — no place is staged.
   if (std::optional<CellSliceAccess> access = matchCellSliceAccess(sub))
@@ -337,26 +371,7 @@ FailureOr<Value> CImporter::emitScalarRead(const clang::Expr *sub,
   // generic lvalue path below would try to form one.
   if (const clang::CallExpr *getCall = matchVariantGetCall(sub))
     return emitVariantGet(getCall);
-  FailureOr<Value> place = emitLValue(sub);
-  if (failed(place))
-    return failure();
-  Value loaded = loadPlace(loc, *place);
-  // A same-width integer view through a reinterpret-back site
-  // (`u = *(unsigned int *)p` over an int base, CTS-P9) loads the base
-  // element and bitcasts it to the viewed type: Rust's same-width
-  // cross-sign `as` reinterprets the bit pattern, exactly C's
-  // effective-type-compatible read.
-  if (classifyByteViewDeref(sub).reinterpreted) {
-    FailureOr<Type> viewed = mapType(valueType, loc);
-    if (failed(viewed))
-      return failure();
-    if (*viewed != loaded.getType())
-      loaded =
-          builder.create<emitrust::CastOp>(loc, *viewed, loaded).getResult();
-  }
-  // A union pun arm reads the slot and reinterprets the loaded value
-  // as its own (differently-signed) type.
-  return reinterpretUnionArmRead(sub, loaded, loc);
+  return emitPlaceRead(sub, valueType, loc);
 }
 
 FailureOr<Value> CImporter::emitRValue(const clang::Expr *expr) {

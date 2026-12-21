@@ -806,8 +806,7 @@ def parse_std_format(text):
     cur = _StdCursor(text)
     out = []
     buf = []
-    nxt = 0
-    manual = None
+    numbering = _StdNumbering()
     while cur.i < len(text):
         c = text[cur.i]
         cur.i += 1
@@ -820,16 +819,7 @@ def parse_std_format(text):
         if c != "{":
             buf.append(c)
             continue
-        f = _std_field(cur)
-        is_manual = f.arg_id is not None
-        if manual is not None and manual != is_manual:
-            raise FormatError(
-                "std::format string mixing automatic and manual argument numbering"
-            )
-        manual = is_manual
-        if not is_manual:
-            f.arg_id = nxt
-            nxt += 1
+        f = numbering.resolve(_std_field(cur))
         if buf:
             out.append("".join(buf))
             buf = []
@@ -837,3 +827,24 @@ def parse_std_format(text):
     if buf:
         out.append("".join(buf))
     return out
+
+
+class _StdNumbering:
+    """C++'s rule: a string numbers its fields automatically or manually,
+    never both."""
+
+    def __init__(self):
+        self.next = 0
+        self.manual = None
+
+    def resolve(self, f):
+        is_manual = f.arg_id is not None
+        if self.manual is not None and self.manual != is_manual:
+            raise FormatError(
+                "std::format string mixing automatic and manual argument numbering"
+            )
+        self.manual = is_manual
+        if not is_manual:
+            f.arg_id = self.next
+            self.next += 1
+        return f

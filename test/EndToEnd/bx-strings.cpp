@@ -10,8 +10,8 @@
 // (std::string compares as unsigned bytes, Rust String byte-
 // lexicographically: identical under the subset's ASCII invariant),
 // std::to_string of every integer type including negatives, and (FR-292,
-// C++23) std::println `{}` of `s.c_str()`. UB-free: every index and substr position is in
-// range. Distinct values at every call site.
+// C++23) std::println `{}` of `s.c_str()`. UB-free: every index and substr
+// position is in range. Distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out

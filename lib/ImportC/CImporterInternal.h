@@ -5821,6 +5821,9 @@ private:
   /// `valueType` performs it.
   FailureOr<Value> emitScalarRead(const clang::Expr *sub,
                                   clang::QualType valueType, Location loc);
+  Value emitDeclRefReadShortcut(const clang::Expr *sub, Location loc);
+  FailureOr<Value> emitPlaceRead(const clang::Expr *sub,
+                                 clang::QualType valueType, Location loc);
   /// FR-292: the `std::print` argument as the printf lowering consumes it
   /// (a temporary's initializer in place of the temporary).
   static const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg);
@@ -6697,6 +6700,13 @@ private:
   /// modeled shapes, so the caller raises its own located rejection.
   FailureOr<PtrExprValue> emitPointerLValueRead(const clang::Expr *glvalue,
                                                 Location loc, bool &unmodeled);
+  FailureOr<PtrExprValue> emitPointerMemberRead(const clang::Expr *glvalue,
+                                                const clang::FieldDecl *field,
+                                                Location loc);
+  FailureOr<PtrExprValue> emitPointerDerefRead(const clang::Expr *sub,
+                                               Location loc, bool &unmodeled);
+  FailureOr<PtrExprValue> emitPointerVarRead(const clang::VarDecl *var,
+                                             Location loc);
 
   /// Returns whether `expr` is a C null pointer constant (`NULL`, `0`,
   /// `(void*)0` in a pointer context).

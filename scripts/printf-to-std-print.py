@@ -28,7 +28,7 @@ under a 32-bit conversion or the reverse, an argument of any other type,
 and any call inside a macro expansion.
 
 Usage:
-  scripts/printf-to-std-print.py [--write] FILE... [-- CLANG_ARGS...]
+  scripts/printf-to-std-print.py [--write] FILE...
 
 Without --write it prints the rewritten source of each file to stdout.  It
 adds `#include <print>` after the last #include and drops a now-unused
@@ -41,6 +41,8 @@ import json
 import re
 import subprocess
 import sys
+
+from _safe_paths import checked_executable, checked_path
 
 PRINTF_DECL = 'extern "C" int printf(const char *, ...);'
 SIGNED = {"signed char": 8, "short": 16, "int": 32, "long": 64, "long long": 64}
@@ -75,9 +77,10 @@ class Kept(Exception):
     """A call site the rewrite leaves alone; the message says why."""
 
 
-def run_clang(path, extra):
-    cmd = ["clang++", "-std=c++23", "-fsyntax-only", "-Xclang", "-ast-dump=json"]
-    cmd += extra + ["--", path]
+def run_clang(path):
+    """clang's JSON AST of ``path`` (an already-checked path)."""
+    cmd = [checked_executable("clang++"), "-std=c++23", "-fsyntax-only"]
+    cmd += ["-Xclang", "-ast-dump=json", "--", path]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
         raise SystemExit(proc.stderr.decode("utf-8", "replace"))
@@ -176,32 +179,41 @@ def align(flags, default_left):
     return "" if not default_left else ">"
 
 
+WIDE_LENGTHS = ("l", "ll", "z", "j", "t")
+
+
+def int_cast(m, kind, bits, want64):
+    """The static_cast printf's integer conversion performs, or None."""
+    conv = m["conv"]
+    twin = UNSIGNED_TWIN[64 if want64 else 32]
+    if conv in "xXo":
+        if "#" in m["flags"] and conv != "o":
+            raise Kept("'%s' (std::format writes 0x for zero too)" % m.group(0))
+        return twin if kind in ("signed", "char", "bool") else None
+    if conv == "u":
+        return None if kind == "unsigned" else twin
+    if kind == "bool" or (kind == "unsigned" and bits == 32):
+        return "long long" if want64 else "int"
+    return None
+
+
 def int_spec(m, kind, bits):
     """(std::format spec, static_cast target or None) of an integer field."""
-    conv, length, flags = m["conv"], m["length"] or "", m["flags"]
-    want64 = length in ("l", "ll", "z", "j", "t")
+    flags = m["flags"]
+    want64 = (m["length"] or "") in WIDE_LENGTHS
     if kind in ("signed", "unsigned") and (bits == 64) != want64:
         raise Kept("a %d-bit argument under '%s'" % (bits, m.group(0)))
-    if length in ("h", "hh") or m["prec"] is not None:
+    if (m["length"] or "") in ("h", "hh") or m["prec"] is not None:
         raise Kept("'%s'" % m.group(0))
-    cast = None
-    if conv in "xXo":
-        if "#" in flags and conv != "o":
-            raise Kept("'%s' (std::format writes 0x for zero too)" % m.group(0))
-        if kind in ("signed", "char", "bool"):
-            cast = UNSIGNED_TWIN[64 if want64 else 32]
-    elif conv == "u" and kind != "unsigned":
-        cast = UNSIGNED_TWIN[64 if want64 else 32]
-    elif conv in "di" and (kind == "bool" or (kind == "unsigned" and bits == 32)):
-        cast = "long long" if want64 else "int"
-    if cast is None and kind == "char" and conv in "di":
-        conv = "d"
-    elif conv in "diu":
-        conv = ""
+    cast = int_cast(m, kind, bits, want64)
     if kind == "unsigned" and cast is None and ("+" in flags or " " in flags):
         raise Kept("sign flag on an unsigned value in '%s'" % m.group(0))
-    spec = align(flags, False) + sign_alt_zero(flags) + (m["width"] or "") + conv
-    return spec, cast
+    letter = m["conv"] if m["conv"] in "xXo" else ""
+    if cast is None and kind == "char" and m["conv"] in "di":
+        letter = "d"
+    return align(flags, False) + sign_alt_zero(flags) + (
+        m["width"] or ""
+    ) + letter, cast
 
 
 def sign_alt_zero(flags):
@@ -217,28 +229,47 @@ def sign_alt_zero(flags):
     return out
 
 
-def field(m, kind, bits):
-    """The replacement field text and the static_cast target (or None)."""
-    conv, flags, width = m["conv"], m["flags"], m["width"] or ""
-    if width == "*" or m["prec"] == "*" or conv in "aApn":
-        raise Kept("'%s'" % m.group(0))
+def float_field(m, kind, _bits):
+    if kind != "float" or (m["length"] or "") not in ("", "l"):
+        raise Kept("'%s' of a non-double" % m.group(0))
     prec = "" if m["prec"] is None else "." + (m["prec"] or "0")
-    if conv in "fFeEgG":
-        if kind != "float" or (m["length"] or "") not in ("", "l"):
-            raise Kept("'%s' of a non-double" % m.group(0))
-        return align(flags, False) + sign_alt_zero(flags) + width + prec + conv, None
-    if conv == "s":
-        if kind != "string" or flags.strip("-"):
-            raise Kept("'%s'" % m.group(0))
-        return (align(flags, True) if width else "") + width + prec, None
-    if conv == "c":
-        if flags.strip("-") or m["length"]:
-            raise Kept("'%s'" % m.group(0))
-        cast = None if kind == "char" else "char"
-        return (align(flags, True) if width else "") + width, cast
-    if kind == "float" or kind == "string":
+    flags = m["flags"]
+    return align(flags, False) + sign_alt_zero(flags) + (m["width"] or "") + prec + m[
+        "conv"
+    ], None
+
+
+def string_field(m, kind, _bits):
+    if kind != "string" or m["flags"].strip("-"):
+        raise Kept("'%s'" % m.group(0))
+    width = m["width"] or ""
+    prec = "" if m["prec"] is None else "." + (m["prec"] or "0")
+    return (align(m["flags"], True) if width else "") + width + prec, None
+
+
+def char_field(m, kind, _bits):
+    if m["flags"].strip("-") or m["length"]:
+        raise Kept("'%s'" % m.group(0))
+    width = m["width"] or ""
+    cast = None if kind == "char" else "char"
+    return (align(m["flags"], True) if width else "") + width, cast
+
+
+def integer_field(m, kind, bits):
+    if kind in ("float", "string"):
         raise Kept("'%s' of a %s" % (m.group(0), kind))
     return int_spec(m, kind, bits)
+
+
+FIELDS = {"f": float_field, "s": string_field, "c": char_field}
+FIELDS.update(dict.fromkeys("FeEgG", float_field))
+
+
+def field(m, kind, bits):
+    """The replacement field text and the static_cast target (or None)."""
+    if (m["width"] or "") == "*" or m["prec"] == "*" or m["conv"] in "aApn":
+        raise Kept("'%s'" % m.group(0))
+    return FIELDS.get(m["conv"], integer_field)(m, kind, bits)
 
 
 def cxx_literal(text):
@@ -359,16 +390,17 @@ def add_include(source):
         at = last.end()
     else:
         # after the leading comment block (the test's RUN lines and intent)
-        code = re.search(r"^(?!//|\s*$)", source, re.M)
+        code = re.search(r"^(?!(?://|\s*$))", source, re.M)
         at = code.start() if code else 0
     return source[:at] + "#include <print>\n" + source[at:]
 
 
-def convert(path, extra):
+def convert(path):
+    """The rewritten source of ``path`` (an already-checked path)."""
     with open(path, encoding="utf-8") as f:
         source = f.read()
     edits, kept = [], 0
-    for call in main_file_calls(run_clang(path, extra), path):
+    for call in main_file_calls(run_clang(path), path):
         if callee_name(call) not in ("printf", "fprintf"):
             continue
         try:
@@ -387,15 +419,13 @@ def convert(path, extra):
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    extra = argv[argv.index("--") + 1 :] if "--" in argv else []
-    argv = argv[: argv.index("--")] if "--" in argv else argv
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--write", action="store_true", help="rewrite the files in place")
     ap.add_argument("files", nargs="+")
-    ns = ap.parse_args(argv)
-    for path in ns.files:
-        out = convert(path, extra)
+    ns = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    for name in ns.files:
+        path = checked_path(name)
+        out = convert(path)
         if ns.write:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(out)

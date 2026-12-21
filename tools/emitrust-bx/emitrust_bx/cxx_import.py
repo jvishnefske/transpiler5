@@ -208,6 +208,24 @@ _MSG_OPERATOR = "operator '%s'"
 _MSG_REJECTED_DECL = "use of a rejected declaration"
 _MSG_ARITY = "%s with %d arguments"
 _OP_INDEX = "operator[]"
+_OP_EQ = "operator=="
+# FR-292: the C++20 range algorithms imported as their classic twins
+RANGES_ALGORITHMS = (
+    "sort",
+    "stable_sort",
+    "reverse",
+    "fill",
+    "for_each",
+    "transform",
+    "count",
+    "count_if",
+    "any_of",
+    "all_of",
+    "none_of",
+    "find",
+    "max_element",
+    "min_element",
+)
 _OP_NE = "operator!="
 _OP_SPACESHIP = "operator<=>"
 _OP_CALL = "operator()"
@@ -803,6 +821,7 @@ class CxxImporter:
                 mains.append(n)
         if self.normalize:
             mains = self.eliminate_typedefs(top, mains)
+        self.desugar_ranges(mains)  # FR-292
         # FR-260: every namespace decl (any file) -> (path, internal)
         self.ns_index = {}
         for n in top:
@@ -2746,7 +2765,6 @@ class CxxImporter:
         """FR-292: `std::print(..)` / `std::println(..)` <=> `print!(..)`, the
         same Kernel Print as printf; each field maps onto a Spec only where
         printf's conversion is exact for the argument type."""
-        L = self.loc(n)
         args = n.get("inner", [])[1:]
         err = False
         if args and (self.qual(self.strip(args[0]).get("type")) or "").endswith("*"):
@@ -2756,7 +2774,26 @@ class CxxImporter:
                 )
             err = True
             args = args[1:]
-        lit = self.std_format_literal(args[0]) if args else None
+        parts = self.std_print_parts(n, name, args[0] if args else None)
+        if isinstance(parts, K.ResidualStmt):
+            return parts
+        fields = [p for p in parts if not isinstance(p, str)]
+        if [f.arg_id for f in fields] != list(range(len(args) - 1)):
+            return self.rstmt(
+                n, "std::format string that reorders, repeats or skips its arguments"
+            )
+        specs = [self.std_spec(p, a) for p, a in zip(fields, args[1:])]
+        for spec in specs:
+            if isinstance(spec, K.ResidualStmt):
+                return spec
+        ai = iter(specs)
+        segs = [K.Text(p) if isinstance(p, str) else next(ai) for p in parts]
+        return K.Print(tuple(segs), self.loc(n), err)
+
+    def std_print_parts(self, n, name, format_arg):
+        """The parsed std::format string of a std::print call (println's
+        newline appended), or a ResidualStmt."""
+        lit = self.std_format_literal(format_arg) if format_arg else None
         if lit is None:
             return self.rstmt(n, "std::%s with a non-literal format" % name)
         try:
@@ -2765,25 +2802,9 @@ class CxxImporter:
                 raise fmt.FormatError(
                     "std::format string with non-ASCII or NUL characters"
                 )
-            parts = fmt.parse_std_format(text + ("\n" if name == "println" else ""))
+            return fmt.parse_std_format(text + ("\n" if name == "println" else ""))
         except fmt.FormatError as ex:
             return self.rstmt(n, str(ex))
-        fields = [p for p in parts if not isinstance(p, str)]
-        if [f.arg_id for f in fields] != list(range(len(args) - 1)):
-            return self.rstmt(
-                n, "std::format string that reorders, repeats or skips its arguments"
-            )
-        segs = []
-        for p, a in zip(fields, args[1:]):
-            spec = self.std_spec(p, a)
-            if isinstance(spec, K.ResidualStmt):
-                return spec
-            segs.append(spec)
-        out = []
-        ai = iter(segs)
-        for p in parts:
-            out.append(K.Text(p) if isinstance(p, str) else next(ai))
-        return K.Print(tuple(out), L, err)
 
     def std_spec(self, f, a):
         """The Kernel Spec printing argument node ``a`` the way std::format
@@ -3943,7 +3964,7 @@ class CxxImporter:
         return self.borrowed(a)
 
     CMP_OPS = {
-        "operator==": "eq",
+        _OP_EQ: "eq",
         _OP_NE: "ne",
         "operator<": "lt",
         "operator<=": "le",
@@ -3961,30 +3982,33 @@ class CxxImporter:
         REVERSED candidate (`"x" == s` calling `operator==(s, "x")`) carries
         its operands swapped; they are put back in source order."""
         sem = self.strip(n["inner"][0])
-        k = sem.get("kind")
-        if k == "UnaryOperator" and sem.get("opcode") == "!":
+        if sem.get("kind") == "UnaryOperator" and sem.get("opcode") == "!":
             call = self.strip_tmp(sem["inner"][0])
-            if (
-                call.get("kind") == "CXXOperatorCallExpr"
-                and self.op_name(call) == "operator=="
-            ):
-                return self.operator_expr(call, _OP_NE, source_order=True)
-        relational = ("operator<", "operator<=", "operator>", "operator>=")
-        name, operands = None, []
-        if k == "BinaryOperator" and "operator" + sem.get("opcode", "") in relational:
-            name, operands = "operator" + sem["opcode"], sem["inner"][:2]
-        elif k == "CXXOperatorCallExpr" and self.op_name(sem) in relational:
-            # a library ordering type (std::strong_ordering) compares with 0
-            # through its own operator<
-            name, operands = self.op_name(sem), sem["inner"][1:3]
-        if name is not None and len(operands) == 2:
-            lhs, rhs = (self.strip_tmp(x) for x in operands)
-            for side in (lhs, rhs):
-                if self.op_name_or_none(side) == _OP_SPACESHIP:
-                    return self.operator_expr(side, name, source_order=True)
-        if k == "CXXOperatorCallExpr" and self.op_name(sem) == "operator==":
-            return self.operator_expr(sem, source_order=True)
+            if self.op_name_or_none(call) == _OP_EQ:
+                return self.operator_expr(self.as_written(call, _OP_NE))
+        if self.op_name_or_none(sem) == _OP_EQ:
+            return self.operator_expr(self.as_written(sem, _OP_EQ))
+        spaceship, name = self.spaceship_operand(sem)
+        if spaceship is not None:
+            return self.operator_expr(self.as_written(spaceship, name))
         return self.rexpr(n, "C++20 rewritten comparison operator")
+
+    def spaceship_operand(self, sem):
+        """(the `<=>` call, the relational operator name) of a rewritten
+        `(a <=> b) @ 0` / `0 @ (b <=> a)`, else (None, None).  A library
+        ordering type (std::strong_ordering) compares with 0 through its own
+        operator@, a built-in one through a BinaryOperator."""
+        relational = ("operator<", "operator<=", "operator>", "operator>=")
+        if sem.get("kind") == "BinaryOperator":
+            name, operands = "operator" + sem.get("opcode", ""), sem["inner"][:2]
+        else:
+            name, operands = self.op_name_or_none(sem), sem.get("inner", [])[1:3]
+        if name not in relational or len(operands) != 2:
+            return None, None
+        for side in (self.strip_tmp(x) for x in operands):
+            if self.op_name_or_none(side) == _OP_SPACESHIP:
+                return side, name
+        return None, None
 
     def op_name_or_none(self, n):
         if not isinstance(n, dict) or n.get("kind") != "CXXOperatorCallExpr":
@@ -3998,17 +4022,28 @@ class CxxImporter:
         begin = begin.get("spellingLoc", begin)
         return begin.get("offset")
 
-    def operator_expr(self, n, name=None, source_order=False):
-        L = self.loc(n)
-        name = name or self.op_name(n)
-        args = n.get("inner", [])[1:]
-        if source_order and len(args) == 2:
+    def as_written(self, call, name):
+        """The operator call the source WROTE behind a C++20 rewrite: ``call``
+        (the semantic form's two-operand call) re-labelled as ``name`` with
+        its operands in source order (a reversed candidate swaps them)."""
+        callee, args = call["inner"][0], call["inner"][1:]
+        if len(args) == 2:
             first, second = (self.src_offset(a) for a in args)
             if first is not None and second is not None and first > second:
                 args = args[::-1]
+        ref = dict(self.callee_decl(call), name=name)
+        relabelled = {"kind": "DeclRefExpr", "referencedDecl": ref}
+        if isinstance(callee, dict) and "range" in callee:
+            relabelled["range"] = callee["range"]
+        return dict(call, inner=[relabelled] + list(args))
+
+    def operator_expr(self, n):
+        L = self.loc(n)
+        name = self.op_name(n)
+        args = n.get("inner", [])[1:]
         if name == _OP_CALL:
             return self.closure_call(n, args)
-        if name in ("operator==", _OP_NE) and len(args) == 2:
+        if name in (_OP_EQ, _OP_NE) and len(args) == 2:
             found = self.find_compare(n, name, args)  # FR-253
             if found is not None:
                 return found
@@ -4499,6 +4534,68 @@ class CxxImporter:
                         )
             self._std = out
         return self._std
+
+    def std_function_id(self, name):
+        """The id of the function (template) ``name`` declared directly in
+        namespace std in a header, or None."""
+        for n in self.ast.get("inner", []):
+            if n.get("kind") != "NamespaceDecl" or n.get("name") != "std":
+                continue
+            for c in n.get("inner", []):
+                if c.get("name") == name and c.get("id") in self.std_ids():
+                    return c["id"]
+        return None
+
+    def desugar_ranges(self, nodes):
+        """FR-292: rewrite every C++20 `std::ranges::X(r, args..)` niebloid
+        call below ``nodes`` (in place) into `std::X(r.begin(), r.end(),
+        args..)`.  libstdc++ implements each ranges algorithm the subset
+        knows by calling the classic one on the range's iterators, with the
+        same comparator and an identity projection, so the import (and every
+        FR-253 rule and refusal) is the classic call's.  An explicit
+        projection is an extra argument, refused by the classic call's
+        arity check."""
+        stack = [n for n in nodes if isinstance(n, dict)]
+        while stack:
+            inner = stack.pop().get("inner")
+            for i, child in enumerate(inner or []):
+                classic = self.ranges_as_classic(child)
+                if classic is not None:
+                    inner[i] = child = classic
+                if isinstance(child, dict):
+                    stack.append(child)
+
+    def ranges_as_classic(self, n):
+        """The classic std:: call a ranges niebloid call ``n`` is, or None."""
+        if not isinstance(n, dict) or n.get("kind") != "CXXOperatorCallExpr":
+            return None
+        args = n.get("inner", [])[1:]
+        obj = self.strip(args[0]) if args and self.op_name(n) == _OP_CALL else {}
+        ref = obj.get("referencedDecl", {}) if obj.get("kind") == "DeclRefExpr" else {}
+        spelled = (ref.get("type") or {}).get("desugaredQualType", "")
+        name = ref.get("name")
+        if name not in RANGES_ALGORITHMS or len(args) < 2:
+            return None
+        fid = self.std_function_id(name)
+        if fid is None or not spelled.startswith("const std::ranges::__"):
+            return None
+        rng = args[1]
+        where = rng.get("range", {})
+
+        def member(which):
+            access = {"kind": "MemberExpr", "name": which, "isArrow": False}
+            access.update(range=where, inner=[rng])
+            return {"kind": "CXXMemberCallExpr", "range": where, "inner": [access]}
+
+        callee = {
+            "kind": "DeclRefExpr",
+            "range": n.get("range", {}),
+            "referencedDecl": {"id": fid, "kind": "FunctionDecl", "name": name},
+        }
+        rest = self.real_args({"inner": args[2:]})
+        return dict(
+            n, kind="CallExpr", inner=[callee, member("begin"), member("end")] + rest
+        )
 
     def std_name(self, n):
         """The name of the namespace-std function CallExpr ``n`` calls, or None."""
