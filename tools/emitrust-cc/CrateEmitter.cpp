@@ -659,6 +659,16 @@ std::string describeMissingEntry(mlir::ModuleOp module, llvm::StringRef entry,
   return "no function of that name in this crate";
 }
 
+/// Writes `text` with `"` and `\` backslash-escaped for a Rust string literal.
+static void writeEscapedForRustString(llvm::raw_ostream &os,
+                                      llvm::StringRef text) {
+  for (char c : text) {
+    if (c == '"' || c == '\\')
+      os << '\\';
+    os << c;
+  }
+}
+
 } // namespace
 
 std::string renderTestModule(mlir::ModuleOp module,
@@ -753,11 +763,7 @@ std::string renderTestModule(mlir::ModuleOp module,
     if (!entry.ignoreReason.empty()) {
       os << "    #[ignore = \"";
       // A diagnostic is emitter-authored prose, but it can quote C source.
-      for (char c : entry.ignoreReason) {
-        if (c == '"' || c == '\\')
-          os << '\\';
-        os << c;
-      }
+      writeEscapedForRustString(os, entry.ignoreReason);
       os << "\"]\n";
     }
     // The `fn` is named for the REQUEST and calls the resolved symbol, so
