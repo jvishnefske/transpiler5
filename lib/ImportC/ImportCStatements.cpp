@@ -79,11 +79,12 @@ static bool writesVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
   } else if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
     // `char *q = data;` is a read of `data`, but the DECLARATION of `var`
     // itself carrying an initializer is a write of `var`.
-    for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *declared = llvm::dyn_cast<clang::VarDecl>(decl))
-        if (declared->getCanonicalDecl() == var->getCanonicalDecl() &&
-            declared->getInit())
-          return true;
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *declared = llvm::dyn_cast<clang::VarDecl>(decl);
+      if (declared && declared->getCanonicalDecl() == var->getCanonicalDecl() &&
+          declared->getInit())
+        return true;
+    }
   }
   return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
     return writesVar(child, var);
@@ -122,13 +123,15 @@ collectPointerVarReads(const clang::Stmt *stmt,
       collectPointerVarReads(generic->getResultExpr(), reads);
     return;
   }
-  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt))
-    if (cast->getCastKind() == clang::CK_LValueToRValue)
-      if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-              cast->getSubExpr()->IgnoreParens()))
-        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
-          if (var->getType().getCanonicalType()->isPointerType())
-            reads.push_back(var);
+  const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt);
+  const auto *ref = cast && cast->getCastKind() == clang::CK_LValueToRValue
+                        ? llvm::dyn_cast<clang::DeclRefExpr>(
+                              cast->getSubExpr()->IgnoreParens())
+                        : nullptr;
+  const auto *var =
+      ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+  if (var && var->getType().getCanonicalType()->isPointerType())
+    reads.push_back(var);
   for (const clang::Stmt *child : stmt->children())
     collectPointerVarReads(child, reads);
 }
@@ -201,15 +204,12 @@ LogicalResult CImporter::emitStmt(const clang::Stmt *stmt) {
   if (isFallThroughAnnotation(stmt))
     return success();
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
-    for (const clang::Decl *decl : declStmt->decls()) {
+    auto emitDeclInStmt = [&](const clang::Decl *decl) -> LogicalResult {
       // W2.9: a structured binding (`auto [a, b] = src;`) has its own
       // desugar; DecompositionDecl IS-A VarDecl, so this must be checked
       // before the generic local-variable path silently mishandles it.
-      if (const auto *decomp = llvm::dyn_cast<clang::DecompositionDecl>(decl)) {
-        if (failed(emitDecompositionDecl(decomp)))
-          return failure();
-        continue;
-      }
+      if (const auto *decomp = llvm::dyn_cast<clang::DecompositionDecl>(decl))
+        return emitDecompositionDecl(decomp);
       if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
         // W2.13: `auto f = [caps](params) {...};` lifts to a module-level
         // fn at the declaration point. Intercepted BEFORE the generic
@@ -219,44 +219,35 @@ LogicalResult CImporter::emitStmt(const clang::Stmt *stmt) {
         // construct/cleanups wrapper), and matching only that shape keeps
         // e.g. a lambda-to-fn-pointer conversion initializer (cast nodes
         // in between) on its historical rejection path.
-        if (var->hasLocalStorage() && var->getInit())
-          if (const auto *lambda = llvm::dyn_cast<clang::LambdaExpr>(
-                  var->getInit()->IgnoreParens())) {
-            if (failed(emitLambdaLocal(var, lambda)))
-              return failure();
-            continue;
-          }
-        if (failed(emitLocalVar(var)))
-          return failure();
-        continue;
+        const auto *lambda = var->hasLocalStorage() && var->getInit()
+                                 ? llvm::dyn_cast<clang::LambdaExpr>(
+                                       var->getInit()->IgnoreParens())
+                                 : nullptr;
+        if (lambda)
+          return emitLambdaLocal(var, lambda);
+        return emitLocalVar(var);
       }
-      if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
-        if (failed(importRecord(record, translateLoc(record->getBeginLoc()))))
-          return failure();
-        continue;
-      }
-      if (const auto *enumDecl = llvm::dyn_cast<clang::EnumDecl>(decl)) {
-        if (failed(importEnum(enumDecl, translateLoc(enumDecl->getBeginLoc()))))
-          return failure();
-        continue;
-      }
-      if (const auto *funcDecl = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
-        // A block-scope function declaration has external linkage
-        // (C11 6.2.2p5), so it is hoisted to module scope and imported
-        // through the same path as a file-scope prototype (including the
-        // body-less-function check in `finalizeProject`). It is always a
-        // prototype: clang rejects nested function definitions before the
-        // importer runs. `importFunction` guards the builder's insertion
-        // point, so emission resumes in the current block afterwards.
-        if (failed(importFunction(funcDecl)))
-          return failure();
-        continue;
-      }
+      if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl))
+        return importRecord(record, translateLoc(record->getBeginLoc()));
+      if (const auto *enumDecl = llvm::dyn_cast<clang::EnumDecl>(decl))
+        return importEnum(enumDecl, translateLoc(enumDecl->getBeginLoc()));
+      // A block-scope function declaration has external linkage
+      // (C11 6.2.2p5), so it is hoisted to module scope and imported
+      // through the same path as a file-scope prototype (including the
+      // body-less-function check in `finalizeProject`). It is always a
+      // prototype: clang rejects nested function definitions before the
+      // importer runs. `importFunction` guards the builder's insertion
+      // point, so emission resumes in the current block afterwards.
+      if (const auto *funcDecl = llvm::dyn_cast<clang::FunctionDecl>(decl))
+        return importFunction(funcDecl);
       if (llvm::isa<clang::TypedefDecl>(decl))
-        continue;
+        return success();
       return emitError(translateLoc(decl->getBeginLoc()))
              << "unsupported declaration inside a function body";
-    }
+    };
+    for (const clang::Decl *decl : declStmt->decls())
+      if (failed(emitDeclInStmt(decl)))
+        return failure();
     return success();
   }
   if (const auto *ret = llvm::dyn_cast<clang::ReturnStmt>(stmt))
@@ -1027,26 +1018,30 @@ LogicalResult CImporter::emitLocalVar(const clang::VarDecl *var) {
     // the cosmetic, and only the labelled case pays. Pinned by
     // test/EndToEnd/label-hoist-reinit.c (byte-diff) and
     // test/Import/C/label-hoist-reinit.c (IR shape).
-    if (placeBackedScalars.contains(var) && !isUnsignedInt(*mlirType) &&
-        !currentHasLabels)
-      if (const clang::Expr *init = significantInit(var))
-        if (std::optional<llvm::APSInt> constant =
-                init->getIntegerConstantExpr(astContext())) {
-          Value place = createVariablePlace(
-              loc, *mlirType,
-              var->getName().empty() ? std::string()
-                                     : mangleMemberName(var->getName()),
-              builder.getIntegerAttr(*mlirType, constant->getExtValue()));
-          symbols[var] = place;
-          return success();
-        }
+    const clang::Expr *constantInit = placeBackedScalars.contains(var) &&
+                                              !isUnsignedInt(*mlirType) &&
+                                              !currentHasLabels
+                                          ? significantInit(var)
+                                          : nullptr;
+    std::optional<llvm::APSInt> constant =
+        constantInit ? constantInit->getIntegerConstantExpr(astContext())
+                     : std::nullopt;
+    if (constant) {
+      Value place = createVariablePlace(
+          loc, *mlirType,
+          var->getName().empty() ? std::string()
+                                 : mangleMemberName(var->getName()),
+          builder.getIntegerAttr(*mlirType, constant->getExtValue()));
+      symbols[var] = place;
+      return success();
+    }
     // FR-61e: a decl-bound place carries the local's final Rust spelling.
     Value place = createVariablePlace(loc, *mlirType,
                                       var->getName().empty()
                                           ? std::string()
                                           : mangleMemberName(var->getName()));
     symbols[var] = place;
-    if (const clang::Expr *init = significantInit(var)) {
+    auto emitPlaceInit = [&](const clang::Expr *init) -> LogicalResult {
       // W2.14: a std::variant local's initializer is a CXXConstructExpr
       // (the converting ctor from an alternative value, or the
       // NON-vacuous default ctor — variant's is not trivial, so
@@ -1161,7 +1156,9 @@ LogicalResult CImporter::emitLocalVar(const clang::VarDecl *var) {
       if (failed(value))
         return failure();
       return storeToPlace(loc, place, *value);
-    }
+    };
+    if (const clang::Expr *init = significantInit(var))
+      return emitPlaceInit(init);
     // W2.21: a `std::unique_ptr` local with no significant initializer is a
     // DEFAULT-CONSTRUCTED (null) unique_ptr. A Rust `Box<T>` has no null
     // state, and letting it fall through here would leave the place
@@ -1323,17 +1320,16 @@ LogicalResult CImporter::emitCXXConstructInit(
       // would miss it; the NoOp peel recovers the named object, which is
       // all the shared borrow reads.
       const clang::Expr *borrowExpr = argExpr;
-      while (const auto *noOp =
-                 llvm::dyn_cast<clang::ImplicitCastExpr>(borrowExpr)) {
-        if (noOp->getCastKind() != clang::CK_NoOp)
-          break;
+      const auto *noOp = llvm::dyn_cast<clang::ImplicitCastExpr>(borrowExpr);
+      while (noOp && noOp->getCastKind() == clang::CK_NoOp) {
         borrowExpr = noOp->getSubExpr();
+        noOp = llvm::dyn_cast<clang::ImplicitCastExpr>(borrowExpr);
       }
-      if (const clang::VarDecl *argRoot = placeExprRoot(borrowExpr))
-        if (symbols.lookup(argRoot) == place)
-          return emitError(loc)
-                 << "unsupported: aliasing mutable reference argument and "
-                    "method receiver";
+      const clang::VarDecl *argRoot = placeExprRoot(borrowExpr);
+      if (argRoot && symbols.lookup(argRoot) == place)
+        return emitError(loc)
+               << "unsupported: aliasing mutable reference argument and "
+                  "method receiver";
       const clang::VarDecl *unusedRoot = nullptr;
       FailureOr<Value> reference =
           emitBorrowArgument(loc, borrowExpr, input, unusedRoot);
@@ -1384,18 +1380,19 @@ LogicalResult CImporter::emitDefaultConstructInit(
                << "unsupported: base constructor initializer";
       const clang::CXXRecordDecl *baseRecord =
           init->getBaseClass()->getAsCXXRecordDecl();
-      if (baseRecord && baseRecord->hasDefinition() && baseRecord->isEmpty()) {
-        // An EMPTY base has no `base` field to construct into (see
-        // `collectRecordFields`). A TRIVIAL construction of it has no
-        // observable effect, so there is nothing to emit; a user-provided
-        // constructor body would be silently DROPPED, so it rejects.
-        const clang::CXXConstructorDecl *baseCtor =
-            baseConstruct->getConstructor();
-        if (baseCtor && baseCtor->isTrivial())
-          continue;
+      // An EMPTY base has no `base` field to construct into (see
+      // `collectRecordFields`). A TRIVIAL construction of it has no
+      // observable effect, so there is nothing to emit; a user-provided
+      // constructor body would be silently DROPPED, so it rejects.
+      bool emptyBase =
+          baseRecord && baseRecord->hasDefinition() && baseRecord->isEmpty();
+      const clang::CXXConstructorDecl *baseCtor =
+          emptyBase ? baseConstruct->getConstructor() : nullptr;
+      if (baseCtor && baseCtor->isTrivial())
+        continue;
+      if (emptyBase)
         return emitError(baseLoc)
                << "unsupported: constructor of an empty base class";
-      }
       FailureOr<Type> baseFieldType =
           mapType(init->getBaseClass()->getCanonicalTypeInternal(), baseLoc);
       if (failed(baseFieldType))
@@ -1513,14 +1510,15 @@ CImporter::emitDecompositionDecl(const clang::DecompositionDecl *decomp) {
       if (fields.size() != bindings.size())
         return emitError(bindingLoc) << "unsupported: structured binding arity";
       const clang::FieldDecl *field = fields[index];
-      if (!isStdPairRecordType(holdingType)) {
-        const auto *bound =
-            llvm::dyn_cast_if_present<clang::MemberExpr>(binding->getBinding());
-        if (!bound || bound->getMemberDecl() != field)
-          return emitError(bindingLoc)
-                 << "unsupported: structured binding over a tuple-like "
-                    "protocol type";
-      }
+      bool isPairLike = isStdPairRecordType(holdingType);
+      const auto *bound = isPairLike
+                              ? nullptr
+                              : llvm::dyn_cast_if_present<clang::MemberExpr>(
+                                    binding->getBinding());
+      if (!isPairLike && (!bound || bound->getMemberDecl() != field))
+        return emitError(bindingLoc)
+               << "unsupported: structured binding over a tuple-like "
+                  "protocol type";
       if (field->getName().empty())
         return emitError(bindingLoc)
                << "unsupported: structured binding over an unnamed field";
@@ -1559,18 +1557,19 @@ static const clang::DeclRefExpr *
 findNonCallLambdaUse(const clang::Stmt *stmt, const clang::VarDecl *var) {
   if (!stmt)
     return nullptr;
-  if (const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(stmt);
-      opCall && opCall->getOperator() == clang::OO_Call &&
-      opCall->getNumArgs() >= 1) {
-    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-            opCall->getArg(0)->IgnoreParenImpCasts());
-        ref && ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl()) {
-      for (unsigned index = 1; index < opCall->getNumArgs(); ++index)
-        if (const clang::DeclRefExpr *bad =
-                findNonCallLambdaUse(opCall->getArg(index), var))
-          return bad;
-      return nullptr;
-    }
+  const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(stmt);
+  const auto *calleeRef = opCall && opCall->getOperator() == clang::OO_Call &&
+                                  opCall->getNumArgs() >= 1
+                              ? llvm::dyn_cast<clang::DeclRefExpr>(
+                                    opCall->getArg(0)->IgnoreParenImpCasts())
+                              : nullptr;
+  if (calleeRef &&
+      calleeRef->getDecl()->getCanonicalDecl() == var->getCanonicalDecl()) {
+    for (unsigned index = 1; index < opCall->getNumArgs(); ++index)
+      if (const clang::DeclRefExpr *bad =
+              findNonCallLambdaUse(opCall->getArg(index), var))
+        return bad;
+    return nullptr;
   }
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl())
@@ -1898,18 +1897,18 @@ LogicalResult CImporter::emitStlBoxLocalInit(Value place,
     // constructor VALUE-initializes, which zeroes every member — the same
     // thing `T::default()` above already produced. An in-class member
     // initializer (NSDMI) would make that false, so it rejects.
-    if (call->getNumArgs() == 0 &&
-        !payloadRecord->hasUserProvidedDefaultConstructor()) {
-      for (const clang::FieldDecl *field : payloadRecord->fields())
-        if (field->hasInClassInitializer())
-          return emitError(loc)
-                 << "unsupported: std::make_unique of a class with in-class "
-                    "member initializers and no constructor";
-      return success();
-    }
-    return emitError(loc) << "unsupported: no std::make_unique constructor of '"
-                          << payloadRecord->getName()
-                          << "' matches the argument count";
+    bool valueInitializes = call->getNumArgs() == 0 &&
+                            !payloadRecord->hasUserProvidedDefaultConstructor();
+    if (!valueInitializes)
+      return emitError(loc)
+             << "unsupported: no std::make_unique constructor of '"
+             << payloadRecord->getName() << "' matches the argument count";
+    for (const clang::FieldDecl *field : payloadRecord->fields())
+      if (field->hasInClassInitializer())
+        return emitError(loc)
+               << "unsupported: std::make_unique of a class with in-class "
+                  "member initializers and no constructor";
+    return success();
   }
   if (candidates.size() != 1)
     return emitError(loc)
@@ -2283,10 +2282,11 @@ static const clang::VarDecl *findDestructorLocalIn(clang::ASTContext &context,
   if (!stmt)
     return nullptr;
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-    for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        if (userOrInheritedDestructor(context, var->getType()))
-          return var;
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+      if (var && userOrInheritedDestructor(context, var->getType()))
+        return var;
+    }
   for (const clang::Stmt *child : stmt->children())
     if (const clang::VarDecl *var = findDestructorLocalIn(context, child))
       return var;
@@ -2407,6 +2407,29 @@ LogicalResult CImporter::emitThrowStmt(const clang::CXXThrowExpr *expr) {
   return success();
 }
 
+/// The non-variadic function a local `void *` holder is initialized with
+/// (through `&f` or the decayed `f`), or null when `var` is no such holder.
+static const clang::FunctionDecl *
+voidFnPtrCandidateTarget(const clang::VarDecl *var) {
+  clang::QualType type = var->getType().getCanonicalType();
+  if (!var->hasLocalStorage() || llvm::isa<clang::ParmVarDecl>(var) ||
+      !type->isPointerType() || !type->getPointeeType()->isVoidType() ||
+      !var->getInit())
+    return nullptr;
+  const clang::Expr *init = var->getInit()->IgnoreParenImpCasts();
+  const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(init);
+  if (addrOf && addrOf->getOpcode() == clang::UO_AddrOf)
+    init = addrOf->getSubExpr()->IgnoreParenImpCasts();
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(init);
+  const auto *target =
+      ref ? llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()) : nullptr;
+  // A prototype-less K&R target (the 00210 `int f()` shape) is
+  // admitted like a directly-typed K&R fn-ptr local: it maps to
+  // the zero-parameter form, and the emission's signature check
+  // (`resolveFunctionPointerDecl`) still guards the binding.
+  return target && !target->isVariadic() ? target : nullptr;
+}
+
 static void collectVoidFnPtrCandidates(
     const clang::Stmt *stmt,
     llvm::DenseMap<const clang::VarDecl *, const clang::FunctionDecl *>
@@ -2414,27 +2437,13 @@ static void collectVoidFnPtrCandidates(
   if (!stmt)
     return;
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-    for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-        clang::QualType type = var->getType().getCanonicalType();
-        if (!var->hasLocalStorage() || llvm::isa<clang::ParmVarDecl>(var) ||
-            !type->isPointerType() || !type->getPointeeType()->isVoidType() ||
-            !var->getInit())
-          continue;
-        const clang::Expr *init = var->getInit()->IgnoreParenImpCasts();
-        if (const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(init))
-          if (addrOf->getOpcode() == clang::UO_AddrOf)
-            init = addrOf->getSubExpr()->IgnoreParenImpCasts();
-        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(init);
-        const auto *target =
-            ref ? llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl()) : nullptr;
-        // A prototype-less K&R target (the 00210 `int f()` shape) is
-        // admitted like a directly-typed K&R fn-ptr local: it maps to
-        // the zero-parameter form, and the emission's signature check
-        // (`resolveFunctionPointerDecl`) still guards the binding.
-        if (target && !target->isVariadic())
-          candidates[var] = target;
-      }
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+      const clang::FunctionDecl *target =
+          var ? voidFnPtrCandidateTarget(var) : nullptr;
+      if (target)
+        candidates[var] = target;
+    }
   for (const clang::Stmt *child : stmt->children())
     collectVoidFnPtrCandidates(child, candidates);
 }
@@ -2446,26 +2455,28 @@ static void consumeVoidFnPtrCastCalls(
     llvm::SmallPtrSetImpl<const clang::DeclRefExpr *> &consumed) {
   if (!stmt)
     return;
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
-    if (const auto *cast = llvm::dyn_cast<clang::ExplicitCastExpr>(
-            call->getCallee()->IgnoreParens())) {
-      const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-          cast->getSubExpr()->IgnoreParenImpCasts());
-      const auto *var =
-          ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-      auto candidate = var ? candidates.find(var) : candidates.end();
-      if (candidate != candidates.end()) {
-        clang::QualType castType = cast->getType().getCanonicalType();
-        // "Exactly f's signature" is C type compatibility (C11
-        // 6.2.7): it equates the cast's prototype with a
-        // prototype-less target declaration (the 00210 shape) while
-        // rejecting any diverging parameter or result spelling.
-        if (castType->isFunctionPointerType() &&
-            ctx.typesAreCompatible(castType->getPointeeType(),
-                                   candidate->second->getType()))
-          consumed.insert(ref);
-      }
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+  const auto *cast = call ? llvm::dyn_cast<clang::ExplicitCastExpr>(
+                                call->getCallee()->IgnoreParens())
+                          : nullptr;
+  if (cast) {
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
+        cast->getSubExpr()->IgnoreParenImpCasts());
+    const auto *var =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    auto candidate = var ? candidates.find(var) : candidates.end();
+    if (candidate != candidates.end()) {
+      clang::QualType castType = cast->getType().getCanonicalType();
+      // "Exactly f's signature" is C type compatibility (C11
+      // 6.2.7): it equates the cast's prototype with a
+      // prototype-less target declaration (the 00210 shape) while
+      // rejecting any diverging parameter or result spelling.
+      if (castType->isFunctionPointerType() &&
+          ctx.typesAreCompatible(castType->getPointeeType(),
+                                 candidate->second->getType()))
+        consumed.insert(ref);
     }
+  }
   for (const clang::Stmt *child : stmt->children())
     consumeVoidFnPtrCastCalls(child, ctx, candidates, consumed);
 }
@@ -2514,6 +2525,43 @@ void CImporter::collectVoidFnPtrHolders(const clang::Stmt *body) {
 LogicalResult CImporter::inferNoProtoCallSignatures(
     const clang::FunctionDecl *definition,
     llvm::DenseMap<const clang::VarDecl *, emitrust::FnPtrType> &inferred) {
+  auto refineNoProtoSignature =
+      [&](const clang::CallExpr *call,
+          const clang::FunctionNoProtoType *noProto,
+          const clang::VarDecl *var) -> LogicalResult {
+    Location loc = translateLoc(call->getBeginLoc());
+    // Clang already applied the default argument promotions to the
+    // arguments of a call through a no-proto type (C11 6.5.2.2p6),
+    // so the promoted argument types are used verbatim.
+    SmallVector<Type> inputs;
+    for (const clang::Expr *argument : call->arguments()) {
+      FailureOr<Type> mapped = mapType(argument->getType(), loc);
+      if (failed(mapped))
+        return failure();
+      if (!emitrust::FnPtrType::isValidComponentType(*mapped))
+        return emitError(loc) << "unsupported: function pointer parameter type";
+      inputs.push_back(*mapped);
+    }
+    SmallVector<Type> results;
+    clang::QualType returnType = noProto->getReturnType();
+    if (!returnType->isVoidType()) {
+      FailureOr<Type> mapped = mapType(returnType, loc);
+      if (failed(mapped))
+        return failure();
+      if (!emitrust::FnPtrType::isValidComponentType(*mapped))
+        return emitError(loc) << "unsupported: function pointer result type";
+      results.push_back(*mapped);
+    }
+    auto signature =
+        emitrust::FnPtrType::get(builder.getContext(), inputs, results);
+    auto [existing, isNew] = inferred.try_emplace(var, signature);
+    if (!isNew && existing->second != signature)
+      return emitError(loc)
+             << "unsupported: conflicting inferred prototypes for "
+                "function pointer '"
+             << var->getName() << "'";
+    return success();
+  };
   auto walk = [&](auto &&self, const clang::Stmt *stmt) -> LogicalResult {
     if (!stmt)
       return success();
@@ -2521,15 +2569,15 @@ LogicalResult CImporter::inferNoProtoCallSignatures(
       const clang::Expr *calleeExpr = call->getCallee()->IgnoreParens();
       // `(*fp)(...)`: the decay/deref pair cancels out (see
       // emitIndirectCall).
-      if (const auto *decay =
-              llvm::dyn_cast<clang::ImplicitCastExpr>(calleeExpr))
-        if (decay->getCastKind() == clang::CK_FunctionToPointerDecay) {
-          const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(
-              decay->getSubExpr()->IgnoreParens());
-          if (deref && deref->getOpcode() == clang::UO_Deref &&
-              isFunctionPointer(deref->getSubExpr()->getType()))
-            calleeExpr = deref->getSubExpr()->IgnoreParens();
-        }
+      const auto *decay = llvm::dyn_cast<clang::ImplicitCastExpr>(calleeExpr);
+      const auto *deref =
+          decay && decay->getCastKind() == clang::CK_FunctionToPointerDecay
+              ? llvm::dyn_cast<clang::UnaryOperator>(
+                    decay->getSubExpr()->IgnoreParens())
+              : nullptr;
+      if (deref && deref->getOpcode() == clang::UO_Deref &&
+          isFunctionPointer(deref->getSubExpr()->getType()))
+        calleeExpr = deref->getSubExpr()->IgnoreParens();
       const clang::FunctionNoProtoType *noProto = nullptr;
       const clang::VarDecl *var = nullptr;
       if (call->getNumArgs() > 0 && isFunctionPointer(calleeExpr->getType())) {
@@ -2548,41 +2596,8 @@ LogicalResult CImporter::inferNoProtoCallSignatures(
         if (decl && decl->hasLocalStorage())
           var = decl;
       }
-      if (noProto && var) {
-        Location loc = translateLoc(call->getBeginLoc());
-        // Clang already applied the default argument promotions to the
-        // arguments of a call through a no-proto type (C11 6.5.2.2p6),
-        // so the promoted argument types are used verbatim.
-        SmallVector<Type> inputs;
-        for (const clang::Expr *argument : call->arguments()) {
-          FailureOr<Type> mapped = mapType(argument->getType(), loc);
-          if (failed(mapped))
-            return failure();
-          if (!emitrust::FnPtrType::isValidComponentType(*mapped))
-            return emitError(loc)
-                   << "unsupported: function pointer parameter type";
-          inputs.push_back(*mapped);
-        }
-        SmallVector<Type> results;
-        clang::QualType returnType = noProto->getReturnType();
-        if (!returnType->isVoidType()) {
-          FailureOr<Type> mapped = mapType(returnType, loc);
-          if (failed(mapped))
-            return failure();
-          if (!emitrust::FnPtrType::isValidComponentType(*mapped))
-            return emitError(loc)
-                   << "unsupported: function pointer result type";
-          results.push_back(*mapped);
-        }
-        auto signature =
-            emitrust::FnPtrType::get(builder.getContext(), inputs, results);
-        auto [existing, isNew] = inferred.try_emplace(var, signature);
-        if (!isNew && existing->second != signature)
-          return emitError(loc)
-                 << "unsupported: conflicting inferred prototypes for "
-                    "function pointer '"
-                 << var->getName() << "'";
-      }
+      if (noProto && var && failed(refineNoProtoSignature(call, noProto, var)))
+        return failure();
     }
     for (const clang::Stmt *child : stmt->children())
       if (failed(self(self, child)))
@@ -3592,7 +3607,8 @@ LogicalResult CImporter::emitPointerLocal(const clang::VarDecl *var,
     // no element unit of its own, so the per-base element checks below do
     // not apply; each reinterpret-back deref site type-checks instead.
     bool wildcard = pointee.getCanonicalType()->isVoidType();
-    for (const PointerBaseBinding &binding : region->bases) {
+    auto classifyBase =
+        [&](const PointerBaseBinding &binding) -> LogicalResult {
       const clang::VarDecl *base = binding.base;
       if (binding.member) {
         // A member base (CTS-P9) is a degenerate one-element run rooted
@@ -3603,7 +3619,7 @@ LogicalResult CImporter::emitPointerLocal(const clang::VarDecl *var,
           return joinReject();
         anyDegenerate = true;
         anyMember = true;
-        continue;
+        return success();
       }
       if (!base->hasLocalStorage())
         return joinReject();
@@ -3652,7 +3668,11 @@ LogicalResult CImporter::emitPointerLocal(const clang::VarDecl *var,
           return joinReject();
         anyDegenerate = true;
       }
-    }
+      return success();
+    };
+    for (const PointerBaseBinding &binding : region->bases)
+      if (failed(classifyBase(binding)))
+        return failure();
     if (anyCursored && anyDegenerate)
       return joinReject();
     if (anyDegenerate && region->hasArithmetic)
@@ -3728,18 +3748,20 @@ LogicalResult CImporter::emitPointerLocal(const clang::VarDecl *var,
       // rejects located instead.
       Value backing;
       auto sharedIt = allocRegionBackings.find(region->allocSite);
-      if (sharedIt != allocRegionBackings.end()) {
+      bool sharedBacking = sharedIt != allocRegionBackings.end();
+      if (sharedBacking) {
         backing = sharedIt->second;
-        if (llvm::cast<emitrust::LValueType>(backing.getType())
-                .getValueType() != backingType)
-          return emitError(loc)
-                 << "unsupported: pointer '" << var->getName()
-                 << "' reinterprets a heap allocation at a different "
-                    "element type";
       } else {
         backing = createVariablePlace(loc, backingType);
         allocRegionBackings[region->allocSite] = backing;
       }
+      if (sharedBacking &&
+          llvm::cast<emitrust::LValueType>(backing.getType()).getValueType() !=
+              backingType)
+        return emitError(loc)
+               << "unsupported: pointer '" << var->getName()
+               << "' reinterprets a heap allocation at a different "
+                  "element type";
       Value cursorCell = createEntryAlloca(loc, builder.getIntegerType(64));
       PointerLocalInfo info;
       info.cursorCell = cursorCell;
@@ -3786,9 +3808,9 @@ LogicalResult CImporter::emitPointerLocal(const clang::VarDecl *var,
       // `storePointerAssign` would emit a redundant re-zero); every
       // other initializer is now stored exactly like the assignment
       // form `q = p + 3` already was.
-      if (const clang::Expr *init = var->getInit())
-        if (!asAllocCall(init))
-          return storePointerAssign(loc, var, init);
+      const clang::Expr *allocInit = var->getInit();
+      if (allocInit && !asAllocCall(allocInit))
+        return storePointerAssign(loc, var, allocInit);
       return success();
     }
     // An integer-carrier region (CTS-P3): the pointer never addresses a
@@ -3942,15 +3964,17 @@ LogicalResult CImporter::emitPointerLocal(const clang::VarDecl *var,
     // construction they agree — the scan required every conversion to
     // name one pointee — so a mismatch here would be a defect, and the
     // located rejection below stays as the defensive net.
-    if (const auto *baseParam = llvm::dyn_cast<clang::ParmVarDecl>(base);
-        baseParam && baseElement.getCanonicalType()->isVoidType())
-      if (const auto *owner = llvm::dyn_cast<clang::FunctionDecl>(
-              baseParam->getDeclContext())) {
-        clang::QualType admitted =
-            voidByteSliceElem(owner, baseParam->getFunctionScopeIndex());
-        if (!admitted.isNull())
-          baseElement = admitted;
-      }
+    const auto *voidParam = llvm::dyn_cast<clang::ParmVarDecl>(base);
+    const auto *voidOwner =
+        voidParam && baseElement.getCanonicalType()->isVoidType()
+            ? llvm::dyn_cast<clang::FunctionDecl>(voidParam->getDeclContext())
+            : nullptr;
+    if (voidOwner) {
+      clang::QualType admitted =
+          voidByteSliceElem(voidOwner, voidParam->getFunctionScopeIndex());
+      if (!admitted.isNull())
+        baseElement = admitted;
+    }
     // FR-93 (C path only): a byte-region-record pointee (the FR-91
     // window root, `uint8_t *Iv = ctx->Iv;`) has no per-element pointee
     // of its own — the parameter's region place IS the flat byte image —
@@ -4216,31 +4240,35 @@ LogicalResult CImporter::storePointerAssign(Location loc,
     // poll-site window binding) is the member decay at cursor k. Gated on
     // the FAM leaf so constant-extent member arrays keep their pinned
     // frontier ("pointer assigned a non-address value").
-    if (const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(peeled);
-        addrOf && addrOf->getOpcode() == clang::UO_AddrOf)
-      if (const auto *subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(
-              stripTrivia(addrOf->getSubExpr())))
-        if (const auto *subDecay = llvm::dyn_cast<clang::ImplicitCastExpr>(
-                stripTrivia(subscript->getBase()));
-            subDecay &&
-            subDecay->getCastKind() == clang::CK_ArrayToPointerDecay)
-          if (const auto *tailMember = llvm::dyn_cast<clang::MemberExpr>(
-                  stripTrivia(subDecay->getSubExpr())))
-            if (const auto *leaf = llvm::dyn_cast<clang::FieldDecl>(
-                    tailMember->getMemberDecl());
-                leaf && famTailField(leaf->getParent()) == leaf)
-              if (auto target = classifyMemberArrayDecay(tailMember)) {
-                FailureOr<Value> index = emitRValue(subscript->getIdx());
-                if (failed(index))
-                  return failure();
-                if (!llvm::isa<IntegerType>((*index).getType()))
-                  return emitError(loc) << "unsupported subscript index type";
-                Value index64 =
-                    castToIntType(loc, *index, builder.getIntegerType(64));
-                PtrExprValue value{target->first, index64};
-                value.member = target->second;
-                return value;
-              }
+    const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(peeled);
+    const auto *subscript = addrOf && addrOf->getOpcode() == clang::UO_AddrOf
+                                ? llvm::dyn_cast<clang::ArraySubscriptExpr>(
+                                      stripTrivia(addrOf->getSubExpr()))
+                                : nullptr;
+    const auto *subDecay = subscript ? llvm::dyn_cast<clang::ImplicitCastExpr>(
+                                           stripTrivia(subscript->getBase()))
+                                     : nullptr;
+    const auto *tailMember =
+        subDecay && subDecay->getCastKind() == clang::CK_ArrayToPointerDecay
+            ? llvm::dyn_cast<clang::MemberExpr>(
+                  stripTrivia(subDecay->getSubExpr()))
+            : nullptr;
+    const auto *leaf =
+        tailMember
+            ? llvm::dyn_cast<clang::FieldDecl>(tailMember->getMemberDecl())
+            : nullptr;
+    if (leaf && famTailField(leaf->getParent()) == leaf)
+      if (auto target = classifyMemberArrayDecay(tailMember)) {
+        FailureOr<Value> index = emitRValue(subscript->getIdx());
+        if (failed(index))
+          return failure();
+        if (!llvm::isa<IntegerType>((*index).getType()))
+          return emitError(loc) << "unsupported subscript index type";
+        Value index64 = castToIntType(loc, *index, builder.getIntegerType(64));
+        PtrExprValue value{target->first, index64};
+        value.member = target->second;
+        return value;
+      }
     return emitPointerRValue(rhs);
   }();
   if (failed(value))
@@ -5480,6 +5508,33 @@ VarEffect effectOn(const clang::Stmt *stmt, const clang::VarDecl *var) {
 ///               (or the construct is not modelled).
 enum class DeadWalk { NotFound, Open, Dead, Refuse };
 
+/// Inspects the siblings `[first, end)` that may run after `target`'s
+/// statement. Returns Refuse when one reads `var`, Dead when a redefinition
+/// of it dominates every later read, and Open otherwise.
+static DeadWalk
+scanSiblingsAfter(clang::CompoundStmt::const_body_iterator first,
+                  clang::CompoundStmt::const_body_iterator end,
+                  const clang::VarDecl *var) {
+  // A `break`/`continue`/`return`/`goto` in a later sibling can skip the
+  // statements between it and the end of this compound, so a
+  // redefinition placed after it no longer dominates the reads that
+  // follow. Once one is seen, keep scanning for READS (they still refuse)
+  // but stop trusting KILLS. Abandoning the scan instead was the spike's
+  // measured miscompile: `for (i=0;i<n;i++){s+=i;} if (c) return s;
+  // return s*100+i;` lifted and printed 300 where clang printed 303.
+  bool killsUnreliable = false;
+  for (auto rest = first; rest != end; ++rest) {
+    VarEffect effect = effectOn(*rest, var);
+    if (effect == VarEffect::Read)
+      return DeadWalk::Refuse;
+    if (effect == VarEffect::Kill && !killsUnreliable)
+      return DeadWalk::Dead;
+    if (transfersControl(*rest))
+      killsUnreliable = true;
+  }
+  return DeadWalk::Open;
+}
+
 DeadWalk walkAfter(const clang::Stmt *stmt, const clang::ForStmt *target,
                    const clang::VarDecl *var) {
   if (!stmt)
@@ -5495,24 +5550,7 @@ DeadWalk walkAfter(const clang::Stmt *stmt, const clang::ForStmt *target,
         continue;
       if (inner != DeadWalk::Open)
         return inner;
-      // A `break`/`continue`/`return`/`goto` in a later sibling can skip the
-      // statements between it and the end of this compound, so a
-      // redefinition placed after it no longer dominates the reads that
-      // follow. Once one is seen, keep scanning for READS (they still refuse)
-      // but stop trusting KILLS. Abandoning the scan instead was the spike's
-      // measured miscompile: `for (i=0;i<n;i++){s+=i;} if (c) return s;
-      // return s*100+i;` lifted and printed 300 where clang printed 303.
-      bool killsUnreliable = false;
-      for (auto rest = std::next(it); rest != end; ++rest) {
-        VarEffect effect = effectOn(*rest, var);
-        if (effect == VarEffect::Read)
-          return DeadWalk::Refuse;
-        if (effect == VarEffect::Kill && !killsUnreliable)
-          return DeadWalk::Dead;
-        if (transfersControl(*rest))
-          killsUnreliable = true;
-      }
-      return DeadWalk::Open;
+      return scanSiblingsAfter(std::next(it), end, var);
     }
     return DeadWalk::NotFound;
   }
@@ -5657,11 +5695,11 @@ bool CImporter::blocksRangeForLift(const clang::Stmt *stmt) {
   // across the pre-pass and emission, so reading it here preserves
   // `matchRangeFor`'s purity the same way `addressTaken` does; the predicate
   // mirrors the call site in `emitCallExpr`.
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
-    if (throwsPlanActive)
-      if (const clang::FunctionDecl *callee = call->getDirectCallee())
-        if (throwsClosure.contains(callee->getCanonicalDecl()))
-          return true;
+  const auto *throwCall = llvm::dyn_cast<clang::CallExpr>(stmt);
+  const clang::FunctionDecl *throwCallee =
+      throwCall && throwsPlanActive ? throwCall->getDirectCallee() : nullptr;
+  if (throwCallee && throwsClosure.contains(throwCallee->getCanonicalDecl()))
+    return true;
   if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(stmt))
     if (bo->getOpcode() == clang::BO_LAnd || bo->getOpcode() == clang::BO_LOr)
       return true;
@@ -6340,23 +6378,26 @@ LogicalResult CImporter::emitRangeFor(const RangeFor &range,
 void CImporter::collectRangeForPlaceScalars(const clang::Stmt *stmt) {
   if (!stmt)
     return;
-  if (const auto *forStmt = llvm::dyn_cast<clang::ForStmt>(stmt))
-    if (std::optional<RangeFor> range = matchRangeFor(forStmt)) {
-      llvm::SmallPtrSet<const clang::VarDecl *, 8> refs;
-      collectRefVars(forStmt->getBody(), refs);
-      for (const clang::VarDecl *var : refs) {
-        // The induction is materialized by `emitRangeFor` itself and globals
-        // are already places. Everything else with automatic storage --
-        // body-local integer scalars AND plain integer-scalar PARAMETERS
-        // (which `bindOrdinaryParam` binds to a `memref.alloca` cell, not to
-        // the raw block arg) -- would otherwise take the un-promotable cell
-        // path inside the single-block region.
-        if (var == range->iv || !var->hasLocalStorage() ||
-            !var->getType()->isIntegerType())
-          continue;
-        placeBackedScalars.insert(var);
-      }
+  const auto *forStmt = llvm::dyn_cast<clang::ForStmt>(stmt);
+  std::optional<RangeFor> range;
+  if (forStmt)
+    range = matchRangeFor(forStmt);
+  if (range) {
+    llvm::SmallPtrSet<const clang::VarDecl *, 8> refs;
+    collectRefVars(forStmt->getBody(), refs);
+    for (const clang::VarDecl *var : refs) {
+      // The induction is materialized by `emitRangeFor` itself and globals
+      // are already places. Everything else with automatic storage --
+      // body-local integer scalars AND plain integer-scalar PARAMETERS
+      // (which `bindOrdinaryParam` binds to a `memref.alloca` cell, not to
+      // the raw block arg) -- would otherwise take the un-promotable cell
+      // path inside the single-block region.
+      if (var == range->iv || !var->hasLocalStorage() ||
+          !var->getType()->isIntegerType())
+        continue;
+      placeBackedScalars.insert(var);
     }
+  }
   for (const clang::Stmt *child : stmt->children())
     collectRangeForPlaceScalars(child);
 }
@@ -6455,24 +6496,41 @@ LogicalResult CImporter::emitSwitchStmt(const clang::SwitchStmt *stmt) {
   SmallVector<llvm::APInt> caseValues;
   SmallVector<unsigned> caseSections;
   std::optional<unsigned> defaultSection;
+  auto recordSwitchLabel =
+      [&](const clang::SwitchCase *label) -> LogicalResult {
+    Location labelLoc = translateLoc(label->getKeywordLoc());
+    const auto *caseStmt = llvm::dyn_cast<clang::CaseStmt>(label);
+    if (!caseStmt) {
+      defaultSection = sections.size() - 1;
+      return success();
+    }
+    if (caseStmt->getRHS())
+      return emitError(labelLoc) << "unsupported: GNU case range";
+    llvm::APSInt value =
+        caseStmt->getLHS()->EvaluateKnownConstInt(astContext());
+    caseValues.push_back(value.extOrTrunc(flagType.getWidth()));
+    caseSections.push_back(sections.size() - 1);
+    return success();
+  };
+  // Consumes the label chain at `statement`, returning the first statement
+  // that is not a label.
+  auto consumeSwitchLabels =
+      [&](const clang::Stmt *statement) -> FailureOr<const clang::Stmt *> {
+    while (const auto *label = llvm::dyn_cast<clang::SwitchCase>(statement)) {
+      if (failed(recordSwitchLabel(label)))
+        return failure();
+      statement = label->getSubStmt();
+    }
+    return statement;
+  };
   for (const clang::Stmt *child : body->body()) {
     const clang::Stmt *statement = child;
     if (llvm::isa<clang::SwitchCase>(child)) {
       sections.push_back({});
-      while (const auto *label = llvm::dyn_cast<clang::SwitchCase>(statement)) {
-        Location labelLoc = translateLoc(label->getKeywordLoc());
-        if (const auto *caseStmt = llvm::dyn_cast<clang::CaseStmt>(label)) {
-          if (caseStmt->getRHS())
-            return emitError(labelLoc) << "unsupported: GNU case range";
-          llvm::APSInt value =
-              caseStmt->getLHS()->EvaluateKnownConstInt(astContext());
-          caseValues.push_back(value.extOrTrunc(flagType.getWidth()));
-          caseSections.push_back(sections.size() - 1);
-        } else {
-          defaultSection = sections.size() - 1;
-        }
-        statement = label->getSubStmt();
-      }
+      FailureOr<const clang::Stmt *> unlabeled = consumeSwitchLabels(statement);
+      if (failed(unlabeled))
+        return failure();
+      statement = *unlabeled;
     }
     // `isPlainSwitchBody` guaranteed the first child starts a label chain,
     // so `sections` is never empty here, and no label of this switch hides
@@ -6537,6 +6595,15 @@ LogicalResult CImporter::emitSwitchStmt(const clang::SwitchStmt *stmt) {
     if (ladderRefusal)
       isLadder = false;
   }
+
+  // Emits section `index`'s statements in order, stopping at the first
+  // failure.
+  auto emitSectionStmts = [&](unsigned index) -> LogicalResult {
+    for (const clang::Stmt *statement : sections[index].stmts)
+      if (failed(emitStmt(statement)))
+        return failure();
+    return success();
+  };
 
   if (isLadder) {
     // FR-198: the guarded linear form. `flag` -- the controlling expression,
@@ -6604,10 +6671,7 @@ LogicalResult CImporter::emitSwitchStmt(const clang::SwitchStmt *stmt) {
       builder.create<cf::CondBranchOp>(loc, taken, bodyBlocks[index],
                                        ValueRange(), next, ValueRange());
       builder.setInsertionPointToEnd(bodyBlocks[index]);
-      LogicalResult sectionResult = success();
-      for (const clang::Stmt *statement : sections[index].stmts)
-        if (failed(sectionResult = emitStmt(statement)))
-          break;
+      LogicalResult sectionResult = emitSectionStmts(index);
       if (failed(sectionResult)) {
         loopStack.pop_back();
         return failure();
@@ -6820,6 +6884,93 @@ LogicalResult CImporter::emitReturnStmt(const clang::ReturnStmt *stmt) {
       return emitError(loc)
              << "unsupported: return with a value in a void function";
     }
+    auto emitParamCursorReturn = [&]() -> FailureOr<Value> {
+      FailureOr<Value> result = failure();
+      // FR-104 parameter-cursor return: the returned pointer decomposes
+      // exactly like the Stage-1 owner-index return above, but the proof
+      // roots at ONE slice parameter and the cursor is RELATIVE to that
+      // slice (a slice parameter's own coordinates start at 0, so the
+      // decomposed cursor IS the return value). Value-preserving pointer
+      // casts (`return (char *)s;`) are peeled exactly as the planner
+      // peeled them. With the nullable lift, a null-constant site emits
+      // the `None` literal and a cursor site wraps in `Some(...)`. The
+      // checks below are defensive nets; `planParamCursorReturns` proved
+      // every site.
+      if (currentParamCursorReturnNullable &&
+          isNullPointerConstantExpr(retValue)) {
+        result = builder
+                     .create<emitrust::LiteralOp>(loc, currentReturnType,
+                                                  builder.getStringAttr("None"))
+                     .getResult();
+      } else {
+        const clang::Expr *peeled = stripTrivia(retValue);
+        while (const clang::Expr *sub = peelPointerCast(astContext(), peeled))
+          peeled = stripTrivia(sub);
+        FailureOr<PtrExprValue> pointer = emitPointerRValue(peeled);
+        if (failed(pointer))
+          return failure();
+        if (pointer->base != currentParamCursorReturn || pointer->member ||
+            pointer->baseIndex)
+          return emitError(loc)
+                 << "unsupported: returned pointer value (the return site "
+                    "does not root in the proven parameter region)";
+        if (pointer->nonNull) // Defensive; the plan's null sites are the
+                              // null CONSTANTS, never a nullable region
+                              // (resolveArgRoot excludes those).
+          return emitError(loc)
+                 << "unsupported: possibly-null pointer returned from a "
+                    "parameter-cursor function";
+        if (!pointer->cursor) // Defensive; a slice base always has one.
+          return emitError(loc)
+                 << "unsupported: the address of a scalar object cannot "
+                    "be a parameter-cursor return";
+        if (currentParamCursorReturnNullable)
+          result = builder
+                       .create<emitrust::CallOpaqueOp>(
+                           loc, TypeRange{currentReturnType},
+                           builder.getStringAttr("Some"),
+                           /*args=*/ArrayAttr(), ValueRange{pointer->cursor})
+                       .getResult(0);
+        else
+          result = pointer->cursor;
+      }
+      return result;
+    };
+    auto emitFamOptionReturn = [&]() -> FailureOr<Value> {
+      FailureOr<Value> result = failure();
+      // FR-99: a NULLABLE owned FAM-record return. `planFamLift` pinned every
+      // return site to a claimed owned local or to a NULL; a NULL inside an
+      // elided malloc guard never reaches here at all, so every NULL that
+      // does is REACHABLE and emits the `None` literal, and every owned
+      // return moves the local out through `Some(...)`.
+      if (retValue->isNullPointerConstant(
+              astContext(), clang::Expr::NPC_NeverValueDependent) !=
+          clang::Expr::NPCK_NotNull) {
+        result = builder
+                     .create<emitrust::LiteralOp>(loc, currentReturnType,
+                                                  builder.getStringAttr("None"))
+                     .getResult();
+      } else {
+        const clang::Expr *peeled = stripTrivia(retValue);
+        while (const clang::Expr *sub = peelPointerCast(astContext(), peeled))
+          peeled = stripTrivia(sub);
+        const clang::VarDecl *owned = asLoadedLocalVarRef(peeled);
+        Value ownedPlace = owned ? symbols.lookup(owned) : Value();
+        if (!owned || !famAllocLocals.contains(owned) || !ownedPlace)
+          return emitError(loc) << "unsupported: returned pointer value";
+        Value moved = builder
+                          .create<emitrust::LoadOp>(
+                              loc, currentFamOptionPayload, ownedPlace)
+                          .getResult();
+        result = builder
+                     .create<emitrust::CallOpaqueOp>(
+                         loc, TypeRange{currentReturnType},
+                         builder.getStringAttr("Some"),
+                         /*args=*/ArrayAttr(), ValueRange{moved})
+                     .getResult(0);
+      }
+      return result;
+    };
     FailureOr<Value> value = failure();
     if (currentOwnerIndexReturn) {
       // Stage 1 owner-index return: the returned pointer decomposes
@@ -6846,54 +6997,7 @@ LogicalResult CImporter::emitReturnStmt(const clang::ReturnStmt *stmt) {
                                  "object cannot be an owner-index return";
       value = pointer->cursor;
     } else if (currentParamCursorReturn) {
-      // FR-104 parameter-cursor return: the returned pointer decomposes
-      // exactly like the Stage-1 owner-index return above, but the proof
-      // roots at ONE slice parameter and the cursor is RELATIVE to that
-      // slice (a slice parameter's own coordinates start at 0, so the
-      // decomposed cursor IS the return value). Value-preserving pointer
-      // casts (`return (char *)s;`) are peeled exactly as the planner
-      // peeled them. With the nullable lift, a null-constant site emits
-      // the `None` literal and a cursor site wraps in `Some(...)`. The
-      // checks below are defensive nets; `planParamCursorReturns` proved
-      // every site.
-      if (currentParamCursorReturnNullable &&
-          isNullPointerConstantExpr(retValue)) {
-        value = builder
-                    .create<emitrust::LiteralOp>(loc, currentReturnType,
-                                                 builder.getStringAttr("None"))
-                    .getResult();
-      } else {
-        const clang::Expr *peeled = stripTrivia(retValue);
-        while (const clang::Expr *sub = peelPointerCast(astContext(), peeled))
-          peeled = stripTrivia(sub);
-        FailureOr<PtrExprValue> pointer = emitPointerRValue(peeled);
-        if (failed(pointer))
-          return failure();
-        if (pointer->base != currentParamCursorReturn || pointer->member ||
-            pointer->baseIndex)
-          return emitError(loc)
-                 << "unsupported: returned pointer value (the return site "
-                    "does not root in the proven parameter region)";
-        if (pointer->nonNull) // Defensive; the plan's null sites are the
-                              // null CONSTANTS, never a nullable region
-                              // (resolveArgRoot excludes those).
-          return emitError(loc)
-                 << "unsupported: possibly-null pointer returned from a "
-                    "parameter-cursor function";
-        if (!pointer->cursor) // Defensive; a slice base always has one.
-          return emitError(loc)
-                 << "unsupported: the address of a scalar object cannot "
-                    "be a parameter-cursor return";
-        if (currentParamCursorReturnNullable)
-          value = builder
-                      .create<emitrust::CallOpaqueOp>(
-                          loc, TypeRange{currentReturnType},
-                          builder.getStringAttr("Some"),
-                          /*args=*/ArrayAttr(), ValueRange{pointer->cursor})
-                      .getResult(0);
-        else
-          value = pointer->cursor;
-      }
+      value = emitParamCursorReturn();
     } else if (isDataPointer(retValue->getType()) &&
                currentReturnType == builder.getIntegerType(64)) {
       // An integer-carrier pointer return (CTS-P3): the function's return
@@ -6912,37 +7016,7 @@ LogicalResult CImporter::emitReturnStmt(const clang::ReturnStmt *stmt) {
       value = emitFunctionPointerConstant(
           fnExpr, astContext().getPointerType(fn->getType()), loc);
     } else if (isDataPointer(retValue->getType()) && currentFamOptionPayload) {
-      // FR-99: a NULLABLE owned FAM-record return. `planFamLift` pinned every
-      // return site to a claimed owned local or to a NULL; a NULL inside an
-      // elided malloc guard never reaches here at all, so every NULL that
-      // does is REACHABLE and emits the `None` literal, and every owned
-      // return moves the local out through `Some(...)`.
-      if (retValue->isNullPointerConstant(
-              astContext(), clang::Expr::NPC_NeverValueDependent) !=
-          clang::Expr::NPCK_NotNull) {
-        value = builder
-                    .create<emitrust::LiteralOp>(loc, currentReturnType,
-                                                 builder.getStringAttr("None"))
-                    .getResult();
-      } else {
-        const clang::Expr *peeled = stripTrivia(retValue);
-        while (const clang::Expr *sub = peelPointerCast(astContext(), peeled))
-          peeled = stripTrivia(sub);
-        const clang::VarDecl *owned = asLoadedLocalVarRef(peeled);
-        Value ownedPlace = owned ? symbols.lookup(owned) : Value();
-        if (!owned || !famAllocLocals.contains(owned) || !ownedPlace)
-          return emitError(loc) << "unsupported: returned pointer value";
-        Value moved = builder
-                          .create<emitrust::LoadOp>(
-                              loc, currentFamOptionPayload, ownedPlace)
-                          .getResult();
-        value = builder
-                    .create<emitrust::CallOpaqueOp>(
-                        loc, TypeRange{currentReturnType},
-                        builder.getStringAttr("Some"),
-                        /*args=*/ArrayAttr(), ValueRange{moved})
-                    .getResult(0);
-      }
+      value = emitFamOptionReturn();
     } else if (isDataPointer(retValue->getType()) &&
                llvm::isa<emitrust::StructType>(currentReturnType)) {
       // FR-94: an owned FAM-record return (`return d;` in a recognized
@@ -7078,12 +7152,11 @@ LogicalResult CImporter::emitExprStmt(const clang::Expr *expr) {
     const clang::CompoundStmt *body = stmtExpr->getSubStmt();
     const clang::Stmt *last = body->body_empty() ? nullptr : body->body_back();
     for (const clang::Stmt *child : body->body()) {
-      if (child == last)
-        if (const auto *lastExpr = llvm::dyn_cast<clang::Expr>(child)) {
-          if (!lastExpr->HasSideEffects(astContext()))
-            return success();
-          return emitExprStmt(lastExpr);
-        }
+      const auto *lastExpr =
+          child == last ? llvm::dyn_cast<clang::Expr>(child) : nullptr;
+      if (lastExpr)
+        return lastExpr->HasSideEffects(astContext()) ? emitExprStmt(lastExpr)
+                                                      : success();
       if (failed(emitStmt(child)))
         return failure();
     }
@@ -7937,6 +8010,77 @@ LogicalResult CImporter::emitCallStmt(const clang::CallExpr *call) {
       return emitPrintf(call);
     if (name == "puts" && !callee->getDefinition())
       return emitPuts(call);
+    auto emitFreeCall = [&](const clang::CallExpr *call) -> LogicalResult {
+      Location freeLoc = translateLoc(call->getBeginLoc());
+      const clang::Expr *arg = stripTrivia(call->getArg(0));
+      while (const clang::Expr *peeled = peelPointerCast(astContext(), arg))
+        arg = stripTrivia(peeled);
+      if (const clang::VarDecl *root = asLoadedLocalVarRef(arg)) {
+        // FR-64: `free` of a lifted `String` local is a no-op — the
+        // `String` drops at scope end, exactly the deallocation `free`
+        // denotes (escape/return are rejected, so ownership is single).
+        if (stringFillLocals.contains(root))
+          return success();
+        // FR-65: `free` of a lifted `Vec<T>` local is a no-op — the `Vec`
+        // drops at scope end (single owner: escape/return are rejected).
+        if (vecValueLocals.contains(root))
+          return success();
+        // FR-94: `free` of an owned FAM-record local is a no-op — the
+        // struct (and its Vec tail) drops at scope end, or moved into the
+        // owned free wrapper earlier (in which case this free is the
+        // wrapper's own and never emits here).
+        if (famAllocLocals.contains(root))
+          return success();
+        auto it = pointerLocals.find(root);
+        if (it != pointerLocals.end() && it->second.backing)
+          return success();
+      }
+      // FR-94: `free(param)` inside the free-only wrapper — the parameter
+      // is OWNED BY VALUE (`ParamKind::OwnedRecord`), so dropping it at
+      // scope end IS the deallocation and the free itself is a no-op.
+      // (`asLoadedLocalVarRef` excludes parameters, hence the own peel.)
+      {
+        const clang::Expr *paramArg = stripTrivia(arg);
+        if (const auto *cast =
+                llvm::dyn_cast<clang::ImplicitCastExpr>(paramArg);
+            cast && cast->getCastKind() == clang::CK_LValueToRValue)
+          paramArg = stripTrivia(cast->getSubExpr());
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(paramArg))
+          if (const auto *parm =
+                  llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl());
+              parm && famOwnedParams.contains(parm))
+            return success();
+      }
+      // FR-96: `free(base->field)` on a lifted member-held FAM record
+      // (heatshrink_encoder_free's `HEATSHRINK_FREE(hse->search_index,
+      // ...)`, encoder.c:110) — the member owns its payload, so storing
+      // `None` drops it, which IS the deallocation. A member-read local
+      // (`free(hsi)`) frees the same owned payload and routes
+      // identically.
+      if (const clang::MemberExpr *member = famOptionMemberOf(arg)) {
+        const auto *field =
+            llvm::cast<clang::FieldDecl>(member->getMemberDecl());
+        FailureOr<Value> place =
+            emitFamOptionMemberPlace(member, field, freeLoc,
+                                     /*writeback=*/nullptr);
+        if (failed(place))
+          return failure();
+        FailureOr<emitrust::OpaqueType> optionType =
+            famOptionMemberType(field, freeLoc);
+        if (failed(optionType))
+          return failure();
+        Value none =
+            builder
+                .create<emitrust::LiteralOp>(freeLoc, *optionType,
+                                             builder.getStringAttr("None"))
+                .getResult();
+        builder.create<emitrust::AssignOp>(freeLoc, *place, none);
+        return success();
+      }
+      return emitError(freeLoc)
+             << "unsupported: free of a pointer not rooted in a "
+                "recognized allocation";
+    };
     if (name == "putchar" && !callee->getDefinition())
       return emitPutchar(call);
     // Hosted <string.h> copy/fill functions (design.md C99-48, CTS-L1) are
@@ -7990,77 +8134,8 @@ LogicalResult CImporter::emitCallStmt(const clang::CallExpr *call) {
       // of any other pointer rejects located — the region model has no
       // deallocation for it. A value use of `free`'s int result keeps its
       // located rejection in emitCall (it is never intercepted there).
-      if (name == "free") {
-        Location freeLoc = translateLoc(call->getBeginLoc());
-        const clang::Expr *arg = stripTrivia(call->getArg(0));
-        while (const clang::Expr *peeled = peelPointerCast(astContext(), arg))
-          arg = stripTrivia(peeled);
-        if (const clang::VarDecl *root = asLoadedLocalVarRef(arg)) {
-          // FR-64: `free` of a lifted `String` local is a no-op — the
-          // `String` drops at scope end, exactly the deallocation `free`
-          // denotes (escape/return are rejected, so ownership is single).
-          if (stringFillLocals.contains(root))
-            return success();
-          // FR-65: `free` of a lifted `Vec<T>` local is a no-op — the `Vec`
-          // drops at scope end (single owner: escape/return are rejected).
-          if (vecValueLocals.contains(root))
-            return success();
-          // FR-94: `free` of an owned FAM-record local is a no-op — the
-          // struct (and its Vec tail) drops at scope end, or moved into the
-          // owned free wrapper earlier (in which case this free is the
-          // wrapper's own and never emits here).
-          if (famAllocLocals.contains(root))
-            return success();
-          auto it = pointerLocals.find(root);
-          if (it != pointerLocals.end() && it->second.backing)
-            return success();
-        }
-        // FR-94: `free(param)` inside the free-only wrapper — the parameter
-        // is OWNED BY VALUE (`ParamKind::OwnedRecord`), so dropping it at
-        // scope end IS the deallocation and the free itself is a no-op.
-        // (`asLoadedLocalVarRef` excludes parameters, hence the own peel.)
-        {
-          const clang::Expr *paramArg = stripTrivia(arg);
-          if (const auto *cast =
-                  llvm::dyn_cast<clang::ImplicitCastExpr>(paramArg);
-              cast && cast->getCastKind() == clang::CK_LValueToRValue)
-            paramArg = stripTrivia(cast->getSubExpr());
-          if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(paramArg))
-            if (const auto *parm =
-                    llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl());
-                parm && famOwnedParams.contains(parm))
-              return success();
-        }
-        // FR-96: `free(base->field)` on a lifted member-held FAM record
-        // (heatshrink_encoder_free's `HEATSHRINK_FREE(hse->search_index,
-        // ...)`, encoder.c:110) — the member owns its payload, so storing
-        // `None` drops it, which IS the deallocation. A member-read local
-        // (`free(hsi)`) frees the same owned payload and routes
-        // identically.
-        if (const clang::MemberExpr *member = famOptionMemberOf(arg)) {
-          const auto *field =
-              llvm::cast<clang::FieldDecl>(member->getMemberDecl());
-          FailureOr<Value> place =
-              emitFamOptionMemberPlace(member, field, freeLoc,
-                                       /*writeback=*/nullptr);
-          if (failed(place))
-            return failure();
-          FailureOr<emitrust::OpaqueType> optionType =
-              famOptionMemberType(field, freeLoc);
-          if (failed(optionType))
-            return failure();
-          Value none =
-              builder
-                  .create<emitrust::LiteralOp>(freeLoc, *optionType,
-                                               builder.getStringAttr("None"))
-                  .getResult();
-          builder.create<emitrust::AssignOp>(freeLoc, *place, none);
-          return success();
-        }
-        return emitError(freeLoc)
-               << "unsupported: free of a pointer not rooted in a "
-                  "recognized allocation";
-      }
+      if (name == "free")
+        return emitFreeCall(call);
     }
   }
   // A statement-position call through a devirtualized alias of a hosted
@@ -8297,7 +8372,8 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
 
   auto i32Type = builder.getIntegerType(32);
   auto stringType = emitrust::OpaqueType::get(builder.getContext(), "String");
-  for (const clang::CXXOperatorCallExpr *link : links) {
+  auto emitOstreamLink =
+      [&](const clang::CXXOperatorCallExpr *link) -> LogicalResult {
     const clang::Expr *argExpr = link->getArg(1);
     Location argLoc = translateLoc(argExpr->getBeginLoc());
     // The operand's admissibility is decided by the RESOLVED overload's
@@ -8346,7 +8422,7 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
       if (fn && fn->isInStdNamespace() && fn->getDeclName().isIdentifier()) {
         if (fn->getName() == "endl") {
           rustFormat += '\n';
-          continue;
+          return success();
         }
         return emitError(argLoc)
                << "unsupported: std::" << fn->getName()
@@ -8375,7 +8451,7 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
                     "must be a string literal";
         if (failed(appendLiteral(literal->getString(), argLoc)))
           return failure();
-        continue;
+        return success();
       }
       // `operator<<(const void *)` prints an ADDRESS, which the pointer
       // decomposition has compiled away and which no deterministic
@@ -8415,7 +8491,7 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
         builder.create<emitrust::CallOpaqueOp>(
             argLoc, TypeRange(), builder.getStringAttr(byteHelper),
             /*args=*/ArrayAttr(), ValueRange{byte});
-        continue;
+        return success();
       }
       // `operator<<(float)` and `operator<<(double)` are `%.6g` by
       // construction (libstdc++ hands both to `_M_insert<double>` with the
@@ -8429,16 +8505,16 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
         if (failed(value))
           return failure();
         Value widened = *value;
-        if (!llvm::isa<Float64Type>(widened.getType())) {
-          if (!llvm::isa<Float32Type>(widened.getType()))
-            return emitError(argLoc)
-                   << "unsupported: a std::ostream << operand of type '"
-                   << paramName << "' is not a recognized output type";
+        bool isF64 = llvm::isa<Float64Type>(widened.getType());
+        if (!isF64 && !llvm::isa<Float32Type>(widened.getType()))
+          return emitError(argLoc)
+                 << "unsupported: a std::ostream << operand of type '"
+                 << paramName << "' is not a recognized output type";
+        if (!isF64)
           widened =
               builder
                   .create<arith::ExtFOp>(argLoc, builder.getF64Type(), widened)
                   .getResult();
-        }
         needsFloatFormatExtHelper = true;
         Value formatted =
             builder
@@ -8453,7 +8529,7 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
                 .getResult(0);
         operands.push_back(formatted);
         rustFormat += "{}";
-        continue;
+        return success();
       }
       default:
         break;
@@ -8471,7 +8547,7 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
           return failure();
         operands.push_back(*widened);
         rustFormat += "{}";
-        continue;
+        return success();
       }
       // Every integer overload: Rust's `{}` is byte-identical to
       // libstdc++'s on all of them, at the extremes included (measured on
@@ -8494,7 +8570,7 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
                                                     IntegerType::Unsigned);
         operands.push_back(castToIntType(argLoc, *value, target));
         rustFormat += "{}";
-        continue;
+        return success();
       }
     }
 
@@ -8525,13 +8601,16 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
                                  /*is_mut=*/false)
                              .getResult());
       rustFormat += "{}";
-      continue;
+      return success();
     }
 
     return emitError(argLoc)
            << "unsupported: a std::ostream << operand of type '" << paramName
            << "' is not a recognized output type";
-  }
+  };
+  for (const clang::CXXOperatorCallExpr *link : links)
+    if (failed(emitOstreamLink(link)))
+      return failure();
   flushSegment();
   return success();
 }
@@ -8635,6 +8714,115 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     emitPrintMacro(loc, rustFormat, operands);
     rustFormat.clear();
     operands.clear();
+    return success();
+  };
+  // C99-43 C3: the raw-byte bypass of an argv-fed `%s` hole. Flushes the
+  // pending segment and writes the argument's raw bytes through the
+  // on-demand `*_out` helpers on the same buffered stdout handle.
+  auto emitArgvStringRaw = [&](const clang::Expr *idxExpr,
+                               int precision) -> LogicalResult {
+    if (rawBypassed)
+      *rawBypassed = true;
+    if (failed(flushSegment()))
+      return failure();
+    FailureOr<Value> slice = emitArgvArgSlice(loc, idxExpr);
+    if (failed(slice))
+      return failure();
+    if (precision >= 0) {
+      // `%.Ns`: at most N raw bytes, stopping earlier at a NUL.
+      needsCStrNOutHelper = true;
+      Value count = createIntConstant(loc, builder.getIntegerType(64),
+                                      static_cast<int64_t>(precision));
+      builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_n_out"),
+          /*args=*/ArrayAttr(), ValueRange{*slice, count});
+    } else {
+      needsCStrOutHelper = true;
+      builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_out"),
+          /*args=*/ArrayAttr(), ValueRange{*slice});
+    }
+    return success();
+  };
+  // The argv `%c` counterpart of `emitArgvStringRaw`.
+  auto emitArgvByteRaw =
+      [&](const clang::ArraySubscriptExpr *byte) -> LogicalResult {
+    if (rawBypassed)
+      *rawBypassed = true;
+    if (failed(flushSegment()))
+      return failure();
+    FailureOr<Value> place = emitArgvByteLValue(byte, loc);
+    if (failed(place))
+      return failure();
+    Value byteValue = loadPlace(loc, *place);
+    needsByteOutHelper = true;
+    builder.create<emitrust::CallOpaqueOp>(
+        loc, TypeRange(), builder.getStringAttr("__emitrust_byte_out"),
+        /*args=*/ArrayAttr(), ValueRange{byteValue});
+    return success();
+  };
+  // A `%s` over a char REGION in a stdout `print!` context prints its raw
+  // bytes (FR-191), flushing the pending segment around the write.
+  auto emitRawTextOut = [&](Value text, std::optional<unsigned> stringPrecision,
+                            bool padded, int widthValue,
+                            int flagsMask) -> LogicalResult {
+    if (rawBypassed)
+      *rawBypassed = true;
+    if (failed(flushSegment()))
+      return failure();
+    auto i32Type = builder.getIntegerType(32);
+    if (padded) {
+      // FR-193 item 2: a FIELD WIDTH pads to the C BYTE length of the
+      // converted run. The width, the precision and the '-' flag are
+      // all compile-time constants here ('*' width/precision and the
+      // '0' flag are located rejections above), so they travel as i32
+      // constants exactly like the `__emitrust_fmt_*` helpers'; only
+      // the run length is a runtime quantity, and the helper's own NUL
+      // scan already has it. `prec` < 0 spells "no precision".
+      needsCStrPadOutHelper = true;
+      Value precValue = createIntConstant(
+          loc, i32Type,
+          stringPrecision ? static_cast<int64_t>(*stringPrecision) : -1);
+      Value widthConst = createIntConstant(loc, i32Type, widthValue);
+      Value flagsValue = createIntConstant(loc, i32Type, flagsMask);
+      builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_pad_out"),
+          /*args=*/ArrayAttr(),
+          ValueRange{text, precValue, widthConst, flagsValue});
+    } else if (stringPrecision) {
+      // `%.Ns`: at most N raw bytes, stopping earlier at a NUL.
+      needsCStrNOutHelper = true;
+      Value count = createIntConstant(loc, builder.getIntegerType(64),
+                                      static_cast<int64_t>(*stringPrecision));
+      builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_n_out"),
+          /*args=*/ArrayAttr(), ValueRange{text, count});
+    } else {
+      needsCStrOutHelper = true;
+      builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_out"),
+          /*args=*/ArrayAttr(), ValueRange{text});
+    }
+    return success();
+  };
+  // A `%c` byte written raw through `__emitrust_byte_out`; the field width
+  // is literal padding text around the write.
+  auto emitRawCharOut = [&](Value argument, int widthValue,
+                            bool leftAlign) -> LogicalResult {
+    if (rawBypassed)
+      *rawBypassed = true;
+    std::string pad(widthValue > 1 ? widthValue - 1 : 0, ' ');
+    if (!leftAlign)
+      rustFormat += pad;
+    if (failed(flushSegment()))
+      return failure();
+    Value byte = castToIntType(loc, argument, builder.getIntegerType(8));
+    needsByteOutHelper = true;
+    builder.create<emitrust::CallOpaqueOp>(
+        loc, TypeRange(), builder.getStringAttr("__emitrust_byte_out"),
+        /*args=*/ArrayAttr(), ValueRange{byte});
+    if (leftAlign)
+      rustFormat += pad;
     return success();
   };
   for (size_t i = 0, n = format.size(); i < n; ++i) {
@@ -8885,52 +9073,19 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     // the argument that produced `<1>` had even been evaluated. It now takes
     // the same fence as the two bypasses below, and the declined call falls
     // through to the deferred `%s` path.
+    const clang::Expr *bypassIdx = nullptr;
+    const clang::ArraySubscriptExpr *bypassByte = nullptr;
     if (allowRawBypass && mainArgvTableValue && !laterArgSideEffects) {
-      if (spec == 's') {
-        if (const clang::Expr *idxExpr = matchArgvWholeSubscript(argExpr)) {
-          if (rawBypassed)
-            *rawBypassed = true;
-          if (failed(flushSegment()))
-            return failure();
-          FailureOr<Value> slice = emitArgvArgSlice(loc, idxExpr);
-          if (failed(slice))
-            return failure();
-          if (precision >= 0) {
-            // `%.Ns`: at most N raw bytes, stopping earlier at a NUL.
-            needsCStrNOutHelper = true;
-            Value count = createIntConstant(loc, builder.getIntegerType(64),
-                                            static_cast<int64_t>(precision));
-            builder.create<emitrust::CallOpaqueOp>(
-                loc, TypeRange(),
-                builder.getStringAttr("__emitrust_cstr_n_out"),
-                /*args=*/ArrayAttr(), ValueRange{*slice, count});
-          } else {
-            needsCStrOutHelper = true;
-            builder.create<emitrust::CallOpaqueOp>(
-                loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_out"),
-                /*args=*/ArrayAttr(), ValueRange{*slice});
-          }
-          continue;
-        }
-      } else if (spec == 'c') {
-        if (const clang::ArraySubscriptExpr *byte =
-                matchArgvByteRead(argExpr)) {
-          if (rawBypassed)
-            *rawBypassed = true;
-          if (failed(flushSegment()))
-            return failure();
-          FailureOr<Value> place = emitArgvByteLValue(byte, loc);
-          if (failed(place))
-            return failure();
-          Value byteValue = loadPlace(loc, *place);
-          needsByteOutHelper = true;
-          builder.create<emitrust::CallOpaqueOp>(
-              loc, TypeRange(), builder.getStringAttr("__emitrust_byte_out"),
-              /*args=*/ArrayAttr(), ValueRange{byteValue});
-          continue;
-        }
-      }
+      if (spec == 's')
+        bypassIdx = matchArgvWholeSubscript(argExpr);
+      else if (spec == 'c')
+        bypassByte = matchArgvByteRead(argExpr);
     }
+    if ((bypassIdx && failed(emitArgvStringRaw(bypassIdx, precision))) ||
+        (bypassByte && failed(emitArgvByteRaw(bypassByte))))
+      return failure();
+    if (bypassIdx || bypassByte)
+      continue;
 
     if (spec == 's') {
       std::optional<unsigned> stringPrecision;
@@ -8944,16 +9099,19 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
       // funnel at materialization time. Only the raw-byte property is given
       // up, exactly the trade FR-191 already recorded for char regions; the
       // ordering, which is what was actually wrong, is now right.
-      if (allowRawBypass && mainArgvTableValue && laterArgSideEffects &&
-          !argExpr->HasSideEffects(astContext()))
-        if (const clang::Expr *idxExpr = matchArgvWholeSubscript(argExpr)) {
-          deferredStrings.push_back(DeferredString{operands.size(),
-                                                   /*argExpr=*/nullptr,
-                                                   stringPrecision, idxExpr});
-          operands.push_back(Value());
-          rustFormat += textPlaceholder();
-          continue;
-        }
+      const clang::Expr *deferredIdx =
+          allowRawBypass && mainArgvTableValue && laterArgSideEffects &&
+                  !argExpr->HasSideEffects(astContext())
+              ? matchArgvWholeSubscript(argExpr)
+              : nullptr;
+      if (deferredIdx) {
+        deferredStrings.push_back(DeferredString{operands.size(),
+                                                 /*argExpr=*/nullptr,
+                                                 stringPrecision, deferredIdx});
+        operands.push_back(Value());
+        rustFormat += textPlaceholder();
+        continue;
+      }
       // FR-191: in a stdout `print!` context a `%s` over a char REGION
       // prints its raw bytes, bypassing the `__emitrust_cstr` Latin-1
       // Display funnel whose per-byte `u8 as char` widening re-encodes
@@ -9008,47 +9166,12 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
           argExpr, stringPrecision, wantRawBytes ? &rawByteSlice : nullptr);
       if (failed(text))
         return failure();
-      if (rawByteSlice) {
-        if (rawBypassed)
-          *rawBypassed = true;
-        if (failed(flushSegment()))
-          return failure();
-        if (!width.empty()) {
-          // FR-193 item 2: a FIELD WIDTH pads to the C BYTE length of the
-          // converted run. The width, the precision and the '-' flag are
-          // all compile-time constants here ('*' width/precision and the
-          // '0' flag are located rejections above), so they travel as i32
-          // constants exactly like the `__emitrust_fmt_*` helpers'; only
-          // the run length is a runtime quantity, and the helper's own NUL
-          // scan already has it. `prec` < 0 spells "no precision".
-          needsCStrPadOutHelper = true;
-          Value precValue = createIntConstant(
-              loc, i32Type,
-              stringPrecision ? static_cast<int64_t>(*stringPrecision) : -1);
-          Value widthConst = createIntConstant(loc, i32Type, widthValue);
-          Value flagsValue = createIntConstant(loc, i32Type, flagsMask);
-          builder.create<emitrust::CallOpaqueOp>(
-              loc, TypeRange(),
-              builder.getStringAttr("__emitrust_cstr_pad_out"),
-              /*args=*/ArrayAttr(),
-              ValueRange{*text, precValue, widthConst, flagsValue});
-        } else if (stringPrecision) {
-          // `%.Ns`: at most N raw bytes, stopping earlier at a NUL.
-          needsCStrNOutHelper = true;
-          Value count =
-              createIntConstant(loc, builder.getIntegerType(64),
-                                static_cast<int64_t>(*stringPrecision));
-          builder.create<emitrust::CallOpaqueOp>(
-              loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_n_out"),
-              /*args=*/ArrayAttr(), ValueRange{*text, count});
-        } else {
-          needsCStrOutHelper = true;
-          builder.create<emitrust::CallOpaqueOp>(
-              loc, TypeRange(), builder.getStringAttr("__emitrust_cstr_out"),
-              /*args=*/ArrayAttr(), ValueRange{*text});
-        }
+      if (rawByteSlice &&
+          failed(emitRawTextOut(*text, stringPrecision, !width.empty(),
+                                widthValue, flagsMask)))
+        return failure();
+      if (rawByteSlice)
         continue;
-      }
       operands.push_back(*text);
       rustFormat += textPlaceholder();
       continue;
@@ -9144,23 +9267,11 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
       // same restriction, reusing the same mechanism, rather than a second
       // one.
       bool wantRawByte = allowRawBypass && !laterArgSideEffects;
-      if (wantRawByte) {
-        if (rawBypassed)
-          *rawBypassed = true;
-        std::string pad(widthValue > 1 ? widthValue - 1 : 0, ' ');
-        if (!leftAlign)
-          rustFormat += pad;
-        if (failed(flushSegment()))
-          return failure();
-        Value byte = castToIntType(loc, *argument, builder.getIntegerType(8));
-        needsByteOutHelper = true;
-        builder.create<emitrust::CallOpaqueOp>(
-            loc, TypeRange(), builder.getStringAttr("__emitrust_byte_out"),
-            /*args=*/ArrayAttr(), ValueRange{byte});
-        if (leftAlign)
-          rustFormat += pad;
+      if (wantRawByte &&
+          failed(emitRawCharOut(*argument, widthValue, leftAlign)))
+        return failure();
+      if (wantRawByte)
         continue;
-      }
       // A buffer context (`sprintf`/`snprintf`) and the declined-bypass
       // stdout case keep the Latin-1 funnel: the i32 argument (chars arrive
       // int-promoted) becomes the `char` whose code point IS the byte. In
@@ -9603,14 +9714,9 @@ CImporter::emitPrintfStringArg(const clang::Expr *expr,
     FailureOr<PtrExprValue> pointer = emitPointerRValue(expr);
     if (failed(pointer))
       return failure();
-    Value backingPlace = pointer->literalBacking;
-    Type elementType;
-    if (backingPlace) {
-      auto lvalueType =
-          llvm::cast<emitrust::LValueType>(backingPlace.getType());
-      elementType = llvm::cast<emitrust::ArrayType>(lvalueType.getValueType())
-                        .getElementType();
-    } else if (pointer->base) {
+    auto resolveBaseBacking = [&](FailureOr<PtrExprValue> &pointer,
+                                  Value &backingPlace,
+                                  Type &elementType) -> LogicalResult {
       auto it = symbols.find(pointer->base);
       if (it != symbols.end()) {
         auto lvalueType =
@@ -9643,6 +9749,18 @@ CImporter::emitPrintfStringArg(const clang::Expr *expr,
           elementType = arrayType.getElementType();
         }
       }
+      return success();
+    };
+    Value backingPlace = pointer->literalBacking;
+    Type elementType;
+    if (backingPlace) {
+      auto lvalueType =
+          llvm::cast<emitrust::LValueType>(backingPlace.getType());
+      elementType = llvm::cast<emitrust::ArrayType>(lvalueType.getValueType())
+                        .getElementType();
+    } else if (pointer->base) {
+      if (failed(resolveBaseBacking(pointer, backingPlace, elementType)))
+        return failure();
     }
     if (!backingPlace)
       return emitError(loc)
