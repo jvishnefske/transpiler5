@@ -9,3 +9,28 @@ CHECK-NOT: !emitrust.array
 CHECK: arith.addi
 CHECK: return
 CHECK-NOT: !emitrust.array
+DEADVLA-LABEL: case:
+DEADVLA:       function 'f1' 'void (int)'
+DEADVLA-NEXT:    param 'argc' 'int'
+DEADVLA-NEXT:    CompoundStmt
+DEADVLA-NEXT:      DeclStmt 'test' 'char[argc]'
+DEADVLA-NEXT:        ImplicitCastExpr 'int' prvalue <LValueToRValue>
+DEADVLA-NEXT:          DeclRefExpr 'int' lvalue ParmVar 'argc'
+DEADVLA-NEXT:      IfStmt
+DEADVLA:       function 'dead_compound' 'int (int)'
+DEADVLA-NEXT:    param 'n' 'int'
+DEADVLA-NEXT:    CompoundStmt
+DEADVLA-NEXT:      DeclStmt 'scratch' 'char[(n + 1) * 2]'
+DEADVLA-NEXT:        BinaryOperator 'int' prvalue '*'
+DEADVLA-NEXT:          ParenExpr 'int' prvalue
+DEADVLA-NEXT:            BinaryOperator 'int' prvalue '+'
+DEADVLA-NEXT:              ImplicitCastExpr 'int' prvalue <LValueToRValue>
+DEADVLA-NEXT:                DeclRefExpr 'int' lvalue ParmVar 'n'
+DEADVLA-NEXT:              IntegerLiteral 'int' prvalue 1
+DEADVLA-NEXT:          IntegerLiteral 'int' prvalue 2
+DEADVLA-NEXT:      ReturnStmt
+DEADVLA-LABEL: parsed:
+DEADVLA:       function 'f1' 'void (int)'
+DEADVLA-NEXT:    param 'argc' 'int'
+DEADVLA-NEXT:    CompoundStmt
+DEADVLA-NEXT:      IfStmt
