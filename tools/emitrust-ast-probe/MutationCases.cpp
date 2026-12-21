@@ -202,34 +202,36 @@ void decayInit(const ASTContext &ctx) {
 /// (under a cast or directly in a brace list, both forms of the list).
 /// Implicit casts stay outside the parentheses, which is where Sema puts
 /// them for a parenthesized operand.
-void parenthesize(const ASTContext &ctx, clang::Stmt *tree,
-                  const clang::Expr *leaf, unsigned depth) {
-  auto wrapped = [&](clang::Expr *expr) {
-    for (unsigned i = 0; i < depth; ++i)
-      expr = new (ctx)
-          clang::ParenExpr(leaf->getBeginLoc(), leaf->getEndLoc(), expr);
-    return expr;
-  };
+/// Replaces `leaf` with `expr` among the inits of `list`; false if `leaf`
+/// is not one of them.
+bool replaceInit(clang::InitListExpr *list, const clang::Expr *leaf,
+                 clang::Expr *expr) {
+  for (unsigned i = 0; i < list->getNumInits(); ++i)
+    if (list->getInit(i) == leaf) {
+      list->setInit(i, expr);
+      return true;
+    }
+  return false;
+}
+
+void parenthesize(const ASTContext &ctx, clang::Stmt *tree, clang::Expr *leaf,
+                  unsigned depth) {
+  clang::Expr *expr = leaf;
+  for (unsigned i = 0; i < depth; ++i)
+    expr = new (ctx)
+        clang::ParenExpr(leaf->getBeginLoc(), leaf->getEndLoc(), expr);
   std::vector<clang::Stmt *> nodes;
   collect(tree, nodes);
   for (clang::Stmt *node : nodes) {
     if (auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(node);
         cast && cast->getSubExpr() == leaf) {
-      cast->setSubExpr(wrapped(cast->getSubExpr()));
+      cast->setSubExpr(expr);
       return;
     }
     auto *list = llvm::dyn_cast<clang::InitListExpr>(node);
-    if (!list)
-      continue;
-    for (unsigned i = 0; i < list->getNumInits(); ++i) {
-      if (list->getInit(i) != leaf)
-        continue;
-      clang::Expr *expr = wrapped(list->getInit(i));
-      list->setInit(i, expr);
+    if (list && replaceInit(list, leaf, expr)) {
       if (clang::InitListExpr *syntactic = list->getSyntacticForm())
-        for (unsigned j = 0; j < syntactic->getNumInits(); ++j)
-          if (syntactic->getInit(j) == leaf)
-            syntactic->setInit(j, expr);
+        replaceInit(syntactic, leaf, expr);
       return;
     }
   }
@@ -237,22 +239,22 @@ void parenthesize(const ASTContext &ctx, clang::Stmt *tree,
 }
 
 /// The first integer literal of value `value` in `tree`, in pre-order.
-const clang::Expr *literalOf(clang::Stmt *tree, uint64_t value) {
+clang::Expr *literalOf(clang::Stmt *tree, uint64_t value) {
   std::vector<clang::Stmt *> nodes;
   collect(tree, nodes);
   for (clang::Stmt *node : nodes)
-    if (const auto *literal = llvm::dyn_cast<clang::IntegerLiteral>(node);
+    if (auto *literal = llvm::dyn_cast<clang::IntegerLiteral>(node);
         literal && literal->getValue() == value)
       return literal;
   llvm::report_fatal_error("no such literal");
 }
 
 /// The first reference to a variable named `name` in `tree`.
-const clang::Expr *referenceTo(clang::Stmt *tree, llvm::StringRef name) {
+clang::Expr *referenceTo(clang::Stmt *tree, llvm::StringRef name) {
   std::vector<clang::Stmt *> nodes;
   collect(tree, nodes);
   for (clang::Stmt *node : nodes)
-    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(node);
+    if (auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(node);
         ref && ref->getDecl()->getName() == name)
       return ref;
   llvm::report_fatal_error("no such reference");
@@ -288,7 +290,7 @@ void identityCastLocal(const ASTContext &ctx) {
 void multiCharConstant(const ASTContext &ctx) {
   for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main")))
     if (auto *literal = llvm::dyn_cast<clang::CharacterLiteral>(stmt)) {
-      literal->setValue(('a' << 8) | 'b');
+      literal->setValue('a' * 256 + 'b');
       return;
     }
   llvm::report_fatal_error("no character constant in 'main'");
@@ -299,7 +301,7 @@ void multiCharConstant(const ASTContext &ctx) {
 /// IntegralCast that the usual arithmetic conversions insert for `_Bool`.
 void implicitBoolPromotion(const ASTContext &ctx) {
   for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "promoted"))) {
-    auto *product = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+    const auto *product = llvm::dyn_cast<clang::BinaryOperator>(stmt);
     if (!product || product->getOpcode() != clang::BO_Mul)
       continue;
     auto *toFloating = llvm::cast<clang::ImplicitCastExpr>(product->getLHS());
