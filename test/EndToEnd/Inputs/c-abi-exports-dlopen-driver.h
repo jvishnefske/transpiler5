@@ -1,7 +1,7 @@
 /* FR-139: the ONE driver body of the c-abi-exports dlopen end-to-end test,
    compiled twice so that the two legs cannot drift apart.
 
-   In the NATIVE leg it is included by the library source itself, so every
+   In the NATIVE leg it is included right after the library source in one TU (the Inputs/<test>-native-main.c wrapper), so every
    call below binds to the C function directly. In the dlopen leg it is
    included by the host after the host has declared file-scope FUNCTION
    POINTERS under the very same names and filled them from dlsym, so the

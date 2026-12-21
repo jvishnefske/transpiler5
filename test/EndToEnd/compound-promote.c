@@ -5,7 +5,7 @@
 // The cases are adversarial against the zero-vs-sign-extension trap and
 // against wrap-on-narrow: every division, remainder, and right shift on
 // a top-bit-set narrow value prints a different result if the widen
-// picks the wrong extension, and every overflowing +=/-=/*=/<<= prints
+// picks the wrong extension, and every overflowing +=, -=, *= and <<= prints
 // a different result if the narrow does not truncate to the low bits.
 // Also covers the 00111.c shape (short -= long), an int accumulator
 // against a long long RHS, float/double promotion (the 00174.c shape),
