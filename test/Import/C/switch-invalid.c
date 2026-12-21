@@ -26,6 +26,7 @@ int range_dispatch(int x) {
   switch (x) {
   case 0:
     while (x > 0) {
+      __attribute__((fallthrough));
   case 1 ... 3:
       r = r + 1;
       x = x - 1;

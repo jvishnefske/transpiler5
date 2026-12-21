@@ -48,84 +48,124 @@ int chain(int x) {
     ;
     int carried = 7;
     acc += 1;
+    __attribute__((fallthrough));
   case 1:
     acc += 2;
+    __attribute__((fallthrough));
   case 2:
     acc += 3;
+    __attribute__((fallthrough));
   case 3:
     acc += 4;
+    __attribute__((fallthrough));
   case 4:
     acc += 5;
+    __attribute__((fallthrough));
   case 5:
     acc += 6;
+    __attribute__((fallthrough));
   case 6:
     acc += 7;
+    __attribute__((fallthrough));
   case 7:
     acc += 8;
+    __attribute__((fallthrough));
   case 8:
     acc += 9;
+    __attribute__((fallthrough));
   case 9:
     acc += 10;
+    __attribute__((fallthrough));
   case 10:
     acc += 11;
+    __attribute__((fallthrough));
   case 11:
     acc += 12;
+    __attribute__((fallthrough));
   case 12:
     acc += 13;
+    __attribute__((fallthrough));
   case 13:
     acc += 14;
+    __attribute__((fallthrough));
   case 14:
     acc += 15;
+    __attribute__((fallthrough));
   case 15:
     acc += 16;
+    __attribute__((fallthrough));
   case 16:
     acc += 17;
+    __attribute__((fallthrough));
   case 17:
     acc += 18;
+    __attribute__((fallthrough));
   case 18:
     acc += 19;
+    __attribute__((fallthrough));
   case 19:
     acc += 20;
+    __attribute__((fallthrough));
   case 20:
     acc += 21;
+    __attribute__((fallthrough));
   case 21:
     acc += 22;
+    __attribute__((fallthrough));
   case 22:
     acc += 23;
+    __attribute__((fallthrough));
   case 23:
     acc += 24;
+    __attribute__((fallthrough));
   case 24:
     acc += 25;
+    __attribute__((fallthrough));
   case 25:
     acc += 26;
+    __attribute__((fallthrough));
   case 26:
     acc += 27;
+    __attribute__((fallthrough));
   case 27:
     acc += 28;
+    __attribute__((fallthrough));
   case 28:
     acc += 29;
+    __attribute__((fallthrough));
   case 29:
     acc += 30;
+    __attribute__((fallthrough));
   case 30:
     acc += 31;
+    __attribute__((fallthrough));
   case 31:
     acc += 32;
+    __attribute__((fallthrough));
   case 32:
     acc += 33;
+    __attribute__((fallthrough));
   case 33:
     acc += 34;
+    __attribute__((fallthrough));
   case 34:
     acc += 35;
+    __attribute__((fallthrough));
   case 35:
     acc += 36;
+    __attribute__((fallthrough));
   case 36:
     acc += 37;
+    __attribute__((fallthrough));
   case 37:
     acc += 38;
+    __attribute__((fallthrough));
   case 38:
     acc += 39;
+    __attribute__((fallthrough));
   case 39:
     acc += 40;
+    __attribute__((fallthrough));
   default:
     break;
   }

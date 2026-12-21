@@ -63,10 +63,13 @@ int ladder(int x) {
   switch (x) {
   case 0:
     acc += 1;
+    __attribute__((fallthrough));
   case 1:
     acc += 2;
+    __attribute__((fallthrough));
   case 2:
     acc += 4;
+    __attribute__((fallthrough));
   default:
     break;
   }
@@ -95,10 +98,13 @@ int sparse_default_middle(int x) {
   switch (x) {
   case -7:
     acc += 1;
+    __attribute__((fallthrough));
   case 1000:
     acc += 2;
+    __attribute__((fallthrough));
   default:
     acc += 4;
+    __attribute__((fallthrough));
   case -1:
     acc += 8;
   }
@@ -121,6 +127,7 @@ int has_break(int x) {
     break;
   case 1:
     acc += 2;
+    __attribute__((fallthrough));
   default:
     acc += 4;
   }
@@ -142,11 +149,13 @@ int has_decl(int x) {
     ;
     int carried = 7;
     acc += carried;
+    __attribute__((fallthrough));
   case 1:
     // Entered directly, case 1 skips the initializer, so it assigns the
     // carried variable before reading it (the read is defined either way).
     carried = 3;
     acc += carried;
+    __attribute__((fallthrough));
   default:
     acc += 1;
   }

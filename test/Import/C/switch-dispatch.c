@@ -15,6 +15,7 @@ int duff_like(int x, int n) {
   case 0:
     do {
       r = r + 1;
+      __attribute__((fallthrough));
   case 1:
       r = r + 10;
     } while (--n > 0);
@@ -72,9 +73,11 @@ int case_in_if(int x, int f) {
   switch (x) {
   case 0:
     if (f) {
+      __attribute__((fallthrough));
   case -1:
       r = 5;
     } else {
+      __attribute__((fallthrough));
   case 2:
       r = 6;
     }
