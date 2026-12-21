@@ -24,6 +24,10 @@
 //
 // RUN: split-file %s %t
 // RUN: emitrust-import-c %t/globals.c | FileCheck %S/Inputs/byte-region-aggregates.c.checks --check-prefix=GLOBALS --implicit-check-not=emitrust.struct_def
+// RUN: emitrust-ast-probe paren-values-global %t/globals.c > %t/globals.paren.mlir
+// RUN: emitrust-ast-probe --twin paren-values-global %t/globals.c > %t/globals.plain.mlir
+// RUN: diff %t/globals.plain.mlir %t/globals.paren.mlir
+// RUN: emitrust-ast-probe --shape paren-values-global %t/globals.c | FileCheck %S/Inputs/byte-region-aggregates.c.checks --check-prefix=PARENG
 // RUN: emitrust-import-c %t/access.c | FileCheck %S/Inputs/byte-region-aggregates.c.checks --check-prefix=ACCESS --implicit-check-not=emitrust.struct_def
 // RUN: emitrust-import-c %t/params.c | FileCheck %S/Inputs/byte-region-aggregates.c.checks --check-prefix=PARAMS --implicit-check-not=emitrust.struct_def
 // RUN: emitrust-import-c %t/typedfam.c | FileCheck %S/Inputs/byte-region-aggregates.c.checks --check-prefix=TYPEDFAM
@@ -34,14 +38,18 @@
 // implicit-check-not proves no record type survives to the IR.
 typedef unsigned char u8;
 
-// An empty struct member contributes zero bytes: sizeof == 2.
+// An empty struct member contributes zero bytes: sizeof == 2. 00216 writes
+// ce's first value as `{ (1) }`; static analysis reports those redundant
+// parentheses in every spelling, so it is spelled bare here and
+// emitrust-ast-probe's `paren-values-global` case adds them where Sema
+// puts them (PARENG); the diff above shows the module does not change.
 typedef struct {} empty_s;
 struct contains_empty {
     u8 a;
     empty_s empty;
     u8 b;
 };
-struct contains_empty ce = { { (1) }, (empty_s){}, 022, };
+struct contains_empty ce = { { 1 }, (empty_s){}, 022, };
 
 // An array of u8-only structs flattens to ONE region of n*sizeof bytes;
 // the partial brace {1} and the bare 2 land at their layout offsets.

@@ -218,10 +218,17 @@ void printFunctionShape(const clang::FunctionDecl *fn, llvm::raw_ostream &os) {
 std::string shapeOf(const ASTContext &ctx) {
   std::string text;
   llvm::raw_string_ostream os(text);
-  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
     if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
         fn && fn->hasBody())
       printFunctionShape(fn, os);
+    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+        var && var->hasInit()) {
+      os << "global '" << var->getName() << "' '"
+         << var->getType().getAsString() << "'\n";
+      printShape(var->getInit(), 1, os);
+    }
+  }
   return text;
 }
 
