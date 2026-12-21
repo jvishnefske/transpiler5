@@ -55,6 +55,9 @@ int main(int argc, char **argv) {
   case G_RUN:
     printf("match\n");
     break;
+  case G_IDLE:
+    printf("idle\n");
+    break;
   default:
     printf("no\n");
     break;
