@@ -72,14 +72,17 @@ int defaults(int k, int& acc) {
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: default capture `[&]` (normalizer: list the captures explicitly: `[&acc, &k]`)
     auto b = [&](int x) {
         acc = acc + x + k;
+        return acc;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: default capture `[=, &acc]` (normalizer: list the captures explicitly: `[&acc, k]`)
     auto c = [=, &acc](int x) {
         acc = acc + x * k;
+        return acc;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: mixed by-copy and by-reference captures `[k, &acc]` (normalizer: copy each by-copy capture into a local before the lambda and capture everything by reference)
     auto d = [k, &acc](int x) {
         acc = acc + k + x;
+        return acc;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: init-capture `z = k + 1` (normalizer: declare it as a local before the lambda and capture that)
     auto e = [z = k + 1](int x) {
@@ -89,10 +92,10 @@ int defaults(int k, int& acc) {
     auto g = [](auto x) {
         return x;
     };
-    return k;
+    return a(1) + b(2) + c(3) + d(4) + e(5) + g(6);
 }
 
-int shapes(int k, std::vector<int>& v) {
+int shapes(int k, int& n) {
     auto outer = [k](int x) {
         // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:9: error: unsupported: lambda inside a lambda body (nested closures are not in the subset)
         auto inner = [x]() {
@@ -100,38 +103,43 @@ int shapes(int k, std::vector<int>& v) {
         };
         return inner() + k;
     };
+    n = n + outer(1);
     auto f = [k]() mutable {
         k = k + 1;
         return k;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: copy of a closure (`auto g = f;` copies its state in C++, Rust would move it; the subset only calls a closure)
     auto f2 = f;
+    n = n + f2();
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:13: error: unsupported: lambda expression
     int t = [k](int x) { return x + k; }(3);
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:20: error: unsupported: closure returning 'std::vector<int>' (the subset's closures return a scalar or nothing)
     auto vec_ret = [k]() -> std::vector<int> {
         return {k};
     };
-    // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:42: error: unsupported: closure parameter of type 'std::vector<int>' (the subset's closures take scalars)
-    auto vec_param = [](std::vector<int> w) {
-        return 0;
+    n = n + static_cast<int>(vec_ret().size());
+    // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:49: error: unsupported: closure parameter of type 'const std::vector<int> &' (the subset's closures take scalars)
+    auto vec_param = [](const std::vector<int>& w) {
+        return static_cast<int>(w.size());
     };
-    // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'copy_ref' captures the reference 'v' by copy (C++ copies the referent, a Rust `move` closure the reference)
-    auto copy_ref = [v]() {
-        return v.size();
+    n = n + vec_param({k});
+    // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'copy_ref' captures the reference 'n' by copy (C++ copies the referent, a Rust `move` closure the reference)
+    auto copy_ref = [n]() {
+        return n + 1;
     };
     auto add = [k](int x) { return x + k; };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'uses' uses the callable 'add' (a closure is not captured by another closure in the subset)
     auto uses = [&add](int x) {
         return add(x);
     };
+    n = n + uses(1) + copy_ref();
     auto narrow = [](int x) -> long long { return x; };
     int r = byval(add, 1) + fwd(add, 2) + both(add, add) + mixed_sigs(add) + mixed_sigs(narrow);
     return r + t;
 }
 
 int pointer(int k) {
-    int* p = &k;
+    const int* p = &k;
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'ptr' captures the pointer 'p'
     auto ptr = [p]() {
         return p[0];

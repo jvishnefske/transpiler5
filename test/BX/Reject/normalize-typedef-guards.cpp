@@ -8,29 +8,31 @@
 // substitution does not see; a name that is also declared as a record (here in
 // another namespace) could mean either. None of the five is eliminated, so no
 // `note: normalized: typedef` appears for them. The scalar `Count` beside them
-// IS eliminated: the guards are per name.
+// IS eliminated: the guards are per name. The aliases are spelled `using X =
+// T;` (a TypeAliasDecl, the same rule as a typedef; the importer names it
+// "type alias").
 // RUN: not %emitrust-bx --normalize %s -o %t.rs 2> %t.err
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: not FileCheck --check-prefix=NONOTE %s --input-file=%t.err
-// CHECK: normalize-typedef-guards.cpp:23:1: note: normalized: typedef 'Count' -> 'int'
-// CHECK: normalize-typedef-guards.cpp:25:1: error: unsupported: typedef
-// CHECK: normalize-typedef-guards.cpp:30:1: error: unsupported: typedef
-// CHECK: normalize-typedef-guards.cpp:33:1: error: unsupported: typedef
-// CHECK: normalize-typedef-guards.cpp:41:1: error: unsupported: typedef
+// CHECK: normalize-typedef-guards.cpp:25:1: note: normalized: typedef 'Count' -> 'int'
+// CHECK: normalize-typedef-guards.cpp:27:1: error: unsupported: type alias
+// CHECK: normalize-typedef-guards.cpp:32:1: error: unsupported: type alias
+// CHECK: normalize-typedef-guards.cpp:35:1: error: unsupported: type alias
+// CHECK: normalize-typedef-guards.cpp:43:1: error: unsupported: type alias
 // NONOTE: note: normalized: typedef 'PB'
 #include <cstdio>
 
-typedef int Count;
+using Count = int;
 
-typedef unsigned char* PB;
+using PB = unsigned char*;
 
 struct S {
     int x;
 };
-typedef S Alias;
+using Alias = S;
 
 namespace ns {
-typedef int Local;
+using Local = int;
 }
 
 namespace other {
@@ -38,7 +40,7 @@ struct Id {
     int x;
 };
 }  // namespace other
-typedef int Id;
+using Id = int;
 
 int main() {
     std::printf("%d\n", 1);

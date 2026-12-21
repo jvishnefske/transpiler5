@@ -264,6 +264,33 @@ def test_cxx_namespace_rejections_are_located(tmp_path, body, expected):
     assert errs_of(errs) == expected
 
 
+@needs_clang
+@pytest.mark.parametrize(
+    "ns,use,expected",
+    [
+        ("inline namespace v1", "v1::f()", [("3:1", "unsupported: inline namespace")]),
+        (
+            "namespace { namespace d",
+            "d::f()",
+            [("3:13", "unsupported: named namespace inside an anonymous namespace")],
+        ),
+    ],
+)
+def test_call_into_a_refused_namespace_cascades(tmp_path, ns, use, expected):
+    # a function of a refused namespace is not a library function: a call of
+    # it is a cascade of the namespace's one report (not counted again), and
+    # the program still stays out of the printers
+    close = "} }" if ns.startswith("namespace {") else "}"
+    prog, errs = imp(
+        tmp_path,
+        HEAD
+        + "%s { int f() { return 1; } %s\n" % (ns, close)
+        + "int g() { return %s; }\n" % use,
+    )
+    assert prog is None
+    assert errs_of(errs) == expected
+
+
 # ------------------------------------------------------------------ Rust side
 
 RS = """\

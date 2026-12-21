@@ -44,9 +44,9 @@ void Guards(int* d, std::size_t* p, int n) {
     // CHECK-NEXT: normalize-incdec-guards.cpp:[[@LINE+2]]:20: error: unsupported: increment/decrement used as a value inside `&&`, `||`, `?:` or `,` (normalize post-incdec: it might not be evaluated)
     // OFF-NEXT: normalize-incdec-guards.cpp:[[@LINE+1]]:20: error: unsupported: increment/decrement used as a value
     n = n > 0 && d[(*p)++] > 0;
-    // CHECK-NEXT: normalize-incdec-guards.cpp:[[@LINE+2]]:9: error: unsupported: increment/decrement used as a value on something other than a local variable or `*p` (normalize post-incdec: no rule)
-    // OFF-NEXT: normalize-incdec-guards.cpp:[[@LINE+1]]:9: error: unsupported: increment/decrement used as a value
-    n = d[0]++;
+    // CHECK-NEXT: normalize-incdec-guards.cpp:[[@LINE+2]]:10: error: unsupported: increment/decrement used as a value on something other than a local variable or `*p` (normalize post-incdec: no rule)
+    // OFF-NEXT: normalize-incdec-guards.cpp:[[@LINE+1]]:10: error: unsupported: increment/decrement used as a value
+    n += d[0]++;
     // not R3's -- a prefix increment, two increments, a condition: the importer's wording
     // CHECK-NEXT: normalize-incdec-guards.cpp:[[@LINE+1]]:7: error: unsupported: increment/decrement used as a value
     d[++(*p)] = 1;
