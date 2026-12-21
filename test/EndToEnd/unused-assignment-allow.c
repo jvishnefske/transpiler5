@@ -90,7 +90,9 @@ static uint16_t find_longest_match(uint16_t start, uint16_t end,
    still build with both lints denied. */
 static unsigned short f__ind(unsigned short start, unsigned short end,
                              unsigned short maxlen) {
-  unsigned short m__ax = 0, m__idx = 0xFFFF, l__en = 0;
+  unsigned short m__ax = 0;
+  unsigned short m__idx = 0xFFFF;
+  unsigned short l__en = 0;
   const uint8_t *const n__p = &buf[end];
   int16_t pos = index_[end];
   while (pos - (int16_t)start >= 0) {

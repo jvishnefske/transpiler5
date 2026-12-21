@@ -39,7 +39,8 @@ int chain(int seed) {
 
 int through_local(int n) {
   int t = 0;
-  struct Q { int *ip; int pad; } q;
+  struct Q { int *ip; int pad; };
+  struct Q q;
   q.ip = &t;
   for (int i = 1; i <= n; i++)
     *q.ip = *q.ip + i;

@@ -47,7 +47,9 @@ int gd[8][8];
 // CHECK:         for {{_?j}}{{_?[0-9]*}} in 0i32..8i32
 // CHECK-NOT:     {{while |loop \{}}
 int nested_reuse(int n) {
-  int s = 0, i = 0, j = 0;
+  int s = 0;
+  int i = 0;
+  int j = 0;
   for (i = 0; i < 8; i++)
     for (j = 0; j < 8; j++)
       ga[i][j] = i * n + j;
@@ -68,7 +70,9 @@ int nested_reuse(int n) {
 // CHECK-NOT:     for {{_?[ij]}} in 0i32..
 // CHECK:         {{while |loop \{}}
 int nested_read_between(int n) {
-  int s = 0, i = 0, j = 0;
+  int s = 0;
+  int i = 0;
+  int j = 0;
   for (i = 0; i < 8; i++)
     for (j = 0; j < 8; j++)
       gb[i][j] = i * n + j;
@@ -90,7 +94,10 @@ int nested_read_between(int n) {
 // CHECK-NOT:     for {{_?[ij]}} in 0i32..
 // CHECK:         {{while |loop \{}}
 int nested_while(int n) {
-  int s = 0, i = 0, j = 0, k = 0;
+  int s = 0;
+  int i = 0;
+  int j = 0;
+  int k = 0;
   for (i = 0; i < 8; i++)
     for (j = 0; j < 8; j++)
       gc[i][j] = i * n + j;
@@ -114,7 +121,9 @@ int nested_while(int n) {
 // CHECK:         {{while |loop \{}}
 // CHECK-NOT:     for {{_?[ij]}} in 0i32..
 int nested_compound_init(int n) {
-  int s = 0, i = 0, j = 0;
+  int s = 0;
+  int i = 0;
+  int j = 0;
   for (i = 0; i < 8; i++)
     for (j = 0; j < 8; j++)
       gd[i][j] = i * n + j;
@@ -139,7 +148,9 @@ int nested_compound_init(int n) {
 // CHECK:         {{while |loop \{}}
 // CHECK-NOT:     for {{_?[ik]}} in 0i32..
 int pass_is_not_a_kill(int n) {
-  int s = 0, i = 0, k = 0;
+  int s = 0;
+  int i = 0;
+  int k = 0;
   for (i = 0; i < 8; i++)
     s += i;
   for (k = 0; k < n - 1; k++) {
@@ -163,7 +174,9 @@ int pass_is_not_a_kill(int n) {
 // CHECK-NOT:     for {{_?[ik]}} in 0i32..
 // CHECK-LABEL: fn c_main
 int read_before_nested_kill(int n) {
-  int s = 0, i = 0, k = 0;
+  int s = 0;
+  int i = 0;
+  int k = 0;
   for (i = 0; i < 8; i++)
     s += i;
   for (k = 0; k < n; k++) {

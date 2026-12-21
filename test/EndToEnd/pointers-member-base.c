@@ -19,7 +19,8 @@ struct ziggy {
   int a;
   int b;
   int c;
-} bol;
+};
+struct ziggy bol;
 
 int main(void) {
   int a;
