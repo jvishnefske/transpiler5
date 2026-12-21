@@ -38,7 +38,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
 // RUN:   --crate-name=cabimixed %s -o %t.crate --build
-// RUN: clang -std=c11 -DC_ABI_NATIVE_MAIN %s -o %t.native
+// RUN: clang -std=c11 %S/Inputs/c-abi-exports-mixed-case-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-mixed-case-host.c -o %t.host -ldl
 //
 // The crate root really carries the C spellings, and the already-snake_case
@@ -111,19 +111,6 @@ void SPX_pair_scale(spx_pair *p, int k) {
   p->hi = p->hi + k;
 }
 
-// The native oracle's entry point, compiled only for the native leg. It runs
-// the SAME driver body the dlopen host runs, so the two outputs are comparable
-// by construction.
-#ifdef C_ABI_NATIVE_MAIN
-#include <stdio.h>
-#include "Inputs/c-abi-exports-mixed-case-driver.h"
-
-int main(int argc, char **argv) {
-  (void)argv;
-  run_driver(argc);
-  return 0;
-}
-#endif
 
 // The C spelling is what `#[export_name]` binds, while the ITEM keeps the
 // idiomatic rename -- so every internal call site and every other byte of the

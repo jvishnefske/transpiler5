@@ -26,7 +26,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
 // RUN:   --crate-name=cabidlopen %s -o %t.crate --build
-// RUN: clang -std=c11 -DC_ABI_NATIVE_MAIN %s -o %t.native
+// RUN: clang -std=c11 %S/Inputs/c-abi-exports-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-dlopen-host.c -o %t.host -ldl
 //
 // The manifest really asked for a shared object, and the crate root really
@@ -79,19 +79,6 @@ double mixfd(int a, double b, int c, float d, int e) {
   return (double)a * b + (double)c - (double)d + (double)e;
 }
 
-// The native oracle's entry point, compiled only for the native leg. It runs
-// the SAME driver body the dlopen host runs, so the two outputs are comparable
-// by construction.
-#ifdef C_ABI_NATIVE_MAIN
-#include <stdio.h>
-#include "Inputs/c-abi-exports-dlopen-driver.h"
-
-int main(int argc, char **argv) {
-  (void)argv;
-  run_driver(argc);
-  return 0;
-}
-#endif
 
 // TOML:      [lib]
 // TOML-NEXT: name = "cabidlopen"

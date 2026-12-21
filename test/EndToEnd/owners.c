@@ -40,7 +40,7 @@ int sum(const int *p, int n) {
 }
 
 /* Sibling call: a method calling another method of the same owner. */
-int total(int *p, int n) {
+int total(const int *p, int n) {
   return sum(p, n);
 }
 

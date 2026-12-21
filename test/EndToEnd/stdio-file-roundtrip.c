@@ -27,13 +27,12 @@ int main(void) {
      characters are computed from offsets at runtime. */
   int offsets[5];
   char msg[12];
-  int i;
   offsets[0] = 22; /* w */
   offsets[1] = 14; /* o */
   offsets[2] = 17; /* r */
   offsets[3] = 11; /* l */
   offsets[4] = 3;  /* d */
-  for (i = 0; i < 2; i++) {
+  for (int i = 0; i < 2; i++) {
     for (int j = 0; j < 5; j++)
       msg[i * 6 + j] = 'a' + offsets[j];
     msg[i * 6 + 5] = '\n';
