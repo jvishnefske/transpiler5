@@ -1,5 +1,5 @@
 #include <stdio.h>
 int main(void) {
-  fopen("a", "r");
+  perror("a");
   return 0;
 }
