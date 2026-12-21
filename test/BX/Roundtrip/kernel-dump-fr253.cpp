@@ -33,13 +33,13 @@
 #include <vector>
 
 long long f(std::vector<int>& v, std::vector<long long>& w, int x) {
-    auto p = [x](int a) -> bool {
+    auto p = [x](int a) {
         return a < x;
     };
-    auto sq = [](int a) -> long long {
+    auto sq = [](int a) {
         return static_cast<long long>(a) * static_cast<long long>(a);
     };
-    auto desc = [](int a, int b) -> bool {
+    auto desc = [](int a, int b) {
         return a > b;
     };
     std::sort(v.begin(), v.end(), desc);

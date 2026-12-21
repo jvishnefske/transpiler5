@@ -126,26 +126,26 @@ void each(Fn& g, int n) {
 
 int shapes(int k, std::vector<int>& v) {
     int acc = 0;
-    auto add = [k](int a) -> int { return a + k; };
+    auto add = [k](int a) { return a + k; };
     auto bump = [&acc](int a) { acc = acc + a; };
-    auto cnt = [k]() mutable -> int { k = k + 1; return k; };
-    const auto none = [](const int a) -> int { return a * 2; };
+    auto cnt = [k]() mutable { k = k + 1; return k; };
+    const auto none = [](const int a) { return a * 2; };
     bump(add(1));
     int c = cnt() + none(3);
     each(bump, 3);
-    auto push = [&acc, &v](int x) -> void {
+    auto push = [&acc, &v](int x) {
         v.push_back(x + acc);
     };
     push(apply(add, c));
     std::string s = "ab";
-    auto own = [k, s, acc](std::size_t i) -> char {
+    auto own = [k, s, acc](std::size_t i) {
         return s[i];
     };
     return acc + static_cast<int>(own(1));
 }
 
 int main() {
-    std::vector<int> v = {1};
+    std::vector v = {1};
     int r = shapes(4, v);
     std::printf("%d %zu\n", r, v.size());
     return 0;

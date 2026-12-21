@@ -3,7 +3,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     std::size_t i = 0;
     v[i++] += 10;
     std::printf("%d %d %zu\n", v[0], v[1], i);

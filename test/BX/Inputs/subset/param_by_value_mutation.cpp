@@ -8,7 +8,7 @@ std::size_t grow(std::vector<int> v) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     const std::size_t n = grow(v);
     std::printf("%zu %zu\n", n, v.size());
     return 0;

@@ -31,13 +31,13 @@ int run(F& f, int n) {
 }
 
 int main() {
-    std::vector<int> v = {3, 1};
+    std::vector v = {3, 1};
     int k = 4;
-    auto keep = [&v](int x) -> int {
+    auto keep = [&v](int x) {
         v.push_back(x);
         return static_cast<int>(v.size());
     };
-    auto step = [k](int x) mutable -> int {
+    auto step = [k](int x) mutable {
         k = k + x;
         return k;
     };

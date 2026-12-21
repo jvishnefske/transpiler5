@@ -8,7 +8,7 @@ std::size_t eat(std::vector<int> v) {
 }
 
 int main() {
-    std::vector<int> v = {1};
+    std::vector v = {1};
     std::size_t n = 0;
     for (int i = 0; i < 2; ++i) {
         n += eat(std::move(v));

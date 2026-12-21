@@ -8,7 +8,7 @@ int grow(std::vector<int>& v) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     v[0] = grow(v);
     std::printf("%d %zu\n", v[0], v.size());
     return 0;

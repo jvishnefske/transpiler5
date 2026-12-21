@@ -14,7 +14,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     std::vector<std::vector<int>> g = {{1}, {2}};
     int last = v.back();
     // CHECK: self-index-write.cpp:[[@LINE+1]]:5: error: unsupported: an element of 'v' is written through an index that reads 'v' (a second borrow in Rust)

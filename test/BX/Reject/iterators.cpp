@@ -11,7 +11,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {4, 5};
+    std::vector v = {4, 5};
     // CHECK: iterators.cpp:[[@LINE+1]]:18: error: unsupported: std::vector::begin (iterators and pointers are outside the subset)
     int first = *v.begin();
     // CHECK-NEXT: iterators.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'std::vector<int>::iterator'

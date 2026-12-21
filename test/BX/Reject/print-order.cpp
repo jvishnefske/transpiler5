@@ -45,7 +45,7 @@ void cases() {
     Log lg = Log{1};
     // CHECK: print-order.cpp:[[@LINE+1]]:26: error: unsupported: two calls that may print
     int e = lg.note(1) + lg.note(2);
-    auto shout = [](int x) -> int {
+    auto shout = [](int x) {
         std::printf("shout%d ", x);
         return x;
     };

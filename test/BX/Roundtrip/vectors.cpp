@@ -86,7 +86,7 @@
 #include <vector>
 
 std::vector<int> make(int n, int fill) {
-    std::vector<int> v(n, fill);
+    std::vector v(n, fill);
     return v;
 }
 
@@ -100,8 +100,8 @@ int rows(const std::vector<std::vector<int>>& g, std::vector<int>& out) {
 
 int main() {
     std::vector<int> e;
-    std::vector<int> v = {3, 1, 4};
-    std::vector<double> f(2, 0.5);
+    std::vector v = {3, 1, 4};
+    std::vector f(2, 0.5);
     std::vector<std::vector<int>> g = {{1}, {2, 3}};
     v.push_back(1);
     v.pop_back();

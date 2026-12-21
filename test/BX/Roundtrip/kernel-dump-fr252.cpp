@@ -36,10 +36,10 @@ int twice(const G& g, int x) {
 int main() {
     int k = 2;
     int n = 5;
-    auto a = [n, k](int x) -> int { return x * k + n; };
-    auto b = [k, n](int x) -> int { return x * k + n; };
+    auto a = [n, k](int x) { return x * k + n; };
+    auto b = [k, n](int x) { return x * k + n; };
     auto c = [n](int x) mutable { return x; };
-    auto d = [](int x) -> void { };
+    auto d = [](int x) { };
     int r = twice(a, 1) + b(2) + c(3);
     d(r);
     return 0;

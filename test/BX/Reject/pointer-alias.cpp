@@ -91,7 +91,7 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
         *pn = 2;
         t += 1;
     }
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
     for (int x : v) {
         int* q = v.data();
@@ -101,7 +101,7 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     r1(v, 4);
     std::vector kv = {5, 6}; // r2 writes p[0] and p[1]
     Acc acc = {6, 7};

@@ -29,16 +29,16 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {5, 8, 3, 3, 9, 1};
+    std::vector v = {5, 8, 3, 3, 9, 1};
     int seen = 0;
-    auto odd = [&seen](int a) -> bool {
+    auto odd = [&seen](int a) {
         seen += 1;
         return a % 2 != 0;
     };
-    auto twice = [](int a) -> int {
+    auto twice = [](int a) {
         return a * 2;
     };
-    auto desc = [](int a, int b) -> bool {
+    auto desc = [](int a, int b) {
         return a > b;
     };
     long long n = std::count(v.begin(), v.end(), 3) + std::count_if(v.begin(), v.end(), odd);

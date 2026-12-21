@@ -311,7 +311,7 @@ int main() {
     std::size_t pos = 1;
     put(&pos, buf.data(), 9);
     put(&pos, &buf[0], 8);
-    std::vector<int> v = {5, 6, 7, 8, 9, 10};
+    std::vector v = {5, 6, 7, 8, 9, 10};
     skip(v.data() + 1, 1U, 2);
     std::string s = "hi";
     grow(&v, &s);

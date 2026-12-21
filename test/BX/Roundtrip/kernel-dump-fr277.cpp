@@ -30,7 +30,7 @@ namespace {
 const int kHidden = kA * 2;
 }
 int Get(int x) {
-    auto add = [x](int y) -> int { return x + y + kHidden; };
+    auto add = [x](int y) { return x + y + kHidden; };
     return add(::kA);
 }
 }  // namespace geo
