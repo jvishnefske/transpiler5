@@ -2,7 +2,7 @@
 // RUN: sed '/__attribute__((fallthrough));/d' %s > %t.twin.c
 // RUN: emitrust-import-c %t.twin.c > %t.twin.mlir
 // RUN: diff %t.twin.mlir %t.annotated.mlir
-// RUN: FileCheck %s < %t.annotated.mlir
+// RUN: FileCheck %S/Inputs/switch-fallthrough-attr.c.checks < %t.annotated.mlir
 
 // FR-287 pins that an explicit fall-through annotation,
 // `__attribute__((fallthrough));`, is ACCEPTED by the C importer and lowered
@@ -28,10 +28,6 @@
 //   `in_branch` -- the annotation ends one arm of an `if` inside a section
 //                  whose other arm returns.
 
-// CHECK-LABEL: func.func @ladder
-// CHECK: cf.switch
-// CHECK-NOT: cf.switch
-// CHECK: return
 int ladder(int x) {
   int acc = 0;
   switch (x) {
@@ -50,9 +46,6 @@ int ladder(int x) {
   return acc;
 }
 
-// CHECK-LABEL: func.func @mid_break
-// CHECK: cf.switch
-// CHECK: return
 int mid_break(int x) {
   int acc = 0;
   switch (x) {
@@ -71,9 +64,6 @@ int mid_break(int x) {
   return acc;
 }
 
-// CHECK-LABEL: func.func @in_branch
-// CHECK: cf.switch
-// CHECK: return
 int in_branch(int x, int c) {
   int acc = 0;
   switch (x) {

@@ -1,0 +1,12 @@
+; FileCheck patterns for switch-fallthrough-attr.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @ladder
+CHECK: cf.switch
+CHECK-NOT: cf.switch
+CHECK: return
+CHECK-LABEL: func.func @mid_break
+CHECK: cf.switch
+CHECK: return
+CHECK-LABEL: func.func @in_branch
+CHECK: cf.switch
+CHECK: return
