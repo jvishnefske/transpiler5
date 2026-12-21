@@ -269,6 +269,19 @@ void parenValuesLocal(const ASTContext &ctx) {
   parenthesize(ctx, ls3, literalOf(ls3, 3), 3);
 }
 
+/// byte-region-init.c: `struct S z = x;` in copies becomes
+/// `struct S z = (struct S)x;`, a NoOp C-style cast over the read.
+void identityCastLocal(const ASTContext &ctx) {
+  clang::VarDecl *z = findVar(findFunction(ctx, "copies"), "z");
+  auto *read = llvm::cast<clang::ImplicitCastExpr>(z->getInit());
+  read->setIsPartOfExplicitCast(true);
+  clang::SourceLocation loc = read->getBeginLoc();
+  z->setInit(clang::CStyleCastExpr::Create(
+      ctx, read->getType(), clang::VK_PRValue, clang::CK_NoOp, read,
+      /*BasePath=*/nullptr, clang::FPOptionsOverride(),
+      ctx.getTrivialTypeSourceInfo(read->getType(), loc), loc, loc));
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -294,6 +307,7 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"fn-decay-init", false, nullptr, {}, false, decayInit},
       {"paren-values-local", false, nullptr, {}, false, parenValuesLocal},
       {"paren-values-global", false, nullptr, {}, false, parenValuesGlobal},
+      {"identity-cast-local", false, nullptr, {}, false, identityCastLocal},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
 }

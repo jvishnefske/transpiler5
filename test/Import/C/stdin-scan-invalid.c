@@ -134,7 +134,9 @@
 // Input file Inputs/stdin-scan-invalid/arg-pointer.c.
 // ARGPTR: arg-pointer.c:5:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-// Input file Inputs/stdin-scan-invalid/arg-cast.c.
+// Input file Inputs/stdin-scan-invalid/arg-cast.c. A cast around the
+// address (int * to unsigned *, the type %u stores through) hides the
+// variable just the same.
 // ARGCAST: arg-cast.c:4:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
 // Input file Inputs/stdin-scan-invalid/type-long.c.
