@@ -39,7 +39,7 @@ struct iv {
 };
 
 int match(const char **s, const char *f) {
-  const char *p = *s;
+  const char *p;
   for (p = *s; *f && *f == *p; f++, p++)
     ;
   if (!*f) {

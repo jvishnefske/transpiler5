@@ -49,8 +49,9 @@ int value_positions(int x) {
   int z = x++;
   int w = --x;
   int v = (x *= 3);
-  int chain = (y = (z = w + 1) + 2);
-  return y * 10000 + z * 1000 + w * 100 + v * 10 + x + chain;
+  int q;
+  int chain = (y = (q = w + 1) + 2);
+  return y * 10000 + z * 1000 + q * 100000 + w * 100 + v * 10 + x + chain;
 }
 
 int sizes(void) {
