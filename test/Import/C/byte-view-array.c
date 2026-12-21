@@ -142,8 +142,7 @@ static void ph(const unsigned char *p, int n) {
 }
 
 static void zap(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = 0xaa;
 }
 

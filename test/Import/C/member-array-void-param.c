@@ -39,8 +39,7 @@ struct S {
 /* Mutable void* callee: FR-71 body-scan admission (u8 pointee). */
 static void bset(void *to, unsigned char val, unsigned len) {
   unsigned char *d = to;
-  unsigned i;
-  for (i = 0; i < len; i++)
+  for (unsigned i = 0; i < len; i++)
     d[i] = val;
 }
 
@@ -48,8 +47,7 @@ static void bset(void *to, unsigned char val, unsigned len) {
 static void two(void *a, void *b, unsigned len) {
   unsigned char *x = a;
   unsigned char *y = b;
-  unsigned i;
-  for (i = 0; i < len; i++) {
+  for (unsigned i = 0; i < len; i++) {
     x[i] = (unsigned char)(x[i] + y[i]);
     y[i] = (unsigned char)(y[i] ^ x[i]);
   }
@@ -58,8 +56,8 @@ static void two(void *a, void *b, unsigned len) {
 /* Shared (const void*) callee. */
 static unsigned csum(const void *from, unsigned len) {
   const unsigned char *p = from;
-  unsigned i, s = 0;
-  for (i = 0; i < len; i++)
+  unsigned s = 0;
+  for (unsigned i = 0; i < len; i++)
     s += p[i];
   return s;
 }

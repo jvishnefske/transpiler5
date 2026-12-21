@@ -98,11 +98,10 @@ int loop_carried(int n) {
   int a[4];
   int b[4];
   int *p;
-  int i;
   a[0] = 0;
   b[0] = 0;
   p = a;
-  for (i = 0; i < n; i++) {
+  for (int i = 0; i < n; i++) {
     *p = *p + 1;
     p = b;
   }

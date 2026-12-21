@@ -73,8 +73,7 @@ struct A { int q[2]; };
 int printf(const char *, ...);
 
 void take_(const u8 *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     printf(" %x", p[i]);
 }
 
