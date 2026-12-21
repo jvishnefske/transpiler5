@@ -41,29 +41,27 @@ print(f"{len(ents)}/{len(want)} objects have a compdb entry", file=sys.stderr)
 os.makedirs(out_dir, exist_ok=True)
 
 
-def run(e):
-    argv = shlex.split(e["command"])
-    obj = os.path.join(out_dir, e["output"].replace("/", "_"))
-    out = []
+def _rewrite_argv(argv, obj):
+    out = [clang]
     skip = False
-    for i, t in enumerate(argv):
+    for t in argv[1:]:
         if skip:
             skip = False
             continue
-        if i == 0:
-            out.append(clang)
-            continue
-        if t == "-o":
+        if t in ("-o", "-MQ", "-MF"):
             skip = True
             continue
-        if t.startswith("-o"):
-            continue
-        if t in ("-MD", "-MQ", "-MF") or t.startswith("-MF"):
-            if t in ("-MQ", "-MF"):
-                skip = True
+        if t == "-MD" or t.startswith(("-o", "-MF")):
             continue
         out.append(t)
     out += ["-o", obj]
+    return out
+
+
+def run(e):
+    argv = shlex.split(e["command"])
+    obj = os.path.join(out_dir, e["output"].replace("/", "_"))
+    out = _rewrite_argv(argv, obj)
     try:
         p = subprocess.run(
             out, cwd=e["directory"], capture_output=True, text=True, timeout=a.timeout

@@ -115,22 +115,9 @@ TE = _load_eval()
 RECOVER_TIMEOUT = getattr(TE, "EMIT_TIMEOUT", 300)
 
 
-def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
-    """The COMPLETE emit blocker set for one case.
-
-    Runs the same command `tractor-eval.emit` builds, plus --incremental
-    (which implies --recover), into a scratch crate dir so the scored crate
-    is never touched. Returns (blockers, note, rejected_items, export).
-
-    `export` is the EXPORT-STAGE observation for a `_lib` case, read from the
-    very same run -- `tractor-eval.emit` already passes `--c-abi-exports` for
-    a library, so this costs no extra invocation and cannot disagree with the
-    scorer about the flags. `None` for an `exec` case, which has no dlsym gate.
-    """
-    crate = out_dir / "recover" / case.rel_name.replace("/", "__")
-    shutil.rmtree(crate, ignore_errors=True)
-    crate.parent.mkdir(parents=True, exist_ok=True)
-
+def _build_recover_cmd(
+    case, cc: Path, crate: Path, out_dir: Path, extra_cflags: str
+) -> list:
     cmd = [
         str(cc),
         "--emit=crate",
@@ -142,9 +129,10 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
     cmd += ["--recover", "--incremental", "-o", str(crate)]
 
     build, _ = TE.cmake_configure(case, out_dir, extra_cflags)
-    sources = None
-    if build is not None:
-        sources, _ = TE.target_closure(build, case.crate_name)
+    sources = (
+        TE.target_closure(build, case.crate_name)[0] if build is not None else None
+    )
+    db = None
     if sources is not None:
         db, _ = TE.filtered_compdb(
             build,
@@ -152,106 +140,35 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
             case.crate_name,
             out_dir / "compdb" / (case.rel_name.replace("/", "__") + ".json"),
         )
-        if db is not None:
-            cmd.append(f"--compdb={db}")
-    if "--compdb" not in " ".join(cmd):
+    if db is not None:
+        cmd.append(f"--compdb={db}")
+    else:
         for inc in case.glob_include_dirs:
             cmd += ["-I", inc]
         cmd += list(case.glob_sources)
+    return cmd
 
-    def run(argv):
-        try:
-            return subprocess.run(
-                argv,
-                cwd=str(case.root),
-                capture_output=True,
-                text=True,
-                timeout=RECOVER_TIMEOUT,
-            )
-        except subprocess.TimeoutExpired:
-            return None
 
-    proc = run(cmd)
-    if proc is None:
-        return (
-            set(),
-            "recover timed out",
-            0,
-            (
-                {"verdict": "unknown", "blocker": "", "why": "recover timed out"}
-                if case.is_library
-                else None
-            ),
-        )
-
-    prog = crate / "emitrust-progress.json"
-    note = ""
-    if not prog.exists() and "does not define a 'main' function" in (proc.stderr or ""):
-        # THE DROPPED-MAIN BLIND SPOT. Recovery dropped `c_main`, so the bin
-        # crate cannot be emitted and NOTHING is written -- not even the
-        # progress JSON this tool reads. The census then scored the case
-        # depth 0, i.e. reported no information for exactly the cases whose
-        # single function failed. emitrust-cc's own diagnostic names the
-        # remedy ("Drop --crate-type=bin to emit a library crate instead"),
-        # so take it: a lib crate emits the surviving items and their
-        # progress record. The depth stays a LOWER BOUND -- whatever `main`
-        # needed beyond its first blocker is still unreachable -- but a lower
-        # bound of 1 with a dropped item flagged beats a silent 0.
-        shutil.rmtree(crate, ignore_errors=True)
-        retry = [
-            ("--crate-type=lib" if a.startswith("--crate-type=") else a) for a in cmd
-        ]
-        retry = [a for a in retry if a != "--c-abi-exports"]
-        proc = run(retry) or proc
-        note = "dropped-main"
-
-    # How many top-level items recovery REJECTED -- stubbed OR dropped.
-    #
-    # THIS COUNTED ONLY `dropped` UNTIL 2026-09-09 AND THAT WAS A REAL DEFECT
-    # IN THIS TOOL. `RejectionLedger.cpp` prints
-    # `item.stubbed ? "stubbed" : "dropped"`, and a STUBBED item hides its
-    # interior exactly as a dropped one does -- the importer bails at the
-    # first error in a body either way, so nothing further inside it is ever
-    # attempted. Corpus-wide the counts are 138 stubbed against 12 dropped, so
-    # the old regex saw almost nothing: 36 of 39 cases this tool called
-    # "SOLE BLOCKER, CONFIRMED" contained a stubbed item, i.e. that column was
-    # ~92% unverified. Read the per-item `status` out of the progress JSON
-    # below instead of regexing stderr, which is why this returns 0 here and
-    # is filled in from the JSON.
-    dropped = 0
-
-    if not prog.exists():
-        # The case never reached the importer at all -- clang failed to parse
-        # it (missing header, unset build-system macro). Fall back to the
-        # diagnostics, deduped by wording, and record a DISTINCT note so a
-        # reader never mistakes it for a progress-derived set nor for the
-        # dropped-main class above, which has a different remedy.
-        got = set()
-        for line in (proc.stderr or "").splitlines():
-            if "unsupported:" in line:
-                got.add(line.split("unsupported:", 1)[1].strip()[:110])
-        return (
-            got,
-            (note or "no-progress-json"),
-            dropped,
-            export_verdict(case, crate, proc.stderr or ""),
-        )
-
+def _run_recover_proc(argv: list, cwd: Path):
     try:
-        data = json.loads(prog.read_text())
-    except (OSError, json.JSONDecodeError):
-        return (
-            set(),
-            "progress unreadable",
-            dropped,
-            export_verdict(case, crate, proc.stderr or ""),
+        return subprocess.run(
+            argv,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            timeout=RECOVER_TIMEOUT,
         )
+    except subprocess.TimeoutExpired:
+        return None
 
+
+def _parse_progress_blockers(data: dict) -> tuple:
     blockers = set()
     items = data.get("items") or data.get("entries") or []
     totals = data.get("totals") or {}
-    dropped = int(totals.get("stubbed", 0)) + int(totals.get("dropped", 0))
-    if not totals:
+    if totals:
+        dropped = int(totals.get("stubbed", 0)) + int(totals.get("dropped", 0))
+    else:
         dropped = sum(
             1
             for it in items
@@ -281,7 +198,72 @@ def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
         )
         if b:
             blockers.add(str(b).strip()[:110])
-    return blockers, note, dropped, export_verdict(case, crate, proc.stderr or "")
+    return blockers, dropped
+
+
+def _retry_dropped_main(case, crate: Path, cmd: list, proc):
+    shutil.rmtree(crate, ignore_errors=True)
+    retry = [
+        ("--crate-type=lib" if a.startswith("--crate-type=") else a)
+        for a in cmd
+        if a != "--c-abi-exports"
+    ]
+    return _run_recover_proc(retry, case.root) or proc
+
+
+def recover_blockers(case, cc: Path, out_dir: Path, extra_cflags: str):
+    """The COMPLETE emit blocker set for one case.
+
+    Runs the same command `tractor-eval.emit` builds, plus --incremental
+    (which implies --recover), into a scratch crate dir so the scored crate
+    is never touched. Returns (blockers, note, rejected_items, export).
+
+    `export` is the EXPORT-STAGE observation for a `_lib` case, read from the
+    very same run -- `tractor-eval.emit` already passes `--c-abi-exports` for
+    a library, so this costs no extra invocation and cannot disagree with the
+    scorer about the flags. `None` for an `exec` case, which has no dlsym gate.
+    """
+    crate = out_dir / "recover" / case.rel_name.replace("/", "__")
+    shutil.rmtree(crate, ignore_errors=True)
+    crate.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd = _build_recover_cmd(case, cc, crate, out_dir, extra_cflags)
+    proc = _run_recover_proc(cmd, case.root)
+    if proc is None:
+        timeout_export = (
+            {"verdict": "unknown", "blocker": "", "why": "recover timed out"}
+            if case.is_library
+            else None
+        )
+        return set(), "recover timed out", 0, timeout_export
+
+    prog = crate / "emitrust-progress.json"
+    note = ""
+    if not prog.exists() and "does not define a 'main' function" in (proc.stderr or ""):
+        proc = _retry_dropped_main(case, crate, cmd, proc)
+        note = "dropped-main"
+
+    stderr = proc.stderr or ""
+    if not prog.exists():
+        # The case never reached the importer at all -- clang failed to parse
+        # it (missing header, unset build-system macro). Fall back to the
+        # diagnostics, deduped by wording, and record a DISTINCT note so a
+        # reader never mistakes it for a progress-derived set nor for the
+        # dropped-main class above, which has a different remedy.
+        got = {
+            line.split("unsupported:", 1)[1].strip()[:110]
+            for line in stderr.splitlines()
+            if "unsupported:" in line
+        }
+        return got, (note or "no-progress-json"), 0, export_verdict(case, crate, stderr)
+
+    try:
+        data = json.loads(prog.read_text())
+    except (OSError, json.JSONDecodeError):
+        return set(), "progress unreadable", 0, export_verdict(case, crate, stderr)
+
+    blockers, dropped = _parse_progress_blockers(data)
+    return blockers, note, dropped, export_verdict(case, crate, stderr)
 
 
 _EXPORT_REFUSAL_RX = re.compile(
@@ -331,6 +313,82 @@ def _unique_fold_match(symbol: str, names) -> str:
     return hits[0] if len(hits) == 1 else ""
 
 
+def _read_crate_sources(crate: Path, refusals: dict) -> str:
+    src = crate / "src"
+    if not src.is_dir():
+        return ""
+    parts = []
+    for rs in sorted(src.rglob("*.rs")):
+        try:
+            parts.append(rs.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            pass
+    # Keep the refusals next to the crate they describe, so this verdict
+    # can be re-derived without a second six-minute corpus pass.
+    try:
+        (crate / "export-warnings.txt").write_text(
+            "".join(f"{k}\t{v}\n" for k, v in sorted(refusals.items())),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return "".join(parts)
+
+
+def _read_symbol_status(crate: Path, symbol: str) -> str:
+    prog = crate / "emitrust-progress.json"
+    if not prog.is_file():
+        return ""
+    try:
+        items = json.loads(prog.read_text()).get("items") or []
+    except (OSError, json.JSONDecodeError):
+        return ""
+    target = _fold(symbol)
+    for item in items:
+        if isinstance(item, dict) and _fold(item.get("symbol", "")) == target:
+            return str(item.get("status") or "")
+    return ""
+
+
+def _resolve_renamed_verdict(
+    symbol: str, refusals: dict, emitted_fns: set, rec: dict
+) -> dict:
+    # The rename path. Try the refusals first -- a named refusal is strictly
+    # more informative than a bare presence.
+    hit = _unique_fold_match(symbol, refusals)
+    if hit:
+        rec.update(
+            verdict="refused", blocker=refusals[hit], matched_as=f"renamed to '{hit}'"
+        )
+        return rec
+    if any(_fold(n) == _fold(symbol) for n in refusals):
+        rec.update(
+            verdict="ambiguous",
+            blocker="",
+            matched_as="ambiguous",
+            why="more than one emitted item folds to this C symbol",
+        )
+        return rec
+    hit = _unique_fold_match(symbol, emitted_fns)
+    if hit:
+        rec.update(
+            verdict="unexported",
+            blocker="",
+            matched_as="exact" if hit == symbol else f"renamed to '{hit}'",
+            why="the item is emitted but takes no export path and drew "
+            "no refusal (FR-159 per-TU module, not public, or a "
+            "recovery stub the exporter skipped)",
+        )
+        return rec
+    rec.update(
+        verdict="absent",
+        blocker="",
+        matched_as="none",
+        why="the symbol is not in the emitted module",
+    )
+    return rec
+
+
 def export_verdict(case, crate: Path, stderr: str) -> dict:
     """What the CURRENT binary does to this `_lib` case's dlsym'd symbol.
 
@@ -369,24 +427,7 @@ def export_verdict(case, crate: Path, stderr: str) -> dict:
     for m in _EXPORT_REFUSAL_RX.finditer(stderr or ""):
         refusals.setdefault(m.group(1), m.group(2).strip())
 
-    text = ""
-    src = crate / "src"
-    if src.is_dir():
-        for rs in sorted(src.rglob("*.rs")):
-            try:
-                text += rs.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                pass
-        # Keep the refusals next to the crate they describe, so this verdict
-        # can be re-derived without a second six-minute corpus pass.
-        try:
-            (crate / "export-warnings.txt").write_text(
-                "".join(f"{k}\t{v}\n" for k, v in sorted(refusals.items())),
-                encoding="utf-8",
-            )
-        except OSError:
-            pass
-
+    text = _read_crate_sources(crate, refusals)
     plain = set(_NO_MANGLE_RX.findall(text))
     wrapped = set(_EXPORT_NAME_RX.findall(text))
     exported_names = plain | wrapped
@@ -400,20 +441,7 @@ def export_verdict(case, crate: Path, stderr: str) -> dict:
     # one shape this tool can over-report, and it is counted rather than
     # smoothed over. `#[no_mangle]` on the function itself is FR-139's
     # all-scalar class, which reads the SIGNATURE only and is unaffected.
-    status = ""
-    prog = crate / "emitrust-progress.json"
-    if prog.is_file():
-        try:
-            items = json.loads(prog.read_text()).get("items") or []
-            hits = [
-                i
-                for i in items
-                if isinstance(i, dict) and _fold(i.get("symbol", "")) == _fold(symbol)
-            ]
-            if hits:
-                status = str(hits[0].get("status") or "")
-        except (OSError, json.JSONDecodeError):
-            pass
+    status = _read_symbol_status(crate, symbol)
 
     rec = {
         "symbol": symbol,
@@ -442,41 +470,7 @@ def export_verdict(case, crate: Path, stderr: str) -> dict:
             why="no crate was written by the recover run",
         )
         return rec
-
-    # The rename path. Try the refusals first -- a named refusal is strictly
-    # more informative than a bare presence.
-    hit = _unique_fold_match(symbol, refusals)
-    if hit:
-        rec.update(
-            verdict="refused", blocker=refusals[hit], matched_as=f"renamed to '{hit}'"
-        )
-        return rec
-    if [n for n in refusals if _fold(n) == _fold(symbol)]:
-        rec.update(
-            verdict="ambiguous",
-            blocker="",
-            matched_as="ambiguous",
-            why="more than one emitted item folds to this C symbol",
-        )
-        return rec
-    hit = _unique_fold_match(symbol, emitted_fns)
-    if hit:
-        rec.update(
-            verdict="unexported",
-            blocker="",
-            matched_as="exact" if hit == symbol else f"renamed to '{hit}'",
-            why="the item is emitted but takes no export path and drew "
-            "no refusal (FR-159 per-TU module, not public, or a "
-            "recovery stub the exporter skipped)",
-        )
-        return rec
-    rec.update(
-        verdict="absent",
-        blocker="",
-        matched_as="none",
-        why="the symbol is not in the emitted module",
-    )
-    return rec
+    return _resolve_renamed_verdict(symbol, refusals, emitted_fns, rec)
 
 
 def normalize(b: str) -> str:
@@ -492,35 +486,8 @@ def normalize(b: str) -> str:
     return b.strip()
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("corpus")
-    ap.add_argument("--emitrust-cc", default="build/tools/emitrust-cc")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("-j", "--jobs", type=int, default=6)
-    ap.add_argument("--extra-cflags", default="")
-    ap.add_argument("--results", help="tractor-eval results.json to join against")
-    ap.add_argument(
-        "--max-combo",
-        type=int,
-        default=3,
-        help="largest fix-combination to score in the set cover",
-    )
-    args = ap.parse_args()
-
-    corpus = Path(args.corpus).resolve()
-    cc = Path(args.emitrust_cc).resolve()
-    out = Path(args.out).resolve()
-    out.mkdir(parents=True, exist_ok=True)
-
-    cases, _ = TE.discover(corpus)
-    print(f"cases discovered: {len(cases)}", flush=True)
-
-    # --- stage 1: the scored outcome, taken from the RUBRIC's own runner --
-    # Deliberately not reimplemented. `tractor-eval.py` owns the three-stage
-    # scoring; duplicating it here would create a second definition of PASS
-    # that could drift from the one that counts.
-    res_path = Path(checked_path(args.results)) if args.results else None
+def _load_scored_results(results_arg):
+    res_path = Path(checked_path(results_arg)) if results_arg else None
     if res_path is None or not res_path.exists():
         print(
             "ERROR: pass --results <tractor-eval results.json>. Run the "
@@ -528,7 +495,7 @@ def main() -> int:
             "redefining PASS.",
             file=sys.stderr,
         )
-        return 2
+        return None
     scored_doc = json.loads(res_path.read_text())
     rows = (
         scored_doc["cases"]
@@ -539,45 +506,10 @@ def main() -> int:
     scored = {r.get("case"): (r.get("outcome"), r.get("detail") or "") for r in rows}
     passing = {k for k, (o, _) in scored.items() if o == TE.PASS}
     kinds = {r.get("case"): r.get("kind") for r in rows}
-    print(f"  scored: PASS {len(passing)} / {len(scored)}", flush=True)
+    return scored, passing, kinds
 
-    # --- stage 2: the COMPLETE blocker set, recover mode -------------------
-    print("collecting full blocker sets (--recover --incremental) ...", flush=True)
-    with ThreadPoolExecutor(max_workers=args.jobs) as ex:
-        recs = list(
-            ex.map(
-                lambda c: (
-                    c.rel_name,
-                    *recover_blockers(c, cc, out, args.extra_cflags),
-                ),
-                cases,
-            )
-        )
 
-    sets = {}
-    notes = {}
-    dropped = {}
-    exports = {}
-    for name, blockers, note, ndropped, export in recs:
-        sets[name] = {normalize(b) for b in blockers}
-        if note:
-            notes[name] = note
-        if ndropped:
-            dropped[name] = ndropped
-        if export is not None:
-            exports[name] = export
-
-    # --- stage 3: the analysis that the histograms could not give ----------
-    todo = {k: v for k, v in sets.items() if k not in passing}
-    unmatched = [k for k in sets if k not in scored]
-    if unmatched:
-        print(
-            f"WARNING: {len(unmatched)} census cases have no scored row "
-            f"(key mismatch); e.g. {unmatched[:2]}",
-            file=sys.stderr,
-        )
-    print(f"\nnon-passing cases: {len(todo)}", flush=True)
-
+def _print_blocker_depth_and_freq(todo: dict, notes: dict, dropped: dict) -> tuple:
     depth = collections.Counter(len(v) for v in todo.values())
     print("\nBLOCKER-SET DEPTH -- A LOWER BOUND, NOT A COUNT.")
     print("  (--recover drops whole top-level items, so blockers INSIDE a")
@@ -601,25 +533,8 @@ def main() -> int:
     for b, n in freq.most_common(12):
         print(f"  {n:4}  {b[:76]}")
 
-    # THE NUMBER PEOPLE RANK ON, and there is no honest way to make it a
-    # lower bound as well as an upper one.
-    #
-    # THIS TOOL ONCE PRINTED A "SOLE BLOCKER, CONFIRMED" COLUMN AND IT WAS
-    # WRONG. The idea was that a case with no REJECTED item had a complete
-    # blocker set -- but every non-passing case has at least one rejected
-    # item, that being what makes it non-passing, and the importer bails at
-    # the FIRST error inside any item it rejects. So a case reporting one
-    # blocker may need one fix or five, and nothing short of making the fix
-    # distinguishes them. Every set below is a LOWER BOUND and every yield an
-    # UPPER BOUND, always.
-    #
-    # MEASURED CALIBRATION, one data point: this tool predicted +14 EMIT for
-    # the system-header fix; FR-224 implemented it and delivered +7. Roughly
-    # HALF, because three of the fourteen had a second blocker behind the stub
-    # and one was refused on policy. Discount accordingly until there are more
-    # data points.
     solo = collections.Counter()
-    for name, v in todo.items():
+    for v in todo.values():
         if len(v) == 1:
             solo.update(v)
     print(
@@ -644,10 +559,12 @@ def main() -> int:
     )
     for k in sorted(ri):
         print(f"  {ri[k]:4} cases have {k} rejected item(s)")
+    return depth, freq, solo
 
-    # --- the EXPORT stage, for `lib` cases only ---------------------------
-    # Printed BEFORE the set cover because it is what the set cover is now
-    # allowed to say. Not a prediction: see the module docstring.
+
+def _print_export_summary(
+    exports: dict, passing: set, scored: dict, todo: dict
+) -> collections.Counter:
     walled = {k for k, e in exports.items() if e.get("verdict") != "exports"}
     print(
         "\nEXPORT VERDICT for the {} `lib` cases (an OBSERVATION of what "
@@ -724,35 +641,62 @@ def main() -> int:
         "emit blocker in one of those still scores\nZERO, because the "
         "rubric pays on dlsym."
     )
+    return exb
 
-    # SET COVER. Two exclusions, both of which changed the answer materially
-    # when they were added, so neither is cosmetic:
-    #
-    #   * NON-ACTIONABLE MARKERS. `unreached-by-import` is not a blocker
-    #     anybody can fix -- it means clang never parsed the case. Leaving it
-    #     in the candidate pool let the optimiser "spend" a fix on it and
-    #     report a 4-fix set of +34, which no amount of engineering could
-    #     deliver.
-    # The result is EMIT-only and an UPPER BOUND on both counts: a `lib` case
-    # that clears emit must then export a dlsym-able symbol (hence the
-    # exec/lib split), and every case's blocker set is a lower bound because
-    # the interior of its rejected items was never imported. An earlier
-    # version excluded "partial" cases here in the belief that the rest were
-    # verified; there is no such set, so nothing is excluded on that basis
-    # now. Measured calibration: predicted +14 EMIT for the system-header fix,
-    # delivered +7.
-    #
-    #   * THE EXPORT WALL, and this one is not an exclusion but a SPLIT.
-    #     FR-233 read this table's "+34 EMIT (exec 0, lib 34)" as work worth
-    #     doing; all 34 were `lib` cases whose own dlsym'd symbol is refused
-    #     a C ABI by the binary that printed the number, so the honest EMIT
-    #     figure was 34 and the honest YIELD figure was 0. Every row below
-    #     therefore breaks its total into (exec / lib-exports / EXPORT-WALLED),
-    #     and a second table re-optimises with the walled cases removed from
-    #     the objective. Both remain UPPER BOUNDS, and "walled" is a statement
-    #     about today's binary -- an export-class widening would move it.
-    NON_ACTIONABLE = {"unreached-by-import", ""}
-    solid = {k: v - NON_ACTIONABLE for k, v in todo.items()}
+
+def _split_by_export(got: list, kinds: dict, exports: dict) -> tuple:
+    """(exec, lib-that-exports, lib-that-is-export-walled)."""
+    nexec = sum(1 for c in got if kinds.get(c) == "exec")
+    nok = sum(
+        1
+        for c in got
+        if kinds.get(c) != "exec" and exports.get(c, {}).get("verdict") == "exports"
+    )
+    return nexec, nok, len(got) - nexec - nok
+
+
+def _best_set_cover(cands: list, solid: dict, max_combo: int, objective) -> dict:
+    """Best `k`-combination for each k, maximising `objective(case)`."""
+    table = {}
+    for k in range(1, max_combo + 1):
+        best = (0, None)
+        for combo in itertools.combinations(cands, k):
+            cs = set(combo)
+            score = sum(1 for c, v in solid.items() if v <= cs and objective(c))
+            if score > best[0]:
+                best = (score, combo)
+        table[k] = best
+    return table
+
+
+def _print_cover_table(
+    table: dict, solid: dict, kinds: dict, exports: dict, label: str
+) -> None:
+    for k, (score, combo) in sorted(table.items()):
+        if not combo:
+            print(f"  {k} fix(es) -> +0 cases")
+            continue
+        got = [c for c, v in solid.items() if v <= set(combo)]
+        nexec, nok, nwall = _split_by_export(got, kinds, exports)
+        suffix = f"   [{label} {score}]" if label else ""
+        print(
+            f"  {k} fix(es) -> +{len(got)} EMIT   "
+            f"(exec {nexec}, lib-exports {nok}, EXPORT-WALLED {nwall}){suffix}"
+        )
+        for b in combo:
+            print(f"        {b[:72]}")
+
+
+def _is_payable(case_name: str, kinds: dict, exports: dict) -> bool:
+    return (
+        kinds.get(case_name) == "exec"
+        or exports.get(case_name, {}).get("verdict") == "exports"
+    )
+
+
+def _run_set_cover(todo: dict, kinds: dict, exports: dict, max_combo: int) -> tuple:
+    non_actionable = {"unreached-by-import", ""}
+    solid = {k: v - non_actionable for k, v in todo.items()}
     solid = {k: v for k, v in solid.items() if v}
     cands = [
         b
@@ -762,62 +706,19 @@ def main() -> int:
     ]
     print(
         f"\nSET COVER over the top {len(cands)} ACTIONABLE blockers "
-        f"(combinations up to {args.max_combo});\n{len(solid)} of "
+        f"(combinations up to {max_combo});\n{len(solid)} of "
         f"{len(todo)} non-passing cases have an actionable blocker.\n"
         f"EVERY FIGURE IS AN UPPER BOUND -- see the note above the "
         f"single-blocker table."
     )
 
-    def split(got):
-        """(exec, lib-that-exports, lib-that-is-export-walled)."""
-        nexec = sum(1 for c in got if kinds.get(c) == "exec")
-        nok = sum(
-            1
-            for c in got
-            if kinds.get(c) != "exec" and exports.get(c, {}).get("verdict") == "exports"
-        )
-        return nexec, nok, len(got) - nexec - nok
+    best_by_size = _best_set_cover(cands, solid, max_combo, lambda c: True)
+    _print_cover_table(best_by_size, solid, kinds, exports, "")
 
-    def cover(objective):
-        """Best `k`-combination for each k, maximising `objective(case)`."""
-        table = {}
-        for k in range(1, args.max_combo + 1):
-            best = (0, None)
-            for combo in itertools.combinations(cands, k):
-                cs = set(combo)
-                score = sum(1 for c, v in solid.items() if v <= cs and objective(c))
-                if score > best[0]:
-                    best = (score, combo)
-            table[k] = best
-        return table
-
-    def emit_table(table, label):
-        for k, (score, combo) in sorted(table.items()):
-            if not combo:
-                print(f"  {k} fix(es) -> +0 cases")
-                continue
-            got = [c for c, v in solid.items() if v <= set(combo)]
-            nexec, nok, nwall = split(got)
-            print(
-                f"  {k} fix(es) -> +{len(got)} EMIT   "
-                f"(exec {nexec}, lib-exports {nok}, EXPORT-WALLED {nwall})"
-                + (f"   [{label} {score}]" if label else "")
-            )
-            for b in combo:
-                print(f"        {b[:72]}")
-
-    best_by_size = cover(lambda c: True)
-    emit_table(best_by_size, "")
-
-    # The same optimisation with the export-walled cases taken OUT of the
-    # objective. This is the table to rank importer work by; the one above is
-    # the table that told FR-233 it had found +34 when the rubric would have
-    # paid 0.
-    def not_walled(c):
-        return kinds.get(c) == "exec" or exports.get(c, {}).get("verdict") == "exports"
-
-    yield_by_size = cover(not_walled)
-    npayable = sum(1 for c in solid if not_walled(c))
+    yield_by_size = _best_set_cover(
+        cands, solid, max_combo, lambda c: _is_payable(c, kinds, exports)
+    )
+    npayable = sum(1 for c in solid if _is_payable(c, kinds, exports))
     print(
         f"\nSET COVER, EXPORT-AWARE -- the same search re-optimised over "
         f"only the\n{npayable} of {len(solid)} actionable cases whose "
@@ -826,7 +727,78 @@ def main() -> int:
         f"prediction: the walled cases are not unreachable, they need an\n"
         f"EXPORT-class fix in addition to the importer one."
     )
-    emit_table(yield_by_size, "payable")
+    _print_cover_table(yield_by_size, solid, kinds, exports, "payable")
+    return best_by_size, yield_by_size
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("corpus")
+    ap.add_argument("--emitrust-cc", default="build/tools/emitrust-cc")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("-j", "--jobs", type=int, default=6)
+    ap.add_argument("--extra-cflags", default="")
+    ap.add_argument("--results", help="tractor-eval results.json to join against")
+    ap.add_argument(
+        "--max-combo",
+        type=int,
+        default=3,
+        help="largest fix-combination to score in the set cover",
+    )
+    args = ap.parse_args()
+
+    corpus = Path(args.corpus).resolve()
+    cc = Path(args.emitrust_cc).resolve()
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    cases, _ = TE.discover(corpus)
+    print(f"cases discovered: {len(cases)}", flush=True)
+
+    # --- stage 1: the scored outcome, taken from the RUBRIC's own runner --
+    loaded = _load_scored_results(args.results)
+    if loaded is None:
+        return 2
+    scored, passing, kinds = loaded
+    print(f"  scored: PASS {len(passing)} / {len(scored)}", flush=True)
+
+    # --- stage 2: the COMPLETE blocker set, recover mode -------------------
+    print("collecting full blocker sets (--recover --incremental) ...", flush=True)
+    with ThreadPoolExecutor(max_workers=args.jobs) as ex:
+        recs = list(
+            ex.map(
+                lambda c: (
+                    c.rel_name,
+                    *recover_blockers(c, cc, out, args.extra_cflags),
+                ),
+                cases,
+            )
+        )
+
+    sets, notes, dropped, exports = {}, {}, {}, {}
+    for name, blockers, note, ndropped, export in recs:
+        sets[name] = {normalize(b) for b in blockers}
+        if note:
+            notes[name] = note
+        if ndropped:
+            dropped[name] = ndropped
+        if export is not None:
+            exports[name] = export
+
+    # --- stage 3: the analysis that the histograms could not give ----------
+    todo = {k: v for k, v in sets.items() if k not in passing}
+    unmatched = [k for k in sets if k not in scored]
+    if unmatched:
+        print(
+            f"WARNING: {len(unmatched)} census cases have no scored row "
+            f"(key mismatch); e.g. {unmatched[:2]}",
+            file=sys.stderr,
+        )
+    print(f"\nnon-passing cases: {len(todo)}", flush=True)
+
+    depth, freq, solo = _print_blocker_depth_and_freq(todo, notes, dropped)
+    exb = _print_export_summary(exports, passing, scored, todo)
+    best_by_size, yield_by_size = _run_set_cover(todo, kinds, exports, args.max_combo)
 
     report = {
         "cases": len(cases),

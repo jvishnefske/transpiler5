@@ -18,6 +18,24 @@ def num(x):
     return int(x) if x not in ("", None) else None
 
 
+def _diff_reasons(off, on):
+    po, pn = num(off["ported"]), num(on["ported"])
+    bo, bn = int(off["builds"]), int(on["builds"])
+    imp_why, reg_why = [], []
+    if bn > bo:
+        imp_why.append("builds 0->1")
+    elif bn < bo:
+        reg_why.append("builds 1->0")
+    if po is None and pn is not None:
+        imp_why.append("ported -/-> %s" % pn)
+    elif po is not None and pn is not None:
+        if pn > po:
+            imp_why.append("ported %d->%d" % (po, pn))
+        elif pn < po:
+            reg_why.append("ported %d->%d" % (po, pn))
+    return imp_why, reg_why
+
+
 def analyse(d):
     by = defaultdict(dict)
     with (S / d / "e3_search.csv").open() as fh:
@@ -25,25 +43,12 @@ def analyse(d):
             by[(r["corpus"], r["project"])][r["mode"]] = r
     improved, regressed = [], []
     for k, m in sorted(by.items()):
-        off, on = m["off"], m["on"]
-        po, pn = num(off["ported"]), num(on["ported"])
-        bo, bn = int(off["builds"]), int(on["builds"])
-        why = []
-        if bn > bo:
-            why.append("builds 0->1")
-        if po is None and pn is not None:
-            why.append("ported -/-> %s" % pn)
-        elif po is not None and pn is not None and pn > po:
-            why.append("ported %d->%d" % (po, pn))
-        if why:
-            improved.append((k, ", ".join(why), num(on["probes"])))
-        why = []
-        if bn < bo:
-            why.append("builds 1->0")
-        if po is not None and pn is not None and pn < po:
-            why.append("ported %d->%d" % (po, pn))
-        if why:
-            regressed.append((k, ", ".join(why), num(on["probes"])))
+        imp_why, reg_why = _diff_reasons(m["off"], m["on"])
+        probes = num(m["on"]["probes"])
+        if imp_why:
+            improved.append((k, ", ".join(imp_why), probes))
+        if reg_why:
+            regressed.append((k, ", ".join(reg_why), probes))
     return by, improved, regressed
 
 

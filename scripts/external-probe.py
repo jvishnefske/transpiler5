@@ -391,6 +391,28 @@ def git_head(repo_root: Path) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def _walk_c_files(repo_root: Path) -> list:
+    found = []
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for name in sorted(filenames):
+            if name.endswith(".c"):
+                found.append(Path(dirpath) / name)
+    return found
+
+
+def _assign_unique_idents(units: list) -> None:
+    # Crate-directory names, made unique. The mangling below is not injective,
+    # so a collision is disambiguated by position in the (already sorted) unit
+    # list -- deterministic, and it never silently merges two units.
+    taken = set()
+    for i, unit in enumerate(units):
+        base = re.sub(r"[^A-Za-z0-9_.-]", "_", unit.rel)
+        ident = base if base not in taken else f"{base}__{i}"
+        taken.add(ident)
+        unit.ident = ident
+
+
 def discover(corpus: Path) -> tuple:
     """Return (units, excluded), where ``excluded`` is [(repo, reason)].
 
@@ -405,12 +427,7 @@ def discover(corpus: Path) -> tuple:
         if repo_root.name in SKIP_DIRS:
             excluded.append((repo_root.name, "directory name is in the prune list"))
             continue
-        found = []
-        for dirpath, dirnames, filenames in os.walk(repo_root):
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-            for name in sorted(filenames):
-                if name.endswith(".c"):
-                    found.append(Path(dirpath) / name)
+        found = _walk_c_files(repo_root)
         if not found:
             excluded.append(
                 (
@@ -429,37 +446,14 @@ def discover(corpus: Path) -> tuple:
                     include_dirs=include_dirs_for(repo_root, path),
                 )
             )
-    # Crate-directory names, made unique. The mangling below is not injective,
-    # so a collision is disambiguated by position in the (already sorted) unit
-    # list -- deterministic, and it never silently merges two units.
-    taken = set()
-    for i, unit in enumerate(units):
-        base = re.sub(r"[^A-Za-z0-9_.-]", "_", unit.rel)
-        ident = base if base not in taken else f"{base}__{i}"
-        taken.add(ident)
-        unit.ident = ident
+    _assign_unique_idents(units)
     return units, excluded
 
 
 # ------------------------------------------------------------- measurement
 
 
-def measure(
-    unit: Unit,
-    cc: Path,
-    crates_root: Path,
-    cargo: Optional[str],
-    skip_reason: Optional[str],
-) -> Result:
-    """Emit one crate, then build it. The two verdicts stay separate.
-
-    ``skip_reason`` is None when the build oracle runs; otherwise it is the
-    reason it did not, recorded on every unit so a report can never be read
-    as "these crates compiled" when nothing tried to compile them.
-    """
-    res = Result(unit=unit)
-    crate = crates_root / unit.ident
-    shutil.rmtree(crate, ignore_errors=True)
+def _run_emit(unit: Unit, cc: Path, crate: Path, res: Result) -> bool:
     cmd = [
         str(cc),
         "--emit=crate",
@@ -478,16 +472,77 @@ def measure(
     except subprocess.TimeoutExpired:
         res.outcome = EMIT_TIMEOUT
         res.detail = f"emit exceeded {EMIT_TIME_LIMIT}s"
-        return res
+        return False
     except OSError as exc:
         res.outcome = EMIT_FAIL
         res.detail = f"could not run the driver: {exc!r}"
-        return res
+        return False
     res.emit_rc = proc.returncode
     res.emit_diagnostics = emit_diagnostics(proc.stderr)
     if proc.returncode != 0:
         res.outcome = EMIT_FAIL
         res.detail = (res.emit_diagnostics.splitlines() or [""])[0][:200]
+        return False
+    return True
+
+
+def _run_cargo_build(crate: Path, cargo_exe: str, res: Result) -> None:
+    try:
+        proc = subprocess.run(
+            [cargo_exe, "build", "--release", "--offline", "--message-format=json"],
+            cwd=str(crate),
+            capture_output=True,
+            text=True,
+            timeout=BUILD_TIME_LIMIT,
+        )
+    except subprocess.TimeoutExpired:
+        res.outcome = BUILD_TIMED_OUT
+        res.detail = f"cargo exceeded {BUILD_TIME_LIMIT}s and reached no verdict"
+        return
+    except OSError as exc:
+        res.outcome = BUILD_SKIPPED
+        res.detail = f"could not run cargo: {exc!r}"
+        return
+    res.build_rc = proc.returncode
+    res.rustc_errors, res.build_error_lines = parse_cargo_json(proc.stdout)
+    if proc.returncode == 0:
+        res.outcome = BUILT
+        return
+    res.outcome = BUILD_FAIL
+    if res.rustc_errors:
+        res.detail = ", ".join(
+            f"{code} x{n}"
+            for code, n in sorted(
+                res.rustc_errors.items(), key=lambda kv: (-kv[1], kv[0])
+            )
+        )
+    else:
+        # cargo failed with no compiler-message: a manifest error, a missing
+        # dependency under --offline, a toolchain problem. Not the same fact
+        # as "rustc rejected the emitted Rust", so say what happened.
+        res.detail = (
+            "cargo failed with no rustc diagnostic: "
+            + "; ".join((proc.stderr or "").split("\n")[:3])[:300]
+        )
+
+
+def measure(
+    unit: Unit,
+    cc: Path,
+    crates_root: Path,
+    cargo: Optional[str],
+    skip_reason: Optional[str],
+) -> Result:
+    """Emit one crate, then build it. The two verdicts stay separate.
+
+    ``skip_reason`` is None when the build oracle runs; otherwise it is the
+    reason it did not, recorded on every unit so a report can never be read
+    as "these crates compiled" when nothing tried to compile them.
+    """
+    res = Result(unit=unit)
+    crate = crates_root / unit.ident
+    shutil.rmtree(crate, ignore_errors=True)
+    if not _run_emit(unit, cc, crate, res):
         return res
 
     # GUARD: exit 0 is not evidence a crate exists. emitrust-cc exits 1
@@ -517,43 +572,7 @@ def measure(
     # non-Optional name so that correlation is checkable rather than implied.
     cargo_exe = cargo
     assert cargo_exe is not None, "skip_reason must cover every None-cargo path"
-    try:
-        proc = subprocess.run(
-            [cargo_exe, "build", "--release", "--offline", "--message-format=json"],
-            cwd=str(crate),
-            capture_output=True,
-            text=True,
-            timeout=BUILD_TIME_LIMIT,
-        )
-    except subprocess.TimeoutExpired:
-        res.outcome = BUILD_TIMED_OUT
-        res.detail = f"cargo exceeded {BUILD_TIME_LIMIT}s and reached no verdict"
-        return res
-    except OSError as exc:
-        res.outcome = BUILD_SKIPPED
-        res.detail = f"could not run cargo: {exc!r}"
-        return res
-    res.build_rc = proc.returncode
-    res.rustc_errors, res.build_error_lines = parse_cargo_json(proc.stdout)
-    if proc.returncode == 0:
-        res.outcome = BUILT
-        return res
-    res.outcome = BUILD_FAIL
-    if res.rustc_errors:
-        res.detail = ", ".join(
-            f"{code} x{n}"
-            for code, n in sorted(
-                res.rustc_errors.items(), key=lambda kv: (-kv[1], kv[0])
-            )
-        )
-    else:
-        # cargo failed with no compiler-message: a manifest error, a missing
-        # dependency under --offline, a toolchain problem. Not the same fact
-        # as "rustc rejected the emitted Rust", so say what happened.
-        res.detail = (
-            "cargo failed with no rustc diagnostic: "
-            + "; ".join((proc.stderr or "").split("\n")[:3])[:300]
-        )
+    _run_cargo_build(crate, cargo_exe, res)
     return res
 
 
@@ -589,6 +608,25 @@ def parse_cargo_json(stdout: str) -> tuple:
 # ---------------------------------------------------------------- ranking
 
 
+def _extract_unported_diagnostic(
+    repo: str, item: dict, functions_only: bool, dedupe: bool, seen: set
+) -> Optional[tuple]:
+    if functions_only and item.get("kind") != "function":
+        return None
+    if item.get("status") in ("ported", "declared"):
+        return None
+    diagnostic = (item.get("diagnostic") or "").strip()
+    if not diagnostic:
+        return None
+    key = normalize_diagnostic(diagnostic)
+    if dedupe:
+        dkey = (repo, item.get("symbol", ""), key)
+        if dkey in seen:
+            return None
+        seen.add(dkey)
+    return key, diagnostic
+
+
 def rank_diagnostics(results: list, functions_only: bool, dedupe: bool) -> list:
     """Ranked (count, normalized diagnostic, example verbatim) triples.
 
@@ -602,19 +640,12 @@ def rank_diagnostics(results: list, functions_only: bool, dedupe: bool) -> list:
     counts, examples, seen = {}, {}, set()
     for res in results:
         for item in res.progress_items:
-            if functions_only and item.get("kind") != "function":
+            pair = _extract_unported_diagnostic(
+                res.unit.repo, item, functions_only, dedupe, seen
+            )
+            if pair is None:
                 continue
-            if item.get("status") in ("ported", "declared"):
-                continue
-            diagnostic = (item.get("diagnostic") or "").strip()
-            if not diagnostic:
-                continue
-            key = normalize_diagnostic(diagnostic)
-            if dedupe:
-                dkey = (res.unit.repo, item.get("symbol", ""), key)
-                if dkey in seen:
-                    continue
-                seen.add(dkey)
+            key, diagnostic = pair
             counts[key] = counts.get(key, 0) + 1
             examples.setdefault(key, diagnostic)
     return [
@@ -683,6 +714,100 @@ def write_reports(out_dir: Path, results: list, excluded: list, meta: dict) -> N
             )
 
 
+def _print_build_failures(build_failed: list) -> None:
+    print("!" * 72)
+    suffix = (
+        "  -- the emitted Rust was rejected by rustc"
+        if build_failed
+        else "  (every emitted crate compiled)"
+    )
+    print(f"!! BUILD FAILURES: {len(build_failed)}{suffix}")
+    print("!" * 72)
+    if not build_failed:
+        return
+    tally = {}
+    for r in build_failed:
+        for code, k in r.rustc_errors.items():
+            tally[code] = tally.get(code, 0) + k
+    print()
+    print("  ranked rustc error codes / denied lints:")
+    for code, k in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0])):
+        crates = sum(1 for r in build_failed if code in r.rustc_errors)
+        print(f"    {k:>5}  {code:<28} in {crates} crate(s)")
+    print()
+    for r in build_failed:
+        print(f"  {r.unit.rel}")
+        print(f"    crate: {r.crate_dir}")
+        print(f"    {r.detail}")
+        for line in r.build_error_lines[:6]:
+            print(f"      {line}")
+
+
+def _print_import_scores(results: list) -> None:
+    fn_ported = sum(r.function_ported for r in results)
+    fn_items = sum(r.function_items for r in results)
+    all_ported = sum(
+        (r.progress or {}).get("totals", {}).get("ported", 0) for r in results
+    )
+    all_items = sum(
+        (r.progress or {}).get("totals", {}).get("graph_items", 0) for r in results
+    )
+    ledger_only = [
+        r
+        for r in results
+        if (r.progress or {}).get("denominator_source") == "ledger-only"
+    ]
+    print(
+        "IMPORT SCORE over the crates that emitted "
+        f"({len([r for r in results if r.progress])} progress reports)"
+    )
+    fn_pct = f" ({100.0 * fn_ported / fn_items:.1f}%)" if fn_items else ""
+    print(f"  FUNCTION items: {fn_ported}/{fn_items}{fn_pct}")
+    all_pct = f" ({100.0 * all_ported / all_items:.1f}%)" if all_items else ""
+    print(
+        f"  all kinds:      {all_ported}/{all_items}{all_pct}"
+        "   <- inflated by type items replicated per TU; kept for "
+        "comparability only"
+    )
+    if ledger_only:
+        print(
+            f"  NOTE {len(ledger_only)} report(s) are 'ledger-only' (no item "
+            f"graph): they contribute 0/0, NOT 0%."
+        )
+    off_graph = sum(
+        (r.progress or {}).get("totals", {}).get("off_graph_rejected", 0)
+        for r in results
+    )
+    if off_graph:
+        print(
+            f"  NOTE {off_graph} rejected item(s) are OFF-GRAPH (the FR-40 "
+            f"graph does not model them, so they carry no 'kind'). They are "
+            f"in neither figure above nor in the ranking below; stated, not "
+            f"folded in."
+        )
+
+
+def _print_emit_failures(emit_failed: list) -> None:
+    if not emit_failed:
+        return
+    print()
+    print(f"EMIT FAILURES ({len(emit_failed)}) -- ranked first diagnostic:")
+    tally = {}
+    for r in emit_failed:
+        # Rank the MESSAGE, not the located line: the file:line:col
+        # prefix differs per unit, so an unstripped key would report one
+        # row per unit and rank nothing. Strip first, truncate after --
+        # truncating first splits one reason across several rows purely
+        # by how long its path happened to be.
+        first = (r.emit_diagnostics.splitlines() or [r.detail])[0]
+        key = normalize_diagnostic(re.sub(r"^.*?\b(error|fatal error): ", "", first))[
+            :110
+        ]
+        tally[key] = tally.get(key, 0) + 1
+    for key, k in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))[:15]:
+        print(f"  {k:>4}  {key}")
+
+
 def summarize(
     results: list, excluded: list, meta: dict, out_dir: Path, elapsed: float
 ) -> None:
@@ -732,78 +857,9 @@ def summarize(
             f"that were emitted  ({len(built)}/{n} of all units)"
         )
     print()
-    print("!" * 72)
-    print(
-        f"!! BUILD FAILURES: {len(build_failed)}"
-        + (
-            "  -- the emitted Rust was rejected by rustc"
-            if build_failed
-            else "  (every emitted crate compiled)"
-        )
-    )
-    print("!" * 72)
-    if build_failed:
-        tally = {}
-        for r in build_failed:
-            for code, k in r.rustc_errors.items():
-                tally[code] = tally.get(code, 0) + k
-        print()
-        print("  ranked rustc error codes / denied lints:")
-        for code, k in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0])):
-            crates = sum(1 for r in build_failed if code in r.rustc_errors)
-            print(f"    {k:>5}  {code:<28} in {crates} crate(s)")
-        print()
-        for r in build_failed:
-            print(f"  {r.unit.rel}")
-            print(f"    crate: {r.crate_dir}")
-            print(f"    {r.detail}")
-            for line in r.build_error_lines[:6]:
-                print(f"      {line}")
+    _print_build_failures(build_failed)
     print()
-
-    fn_ported = sum(r.function_ported for r in results)
-    fn_items = sum(r.function_items for r in results)
-    all_ported = sum(
-        (r.progress or {}).get("totals", {}).get("ported", 0) for r in results
-    )
-    all_items = sum(
-        (r.progress or {}).get("totals", {}).get("graph_items", 0) for r in results
-    )
-    ledger_only = [
-        r
-        for r in results
-        if (r.progress or {}).get("denominator_source") == "ledger-only"
-    ]
-    print(
-        "IMPORT SCORE over the crates that emitted "
-        f"({len([r for r in results if r.progress])} progress reports)"
-    )
-    print(
-        f"  FUNCTION items: {fn_ported}/{fn_items}"
-        + (f" ({100.0 * fn_ported / fn_items:.1f}%)" if fn_items else "")
-    )
-    print(
-        f"  all kinds:      {all_ported}/{all_items}"
-        + (f" ({100.0 * all_ported / all_items:.1f}%)" if all_items else "")
-        + "   <- inflated by type items replicated per TU; kept for "
-        "comparability only"
-    )
-    if ledger_only:
-        print(
-            f"  NOTE {len(ledger_only)} report(s) are 'ledger-only' (no item "
-            f"graph): they contribute 0/0, NOT 0%."
-        )
-    off_graph = sum(
-        (r.progress or {}).get("totals", {}).get("off_graph_rejected", 0)
-        for r in results
-    )
-    if off_graph:
-        print(
-            f"  NOTE {off_graph} rejected item(s) are OFF-GRAPH (the FR-40 "
-            f"graph does not model them, so they carry no 'kind'). They are "
-            f"in neither figure above nor in the ranking below; stated, not "
-            f"folded in."
-        )
+    _print_import_scores(results)
     print()
     print(
         "TOP BLOCKING DIAGNOSTICS -- FUNCTION items only, deduped by "
@@ -815,24 +871,7 @@ def summarize(
     print("  the same ranking over ALL KINDS, undeduped (the older, inflated figure):")
     for i, (k, key, _) in enumerate(rank_diagnostics(results, False, False)[:10], 1):
         print(f"  {i:>2}. {k:>5}  {key[:110]}")
-
-    if emit_failed:
-        print()
-        print(f"EMIT FAILURES ({len(emit_failed)}) -- ranked first diagnostic:")
-        tally = {}
-        for r in emit_failed:
-            # Rank the MESSAGE, not the located line: the file:line:col
-            # prefix differs per unit, so an unstripped key would report one
-            # row per unit and rank nothing. Strip first, truncate after --
-            # truncating first splits one reason across several rows purely
-            # by how long its path happened to be.
-            first = (r.emit_diagnostics.splitlines() or [r.detail])[0]
-            key = normalize_diagnostic(
-                re.sub(r"^.*?\b(error|fatal error): ", "", first)
-            )[:110]
-            tally[key] = tally.get(key, 0) + 1
-        for key, k in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))[:15]:
-            print(f"  {k:>4}  {key}")
+    _print_emit_failures(emit_failed)
     print()
     print(f"reports: {out_dir}/results.json, {out_dir}/results.tsv")
     print(f"crates:  {out_dir}/crates")
