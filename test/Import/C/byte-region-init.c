@@ -16,6 +16,9 @@
 // RUN: emitrust-ast-probe --twin paren-values-local %s > %t.plain.mlir
 // RUN: diff %t.plain.mlir %t.paren.mlir
 // RUN: emitrust-ast-probe --shape paren-values-local %s | FileCheck %s --check-prefix=PAREN
+// RUN: emitrust-ast-probe identity-cast-local %s > %t.cast.mlir
+// RUN: diff %t.plain.mlir %t.cast.mlir
+// RUN: emitrust-ast-probe --shape identity-cast-local %s | FileCheck %s --check-prefix=IDCAST
 //
 // Parenthesized values: static analysis reports redundant parentheses in
 // every spelling, so lu2 and ls3 below spell their values bare and
@@ -46,6 +49,17 @@
 // PAREN:         DeclStmt 'lu2' 'struct U'
 // PAREN:           ImplicitCastExpr 'struct S' prvalue <LValueToRValue>
 // PAREN-NEXT:        DeclRefExpr 'struct S' lvalue Var 'ls'
+// Likewise the identity cast in copies (`struct S z = (struct S)x;` in
+// 00216) is reported as redundant in every spelling; the
+// `identity-cast-local` case adds the NoOp C-style cast over the read.
+// IDCAST-LABEL: case:
+// IDCAST:         DeclStmt 'z' 'struct S'
+// IDCAST-NEXT:      CStyleCastExpr 'struct S' prvalue <NoOp>
+// IDCAST-NEXT:        ImplicitCastExpr 'struct S' prvalue <LValueToRValue>
+// IDCAST-NEXT:          DeclRefExpr 'struct S' lvalue Var 'x'
+// IDCAST-LABEL: parsed:
+// IDCAST:         DeclStmt 'z' 'struct S'
+// IDCAST-NEXT:      ImplicitCastExpr 'struct S' prvalue <LValueToRValue>
 
 typedef unsigned char u8;
 struct S { u8 a; u8 b; u8 c[2]; };
@@ -75,14 +89,14 @@ int elements(void) {
 // U.b reads are subscripts at byte offset 5.
 // CHECK-DAG: arith.constant 5 : i64
 
-// Copy-shaped initializers: from a deref, from an identity cast, and
-// from a plain value — all whole-region copies into fresh 4-byte
+// Copy-shaped initializers: from a deref, from an identity cast (the
+// probe's, see above), and from a plain value — all whole-region copies into fresh 4-byte
 // regions.
 int copies(void) {
   struct S x = {1, 2, {3, 4}};
   const struct S *pls = &x;
   struct S y = *pls;
-  struct S z = (struct S)x;
+  struct S z = x;
   struct S w = x;
   return y.a + z.b + w.c[0];
 }
