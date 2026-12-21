@@ -55,9 +55,9 @@ int on_signed(long long v) {
    read as unsigned; 0x7FFFFFFFFFFFFFFE is i64::MAX-1. */
 int on_unsigned(unsigned long long v) {
   switch (v) {
-  case 9223372036854775808ull:
+  case 9223372036854775808ULL:
     return 11;
-  case 9223372036854775806ull:
+  case 9223372036854775806ULL:
     return 12;
   default:
     return 10;
@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
   printf("s: %lld -> %d\n", s, on_signed(s));
   printf("u: %llu -> %d\n", u, on_unsigned(u));
   printf("k: %d %d %d %d\n", on_signed(-9223372036854775807LL - 1),
-         on_signed(9223372036854775806LL), on_unsigned(9223372036854775808ull),
-         on_unsigned(9223372036854775806ull));
+         on_signed(9223372036854775806LL), on_unsigned(9223372036854775808ULL),
+         on_unsigned(9223372036854775806ULL));
   return 0;
 }

@@ -1,0 +1,12 @@
+// FileCheck patterns for ../link-slice-out-param-e2e.c (prefix RUST): the emitted
+// Rust builds each one-element out-parameter view as `&mut` of the scalar
+// followed by `::std::slice::from_mut` of that binding, at every call site.
+// RUST:      let [[X:v[0-9]+]]: &mut u32 = &mut x;
+// RUST-NEXT: let {{v[0-9]+}}: &mut [u32] = ::std::slice::from_mut([[X]]);
+// RUST-NEXT: = setv(
+// RUST:      let [[A:v[0-9]+]]: &mut u32 = &mut s.a;
+// RUST-NEXT: let {{v[0-9]+}}: &mut [u32] = ::std::slice::from_mut([[A]]);
+// RUST-NEXT: = setv(
+// RUST:      let [[Y:v[0-9]+]]: &mut u32 = &mut y;
+// RUST-NEXT: let {{v[0-9]+}}: &mut [u32] = ::std::slice::from_mut([[Y]]);
+// RUST-NEXT: = outer(

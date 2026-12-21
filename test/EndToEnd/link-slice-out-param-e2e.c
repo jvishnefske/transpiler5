@@ -59,8 +59,9 @@
 // RUN: diff %t.n2.out %t.r2.out
 //
 // The mechanism in the emitted Rust: the one-element view, spelled with the
-// leading `::` and with `std`, never `core`.
-// RUN: FileCheck %s --check-prefix=RUST < %t.crate/src/main.rs
+// leading `::` and with `std`, never `core`. The RUST checks live in
+// Inputs/link-slice-out-param-e2e.rust.checks.
+// RUN: FileCheck %S/Inputs/link-slice-out-param-e2e.rust.checks --check-prefix=RUST < %t.crate/src/main.rs
 // RUN: FileCheck %s --check-prefix=RUSTNOT < %t.crate/src/main.rs
 // RUSTNOT-NOT: core::slice::from_mut
 // RUSTNOT-NOT: = std::slice::from_mut
@@ -72,13 +73,3 @@ int main(int argc, char **argv) {
   printf("rc=%d\n", run(argc - 1));
   return 0;
 }
-
-// RUST:      let [[X:v[0-9]+]]: &mut u32 = &mut x;
-// RUST-NEXT: let {{v[0-9]+}}: &mut [u32] = ::std::slice::from_mut([[X]]);
-// RUST-NEXT: = setv(
-// RUST:      let [[A:v[0-9]+]]: &mut u32 = &mut s.a;
-// RUST-NEXT: let {{v[0-9]+}}: &mut [u32] = ::std::slice::from_mut([[A]]);
-// RUST-NEXT: = setv(
-// RUST:      let [[Y:v[0-9]+]]: &mut u32 = &mut y;
-// RUST-NEXT: let {{v[0-9]+}}: &mut [u32] = ::std::slice::from_mut([[Y]]);
-// RUST-NEXT: = outer(

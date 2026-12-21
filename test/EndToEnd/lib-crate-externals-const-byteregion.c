@@ -46,7 +46,7 @@
 // RUN: rustc --edition=2021 \
 // RUN:   --extern lib_crate_externals_const_byteregion=%t.rlib \
 // RUN:   %S/Inputs/lib-crate-externals-const-byteregion-consumer.rs -o %t.consumer
-// RUN: %t.consumer > %t.rust.out
+// RUN: %t.consumer 1> %t.rust.out
 //
 // RUN: clang -std=c11 -DLIB_CRATE_MAIN %s -o %t.native
 // RUN: %t.native > %t.native.out
