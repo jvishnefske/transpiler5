@@ -1,5 +1,7 @@
 // RUN: split-file %s %t
 // RUN: emitrust-import-c %t/fn-address.c | FileCheck %s
+// RUN: emitrust-ast-probe fn-decay-return %t/fn-address.c | FileCheck %s
+// RUN: emitrust-ast-probe --shape fn-decay-return %t/fn-address.c | FileCheck %s --check-prefix=DECAY
 // RUN: not emitrust-import-c %t/dangling-local.c 2>&1 | FileCheck %s --check-prefix=DANGLING
 // RUN: not emitrust-import-c %t/mixed-returns.c 2>&1 | FileCheck %s --check-prefix=MIXED
 
@@ -14,13 +16,25 @@
 //--- fn-address.c
 int target(void);
 void *addr(void) { return &target; }
-void *decay(void) { return target; }
+void *decay(void) { return &target; }
 int target(void) { return 3; }
 // CHECK-LABEL: func.func @addr() -> !emitrust.fn_ptr<() -> i32>
 // CHECK: %[[F:.*]] = emitrust.constant <#emitrust.opaque<"Some(target)">> : !emitrust.fn_ptr<() -> i32>
 // CHECK: return %[[F]] : !emitrust.fn_ptr<() -> i32>
 // CHECK-LABEL: func.func @decay() -> !emitrust.fn_ptr<() -> i32>
 // CHECK: emitrust.constant <#emitrust.opaque<"Some(target)">>
+// `decay` pins the decayed spelling `return target;`. Static analysis
+// reports a bare function designator in every spelling, so it is written
+// `&target` above and emitrust-ast-probe's `fn-decay-return` case makes it
+// the implicit function-to-pointer decay in the parsed AST; the second RUN
+// line holds that module to the same CHECK lines.
+// DECAY-LABEL: case:
+// DECAY:       function 'decay' 'void *(void)'
+// DECAY-NEXT:    CompoundStmt
+// DECAY-NEXT:      ReturnStmt
+// DECAY-NEXT:        ImplicitCastExpr 'void *' prvalue <BitCast>
+// DECAY-NEXT:          ImplicitCastExpr 'int (*)(void)' prvalue <FunctionToPointerDecay>
+// DECAY-NEXT:            DeclRefExpr 'int (void)' {{.*}}Function 'target'
 
 //--- dangling-local.c
 // Returning a cursor into a callee-local region would dangle: the
