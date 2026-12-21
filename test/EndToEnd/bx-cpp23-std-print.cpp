@@ -20,19 +20,19 @@
 #include <string>
 
 int lcg(int seed, int range) {
-    unsigned x = static_cast<unsigned>(seed) * 1103515245U + 12345U;
+    auto x = static_cast<unsigned>(seed) * 1103515245U + 12345U;
     return static_cast<int>((x >> 16) % static_cast<unsigned>(range)) - range / 2;
 }
 
 int main() {
     int a = lcg(1, 2000);
-    long long b = static_cast<long long>(lcg(2, 100000)) * 1000000LL;
-    unsigned u = static_cast<unsigned>(lcg(3, 1000) + 500);
-    unsigned long long w = static_cast<unsigned long long>(u) * 4000000000ULL;
-    std::size_t z = static_cast<std::size_t>(lcg(4, 100) + 50);
-    short sh = static_cast<short>(lcg(5, 600));
+    auto b = static_cast<long long>(lcg(2, 100000)) * 1000000LL;
+    auto u = static_cast<unsigned>(lcg(3, 1000) + 500);
+    auto w = static_cast<unsigned long long>(u) * 4000000000ULL;
+    auto z = static_cast<std::size_t>(lcg(4, 100) + 50);
+    auto sh = static_cast<short>(lcg(5, 600));
     double d = lcg(6, 10000) / 7.0;
-    char c = static_cast<char>('a' + lcg(7, 20) + 10);
+    auto c = static_cast<char>('a' + lcg(7, 20) + 10);
     std::string s = "text";
     std::println("int {} {:d} [{:6}] [{:<6}] [{:06}] [{:>6}]", a, a, a, a, a, a);
     std::println("wide {} {} {} {} {}", b, u, w, z, sh);

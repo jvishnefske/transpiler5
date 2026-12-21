@@ -1,0 +1,15 @@
+SHORTEST: shortest-float.cpp:5:16: error: unsupported: std::println: std::format shortest round-trip floating-point form (give a presentation type such as 'f' or 'g', or a precision)
+SIGNEDHEX: signed-hex.cpp:5:16: error: unsupported: std::println: std::format radix form of a signed integer (std::format prints a negative value as sign and magnitude; cast to the unsigned type to print the bit pattern)
+HASHHEX: hash-hex.cpp:5:16: error: unsupported: std::println: std::format '#' on a hexadecimal field (std::format writes the 0x prefix for zero too)
+ALTPREC: alt-bare-prec.cpp:5:16: error: unsupported: std::println: std::format '#' with a precision and no presentation type (write the 'g' type)
+CENTRE: centre.cpp:5:16: error: unsupported: std::println: std::format centre alignment '^'
+FILL: fill.cpp:5:16: error: unsupported: std::println: std::format fill character other than a space
+DYNWIDTH: dyn-width.cpp:5:16: error: unsupported: std::println: std::format width taken from an argument
+BOOL: bool.cpp:5:16: error: unsupported: std::println: std::format argument of a type outside the supported set (integers, char, float, double, C strings)
+CHARC: char-c-int.cpp:5:16: error: unsupported: std::println: std::format 'c' on an integer argument (cast it to char)
+USIGN: unsigned-sign.cpp:5:16: error: unsupported: std::println: std::format sign option on an unsigned integer
+LDOUBLE: long-double.cpp:5:16: error: unsupported: std::println: std::format argument of a type outside the supported set (integers, char, float, double, C strings)
+LOCALE: locale.cpp:5:16: error: unsupported: std::println: std::format locale-specific form 'L'
+BINARY: binary.cpp:5:14: error: unsupported: std::print: std::format presentation type 'b'
+REORDER: reorder-effect.cpp:10:30: error: unsupported: std::println argument with side effects under a std::format string that reorders, repeats or skips its arguments
+STREAM: stream.cpp:5:16: error: unsupported: std::println to a FILE* stream other than the literal stdout or stderr
