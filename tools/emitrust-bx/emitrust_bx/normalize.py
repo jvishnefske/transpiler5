@@ -401,6 +401,54 @@ def other_mentions(n, name, skip):
     return False
 
 
+def _is_indirect_operator_call(x):
+    if not x.get("inner"):
+        return False
+    callee = x["inner"][0]
+    while isinstance(callee, dict) and callee.get("kind") in (
+        "ImplicitCastExpr",
+        "ParenExpr",
+    ):
+        callee = callee["inner"][0]
+    return (
+        not isinstance(callee, dict)
+        or callee.get("referencedDecl", {}).get("name") == "operator()"
+    )
+
+
+def _is_indirect_call_expr(x):
+    if not x.get("inner"):
+        return False
+    callee = x["inner"][0]
+    while isinstance(callee, dict) and callee.get("kind") in (
+        "ImplicitCastExpr",
+        "ParenExpr",
+    ):
+        if (
+            callee.get("kind") == "ImplicitCastExpr"
+            and callee.get("castKind") != "FunctionToPointerDecay"
+        ):
+            return True  # a pointer variable read (LValueToRValue) or a conversion
+        callee = callee["inner"][0]
+    return not (
+        isinstance(callee, dict)
+        and callee.get("kind") == "DeclRefExpr"
+        and callee.get("referencedDecl", {}).get("kind")
+        in ("FunctionDecl", "CXXMethodDecl")
+    )
+
+
+def _is_indirect_node(x):
+    k = x.get("kind")
+    if k == "LambdaExpr":
+        return True
+    if k == "CXXOperatorCallExpr":
+        return _is_indirect_operator_call(x)
+    if k == "CallExpr":
+        return _is_indirect_call_expr(x)
+    return False
+
+
 def indirect_call(n):
     """The first call in ``n`` that is not a direct call of a named function
     (a closure, a lambda, a function pointer or a callable parameter), or
@@ -411,40 +459,8 @@ def indirect_call(n):
         x = stack.pop()
         if not isinstance(x, dict):
             continue
-        k = x.get("kind")
-        if k == "LambdaExpr":
+        if _is_indirect_node(x):
             return x
-        if k == "CXXOperatorCallExpr" and x.get("inner"):
-            callee = x["inner"][0]
-            while isinstance(callee, dict) and callee.get("kind") in (
-                "ImplicitCastExpr",
-                "ParenExpr",
-            ):
-                callee = callee["inner"][0]
-            if (
-                not isinstance(callee, dict)
-                or callee.get("referencedDecl", {}).get("name") == "operator()"
-            ):
-                return x
-        if k == "CallExpr" and x.get("inner"):
-            callee = x["inner"][0]
-            while isinstance(callee, dict) and callee.get("kind") in (
-                "ImplicitCastExpr",
-                "ParenExpr",
-            ):
-                if (
-                    callee.get("kind") == "ImplicitCastExpr"
-                    and callee.get("castKind") != "FunctionToPointerDecay"
-                ):
-                    return x  # a pointer variable read (LValueToRValue) or a conversion
-                callee = callee["inner"][0]
-            if not (
-                isinstance(callee, dict)
-                and callee.get("kind") == "DeclRefExpr"
-                and callee.get("referencedDecl", {}).get("kind")
-                in ("FunctionDecl", "CXXMethodDecl")
-            ):
-                return x
         stack.extend(_kids(x))
     return None
 
@@ -569,6 +585,20 @@ _NOT_BEFORE = r"(?<![\w:/.\-])"
 _NOT_AFTER = r"(?![\w/.\-])"
 
 
+def _collect_decl_kinds(decls):
+    seen = {}
+    for node, _f in decls:
+        name = node.get("name")
+        if not name:
+            continue
+        if node.get("kind") in TYPEDEF_KINDS:
+            what = ("typedef", (node.get("type") or {}).get("qualType"))
+        else:
+            what = ("record", node.get("kind"))
+        seen.setdefault(name, set()).add(what)
+    return seen
+
+
 def typedef_plan(decls, top_ids, in_project, scalar, resolve, reserved=()):
     """R5's decision.  ``decls`` is every NAMED typedef / alias / record /
     enum declaration of the translation unit in AST order, as ``(node, file)``;
@@ -580,16 +610,7 @@ def typedef_plan(decls, top_ids, in_project, scalar, resolve, reserved=()):
     Returns ``(known, done)``: ``known`` maps each eliminated name to its fully
     resolved scalar spelling, ``done`` lists its declarations ``(node, file)``
     in AST order (a redeclaration of the same type is listed too)."""
-    seen = {}
-    for node, _f in decls:
-        name = node.get("name")
-        if not name:
-            continue
-        if node.get("kind") in TYPEDEF_KINDS:
-            what = ("typedef", (node.get("type") or {}).get("qualType"))
-        else:
-            what = ("record", node.get("kind"))
-        seen.setdefault(name, set()).add(what)
+    seen = _collect_decl_kinds(decls)
     known, done = {}, []
     for node, f in decls:
         name = node.get("name")

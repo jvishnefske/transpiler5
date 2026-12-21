@@ -370,6 +370,63 @@ class FormatError(Exception):
     pass
 
 
+def _scan_chars(text, i, charset):
+    n = len(text)
+    start = i
+    while i < n and text[i] in charset:
+        i += 1
+    return text[start:i], i
+
+
+def _validate_c_width_prec(spec, conv, width, prec):
+    w = int(width) if width else None
+    if w is not None and not (1 <= w <= 99):
+        raise FormatError("printf width in '%s'" % spec)
+    if conv == "f" and prec is None:
+        prec = 6
+    if prec is not None and prec > 30:
+        raise FormatError("printf precision in '%s'" % spec)
+    return w, prec
+
+
+def _validate_c_spec(spec, flags, width, prec, length, conv):
+    if (conv, length) not in C_ARG_TYPE:
+        raise FormatError("printf conversion '%s'" % spec)
+    if flags not in ("", "-", "0"):
+        raise FormatError("printf flags '%s' in '%s'" % (flags, spec))
+    if conv in "fcs" and (flags or width):
+        raise FormatError("printf width/flags on '%s'" % spec)
+    if conv not in "f" and prec is not None:
+        raise FormatError("printf precision on '%s'" % spec)
+    if flags and not width:
+        raise FormatError("printf flag without width in '%s'" % spec)
+    w, prec = _validate_c_width_prec(spec, conv, width, prec)
+    return (flags, w, prec, length, conv)
+
+
+def _parse_c_spec(text, i):
+    n = len(text)
+    start = i - 1
+    flags, i = _scan_chars(text, i, "-0+ #'")
+    width, i = _scan_chars(text, i, DIGITS)
+    if i < n and text[i] == "*":
+        raise FormatError("printf '*' width")
+    prec = None
+    if i < n and text[i] == ".":
+        i += 1
+        p, i = _scan_chars(text, i, DIGITS)
+        if i < n and text[i] == "*":
+            raise FormatError("printf '*' precision")
+        prec = int(p) if p else 0
+    length, i = _scan_chars(text, i, "hlLqjzt")
+    if i >= n:
+        raise FormatError("printf format ends inside a conversion")
+    conv = text[i]
+    i += 1
+    spec = text[start:i]
+    return _validate_c_spec(spec, flags, width, prec, length, conv), i
+
+
 def parse_c_format(text):
     """Split a printf format into Text strings and spec tuples.
 
@@ -392,57 +449,11 @@ def parse_c_format(text):
             buf.append("%")
             i += 1
             continue
-        start = i - 1
-        flags = ""
-        while i < n and text[i] in "-0+ #'":
-            flags += text[i]
-            i += 1
-        width = ""
-        while i < n and text[i] in DIGITS:
-            width += text[i]
-            i += 1
-        if i < n and text[i] == "*":
-            raise FormatError("printf '*' width")
-        prec = None
-        if i < n and text[i] == ".":
-            i += 1
-            p = ""
-            while i < n and text[i] in DIGITS:
-                p += text[i]
-                i += 1
-            if i < n and text[i] == "*":
-                raise FormatError("printf '*' precision")
-            prec = int(p) if p else 0
-        length = ""
-        while i < n and text[i] in "hlLqjzt":
-            length += text[i]
-            i += 1
-        if i >= n:
-            raise FormatError("printf format ends inside a conversion")
-        conv = text[i]
-        i += 1
-        spec = text[start:i]
-        if (conv, length) not in C_ARG_TYPE:
-            raise FormatError("printf conversion '%s'" % spec)
-        if flags not in ("", "-", "0"):
-            raise FormatError("printf flags '%s' in '%s'" % (flags, spec))
-        if conv in "fcs" and (flags or width):
-            raise FormatError("printf width/flags on '%s'" % spec)
-        if conv not in "f" and prec is not None:
-            raise FormatError("printf precision on '%s'" % spec)
-        if flags and not width:
-            raise FormatError("printf flag without width in '%s'" % spec)
-        w = int(width) if width else None
-        if w is not None and not (1 <= w <= 99):
-            raise FormatError("printf width in '%s'" % spec)
-        if conv == "f" and prec is None:
-            prec = 6
-        if prec is not None and prec > 30:
-            raise FormatError("printf precision in '%s'" % spec)
+        parsed, i = _parse_c_spec(text, i)
         if buf:
             out.append("".join(buf))
             buf = []
-        out.append((flags, w, prec, length, conv))
+        out.append(parsed)
     if buf:
         out.append("".join(buf))
     return out
@@ -485,6 +496,52 @@ def c_escape(text, fmt):
     return "".join(out)
 
 
+_SIMPLE_C_ESCAPES = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "\\": "\\",
+    '"': '"',
+    "'": "'",
+    "?": "?",
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "v": "\v",
+}
+
+
+def _decode_c_escape(s, i):
+    n = len(s)
+    e = s[i]
+    if e in _SIMPLE_C_ESCAPES:
+        return _SIMPLE_C_ESCAPES[e], i + 1
+    if e in "01234567":
+        j = i
+        while j < n and j < i + 3 and s[j] in "01234567":
+            j += 1
+        return chr(int(s[i:j], 8)), j
+    if e == "x":
+        j = i + 1
+        while j < n and s[j] in "0123456789abcdefABCDEF":
+            j += 1
+        return chr(int(s[i + 1 : j], 16)), j
+    raise FormatError("string escape '\\%s'" % e)
+
+
+def _decode_c_quoted(s, i, out):
+    n = len(s)
+    while i < n and s[i] != '"':
+        c = s[i]
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        ch, i = _decode_c_escape(s, i + 1)
+        out.append(ch)
+    return i + 1
+
+
 def c_unescape_literal(spelling):
     """Decode clang's JSON StringLiteral ``value`` (C++ source spelling).
 
@@ -501,46 +558,7 @@ def c_unescape_literal(spelling):
             continue
         if s[i] != '"':
             raise FormatError("string literal with an encoding prefix")
-        i += 1
-        while i < n and s[i] != '"':
-            c = s[i]
-            if c != "\\":
-                out.append(c)
-                i += 1
-                continue
-            i += 1
-            e = s[i]
-            simple = {
-                "n": "\n",
-                "t": "\t",
-                "r": "\r",
-                "\\": "\\",
-                '"': '"',
-                "'": "'",
-                "?": "?",
-                "a": "\a",
-                "b": "\b",
-                "f": "\f",
-                "v": "\v",
-            }
-            if e in simple:
-                out.append(simple[e])
-                i += 1
-            elif e in "01234567":
-                j = i
-                while j < n and j < i + 3 and s[j] in "01234567":
-                    j += 1
-                out.append(chr(int(s[i:j], 8)))
-                i = j
-            elif e == "x":
-                j = i + 1
-                while j < n and s[j] in "0123456789abcdefABCDEF":
-                    j += 1
-                out.append(chr(int(s[i + 1 : j], 16)))
-                i = j
-            else:
-                raise FormatError("string escape '\\%s'" % e)
-        i += 1
+        i = _decode_c_quoted(s, i + 1, out)
     return "".join(out)
 
 
@@ -578,6 +596,40 @@ def rust_escape(text, fmt):
     return "".join(out)
 
 
+def _parse_rust_placeholder(inner):
+    if inner == "":
+        return "", None
+    if not (inner.startswith(":") and len(inner) > 1):
+        raise FormatError(_PLACEHOLDER_ERR % inner)
+    flag = ""
+    body = inner[1:]
+    if body[0] == "<":
+        flag, body = "-", body[1:]
+    elif body[0] == "0" and len(body) > 1:
+        flag, body = "0", body[1:]
+    if not body or body.strip(DIGITS) or body.startswith("0"):
+        raise FormatError(_PLACEHOLDER_ERR % inner)
+    width = int(body)
+    if not (1 <= width <= 99):
+        raise FormatError(_PLACEHOLDER_ERR % inner)
+    return flag, width
+
+
+def _consume_rust_open_brace(text, i, buf, out):
+    if i + 1 < len(text) and text[i + 1] == "{":
+        buf.append("{")
+        return i + 2
+    j = text.find("}", i)
+    if j < 0:
+        raise FormatError("unterminated `{` in print! format")
+    placeholder = _parse_rust_placeholder(text[i + 1 : j])
+    if buf:
+        out.append("".join(buf))
+        buf.clear()
+    out.append(placeholder)
+    return j + 1
+
+
 def parse_rust_format(text):
     """Split a print! format into str text and (flag, width) placeholders."""
     out = []
@@ -587,35 +639,7 @@ def parse_rust_format(text):
     while i < n:
         c = text[i]
         if c == "{":
-            if i + 1 < n and text[i + 1] == "{":
-                buf.append("{")
-                i += 2
-                continue
-            j = text.find("}", i)
-            if j < 0:
-                raise FormatError("unterminated `{` in print! format")
-            inner = text[i + 1 : j]
-            i = j + 1
-            flag, width = "", None
-            if inner == "":
-                pass
-            elif inner.startswith(":") and len(inner) > 1:
-                body = inner[1:]
-                if body[0] == "<":
-                    flag, body = "-", body[1:]
-                elif body[0] == "0" and len(body) > 1:
-                    flag, body = "0", body[1:]
-                if not body or body.strip(DIGITS) or body.startswith("0"):
-                    raise FormatError(_PLACEHOLDER_ERR % inner)
-                width = int(body)
-                if not (1 <= width <= 99):
-                    raise FormatError(_PLACEHOLDER_ERR % inner)
-            else:
-                raise FormatError(_PLACEHOLDER_ERR % inner)
-            if buf:
-                out.append("".join(buf))
-                buf = []
-            out.append((flag, width))
+            i = _consume_rust_open_brace(text, i, buf, out)
             continue
         if c == "}":
             if i + 1 < n and text[i + 1] == "}":
