@@ -1,32 +1,30 @@
 name: Nix dev shell
 description: >
-  Installs nix and restores the /nix/store cache so the job can run
-  `nix develop -c <cmd>` against the LLVM/MLIR closure flake.lock pins.
+  Installs nix so the job can run `nix develop -c <cmd>` against the
+  LLVM/MLIR closure flake.lock pins (substituted from cache.nixos.org).
 
 # Every gate job runs its tools out of the one dev shell, so this preamble
 # is identical four times over; keeping it here means the installer pin and
-# the cache policy have a single home instead of drifting between jobs.
+# the store policy have a single home instead of drifting between jobs.
 # Checkout stays with the caller. The conformance corpora are flake inputs
-# (flake.lock pins them), so the store cache below carries them along with
-# the toolchain; no job checks out upstream code.
+# (flake.lock pins them), so `nix develop` fetches them with the toolchain;
+# no job checks out upstream code.
 runs:
   using: composite
   steps:
     - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
 
-    # cache-nix-action replaces magic-nix-cache-action (FR-246): the free
-    # Magic Nix Cache service was EOL'd 2025-02-01 and the action survived
-    # only via a reverse-engineered unpublished GitHub API. This one is
-    # plain actions/cache over /nix/store: no external service, keyed on
-    # flake.lock, with built-in GC so the saved store stays under the
-    # runner cache quota. Jobs share the key, so the first one to finish
-    # saves and the rest reuse it on the next run.
-    - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
-      with:
-        primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock') }}
-        restore-prefixes-first-match: nix-${{ runner.os }}-
-        gc-max-store-size-linux: 8G
-        purge: true
-        purge-prefixes: nix-${{ runner.os }}-
-        purge-created: 0
-        purge-primary-key: never
+    # No /nix/store cache step. FR-246 put nix-community/cache-nix-action
+    # here (the free Magic Nix Cache service it replaced was EOL'd
+    # 2025-02-01), and cf6b8eb moved it to v7.0.2. From then on every job
+    # that found a saved cache failed in the restore itself -- "Parse error
+    # near line 244: table ValidPaths has 9 columns but 10 values were
+    # supplied" -- and keying the cache on the installed `nix --version`
+    # did not help: a store saved by Determinate Nix 3.25.0 (Nix 2.35.6)
+    # failed to restore into a fresh install of the very same release, so
+    # the saved database is not mergeable into a fresh one at all. Only the
+    # cold jobs (no cache yet) passed, and they were cheap: the whole store
+    # this flake needs substitutes from cache.nixos.org, the install step
+    # took ~10 s and the Format job 2.3 min end to end. So the jobs now run
+    # cold every time, which is also the configuration that was measured
+    # green on every job.
