@@ -62,7 +62,7 @@ void move2(int *src, int *dst) {
 // Plain forwarding: an unwalked cell-slice parameter (cursor never
 // moves) is passed onward as the same SSA value — shared references are
 // freely duplicable, no reborrow op.
-int through(int *q) {
+int through(const int *q) {
   return sum4(q);
 }
 // CHECK-LABEL: func.func @through

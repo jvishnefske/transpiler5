@@ -1,4 +1,4 @@
-static int g(int *a, int *b) { return a[0] + b[1]; }
+static int g(const int *a, const int *b) { return a[0] + b[1]; }
 int f(void) {
   int arr[64];
   arr[0] = 1;

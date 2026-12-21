@@ -13,5 +13,7 @@ bag *pick(bag *x) { return x; }
 unsigned use(unsigned short n) {
   bag *b = bag_alloc(n);
   if (b == NULL) return 0;
-  return pick(b)->n;
+  unsigned result = pick(b)->n;
+  free(b);
+  return result;
 }

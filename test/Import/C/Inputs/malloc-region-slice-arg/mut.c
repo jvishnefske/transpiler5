@@ -3,5 +3,7 @@ static void fill(char *b) { b[0] = 3; }
 int f(void) {
   char *p = (char *)malloc(8);
   fill(p);
-  return p[0];
+  int result = p[0];
+  free(p);
+  return result;
 }

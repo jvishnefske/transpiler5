@@ -23,7 +23,7 @@ int A[4];
 
 static int helper(const int *a) { return a[0]; }
 
-int pub_fn(int *a) { return helper(a); }
+int pub_fn(const int *a) { return helper(a); }
 
 int main(void) {
   for (int i = 0; i < 4; i++)

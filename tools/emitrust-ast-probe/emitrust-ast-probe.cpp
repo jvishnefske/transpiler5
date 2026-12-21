@@ -7,8 +7,9 @@
 // any source text for the construct: it builds the clang AST from nodes,
 // the way Sema would have built it, and runs the importer on it.
 //
-//   emitrust-ast-probe <case>          import the case and print the module
-//   emitrust-ast-probe --shape <case>  check the builder against clang
+//   emitrust-ast-probe <case>            import the case and print the module
+//   emitrust-ast-probe --recover <case>  the same under recoverable import
+//   emitrust-ast-probe --shape <case>    check the builder against clang
 //
 // The `--shape` mode guards against the builder drifting from what clang
 // really produces. Each case has a LEGAL twin that differs from it in one
@@ -17,9 +18,13 @@
 // by the same builder AND parsed by clang from its source text, and the two
 // trees must print identically, cast kinds and types included.
 //
+// The fall-through chain cases (bodies of 32 to 64 sections) live in
+// ChainCases.cpp; the node constructors all cases share are in ProbeNodes.h.
+//
 //===----------------------------------------------------------------------===//
 
 #include "../../lib/ImportC/CImporterInternal.h"
+#include "ProbeNodes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
@@ -45,75 +50,13 @@
 
 namespace {
 
+using namespace emitrust_probe;
 using clang::ASTContext;
 using clang::SourceLocation;
 
 //===----------------------------------------------------------------------===//
 // Node helpers
 //===----------------------------------------------------------------------===//
-
-clang::FunctionDecl *makeFunction(ASTContext &ctx, llvm::StringRef name,
-                                  clang::QualType ret,
-                                  llvm::ArrayRef<clang::QualType> paramTypes,
-                                  llvm::ArrayRef<llvm::StringRef> paramNames) {
-  clang::TranslationUnitDecl *tu = ctx.getTranslationUnitDecl();
-  clang::FunctionProtoType::ExtProtoInfo info;
-  // The function type drops top-level parameter qualifiers (C11 6.7.6.3p15),
-  // exactly as Sema's own function-type construction does.
-  std::vector<clang::QualType> signature;
-  for (clang::QualType type : paramTypes)
-    signature.push_back(type.getUnqualifiedType());
-  clang::QualType fnType = ctx.getFunctionType(ret, signature, info);
-  clang::FunctionDecl *fn = clang::FunctionDecl::Create(
-      ctx, tu, SourceLocation(), SourceLocation(), &ctx.Idents.get(name),
-      fnType, ctx.getTrivialTypeSourceInfo(fnType), clang::SC_None);
-  std::vector<clang::ParmVarDecl *> params;
-  for (auto [type, paramName] : llvm::zip(paramTypes, paramNames))
-    params.push_back(clang::ParmVarDecl::Create(
-        ctx, fn, SourceLocation(), SourceLocation(), &ctx.Idents.get(paramName),
-        type, ctx.getTrivialTypeSourceInfo(type), clang::SC_None, nullptr));
-  fn->setParams(params);
-  tu->addDecl(fn);
-  return fn;
-}
-
-clang::CompoundStmt *compound(const ASTContext &ctx,
-                              llvm::ArrayRef<clang::Stmt *> stmts) {
-  return clang::CompoundStmt::Create(ctx, stmts, clang::FPOptionsOverride(),
-                                     SourceLocation(), SourceLocation());
-}
-
-clang::Stmt *returns(const ASTContext &ctx, clang::Expr *value) {
-  return clang::ReturnStmt::Create(ctx, SourceLocation(), value, nullptr);
-}
-
-clang::Expr *intLiteral(const ASTContext &ctx, int value) {
-  return clang::IntegerLiteral::Create(
-      ctx, llvm::APInt(ctx.getIntWidth(ctx.IntTy), value), ctx.IntTy,
-      SourceLocation());
-}
-
-clang::Expr *implicitCast(const ASTContext &ctx, clang::QualType type,
-                          clang::CastKind kind, clang::Expr *operand) {
-  return clang::ImplicitCastExpr::Create(ctx, type, kind, operand, nullptr,
-                                         clang::VK_PRValue,
-                                         clang::FPOptionsOverride());
-}
-
-clang::Expr *ref(const ASTContext &ctx, clang::ValueDecl *decl,
-                 clang::ExprValueKind kind) {
-  return clang::DeclRefExpr::Create(ctx, clang::NestedNameSpecifierLoc(),
-                                    SourceLocation(), decl, false,
-                                    SourceLocation(), decl->getType(), kind);
-}
-
-/// The rvalue read of a parameter, as Sema builds it: an lvalue DeclRefExpr
-/// under an LValueToRValue cast to the unqualified type.
-clang::Expr *readParam(const ASTContext &ctx, clang::ParmVarDecl *param) {
-  return implicitCast(ctx, param->getType().getUnqualifiedType(),
-                      clang::CK_LValueToRValue,
-                      ref(ctx, param, clang::VK_LValue));
-}
 
 /// A throw expression; `payload` is null for a bare `throw;`. No payload
 /// here names a variable, so none is a thrown variable in scope.
@@ -157,10 +100,10 @@ void buildEnumCompare(ASTContext &ctx, bool distinct) {
       makeFunction(ctx, "same", ctx.IntTy, {firstType, secondType}, {"a", "b"});
   clang::Expr *lhs =
       implicitCast(ctx, ctx.UnsignedIntTy, clang::CK_IntegralCast,
-                   readParam(ctx, fn->getParamDecl(0)));
+                   readVar(ctx, fn->getParamDecl(0)));
   clang::Expr *rhs =
       implicitCast(ctx, ctx.UnsignedIntTy, clang::CK_IntegralCast,
-                   readParam(ctx, fn->getParamDecl(1)));
+                   readVar(ctx, fn->getParamDecl(1)));
   clang::Expr *cmp = clang::BinaryOperator::Create(
       ctx, lhs, rhs, clang::BO_EQ, ctx.IntTy, clang::VK_PRValue,
       clang::OK_Ordinary, SourceLocation(), clang::FPOptionsOverride());
@@ -192,8 +135,7 @@ void buildScalarParam(ASTContext &ctx, bool isVolatile) {
   if (isVolatile)
     type.addVolatile();
   clang::FunctionDecl *fn = makeFunction(ctx, "h", ctx.IntTy, {type}, {"v"});
-  fn->setBody(
-      compound(ctx, {returns(ctx, readParam(ctx, fn->getParamDecl(0)))}));
+  fn->setBody(compound(ctx, {returns(ctx, readVar(ctx, fn->getParamDecl(0)))}));
 }
 
 //===----------------------------------------------------------------------===//
@@ -239,6 +181,17 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
     os << " thrown-variable-in-scope";
   if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
     os << " '" << binary->getOpcodeStr() << "'";
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
+    os << " '" << clang::UnaryOperator::getOpcodeStr(unary->getOpcode()) << "'";
+  if (const auto *label = llvm::dyn_cast<clang::LabelStmt>(stmt))
+    os << " '" << label->getName() << "'";
+  if (const auto *jump = llvm::dyn_cast<clang::GotoStmt>(stmt))
+    os << " '" << jump->getLabel()->getName() << "'";
+  if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
+    for (const clang::Decl *decl : declStmt->decls())
+      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+        os << " '" << var->getName() << "' '" << var->getType().getAsString()
+           << "'";
   os << "\n";
   for (const clang::Stmt *child : stmt->children())
     printShape(child, depth + 1, os);
@@ -268,15 +221,6 @@ std::string shapeOf(const ASTContext &ctx) {
 // Driver
 //===----------------------------------------------------------------------===//
 
-struct Case {
-  llvm::StringRef name;
-  bool cxx;
-  /// Builds the case itself (`twin == false`) or its legal twin.
-  void (*build)(ASTContext &, bool twin);
-  /// Source text of the legal twin, parsed by clang for `--shape`.
-  llvm::StringRef twinSource;
-};
-
 void buildEnumCase(ASTContext &ctx, bool twin) {
   buildEnumCompare(ctx, /*distinct=*/!twin);
 }
@@ -298,7 +242,7 @@ void buildVolatileCase(ASTContext &ctx, bool twin) {
   buildScalarParam(ctx, /*isVolatile=*/!twin);
 }
 
-const std::array<Case, 3> cases = {{
+const std::array<Case, 3> fixedCases = {{
     {"cross-enum-compare", false, buildEnumCase,
      "enum A { Left };\n"
      "enum B { Right };\n"
@@ -316,8 +260,18 @@ const std::array<Case, 3> cases = {{
      "int h(int v) { return v; }\n"},
 }};
 
+/// The fixed cases above, then the fall-through chain cases.
+const std::vector<Case> &allCases() {
+  static const std::vector<Case> cases = [] {
+    std::vector<Case> table(fixedCases.begin(), fixedCases.end());
+    appendChainCases(table);
+    return table;
+  }();
+  return cases;
+}
+
 const Case *findCase(llvm::StringRef name) {
-  for (const Case &entry : cases)
+  for (const Case &entry : allCases())
     if (entry.name == name)
       return &entry;
   return nullptr;
@@ -328,8 +282,13 @@ std::unique_ptr<clang::ASTUnit> parse(const Case &entry,
   std::vector<std::string> args = {"-x", "c", "-std=c11"};
   if (entry.cxx)
     args = {"-x", "c++", "-std=c++17", "-fcxx-exceptions", "-fexceptions"};
+  // A case located on the canvas parses the canvas when it brings no source
+  // of its own: blank text, so the unit is still empty.
+  std::string text = source.str();
+  if (entry.canvas && text.empty())
+    text = chainCanvas();
   return clang::tooling::buildASTFromCodeWithArgs(
-      source, args, entry.cxx ? "probe.cpp" : "probe.c");
+      text, args, entry.cxx ? "probe.cpp" : "probe.c");
 }
 
 /// The rethrow twin is parsed with its rethrow inside a handler, so its `f`
@@ -392,7 +351,31 @@ int checkShape(const Case &entry) {
   return 0;
 }
 
-int importCase(const Case &entry) {
+llvm::StringRef severityName(mlir::DiagnosticSeverity severity) {
+  switch (severity) {
+  case mlir::DiagnosticSeverity::Note:
+    return "note";
+  case mlir::DiagnosticSeverity::Warning:
+    return "warning";
+  case mlir::DiagnosticSeverity::Remark:
+    return "remark";
+  case mlir::DiagnosticSeverity::Error:
+    break;
+  }
+  return "error";
+}
+
+/// Prints one diagnostic line as `file:line:col: severity: message`, the form
+/// the emitrust-import-c tests assert on.
+void printLocated(mlir::Location loc, llvm::StringRef severity,
+                  llvm::StringRef message) {
+  if (auto fileLoc = llvm::dyn_cast<mlir::FileLineColLoc>(loc))
+    llvm::errs() << fileLoc.getFilename().getValue() << ":" << fileLoc.getLine()
+                 << ":" << fileLoc.getColumn() << ": ";
+  llvm::errs() << severity << ": " << message << "\n";
+}
+
+int importCase(const Case &entry, bool recover) {
   std::unique_ptr<clang::ASTUnit> unit = parse(entry, "");
   if (!unit) {
     llvm::errs() << "error: could not create an empty translation unit\n";
@@ -402,12 +385,21 @@ int importCase(const Case &entry) {
   entry.build(ctx, /*twin=*/false);
 
   mlir::MLIRContext context;
+  context.getDiagEngine().registerHandler([](mlir::Diagnostic &diag) {
+    printLocated(diag.getLocation(), severityName(diag.getSeverity()),
+                 diag.str());
+    for (const mlir::Diagnostic &note : diag.getNotes())
+      printLocated(note.getLocation(), "note", note.str());
+  });
   context.loadDialect<mlir::emitrust::EmitRustDialect, mlir::func::FuncDialect,
                       mlir::arith::ArithDialect, mlir::memref::MemRefDialect,
                       mlir::cf::ControlFlowDialect>();
   mlir::OwningOpRef<mlir::ModuleOp> module(
       mlir::ModuleOp::create(mlir::UnknownLoc::get(&context)));
   CImporter importer(*module);
+  emitrust::RejectionLedger ledger;
+  if (recover)
+    importer.enableRecovery(ledger);
   if (mlir::failed(importer.importTranslationUnit(
           ctx, /*tuTag=*/"", /*deferExtern=*/false,
           /*soleTranslationUnit=*/true)))
@@ -419,8 +411,9 @@ int importCase(const Case &entry) {
 }
 
 int usage() {
-  llvm::errs() << "usage: emitrust-ast-probe [--shape] <case>\ncases:";
-  for (const Case &entry : cases)
+  llvm::errs()
+      << "usage: emitrust-ast-probe [--shape | --recover] <case>\ncases:";
+  for (const Case &entry : allCases())
     llvm::errs() << " " << entry.name;
   llvm::errs() << "\n";
   return 2;
@@ -431,12 +424,13 @@ int usage() {
 int main(int argc, char **argv) {
   std::vector<llvm::StringRef> args(argv + 1, argv + argc);
   bool shape = !args.empty() && args.front() == "--shape";
-  if (shape)
+  bool recover = !args.empty() && args.front() == "--recover";
+  if (shape || recover)
     args.erase(args.begin());
   if (args.size() != 1)
     return usage();
   const Case *entry = findCase(args.front());
   if (!entry)
     return usage();
-  return shape ? checkShape(*entry) : importCase(*entry);
+  return shape ? checkShape(*entry) : importCase(*entry, recover);
 }

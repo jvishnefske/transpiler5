@@ -5,4 +5,4 @@ int16_t f(void) {
   memset(a + 1, 0xFF, 14);
   return a[1];
 }
-int main(void) { return (int)(f() & 1); }
+int main(void) { return f() & 1; }

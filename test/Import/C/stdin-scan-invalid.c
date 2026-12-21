@@ -153,4 +153,4 @@
 // TYPEDOUBLE: type-double.c:4:16: error: unsupported: scanf conversion '%lf' requires a 'double' argument
 
 // Input file Inputs/stdin-scan-invalid/fscanf-stream.c.
-// FSCANFSTREAM: fscanf-stream.c:5:10: error: unsupported: fscanf on a FILE* stream other than stdin
+// FSCANFSTREAM: fscanf-stream.c:7:10: error: unsupported: fscanf on a FILE* stream other than stdin

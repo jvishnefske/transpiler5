@@ -1,8 +1,7 @@
 #include <stdio.h>
 
 static void ph(const unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     printf("%02x", p[i]);
 }
 

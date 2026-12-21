@@ -1,5 +1,5 @@
 int rd(void) {
-  static int *sp;
+  static const int *sp;
   return sp != 0;
 }
 

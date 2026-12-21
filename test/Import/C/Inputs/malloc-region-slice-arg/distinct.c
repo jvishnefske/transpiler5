@@ -5,5 +5,8 @@ int f(void) {
   char *r = (char *)malloc(8);
   p[0] = 3;
   r[0] = 4;
-  return g(p, r);
+  int result = g(p, r);
+  free(p);
+  free(r);
+  return result;
 }

@@ -55,7 +55,7 @@ int sum(const int *p, int n) {
 
 // A sibling method call: the receiver is the method's own dereferenced
 // receiver, and the pointer argument lowers to its loaded cursor.
-int total(int *p, int n) {
+int total(const int *p, int n) {
   return sum(p, n);
 }
 // CHECK-LABEL: func.func @total

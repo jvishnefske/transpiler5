@@ -13,8 +13,7 @@ static void drive(uint8_t *p, size_t n, size_t *o, int seed) {
   oi.buf = p;
   oi.buf_size = n;
   oi.output_size = o;
-  int i;
-  for (i = 0; i < 4; i++) { fwd(&oi, (uint8_t)(seed + i)); }
+  for (int i = 0; i < 4; i++) { fwd(&oi, (uint8_t)(seed + i)); }
 }
 int main(int argc, char **argv) {
   uint8_t b[8];

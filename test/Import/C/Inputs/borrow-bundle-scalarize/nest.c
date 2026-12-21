@@ -18,8 +18,7 @@ static void drive(uint8_t *p, size_t n, size_t *o, uint8_t *q, size_t qn,
   oi.buf = p;
   oi.buf_size = n;
   oi.output_size = o;
-  int i;
-  for (i = 0; i < 4; i++) { mid(&oi, q, qn, qo, (uint8_t)(seed + i)); }
+  for (int i = 0; i < 4; i++) { mid(&oi, q, qn, qo, (uint8_t)(seed + i)); }
 }
 int main(int argc, char **argv) {
   uint8_t a[8];

@@ -64,7 +64,7 @@ int walk(const int *p, int n) {
 
 // Passing a slice parameter onward reslices the deref'd base place at the
 // parameter's current cursor (reslicing composes).
-int through(int *q, int n) {
+int through(const int *q, int n) {
   return sum(q, n);
 }
 // CHECK-LABEL: func.func @through
@@ -105,7 +105,7 @@ int main(void) {
   t = t + through(arr, 5);
   // A decomposed pointer local passed to a slice parameter reslices its
   // base at the pointer's current cursor.
-  int *p = arr;
+  const int *p = arr;
   p++;
   // CHECK: %[[PS:.*]] = emitrust.slice_of mut %[[ARR]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<5xi32>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i32>>
   // CHECK: call @sum(%[[PS]], %{{.*}})

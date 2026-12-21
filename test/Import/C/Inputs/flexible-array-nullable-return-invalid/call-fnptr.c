@@ -13,5 +13,7 @@ typedef bag *(*mk)(unsigned short);
 unsigned use(unsigned short n) {
   mk f = bag_alloc;
   bag *b = f(n);
-  return b->n;
+  unsigned result = b->n;
+  free(b);
+  return result;
 }

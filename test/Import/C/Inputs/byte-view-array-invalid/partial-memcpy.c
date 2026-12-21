@@ -2,9 +2,8 @@
 // form, so it declines and the source resolution's own rejection stands.
 #include <stdio.h>
 #include <string.h>
-static void ph(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+static void ph(const unsigned char *p, int n) {
+  for (int i = 0; i < n; i++)
     printf("%02x", p[i]);
 }
 int main(void) {
