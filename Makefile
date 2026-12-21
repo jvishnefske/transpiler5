@@ -16,7 +16,7 @@ verify: build
 # atheris fuzz targets for the emitrust-bx Python front end
 # (tools/emitrust-bx/fuzz/README.md). Needs atheris (tools/emitrust-bx/fuzz/requirements.txt).
 FUZZ_SECONDS ?= 60
-FUZZ_TARGETS ?= lex rs_parse_surface rs_parse cxx_type
+FUZZ_TARGETS ?= lex rs_parse_surface rs_parse cxx_type std_format
 PYTHON ?= python3
 .PHONY: py-fuzz
 py-fuzz:

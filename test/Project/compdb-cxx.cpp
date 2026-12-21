@@ -6,7 +6,7 @@
 // FR-45: language selection comes from the database ENTRY, not from the
 // file's extension. The single source is deliberately named `widget.c` —
 // an extension `isCxxSourcePath` classifies as C — while its entry
-// records `-x c++ -std=c++17`, and the file's contents (a `namespace`,
+// records `-x c++ -std=c++23`, and the file's contents (a `namespace`,
 // `bool`, `true`) are valid C++ and invalid C. The first run therefore
 // only succeeds if the extension guess was genuinely bypassed.
 //
@@ -30,7 +30,7 @@
   {
     "directory": "@DIR@",
     "file": "@DIR@/widget.c",
-    "command": "clang++ -x c++ -std=c++17 -c widget.c -o widget.o"
+    "command": "clang++ -x c++ -std=c++23 -c widget.c -o widget.o"
   },
   {
     "directory": "@DIR@",

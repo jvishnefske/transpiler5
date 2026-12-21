@@ -1,5 +1,5 @@
 // REQUIRES: cargo
-// FR-150, the `Box` leg, byte-diffed against clang++ -std=c++17. W2.21 maps
+// FR-150, the `Box` leg, byte-diffed against clang++ -std=c++23. W2.21 maps
 // `std::unique_ptr<T>` to the opaque `Box<T>` and `std::make_unique` to
 // `Box::new`, so a C++ class named `box` shadows the prelude name in exactly
 // the crate that needs it: the pre-fix emission dies with rustc E0107 on
@@ -22,7 +22,7 @@
 // program point. The boxes sit in a loop body and at function scope with
 // output after the last use. Every value derives from argc.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native0.out
 // RUN: %t.crate/target/release/prelude_shadow_box > %t.rust0.out
 // RUN: diff %t.native0.out %t.rust0.out

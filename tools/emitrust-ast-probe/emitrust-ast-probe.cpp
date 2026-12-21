@@ -327,7 +327,7 @@ std::unique_ptr<clang::ASTUnit> parse(const Case &entry,
                                       llvm::StringRef source) {
   std::vector<std::string> args = {"-x", "c", "-std=c11"};
   if (entry.cxx)
-    args = {"-x", "c++", "-std=c++17", "-fcxx-exceptions", "-fexceptions"};
+    args = {"-x", "c++", "-std=c++23", "-fcxx-exceptions", "-fexceptions"};
   return clang::tooling::buildASTFromCodeWithArgs(
       source, args, entry.cxx ? "probe.cpp" : "probe.c");
 }

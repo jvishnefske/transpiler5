@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.3: std::string recognition, end to end. The real oracle for the
 // string half of the wave: builds a Rust crate through the full pipeline
-// and diffs its stdout against a `clang++ -std=c++17` build of the
+// and diffs its stdout against a `clang++ -std=c++23` build of the
 // identical source, byte for byte. Exercises: the string-literal
 // conversion constructor, default construction, `+=` over another
 // std::string, `+=` over a char, `+=` over a string literal, size(),
@@ -12,7 +12,7 @@
 // set (design.md's STL OUT list), so both calls append literals, not a
 // parameter.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_string > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

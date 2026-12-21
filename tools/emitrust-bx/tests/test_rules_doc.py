@@ -188,7 +188,7 @@ def test_rule_runs_identically(rule, tmp_path):
     subprocess.run(
         [
             "clang++",
-            "-std=c++17",
+            "-std=c++23",
             "-fsanitize=address,undefined",
             "-fno-sanitize-recover=all",
             str(cx),

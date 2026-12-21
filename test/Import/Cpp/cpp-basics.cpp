@@ -1,7 +1,7 @@
 // RUN: emitrust-import-c %s | FileCheck %s
 
 // W2.0: C subset compiled as C++ (per-input language selection picks
-// `-x c++ -std=c++17` for a `.cpp` extension, dropping the C path's
+// `-x c++ -std=c++23` for a `.cpp` extension, dropping the C path's
 // `-std=c11`). Exercises namespace symbol flattening (nested namespaces
 // compose the prefix), `extern "C"` linkage preservation (unchanged
 // name), `bool`/`true`/`false`, and a plain data-only `struct`/`class`

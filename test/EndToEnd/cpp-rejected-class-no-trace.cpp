@@ -5,7 +5,7 @@
 // Measured on unpatched HEAD with exactly these two sources: the only
 // diagnostics are the two `(recovered: item dropped)` warnings for the
 // library TU's classes, the crate BUILDS, and it prints an extra
-// `lib dtor C 1` / `lib dtor D 2` that the `clang++ -std=c++17` binary does
+// `lib dtor C 1` / `lib dtor D 2` that the `clang++ -std=c++23` binary does
 // not -- `diff` reports the added lines. Nothing is loud about it.
 //
 // The mechanism this pins: the library TU's `C` is rejected from inside
@@ -31,7 +31,7 @@
 // RUN: emitrust-cc --recover --emit=crate %S/Inputs/cpp-rejected-class-lib.cpp %s \
 // RUN:   -o %t.crate --crate-name cpp_rejected_class --build 2>%t.err
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
-// RUN: clang++ -std=c++17 %S/Inputs/cpp-rejected-class-lib.cpp %s -o %t.native
+// RUN: clang++ -std=c++23 %S/Inputs/cpp-rejected-class-lib.cpp %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_rejected_class > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

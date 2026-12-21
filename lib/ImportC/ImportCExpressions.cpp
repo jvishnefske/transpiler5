@@ -226,6 +226,139 @@ static const clang::FieldDecl *memberFieldOf(const clang::MemberExpr *member) {
 // Expressions
 //===----------------------------------------------------------------------===//
 
+static const clang::CXXMemberCallExpr *
+matchStlFindEndIdiom(const clang::CXXOperatorCallExpr *call);
+
+/// FR-292: whether `ctor` is std::pair's C++23 `pair(pair<U1, U2>&)`
+/// instantiated over the pair's own type with a trivial implicit copy, and
+/// `arg` an lvalue of that type: a member-wise copy in all but name.
+static bool isStdPairSelfCopy(const clang::CXXConstructorDecl *ctor,
+                              const clang::Expr *arg) {
+  const clang::CXXRecordDecl *pair = ctor->getParent();
+  if (!pair->isInStdNamespace() || !pair->getDeclName().isIdentifier() ||
+      pair->getName() != "pair" || !pair->hasTrivialCopyConstructor() ||
+      !ctor->getPrimaryTemplate() || ctor->getNumParams() != 1)
+    return false;
+  clang::QualType param = ctor->getParamDecl(0)->getType();
+  if (!param->isLValueReferenceType())
+    return false;
+  clang::QualType source =
+      param->getPointeeType().getCanonicalType().getUnqualifiedType();
+  clang::QualType self =
+      ctor->getASTContext().getRecordType(pair).getCanonicalType();
+  return source == self && arg->isLValue();
+}
+
+FailureOr<Value> CImporter::emitRewrittenComparison(
+    const clang::CXXRewrittenBinaryOperator *rewritten) {
+  const clang::Expr *semantic = rewritten->getSemanticForm()->IgnoreParens();
+  if (const auto *negation = llvm::dyn_cast<clang::UnaryOperator>(semantic);
+      negation && negation->getOpcode() == clang::UO_LNot)
+    if (const auto *equal = llvm::dyn_cast<clang::CXXOperatorCallExpr>(
+            negation->getSubExpr()->IgnoreParens()))
+      if (const clang::CXXMemberCallExpr *findCall =
+              matchStlFindEndIdiom(equal))
+        return emitStlFindEndTest(equal, findCall, /*negated=*/true);
+  return emitRValue(semantic);
+}
+
+/// The read of a scalar GLVALUE: what its lvalue-to-rvalue conversion to
+/// `valueType` yields (shared by that cast and, FR-292, by a std::print
+/// argument, which binds to a forwarding reference and carries no such
+/// conversion).
+FailureOr<Value> CImporter::emitScalarRead(const clang::Expr *sub,
+                                           clang::QualType valueType,
+                                           Location loc) {
+  if (const auto *ref =
+          llvm::dyn_cast<clang::DeclRefExpr>(sub->IgnoreParens())) {
+    // FR-61f: a lifted range-`for` induction resolves to its `emitrust.for`
+    // block-argument value directly (body-immutable per matcher clause 4);
+    // it has no place, so the ordinary load path below would not find it.
+    const auto *inductionVar = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+    if (Value induction =
+            inductionVar ? inductionValues.lookup(inductionVar) : Value())
+      return induction;
+    // A pointer parameter read as a value yields its reference SSA value.
+    //
+    // FR-48 excludes a C++ reference parameter from that shortcut, and
+    // the exclusion is the whole semantic difference between the two: a
+    // pointer's value IS the borrow (`p` reads the pointer), whereas a
+    // reference's value is its REFERENT (`x` reads the pointee). Falling
+    // through sends it to the ordinary `emitLValue` + `loadPlace` path,
+    // where `emitDeclRefLValue`'s reference branch derefs the borrow
+    // first — one `emitrust.deref` plus one `emitrust.load`, exactly
+    // what `*p` on the equivalent pointer parameter emits.
+    auto it = symbols.find(ref->getDecl());
+    if (it != symbols.end() && !isCxxReferenceDecl(ref->getDecl()) &&
+        llvm::isa<emitrust::MutRefType, emitrust::RefType>(
+            it->second.getType()))
+      return it->second;
+    // A whole-value read of a global is a direct emitrust.global_load.
+    if (const GlobalInfo *global = lookupGlobal(ref->getDecl()))
+      return builder
+          .create<emitrust::GlobalLoadOp>(loc, global->type,
+                                          globalSymbol(global->symbol))
+          .getResult();
+  }
+  // An element read through a cell-slice parameter (CTS-P10) is an
+  // `emitrust.cell_get` on the reference itself — no place is staged.
+  if (std::optional<CellSliceAccess> access = matchCellSliceAccess(sub))
+    return emitCellSliceGet(*access, loc);
+  // A wider-than-element view over a byte region (CTS-P11) widens to a
+  // `from_ne_bytes` load over sizeof(T) consecutive bytes.
+  if (ByteViewDeref wide = classifyByteViewDeref(sub); wide.wideByte) {
+    FailureOr<WideByteAccess> access =
+        resolveWideByteAccess(wide, loc, /*writeback=*/nullptr);
+    if (failed(access))
+      return failure();
+    return emitWideByteLoad(*access, loc);
+  }
+  // FR-83: an integer-scalar leaf through an opaque-union ARM reads as
+  // a byte view of the blob at the leaf's clang-computed offset — the
+  // same wide-byte image (`from_ne_bytes` over the window; a single
+  // blob subscript for one byte). Intercepted here, before any lvalue
+  // is requested: the blob has no arm-typed place.
+  if (isOpaqueArmScalarLeaf(sub)) {
+    FailureOr<WideByteAccess> access =
+        resolveOpaqueArmByteView(sub, loc, /*writeback=*/nullptr);
+    if (failed(access))
+      return failure();
+    return emitOpaqueArmLoad(*access, loc);
+  }
+  // A bit-field member read is the synthesized mask-and-shift accessor
+  // over its backing field (C99-45); no lvalue of the member exists.
+  const auto *bitMember = llvm::dyn_cast<clang::MemberExpr>(stripTrivia(sub));
+  if (const clang::FieldDecl *bitField = memberFieldOf(bitMember);
+      bitField && bitField->isBitField())
+    return emitBitFieldRead(bitMember, loc);
+  // W2.14: `std::get<T>(v)` returns `T&`; the value read of that
+  // reference IS the match expansion (there is no place for the
+  // result), so the free-function call is intercepted here before the
+  // generic lvalue path below would try to form one.
+  if (const clang::CallExpr *getCall = matchVariantGetCall(sub))
+    return emitVariantGet(getCall);
+  FailureOr<Value> place = emitLValue(sub);
+  if (failed(place))
+    return failure();
+  Value loaded = loadPlace(loc, *place);
+  // A same-width integer view through a reinterpret-back site
+  // (`u = *(unsigned int *)p` over an int base, CTS-P9) loads the base
+  // element and bitcasts it to the viewed type: Rust's same-width
+  // cross-sign `as` reinterprets the bit pattern, exactly C's
+  // effective-type-compatible read.
+  if (classifyByteViewDeref(sub).reinterpreted) {
+    FailureOr<Type> viewed = mapType(valueType, loc);
+    if (failed(viewed))
+      return failure();
+    if (*viewed != loaded.getType())
+      loaded =
+          builder.create<emitrust::CastOp>(loc, *viewed, loaded).getResult();
+  }
+  // A union pun arm reads the slot and reinterprets the loaded value
+  // as its own (differently-signed) type.
+  return reinterpretUnionArmRead(sub, loaded, loc);
+}
+
 FailureOr<Value> CImporter::emitRValue(const clang::Expr *expr) {
   const clang::Expr *e = expr->IgnoreParens();
   Location loc = translateLoc(e->getBeginLoc());
@@ -268,6 +401,14 @@ FailureOr<Value> CImporter::emitRValue(const clang::Expr *expr) {
   if (const auto *materialize =
           llvm::dyn_cast<clang::MaterializeTemporaryExpr>(e))
     return emitRValue(materialize->getSubExpr());
+  // FR-292: C++20 spells `a != b` over a type with only an `operator==`
+  // (libstdc++'s iterators, std::string) as `!(a == b)`, and `a < b` over a
+  // three-way-comparable type as `(a <=> b) < 0`, inside a
+  // CXXRewrittenBinaryOperator. The SEMANTIC form is what C++ evaluates.
+  // The W2.20 find/end idiom keeps its direct lowering through its `==`.
+  if (const auto *rewritten =
+          llvm::dyn_cast<clang::CXXRewrittenBinaryOperator>(e))
+    return emitRewrittenComparison(rewritten);
   // An enumerator used as a plain expression has the type CLANG gave the
   // reference: `int` for every value representable as one (C17 6.4.4.3),
   // which is every enumerator of a signed-underlying enum and every
@@ -521,6 +662,14 @@ FailureOr<Value> CImporter::emitRValue(const clang::Expr *expr) {
     if (ctor && ctor->isCopyOrMoveConstructor() && ctor->isTrivial() &&
         construct->getNumArgs() == 1)
       return emitRValue(construct->getArg(0));
+    // FR-292: C++23 gives std::pair a converting constructor from a
+    // NON-const `pair<U1, U2>&` (P2321), which overload resolution prefers
+    // over the trivial copy constructor for a non-const lvalue. Over the
+    // pair's own type it is exactly a member-wise copy -- the copy the C++17
+    // overload set picked -- when that copy is trivial.
+    if (ctor && construct->getNumArgs() == 1 &&
+        isStdPairSelfCopy(ctor, construct->getArg(0)))
+      return emitRValue(construct->getArg(0));
     // W2.8: a std::pair VALUE construction (`return std::pair<int,int>(q,
     // r);`, a by-value argument, ...) materializes an anonymous temp
     // place, runs the field-wise init on it, and loads it whole —
@@ -579,6 +728,11 @@ FailureOr<Value> CImporter::emitRValue(const clang::Expr *expr) {
   // `file:line:col:` prefix.
   if (const auto *defaultArg = llvm::dyn_cast<clang::CXXDefaultArgExpr>(e))
     return emitRValue(defaultArg->getExpr());
+  // FR-292: a scalar GLVALUE in value position (a std::print argument bound
+  // to a forwarding reference) reads exactly as its lvalue-to-rvalue
+  // conversion would.
+  if (e->isGLValue() && e->getType()->isScalarType())
+    return emitScalarRead(e, e->getType().getUnqualifiedType(), loc);
   return emitError(loc) << "unsupported expression: " << e->getStmtClassName();
 }
 
@@ -688,96 +842,8 @@ FailureOr<Value> CImporter::emitCast(const clang::CastExpr *cast) {
     return emitError(loc) << "unsupported cast (" << cast->getCastKindName()
                           << ")";
   }
-  case clang::CK_LValueToRValue: {
-    if (const auto *ref =
-            llvm::dyn_cast<clang::DeclRefExpr>(sub->IgnoreParens())) {
-      // FR-61f: a lifted range-`for` induction resolves to its `emitrust.for`
-      // block-argument value directly (body-immutable per matcher clause 4);
-      // it has no place, so the ordinary load path below would not find it.
-      const auto *inductionVar = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-      if (Value induction =
-              inductionVar ? inductionValues.lookup(inductionVar) : Value())
-        return induction;
-      // A pointer parameter read as a value yields its reference SSA value.
-      //
-      // FR-48 excludes a C++ reference parameter from that shortcut, and
-      // the exclusion is the whole semantic difference between the two: a
-      // pointer's value IS the borrow (`p` reads the pointer), whereas a
-      // reference's value is its REFERENT (`x` reads the pointee). Falling
-      // through sends it to the ordinary `emitLValue` + `loadPlace` path,
-      // where `emitDeclRefLValue`'s reference branch derefs the borrow
-      // first — one `emitrust.deref` plus one `emitrust.load`, exactly
-      // what `*p` on the equivalent pointer parameter emits.
-      auto it = symbols.find(ref->getDecl());
-      if (it != symbols.end() && !isCxxReferenceDecl(ref->getDecl()) &&
-          llvm::isa<emitrust::MutRefType, emitrust::RefType>(
-              it->second.getType()))
-        return it->second;
-      // A whole-value read of a global is a direct emitrust.global_load.
-      if (const GlobalInfo *global = lookupGlobal(ref->getDecl()))
-        return builder
-            .create<emitrust::GlobalLoadOp>(loc, global->type,
-                                            globalSymbol(global->symbol))
-            .getResult();
-    }
-    // An element read through a cell-slice parameter (CTS-P10) is an
-    // `emitrust.cell_get` on the reference itself — no place is staged.
-    if (std::optional<CellSliceAccess> access = matchCellSliceAccess(sub))
-      return emitCellSliceGet(*access, loc);
-    // A wider-than-element view over a byte region (CTS-P11) widens to a
-    // `from_ne_bytes` load over sizeof(T) consecutive bytes.
-    if (ByteViewDeref wide = classifyByteViewDeref(sub); wide.wideByte) {
-      FailureOr<WideByteAccess> access =
-          resolveWideByteAccess(wide, loc, /*writeback=*/nullptr);
-      if (failed(access))
-        return failure();
-      return emitWideByteLoad(*access, loc);
-    }
-    // FR-83: an integer-scalar leaf through an opaque-union ARM reads as
-    // a byte view of the blob at the leaf's clang-computed offset — the
-    // same wide-byte image (`from_ne_bytes` over the window; a single
-    // blob subscript for one byte). Intercepted here, before any lvalue
-    // is requested: the blob has no arm-typed place.
-    if (isOpaqueArmScalarLeaf(sub)) {
-      FailureOr<WideByteAccess> access =
-          resolveOpaqueArmByteView(sub, loc, /*writeback=*/nullptr);
-      if (failed(access))
-        return failure();
-      return emitOpaqueArmLoad(*access, loc);
-    }
-    // A bit-field member read is the synthesized mask-and-shift accessor
-    // over its backing field (C99-45); no lvalue of the member exists.
-    const auto *bitMember = llvm::dyn_cast<clang::MemberExpr>(stripTrivia(sub));
-    if (const clang::FieldDecl *bitField = memberFieldOf(bitMember);
-        bitField && bitField->isBitField())
-      return emitBitFieldRead(bitMember, loc);
-    // W2.14: `std::get<T>(v)` returns `T&`; the value read of that
-    // reference IS the match expansion (there is no place for the
-    // result), so the free-function call is intercepted here before the
-    // generic lvalue path below would try to form one.
-    if (const clang::CallExpr *getCall = matchVariantGetCall(sub))
-      return emitVariantGet(getCall);
-    FailureOr<Value> place = emitLValue(sub);
-    if (failed(place))
-      return failure();
-    Value loaded = loadPlace(loc, *place);
-    // A same-width integer view through a reinterpret-back site
-    // (`u = *(unsigned int *)p` over an int base, CTS-P9) loads the base
-    // element and bitcasts it to the viewed type: Rust's same-width
-    // cross-sign `as` reinterprets the bit pattern, exactly C's
-    // effective-type-compatible read.
-    if (classifyByteViewDeref(sub).reinterpreted) {
-      FailureOr<Type> viewed = mapType(cast->getType(), loc);
-      if (failed(viewed))
-        return failure();
-      if (*viewed != loaded.getType())
-        loaded =
-            builder.create<emitrust::CastOp>(loc, *viewed, loaded).getResult();
-    }
-    // A union pun arm reads the slot and reinterprets the loaded value
-    // as its own (differently-signed) type.
-    return reinterpretUnionArmRead(sub, loaded, loc);
-  }
+  case clang::CK_LValueToRValue:
+    return emitScalarRead(sub, cast->getType(), loc);
   case clang::CK_PointerToIntegral: {
     // `(int) q` of a STATICALLY NULL pointer (a base-less nullable
     // region, CTS-P9) is the integer 0 — no address value ever exists to
@@ -2545,6 +2611,24 @@ CImporter::emitLambdaLocalCall(const clang::CXXOperatorCallExpr *call,
 static const clang::CXXMemberCallExpr *
 matchStlFindEndIdiom(const clang::CXXOperatorCallExpr *call);
 
+FailureOr<Value> CImporter::emitStdToUnderlying(const clang::CallExpr *call) {
+  Location loc = translateLoc(call->getBeginLoc());
+  FailureOr<Value> value = emitRValue(call->getArg(0));
+  if (failed(value))
+    return failure();
+  FailureOr<Type> mapped = mapType(call->getType(), loc);
+  if (failed(mapped))
+    return failure();
+  if (!llvm::isa<IntegerType>(*mapped))
+    return emitError(loc) << "unsupported: std::to_underlying to a "
+                             "non-integer underlying type";
+  if ((*value).getType() == *mapped)
+    return *value;
+  // The enum's discriminant (or an integer-represented enum's value) to the
+  // underlying type: Rust's `as`, exactly the static_cast it is defined as.
+  return builder.create<emitrust::CastOp>(loc, *mapped, *value).getResult();
+}
+
 FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   // W2.2: a genuine C++ instance-method call (`obj.method(args)` or
@@ -2723,6 +2807,13 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
   // diagnostics.
   if (callee->isInStdNamespace()) {
     llvm::StringRef stdName = callee->getName();
+    // FR-292: C++23 `std::to_underlying(e)` is DEFINED as
+    // `static_cast<std::underlying_type_t<E>>(e)`, so it lowers through the
+    // very integral-cast path that static_cast takes (the library template's
+    // body is never imported).
+    if (stdName == "to_underlying" && call->getNumArgs() == 1 &&
+        call->getArg(0)->getType()->isEnumeralType())
+      return emitStdToUnderlying(call);
     if (call->getNumArgs() >= 1 &&
         isStdVariantRecordType(call->getArg(0)->getType())) {
       if (stdName == "get")
@@ -4151,7 +4242,8 @@ matchStlFindEndIdiom(const clang::CXXOperatorCallExpr *call) {
 
 FailureOr<Value>
 CImporter::emitStlFindEndTest(const clang::CXXOperatorCallExpr *call,
-                              const clang::CXXMemberCallExpr *findCall) {
+                              const clang::CXXMemberCallExpr *findCall,
+                              bool negated) {
   Location loc = translateLoc(call->getBeginLoc());
   FailureOr<Value> receiver =
       emitLValue(findCall->getImplicitObjectArgument()->IgnoreParenImpCasts());
@@ -4187,8 +4279,9 @@ CImporter::emitStlFindEndTest(const clang::CXXOperatorCallExpr *call,
               builder.getStringAttr(isMap ? "contains_key" : "contains"),
               ValueRange{*keyRef})
           .getResult(0);
-  // `find(k) == end()` is "absent", the negation of `contains_key`.
-  if (call->getOperator() == clang::OO_EqualEqual) {
+  // `find(k) == end()` is "absent", the negation of `contains_key`; the
+  // `!(find(k) == end())` a C++20 rewritten `!=` spells is "present" again.
+  if ((call->getOperator() == clang::OO_EqualEqual) != negated) {
     Value truth = createBoolConstant(loc, true);
     found = builder.create<arith::XOrIOp>(loc, found, truth).getResult();
   }

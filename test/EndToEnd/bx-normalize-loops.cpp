@@ -14,7 +14,7 @@
 // one and print different numbers. UB-free (accumulators reduced mod 10007,
 // bounded counters, shifts of unsigned values by < 32), inputs from an LCG.
 // RUN: %emitrust-bx --normalize --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_normalize_loops > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

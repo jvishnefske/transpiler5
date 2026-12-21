@@ -408,7 +408,7 @@ def test_names_like_rust_items(tmp_path):
     out = subprocess.run([str(tmp_path / "n")], capture_output=True, text=True).stdout
     native = tmp_path / "t.native"
     subprocess.run(
-        ["clang++", "-std=c++17", str(tmp_path / "t.cpp"), "-o", str(native)],
+        ["clang++", "-std=c++23", str(tmp_path / "t.cpp"), "-o", str(native)],
         check=True,
     )
     assert (

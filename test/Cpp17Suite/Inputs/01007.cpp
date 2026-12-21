@@ -6,7 +6,7 @@ extern "C" int printf(const char *, ...);
 //
 // std::unique_ptr<T> -> Box<T>, std::make_unique<T>(args) -> Box::new.
 // Bare Box, not Option<Box>: both images were measured byte-identical
-// against clang++ -std=c++17, so the choice is cost rather than
+// against clang++ -std=c++23, so the choice is cost rather than
 // correctness, and Option<Box<T>> would force an unwrap at every
 // dereference an always-initialized program never needed. The
 // always-initialized subset is exactly what this entry exercises; every

@@ -27,7 +27,7 @@
 // OBJECT-position gate here still stands, now keyed on the transitive
 // predicate (inheritance-drop-invalid.cpp pins the derived-class runs). That subset was
 // chosen because it is the subset that byte-diffs clean against
-// `clang++ -std=c++17`; EVERY other shape below was MEASURED to diverge,
+// `clang++ -std=c++23`; EVERY other shape below was MEASURED to diverge,
 // and each divergence is a SILENT MISCOMPILE (the crate compiles clean
 // and prints different bytes), not a loud failure. This file is the
 // ledger that keeps them loud.

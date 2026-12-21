@@ -27,7 +27,7 @@
 // The committed NNNNN.cpp.expected files are the native-clang++ reference
 // stdout, generated ONCE at corpus-authoring time and committed; regenerate
 // one with:
-//   nix develop -c sh -c 'clang++ -std=c++17 test/Cpp17Suite/Inputs/NNNNN.cpp \
+//   nix develop -c sh -c 'clang++ -std=c++23 test/Cpp17Suite/Inputs/NNNNN.cpp \
 //     -o /tmp/nnnnn && /tmp/nnnnn > test/Cpp17Suite/Inputs/NNNNN.cpp.expected'
 // After extending the transpiler, ratchet the ledger with:
 //   python3 test/Cpp17Suite/run_cpp17_suite.py --emitrust-cc build/tools/emitrust-cc \

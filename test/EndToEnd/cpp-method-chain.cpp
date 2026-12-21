@@ -20,11 +20,11 @@
 // data-dependent on the mutation order, so a dropped or duplicated call
 // changes the output.
 //
-// The native leg is clang++ -std=c++17 (the source is C++); printf is
+// The native leg is clang++ -std=c++23 (the source is C++); printf is
 // declared `extern "C"` so the native build links libc's printf rather
 // than mangling a C++-linkage lookup for it, matching cpp-basics.cpp.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_chain > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

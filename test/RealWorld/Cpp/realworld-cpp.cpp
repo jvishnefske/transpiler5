@@ -9,7 +9,7 @@
 // project's checked-in compile_commands.json (relative paths, made absolute at
 // run time), transpiles the whole project through emitrust-cc --emit=crate
 // --build, differentially validates any project that transpiles against a
-// clang++ -std=c++17 native build, and enforces the expected-outcomes.txt
+// clang++ -std=c++23 native build, and enforces the expected-outcomes.txt
 // ratchet.
 //
 // Purpose (design.md "C++ input (subset)"): this corpus exists to GENERATE

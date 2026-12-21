@@ -26,7 +26,7 @@
 // reading it is a hard rejection.
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_conversion_function > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

@@ -10,7 +10,7 @@
 // prints is called once per statement (FR-263: two printing calls in one
 // statement are refused).
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/bx_eprint > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out

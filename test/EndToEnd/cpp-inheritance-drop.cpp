@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.26: polymorphic RAII, value-only subset -- transitive drop through
 // inheritance chains, end to end. THE oracle for the wave: the emitted
-// crate's stdout is diffed byte for byte against a `clang++ -std=c++17`
+// crate's stdout is diffed byte for byte against a `clang++ -std=c++23`
 // build of the identical source. Destructors printf(), so DROP ORDER is
 // directly observable -- and drop order is the entire claim: a
 // merely-inheriting derived class emits NO `impl Drop` of its own, and
@@ -28,7 +28,7 @@
 // pre-compute the answers and hide a miscompile behind a compile-clean
 // crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_inheritance_drop > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

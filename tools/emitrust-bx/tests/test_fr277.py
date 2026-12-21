@@ -758,11 +758,11 @@ def test_original_printed_cpp_and_rust_print_the_same_bytes(tmp_path):
     p.write_text(src)
     prog, errs = cli.load_cpp(str(p), "clang++")
     assert errs == [], errs
-    _run(["clang++", "-std=c++17", "-w", str(p), "-o", str(tmp_path / "orig")])
+    _run(["clang++", "-std=c++23", "-w", str(p), "-o", str(tmp_path / "orig")])
     want = _run([str(tmp_path / "orig")])
     cpp = tmp_path / "out.cpp"
     cpp.write_text(CP.cxx_print(prog))
-    _run(["clang++", "-std=c++17", "-w", str(cpp), "-o", str(tmp_path / "printed")])
+    _run(["clang++", "-std=c++23", "-w", str(cpp), "-o", str(tmp_path / "printed")])
     assert _run([str(tmp_path / "printed")]) == want
     rs = tmp_path / "out.rs"
     rs.write_text(RSP.rs_print(prog))

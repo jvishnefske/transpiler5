@@ -29,7 +29,7 @@
 // RUN: not emitrust-cc --emit=crate %t/droppy.cpp %t/pod.cpp %t/main.cpp -o %t.rej-df --crate-name odr_rej --build 2>&1 | FileCheck %s --check-prefix=REJ-DF
 // RUN: not emitrust-cc --emit=crate %t/pod.cpp %t/droppy.cpp %t/main.cpp -o %t.rej-pf --crate-name odr_rej --build 2>&1 | FileCheck %s --check-prefix=REJ-PF
 // RUN: emitrust-cc --emit=crate %t/keep-a.cpp %t/keep-b.cpp %t/keep-main.cpp -o %t.crate --crate-name odr_keep --build
-// RUN: clang++ -std=c++17 %t/keep-a.cpp %t/keep-b.cpp %t/keep-main.cpp -o %t.native
+// RUN: clang++ -std=c++23 %t/keep-a.cpp %t/keep-b.cpp %t/keep-main.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/odr_keep > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

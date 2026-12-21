@@ -641,6 +641,12 @@ constexpr BlockerSubstring kCxxBlockerSubstrings[] = {
      llvm::StringLiteral("cxx-exception-catch")},
     {llvm::StringLiteral("unsupported top-level declaration"),
      llvm::StringLiteral("unsupported-top-level-decl")},
+    // FR-292: C++23 std::print / std::println fields without an exact printf
+    // twin (every reason StdFormatString.cpp raises names std::format), and
+    // the one stream shape the lowering refuses.
+    {llvm::StringLiteral("std::format"), llvm::StringLiteral("cxx-std-format")},
+    {llvm::StringLiteral("stream other than the literal stdout or stderr"),
+     llvm::StringLiteral("cxx-std-format")},
 };
 
 /// The generic dispatch fallbacks that NAME the offending clang AST node

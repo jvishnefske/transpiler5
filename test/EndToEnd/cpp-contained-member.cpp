@@ -3,7 +3,7 @@
 // omitted BODY-FAIL method, with `main` touching neither, must go from an
 // EMPTY emitted crate (the whole class plus everything naming it rejected,
 // pre-FR-112) to a full one in STRICT mode -- and the full one must be
-// byte-identical to the `clang++ -std=c++17` native. `cargo build` success
+// byte-identical to the `clang++ -std=c++23` native. `cargo build` success
 // alone cannot see a miscompile, so the stdout diff is the oracle; every
 // printed value derives from argc so no constant fold can pre-compute the
 // answers on both sides and hide a wiring bug.
@@ -22,7 +22,7 @@
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build 2>%t.err
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_contained_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

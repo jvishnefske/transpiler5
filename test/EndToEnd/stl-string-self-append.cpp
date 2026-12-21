@@ -17,7 +17,7 @@
 // Every value derives from argc, and the test runs twice (argc=1 and
 // argc=2 via the `seed` argument), so no leg can be constant-folded.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_string_self_append > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

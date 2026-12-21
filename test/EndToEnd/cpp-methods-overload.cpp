@@ -7,9 +7,9 @@
 // (The exact suffix code this wave's scheme picks for `bool` is not
 // pinned by this test — only that it produces a symbol distinct from the
 // `int` overloads', so all four call sites resolve to the intended
-// overload.) Byte-identical vs `clang++ -std=c++17`.
+// overload.) Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_methods_overload > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

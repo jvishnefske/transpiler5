@@ -23,7 +23,7 @@
 // (`let a: R = R { id: .. };`) -- the store is folded into the literal, not
 // dropped, and this byte-diff is the oracle that the drop still fires.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_destructor_deadstore > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

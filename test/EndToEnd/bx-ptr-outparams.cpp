@@ -11,7 +11,7 @@
 // promoted `unsigned char` index (N19: `static_cast<std::size_t>(..)` <=>
 // `.. as usize`). UB-free; distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_ptr_outparams > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

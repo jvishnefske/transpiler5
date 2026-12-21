@@ -12,7 +12,7 @@
 // no value is a compile-time constant. UB-free (checked by hand under
 // -fsanitize=address,undefined).
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_alg_basic > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

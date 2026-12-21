@@ -14,7 +14,7 @@
 // argc=2 via the `seed` argument), so no leg can be constant-folded into
 // agreement.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_pointer_arg > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

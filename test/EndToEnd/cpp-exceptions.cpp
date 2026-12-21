@@ -2,7 +2,7 @@
 // W2.24: `try`/`throw`/`catch` as Result threading (a synthesized closed
 // data enum, `ThrowsI32` here), end to end. THE oracle for the wave: the
 // emitted crate's stdout AND stderr are diffed byte for byte against a
-// `clang++ -std=c++17` build of the identical source — a compile-clean
+// `clang++ -std=c++23` build of the identical source — a compile-clean
 // `cargo build` cannot see a dropped or misrouted exception, and every
 // leg below is a CONTROL-FLOW divergence a FileCheck over IR could
 // rationalize away. The two streams are captured to SEPARATE files and
@@ -29,7 +29,7 @@
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // unused (its use is a hard rejection).
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/cpp_exceptions > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out

@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.19b: devirtualized single-object base pointer, end to end. THE
 // oracle for the wave: the emitted crate's stdout is diffed byte for
-// byte against a `clang++ -std=c++17` build of the identical source. The
+// byte against a `clang++ -std=c++23` build of the identical source. The
 // claim is that a pointer whose region binds EXACTLY ONE object has that
 // object's dynamic type statically, so resolving a VIRTUAL call to the
 // object's own final overrider -- as an ordinary `emitrust.method_call`,
@@ -31,7 +31,7 @@
 // constant folding cannot pre-compute the answers and hide a miscompile
 // behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_devirt_base_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

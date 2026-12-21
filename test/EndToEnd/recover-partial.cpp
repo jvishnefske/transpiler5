@@ -21,7 +21,7 @@
 //
 // RUN: emitrust-cc --recover --emit=crate %s -o %t.crate --build 2>%t.err
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/recover_partial > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

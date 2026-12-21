@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.9: by-value structured bindings, end to end. Builds a Rust crate
 // through the full import + conversion + Rust-emission + `cargo build
-// --release` pipeline and diffs its stdout against a `clang++ -std=c++17`
+// --release` pipeline and diffs its stdout against a `clang++ -std=c++23`
 // build of the identical source, byte for byte. Exercises all three
 // source shapes (user struct, std::pair — including one returned by value
 // from a factory, and std::array), plus the copy semantics the desugar
@@ -10,7 +10,7 @@
 // this pins by printing both the mutated binding and the untouched
 // source field.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_structured_bindings > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

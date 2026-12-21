@@ -14,7 +14,7 @@
 // call through a single-object LOCAL struct pointer (or pointer
 // parameter), and an upcast binding `Base *p = &d;` over a single,
 // public, non-virtual, NON-POLYMORPHIC base chain -- because those are
-// the shapes measured byte-identical against `clang++ -std=c++17`
+// the shapes measured byte-identical against `clang++ -std=c++23`
 // (cpp-struct-pointer-methods.cpp, cpp-upcast-pointer.cpp). Everything
 // below stays a located rejection; nothing may fall through to the old
 // blanket "unsupported use of pointer variable" and nothing may silently

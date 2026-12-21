@@ -8,7 +8,7 @@
 // localized into c_main and then erased under a live reference. THIS TEST
 // IS THE ORACLE for the fix: `cargo build` succeeding proves nothing here,
 // because the demotion path rewrites where the global LIVES, so the crate's
-// stdout is diffed byte for byte against a `clang++ -std=c++17` build of
+// stdout is diffed byte for byte against a `clang++ -std=c++23` build of
 // the identical source.
 //
 // Covered, all of them separately measured as verifier aborts before the
@@ -23,7 +23,7 @@
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_global > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

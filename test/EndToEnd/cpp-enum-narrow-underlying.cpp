@@ -9,7 +9,7 @@
 // (u8) and signed (i8, which must sign-extend back) underlying types. All
 // values derive from argc so constant folding cannot hide the truncation.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_enum_narrow_underlying > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

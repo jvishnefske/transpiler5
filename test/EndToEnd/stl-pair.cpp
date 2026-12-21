@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.8: std::pair<T1, T2>, end to end. Builds a Rust crate through the
 // full import + conversion + Rust-emission + `cargo build --release`
-// pipeline and diffs its stdout against a `clang++ -std=c++17` build of
+// pipeline and diffs its stdout against a `clang++ -std=c++23` build of
 // the identical source, byte for byte. Exercises: two-argument value
 // construction, .first/.second reads and writes (every write changes the
 // stored value, so a dropped store shows as a diff), a pair returned by
@@ -11,7 +11,7 @@
 // independently-seeded factory calls so a wiring bug cannot hide behind a
 // repeated literal.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_pair > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

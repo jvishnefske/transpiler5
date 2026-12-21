@@ -48,7 +48,7 @@
 // RUN: emitrust-cc --emit=crate --namespace-modules %s -o %t.mod \
 // RUN:   --crate-name nsmod_on --build
 // RUN: emitrust-cc --emit=crate %s -o %t.flat --crate-name nsmod_off --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.mod/target/release/nsmod_on > %t.mod.out
 // RUN: %t.flat/target/release/nsmod_off > %t.flat.out

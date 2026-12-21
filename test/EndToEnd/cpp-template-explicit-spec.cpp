@@ -9,9 +9,9 @@
 // specialization is admitted carrying the primary's pattern), with a
 // constructor and a method on both bodies. Every value derives from
 // argc, so constant folding cannot pre-compute the answers.
-// Byte-identical vs `clang++ -std=c++17`.
+// Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_template_explicit_spec > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

@@ -11,7 +11,7 @@
 // `i *= 2.5` on an int), ++ on a char wraps through int, and bool <-> int
 // both ways. Distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_promotions > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

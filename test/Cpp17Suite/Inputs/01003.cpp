@@ -4,7 +4,7 @@
 // function-scope locals, per-iteration destruction of a loop-body local,
 // destruction of an if-branch local, and destruction of a class-template
 // instantiation's object at end of main are all visible in the diff
-// against the committed clang++ -std=c++17 reference output.
+// against the committed clang++ -std=c++23 reference output.
 extern "C" int printf(const char *, ...);
 
 struct Tracer {

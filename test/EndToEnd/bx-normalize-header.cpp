@@ -13,7 +13,7 @@
 // values come from an LCG; UB-free (every store stays inside its buffer,
 // shifts are on unsigned values below 32 bits).
 // RUN: %emitrust-bx --normalize --project-root=%S --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_normalize_header > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

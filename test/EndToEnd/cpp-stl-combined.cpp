@@ -4,7 +4,7 @@
 // vector and string across separate crates; this builds one crate through
 // the full import + conversion + Rust-emission + `cargo build --release`
 // pipeline that uses both opaque STL paths in the same function, and diffs
-// its stdout against a `clang++ -std=c++17` build of the identical source,
+// its stdout against a `clang++ -std=c++23` build of the identical source,
 // byte for byte. Exercises: vector default ctor, push_back, size(),
 // operator[], at(), empty(), clear() alongside a string-literal-ctor
 // std::string with `+=` char, `+=` literal, length() (the sibling of the
@@ -12,7 +12,7 @@
 // '%s'. Called twice with distinct seeds so the seed-dependent vector
 // values would surface a wiring bug as a diff mismatch.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_stl_combined > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

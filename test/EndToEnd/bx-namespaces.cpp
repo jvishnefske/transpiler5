@@ -9,7 +9,7 @@
 // Rust spells each `f` / `crate::a::f`; values differ at every call site
 // so a mis-resolved call changes the output. UB-free.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_namespaces > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
