@@ -41,6 +41,8 @@
 #include "clang/Frontend/ASTUnit.h"
 #include "clang/Tooling/Tooling.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 
 #include <array>
@@ -200,9 +202,15 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
 void printFunctionShape(const clang::FunctionDecl *fn, llvm::raw_ostream &os) {
   os << "function '" << fn->getName() << "' '" << fn->getType().getAsString()
      << "'\n";
-  for (const clang::ParmVarDecl *param : fn->parameters())
+  for (const clang::ParmVarDecl *param : fn->parameters()) {
     os << "  param '" << param->getName() << "' '"
-       << param->getType().getAsString() << "'\n";
+       << param->getType().getAsString() << "'";
+    // An adjusted (decayed) parameter also shows the type it was written
+    // with, `[static N]` and bracket qualifiers included.
+    if (param->getOriginalType() != param->getType())
+      os << " written '" << param->getOriginalType().getAsString() << "'";
+    os << "\n";
+  }
   printShape(fn->getBody(), 1, os);
 }
 
@@ -265,6 +273,8 @@ const std::vector<Case> &allCases() {
   static const std::vector<Case> cases = [] {
     std::vector<Case> table(fixedCases.begin(), fixedCases.end());
     appendChainCases(table);
+    appendSwitchShapeCases(table);
+    appendMutationCases(table);
     return table;
   }();
   return cases;
@@ -289,6 +299,35 @@ std::unique_ptr<clang::ASTUnit> parse(const Case &entry,
     text = chainCanvas();
   return clang::tooling::buildASTFromCodeWithArgs(
       text, args, entry.cxx ? "probe.cpp" : "probe.c");
+}
+
+/// The unit a mutation case changes: the C input file, parsed as
+/// emitrust-import-c parses a C file and under its own file name, so
+/// diagnostics name the input's lines.
+std::unique_ptr<clang::ASTUnit> parseInput(llvm::StringRef path) {
+  llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer =
+      llvm::MemoryBuffer::getFile(path);
+  if (!buffer) {
+    llvm::errs() << "error: cannot read '" << path << "'\n";
+    return nullptr;
+  }
+  return clang::tooling::buildASTFromCodeWithArgs(
+      (*buffer)->getBuffer(), {"-std=c11", "-Wno-error=int-conversion", "-w"},
+      llvm::sys::path::filename(path));
+}
+
+/// The unit a case imports: its own (empty or canvas) unit, or, for a
+/// mutation case, the parsed input.
+std::unique_ptr<clang::ASTUnit> baseUnit(const Case &entry,
+                                         llvm::StringRef input) {
+  if (!entry.mutate)
+    return parse(entry, "");
+  if (input.empty()) {
+    llvm::errs() << "error: case '" << entry.name
+                 << "' changes a C input file; name one\n";
+    return nullptr;
+  }
+  return parseInput(input);
 }
 
 /// The rethrow twin is parsed with its rethrow inside a handler, so its `f`
@@ -325,7 +364,23 @@ std::string rethrowTwinShape(const ASTContext &ctx) {
   return text;
 }
 
-int checkShape(const Case &entry) {
+/// A mutation case prints the changed unit and the unit as parsed; the
+/// test pins the one construct that differs.
+int checkMutationShape(const Case &entry, llvm::StringRef input) {
+  std::unique_ptr<clang::ASTUnit> changed = baseUnit(entry, input);
+  std::unique_ptr<clang::ASTUnit> parsed = baseUnit(entry, input);
+  if (!changed || !parsed)
+    return 2;
+  entry.build(changed->getASTContext(), /*twin=*/false);
+  llvm::outs() << "case:\n"
+               << shapeOf(changed->getASTContext()) << "parsed:\n"
+               << shapeOf(parsed->getASTContext());
+  return 0;
+}
+
+int checkShape(const Case &entry, llvm::StringRef input) {
+  if (entry.mutate)
+    return checkMutationShape(entry, input);
   std::unique_ptr<clang::ASTUnit> built = parse(entry, "");
   std::unique_ptr<clang::ASTUnit> parsed = parse(entry, entry.twinSource);
   std::unique_ptr<clang::ASTUnit> subject = parse(entry, "");
@@ -375,14 +430,23 @@ void printLocated(mlir::Location loc, llvm::StringRef severity,
   llvm::errs() << severity << ": " << message << "\n";
 }
 
-int importCase(const Case &entry, bool recover) {
-  std::unique_ptr<clang::ASTUnit> unit = parse(entry, "");
+struct Options {
+  bool shape = false;
+  bool recover = false;
+  /// Import a mutation case's input unchanged.
+  bool twin = false;
+  llvm::StringRef input;
+};
+
+int importCase(const Case &entry, const Options &options) {
+  std::unique_ptr<clang::ASTUnit> unit = baseUnit(entry, options.input);
   if (!unit) {
-    llvm::errs() << "error: could not create an empty translation unit\n";
+    llvm::errs() << "error: could not create the translation unit\n";
     return 2;
   }
   ASTContext &ctx = unit->getASTContext();
-  entry.build(ctx, /*twin=*/false);
+  if (!options.twin)
+    entry.build(ctx, /*twin=*/false);
 
   mlir::MLIRContext context;
   context.getDiagEngine().registerHandler([](mlir::Diagnostic &diag) {
@@ -398,7 +462,7 @@ int importCase(const Case &entry, bool recover) {
       mlir::ModuleOp::create(mlir::UnknownLoc::get(&context)));
   CImporter importer(*module);
   emitrust::RejectionLedger ledger;
-  if (recover)
+  if (options.recover)
     importer.enableRecovery(ledger);
   if (mlir::failed(importer.importTranslationUnit(
           ctx, /*tuTag=*/"", /*deferExtern=*/false,
@@ -412,7 +476,8 @@ int importCase(const Case &entry, bool recover) {
 
 int usage() {
   llvm::errs()
-      << "usage: emitrust-ast-probe [--shape | --recover] <case>\ncases:";
+      << "usage: emitrust-ast-probe [--shape | --recover | --twin] <case> "
+         "[input.c]\ncases:";
   for (const Case &entry : allCases())
     llvm::errs() << " " << entry.name;
   llvm::errs() << "\n";
@@ -423,14 +488,22 @@ int usage() {
 
 int main(int argc, char **argv) {
   std::vector<llvm::StringRef> args(argv + 1, argv + argc);
-  bool shape = !args.empty() && args.front() == "--shape";
-  bool recover = !args.empty() && args.front() == "--recover";
-  if (shape || recover)
+  Options options;
+  if (!args.empty() && args.front().starts_with("--")) {
+    options.shape = args.front() == "--shape";
+    options.recover = args.front() == "--recover";
+    options.twin = args.front() == "--twin";
+    if (!options.shape && !options.recover && !options.twin)
+      return usage();
     args.erase(args.begin());
-  if (args.size() != 1)
+  }
+  if (args.empty() || args.size() > 2)
     return usage();
   const Case *entry = findCase(args.front());
   if (!entry)
     return usage();
-  return shape ? checkShape(*entry) : importCase(*entry, recover);
+  if (args.size() == 2)
+    options.input = args[1];
+  return options.shape ? checkShape(*entry, options.input)
+                       : importCase(*entry, options);
 }

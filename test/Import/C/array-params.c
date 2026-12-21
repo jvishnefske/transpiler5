@@ -1,4 +1,8 @@
 // RUN: emitrust-import-c %s | FileCheck %S/Inputs/array-params.c.checks
+// RUN: emitrust-ast-probe static-array-params %s > %t.static.mlir
+// RUN: emitrust-ast-probe --twin static-array-params %s > %t.plain.mlir
+// RUN: diff %t.plain.mlir %t.static.mlir
+// RUN: emitrust-ast-probe --shape static-array-params %s | FileCheck %s --check-prefix=STATIC
 
 // C99-36: array parameters with decay semantics. Every bracketed
 // parameter form — unsized `a[]`, sized `a[40]`, the C99 minimum-length
@@ -23,8 +27,20 @@ int first(const int a[40]) {
   return a[0];
 }
 
-/* C99 `static 4` minimum-length guarantee: decays identically. */
-int head4(const int a[static 4]) {
+/* C99 `static 4` minimum-length guarantee: decays identically. Static
+   analysis reports `[static N]` in every spelling, so head4 and bump are
+   spelled with plain bounds here and emitrust-ast-probe's
+   `static-array-params` case gives them `[static 4]` / `[static 1]` in the
+   parsed AST; the RUN lines above show the module is unchanged. */
+// STATIC-LABEL: case:
+// STATIC:       function 'head4' 'int (const int *)'
+// STATIC-NEXT:    param 'a' 'const int *' written 'const int[static 4]'
+// STATIC:       function 'bump' 'void (int *)'
+// STATIC-NEXT:    param 'a' 'int *' written 'int[static 1]'
+// STATIC-LABEL: parsed:
+// STATIC:       function 'head4' 'int (const int *)'
+// STATIC-NEXT:    param 'a' 'const int *' written 'const int[4]'
+int head4(const int a[4]) {
   return a[0] + a[3];
 }
 
@@ -34,8 +50,9 @@ int pick(const int a[const], int i) {
   return a[i];
 }
 
-/* Deref-only use of a `static 1` array parameter: scalar reference. */
-void bump(int a[static 1]) {
+/* Deref-only use of a `static 1` array parameter (see head4): scalar
+   reference. */
+void bump(int a[1]) {
   *a = *a + 1;
 }
 

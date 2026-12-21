@@ -33,10 +33,19 @@ struct Case {
   /// The case locates its nodes on a blank canvas (`chainCanvas`), so its
   /// translation unit is parsed from that canvas rather than from nothing.
   bool canvas = false;
+  /// The case changes one construct of a C input file given on the command
+  /// line (MutationCases.cpp) instead of building a unit of its own.
+  bool mutate = false;
 };
 
 /// The chain cases (ChainCases.cpp), appended to the probe's case table.
 void appendChainCases(std::vector<Case> &cases);
+
+/// The switch-shape cases (SwitchShapeCases.cpp), likewise.
+void appendSwitchShapeCases(std::vector<Case> &cases);
+
+/// The mutation cases (MutationCases.cpp), likewise.
+void appendMutationCases(std::vector<Case> &cases);
 
 /// A source text of blank lines for the chain cases' node locations: wide
 /// and long enough that every line and column a builder hands out exists.

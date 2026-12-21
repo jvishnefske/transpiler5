@@ -1,0 +1,67 @@
+# FR-198's guarded ladder: `sparse_default_middle` proves the section index
+# the single `cf.switch` selects is a SECTION POSITION, not a case value:
+# negative, sparse and out-of-order labels and a `default:` in the middle of
+# the body all map through the same `match`, and the sections then run
+# under a flat run of guards (test/Import/C/switch-fallthrough-ladder.c pins
+# the other ladder shapes and the shapes the ladder must refuse).
+#
+# A `default:` between two cases is reported by static analysis in every C
+# spelling, so emitrust-ast-probe builds the function from clang AST nodes
+# (tools/emitrust-ast-probe/SwitchShapeCases.cpp), node for node the
+# function the former test carried:
+#   int sparse_default_middle(int x) {
+#     int acc = 0;
+#     switch (x) {
+#     case -7:   acc += 1; __attribute__((fallthrough));
+#     case 1000: acc += 2; __attribute__((fallthrough));
+#     default:   acc += 4; __attribute__((fallthrough));
+#     case -1:   acc += 8;
+#     }
+#     return acc;
+#   }
+# Imported, it prints the same function the former input did.
+
+RUN: emitrust-ast-probe --shape switch-sparse-default-middle | FileCheck %s --check-prefix=SHAPE
+RUN: emitrust-ast-probe switch-sparse-default-middle | FileCheck %s
+RUN: emitrust-ast-probe switch-sparse-default-middle | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+
+SHAPE:      case:
+SHAPE:          SwitchStmt
+SHAPE-NEXT:       ImplicitCastExpr 'int' prvalue <LValueToRValue>
+SHAPE-NEXT:         DeclRefExpr 'int' lvalue ParmVar 'x'
+SHAPE-NEXT:       CompoundStmt
+SHAPE-NEXT:         CaseStmt
+SHAPE-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-NEXT:           UnaryOperator 'int' prvalue '-'
+SHAPE-NEXT:             IntegerLiteral 'int' prvalue 7
+SHAPE:              IntegerLiteral 'int' prvalue 1000
+SHAPE:            DefaultStmt
+SHAPE-NEXT:         CompoundAssignOperator 'int' prvalue '+='
+SHAPE-NEXT:           DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-NEXT:           IntegerLiteral 'int' prvalue 4
+SHAPE-NEXT:       AttributedStmt
+SHAPE-NEXT:         NullStmt
+SHAPE-NEXT:       CaseStmt
+SHAPE-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-NEXT:           UnaryOperator 'int' prvalue '-'
+SHAPE-NEXT:             IntegerLiteral 'int' prvalue 1
+SHAPE:      builder:
+SHAPE:      shape: match
+
+CHECK-LABEL: func.func @sparse_default_middle
+CHECK: cf.switch %{{.*}} : i32, [
+CHECK-NEXT: default: ^[[SG:bb[0-9]+]](%{{.*}} : i32),
+# (`cf.switch` prints its case values as unsigned APInts, so -7 and -1
+# appear as their 32-bit two's-complement spellings.)
+CHECK-NEXT: 4294967289: ^[[SG]](%{{.*}} : i32),
+CHECK-NEXT: 1000: ^[[SG]](%{{.*}} : i32),
+CHECK-NEXT: 4294967295: ^[[SG]](%{{.*}} : i32)
+CHECK-NEXT: ]
+CHECK-NEXT: ^[[SG]](%[[SENT:.*]]: i32):
+CHECK-COUNT-4: arith.cmpi sle, %[[SENT]]
+CHECK-NOT: arith.cmpi sle
+SCF-LABEL: func.func @sparse_default_middle
+SCF: %[[SP:.*]] = scf.index_switch
+SCF: arith.cmpi sle, %[[SP]]
+SCF-COUNT-3: scf.if
+SCF-NOT: scf.if

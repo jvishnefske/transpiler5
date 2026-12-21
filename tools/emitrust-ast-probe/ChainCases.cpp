@@ -3,11 +3,11 @@
 // FR-198, FR-207 and the goto-ladder bound refuse a switch or a `goto`
 // ladder whose sections fall into one another more than 32 times, because
 // the structurizer duplicates the tail into every entry and stops finishing
-// (see test/Import/AST/*-chain*.test for the measurements). Testing those
-// bounds takes bodies of 32 to 64 sections, and every C spelling of them is
-// reported by static analysis: more than 30 non-empty switch cases (c:S1479),
-// labels nested below the switch body (c:S916), 33 labels no `goto` names
-// (c:S1065), and the cognitive complexity of a 33-way ladder (c:S3776).
+// (the three chain tests in test/Import/AST record the measurements). Testing
+// those bounds takes bodies of 32 to 64 sections, and every C spelling of them
+// is reported by static analysis: more than 30 non-empty switch cases
+// (c:S1479), labels nested below the switch body (c:S916), 33 labels no `goto`
+// names (c:S1065), and the cognitive complexity of a 33-way ladder (c:S3776).
 //
 // So these cases have no source text. Each builds its function from clang
 // AST nodes, statement by statement, the way Sema builds it from the source
@@ -22,7 +22,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ProbeNodes.h"
+#include "ProbeWriter.h"
 
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -43,195 +43,6 @@ using clang::SourceLocation;
 
 constexpr unsigned kCanvasLines = 400;
 constexpr unsigned kCanvasColumns = 80;
-
-/// Builds the statements of one C function in source order. Every statement
-/// the writer creates takes the next canvas line, so the order of the calls
-/// is the order of the lines; the column records the nesting depth.
-class Writer {
-public:
-  Writer(ASTContext &ctx, llvm::StringRef name,
-         llvm::ArrayRef<llvm::StringRef> params)
-      : ctx(ctx) {
-    std::vector<clang::QualType> types(params.size(), ctx.IntTy);
-    fn = makeFunction(ctx, name, ctx.IntTy, types, params, next(0));
-  }
-
-  /// The location `depth` levels deep on the current line.
-  SourceLocation here(unsigned depth) const {
-    const clang::SourceManager &sm = ctx.getSourceManager();
-    return sm.translateLineCol(sm.getMainFileID(), line, 1 + 2 * depth);
-  }
-
-  clang::ParmVarDecl *param(unsigned index) const {
-    return fn->getParamDecl(index);
-  }
-
-  /// The location of the next statement, `depth` levels deep.
-  SourceLocation next(unsigned depth) {
-    ++line;
-    const clang::SourceManager &sm = ctx.getSourceManager();
-    return sm.translateLineCol(sm.getMainFileID(), line, 1 + 2 * depth);
-  }
-
-  /// `int <name> = <value>;`
-  clang::Stmt *local(llvm::StringRef name, int value, unsigned depth,
-                     clang::VarDecl *&var) {
-    SourceLocation loc = next(depth);
-    var = clang::VarDecl::Create(
-        ctx, fn, loc, loc, &ctx.Idents.get(name), ctx.IntTy,
-        ctx.getTrivialTypeSourceInfo(ctx.IntTy), clang::SC_None);
-    var->setInit(intLiteral(ctx, value, loc));
-    return new (ctx) clang::DeclStmt(clang::DeclGroupRef(var), loc, loc);
-  }
-
-  /// `<var> += <value>;` with a literal or an rvalue operand.
-  clang::Stmt *addAssign(clang::VarDecl *var, clang::Expr *value,
-                         SourceLocation loc) {
-    return clang::CompoundAssignOperator::Create(
-        ctx, ref(ctx, var, clang::VK_LValue, loc), value, clang::BO_AddAssign,
-        ctx.IntTy, clang::VK_PRValue, clang::OK_Ordinary, loc,
-        clang::FPOptionsOverride(), ctx.IntTy, ctx.IntTy);
-  }
-  clang::Stmt *addAssign(clang::VarDecl *var, int value, unsigned depth) {
-    SourceLocation loc = next(depth);
-    return addAssign(var, intLiteral(ctx, value, loc), loc);
-  }
-
-  /// `__attribute__((fallthrough));`
-  clang::Stmt *fallthrough(unsigned depth) {
-    SourceLocation loc = next(depth);
-    const clang::Attr *attr = clang::FallThroughAttr::CreateImplicit(ctx);
-    return clang::AttributedStmt::Create(ctx, loc, {attr},
-                                         new (ctx) clang::NullStmt(loc));
-  }
-
-  clang::Stmt *nullStmt(unsigned depth) {
-    return new (ctx) clang::NullStmt(next(depth));
-  }
-
-  clang::Stmt *breakStmt(unsigned depth) {
-    return new (ctx) clang::BreakStmt(next(depth));
-  }
-
-  /// `return <var>;`
-  clang::Stmt *returnVar(clang::VarDecl *var, unsigned depth) {
-    SourceLocation loc = next(depth);
-    return returns(ctx, readVar(ctx, var, loc), loc);
-  }
-
-  /// `return -<value>;`
-  clang::Stmt *returnNegative(int value, unsigned depth) {
-    SourceLocation loc = next(depth);
-    clang::Expr *negated = clang::UnaryOperator::Create(
-        ctx, intLiteral(ctx, value, loc), clang::UO_Minus, ctx.IntTy,
-        clang::VK_PRValue, clang::OK_Ordinary, loc, /*CanOverflow=*/true,
-        clang::FPOptionsOverride());
-    return returns(ctx, negated, loc);
-  }
-
-  /// `case <value>:` labelling `sub`, located on its own line.
-  clang::CaseStmt *caseLabel(int value, SourceLocation loc) {
-    clang::Expr *literal = intLiteral(ctx, value, loc);
-    clang::Expr *constant = clang::ConstantExpr::Create(
-        ctx, literal,
-        clang::APValue(llvm::APSInt(
-            llvm::APInt(ctx.getIntWidth(ctx.IntTy), value, /*isSigned=*/true),
-            /*isUnsigned=*/false)));
-    clang::CaseStmt *label =
-        clang::CaseStmt::Create(ctx, constant, nullptr, loc, {}, loc);
-    cases.push_back(label);
-    return label;
-  }
-
-  clang::DefaultStmt *defaultLabel(clang::Stmt *sub, SourceLocation loc) {
-    auto *label = new (ctx) clang::DefaultStmt(loc, loc, sub);
-    cases.push_back(label);
-    return label;
-  }
-
-  /// `switch (<var>) <body>` over the case labels created since the last
-  /// switch. Sema adds each label to the front of the switch's list as it
-  /// parses it, so the list runs in reverse source order; so does this one.
-  clang::SwitchStmt *switchStmt(clang::VarDecl *var, SourceLocation loc,
-                                clang::Stmt *body) {
-    clang::SwitchStmt *stmt = clang::SwitchStmt::Create(
-        ctx, nullptr, nullptr, readVar(ctx, var, loc), loc, loc);
-    stmt->setSwitchLoc(loc);
-    stmt->setBody(body);
-    for (clang::SwitchCase *label : cases)
-      stmt->addSwitchCase(label);
-    cases.clear();
-    return stmt;
-  }
-
-  /// `do <body> while (--<var> > 0);`
-  clang::Stmt *doWhileDecrement(clang::Stmt *body, clang::VarDecl *var,
-                                SourceLocation loc) {
-    clang::Expr *decrement = clang::UnaryOperator::Create(
-        ctx, ref(ctx, var, clang::VK_LValue, loc), clang::UO_PreDec, ctx.IntTy,
-        clang::VK_PRValue, clang::OK_Ordinary, loc, /*CanOverflow=*/true,
-        clang::FPOptionsOverride());
-    clang::Expr *cond = clang::BinaryOperator::Create(
-        ctx, decrement, intLiteral(ctx, 0, loc), clang::BO_GT, ctx.IntTy,
-        clang::VK_PRValue, clang::OK_Ordinary, loc, clang::FPOptionsOverride());
-    return new (ctx) clang::DoStmt(body, cond, loc, loc, loc);
-  }
-
-  /// `<var> <op> <value>` as an `int` condition.
-  clang::Expr *compare(clang::VarDecl *var, clang::BinaryOperatorKind op,
-                       int value, SourceLocation loc) {
-    return clang::BinaryOperator::Create(
-        ctx, readVar(ctx, var, loc), intLiteral(ctx, value, loc), op, ctx.IntTy,
-        clang::VK_PRValue, clang::OK_Ordinary, loc, clang::FPOptionsOverride());
-  }
-
-  /// `if (<cond>) <then>`
-  clang::Stmt *ifStmt(clang::Expr *cond, clang::Stmt *then,
-                      SourceLocation loc) {
-    return clang::IfStmt::Create(ctx, loc, clang::IfStatementKind::Ordinary,
-                                 nullptr, nullptr, cond, loc, loc, then);
-  }
-
-  /// The label named `name`, created on first use by a label or a goto.
-  clang::LabelDecl *labelDecl(llvm::StringRef name) {
-    for (clang::LabelDecl *decl : labels)
-      if (decl->getName() == name)
-        return decl;
-    clang::LabelDecl *decl =
-        clang::LabelDecl::Create(ctx, fn, {}, &ctx.Idents.get(name));
-    fn->addDecl(decl);
-    labels.push_back(decl);
-    return decl;
-  }
-
-  /// `<name>: <sub>`
-  clang::Stmt *labelStmt(llvm::StringRef name, clang::Stmt *sub,
-                         SourceLocation loc) {
-    clang::LabelDecl *decl = labelDecl(name);
-    decl->setLocation(loc);
-    auto *stmt = new (ctx) clang::LabelStmt(loc, decl, sub);
-    decl->setStmt(stmt);
-    return stmt;
-  }
-
-  /// `goto <name>;`
-  clang::Stmt *gotoStmt(llvm::StringRef name, SourceLocation loc) {
-    return new (ctx) clang::GotoStmt(labelDecl(name), loc, loc);
-  }
-
-  /// Closes the function: `body` becomes its definition.
-  void finish(llvm::ArrayRef<clang::Stmt *> body) {
-    fn->setBody(compound(ctx, body, next(0)));
-  }
-
-  ASTContext &ctx;
-  clang::FunctionDecl *fn = nullptr;
-
-private:
-  unsigned line = 0;
-  llvm::SmallVector<clang::SwitchCase *, 64> cases;
-  llvm::SmallVector<clang::LabelDecl *, 64> labels;
-};
 
 std::string labelName(unsigned index) {
   return ("L" + llvm::Twine(index)).str();
@@ -295,7 +106,8 @@ std::vector<clang::Stmt *> buildSection(Writer &w, clang::VarDecl *acc,
   int value = static_cast<int>(k) + 1;
   if (sameLine) {
     SourceLocation loc = w.here(depth);
-    section.push_back(w.addAssign(acc, intLiteral(w.ctx, value, loc), loc));
+    section.push_back(
+        w.addAssign(acc, intLiteral(w.context(), value, loc), loc));
   } else {
     section.push_back(w.addAssign(acc, value, depth));
   }
@@ -312,17 +124,18 @@ clang::Stmt *layOut(Writer &w, const SwitchChain &spec,
                     std::vector<clang::Stmt *> labelled,
                     SourceLocation switchLoc, SourceLocation nestLoc) {
   if (spec.layout == Layout::Nested)
-    return compound(w.ctx, {compound(w.ctx, labelled, nestLoc)}, switchLoc);
+    return compound(w.context(), {compound(w.context(), labelled, nestLoc)},
+                    switchLoc);
   if (spec.layout != Layout::Duff)
-    return compound(w.ctx, labelled, switchLoc);
+    return compound(w.context(), labelled, switchLoc);
   // Duff: `case 0:` labels a do-while whose body opens with case 0's own
   // statement and holds every later label.
   auto *head = llvm::cast<clang::CaseStmt>(labelled.front());
   labelled.front() = head->getSubStmt();
   SourceLocation whileLoc = w.next(2);
-  head->setSubStmt(w.doWhileDecrement(compound(w.ctx, labelled, whileLoc),
+  head->setSubStmt(w.doWhileDecrement(compound(w.context(), labelled, whileLoc),
                                       w.param(1), whileLoc));
-  return compound(w.ctx, {head}, switchLoc);
+  return compound(w.context(), {head}, switchLoc);
 }
 
 /// int chain(int x[, int n]) {
@@ -462,7 +275,7 @@ struct GotoLadder {
 void buildGotoLadder(ASTContext &ctx, const GotoLadder &spec) {
   Writer w(ctx, "chain", {"sel"});
   clang::VarDecl *acc = nullptr;
-  std::vector<clang::Stmt *> body = {w.local("acc", 0, 1, acc)};
+  std::vector body{w.local("acc", 0, 1, acc)};
   if (spec.entry == Entry::Switch) {
     SourceLocation switchLoc = w.next(1);
     std::vector<clang::Stmt *> arms;
