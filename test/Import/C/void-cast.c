@@ -1,5 +1,5 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/void-cast.c.checks
+// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %S/Inputs/void-cast.c.checks --check-prefix=SCF
 
 int printf(const char *, ...);
 
@@ -16,10 +16,6 @@ int cast_call(void) {
   return calls;
 }
 
-// CHECK-LABEL: func.func @cast_call
-// CHECK: call @tick
-// CHECK: emitrust.call_opaque "println!"
-// SCF-LABEL: func.func @cast_call
 
 int cast_assign(int a) {
   // The discarded assignment's store must survive.
@@ -27,10 +23,6 @@ int cast_assign(int a) {
   return a;
 }
 
-// CHECK-LABEL: func.func @cast_assign
-// CHECK: arith.addi
-// CHECK: memref.store
-// SCF-LABEL: func.func @cast_assign
 
 int cast_pure(int a, int b) {
   // A side-effect-free operand emits no code at all: the discarded sum
@@ -40,11 +32,6 @@ int cast_pure(int a, int b) {
   return a + b;
 }
 
-// CHECK-LABEL: func.func @cast_pure
-// CHECK-NOT: arith.muli
-// CHECK: arith.addi
-// CHECK-NOT: arith.muli
-// SCF-LABEL: func.func @cast_pure
 
 int comma_arm(int a) {
   int calls = 0;
@@ -54,10 +41,6 @@ int comma_arm(int a) {
   return a;
 }
 
-// CHECK-LABEL: func.func @comma_arm
-// CHECK: call @tick
-// CHECK: arith.addi
-// SCF-LABEL: func.func @comma_arm
 
 void void_conditional(int c) {
   int x = 0;
@@ -69,12 +52,3 @@ void void_conditional(int c) {
   printf("%d %d\n", x, y);
 }
 
-// CHECK-LABEL: func.func @void_conditional
-// CHECK: cf.cond_br %{{.*}}, ^[[TRUE:bb[0-9]+]], ^[[FALSE:bb[0-9]+]]
-// CHECK: ^[[TRUE]]:
-// CHECK: memref.store
-// CHECK: cf.br ^[[END:bb[0-9]+]]
-// CHECK: ^[[FALSE]]:
-// CHECK: memref.store
-// CHECK: cf.br ^[[END]]
-// SCF-LABEL: func.func @void_conditional

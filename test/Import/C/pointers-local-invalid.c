@@ -136,7 +136,7 @@ int main(void) {
 // NULLP: null-arg.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
 //--- null-arg.c
-int f(int *p) { return p[0]; }
+int f(const int *p) { return p[0]; }
 int main(void) {
   return f(0);
 }

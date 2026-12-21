@@ -17,7 +17,7 @@
 //--- deref.c
 typedef unsigned long size_t;
 int deref(size_t v) {
-  int *p = (int *)v;
+  const int *p = (int *)v;
   return *p;
 }
 
@@ -41,7 +41,7 @@ int arith(size_t v) {
 typedef unsigned long size_t;
 int mixed(size_t v) {
   int x = 3;
-  int *p = &x;
+  const int *p = &x;
   p = (int *)v;
   return x;
 }
@@ -54,6 +54,6 @@ int mixed(size_t v) {
 
 //--- narrow.c
 int narrow(int v) {
-  int *p = (int *)v;
+  const int *p = (int *)v;
   return p != 0;
 }

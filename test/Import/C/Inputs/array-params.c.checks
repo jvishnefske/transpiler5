@@ -1,0 +1,34 @@
+; FileCheck patterns for array-params.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @sum
+CHECK-SAME: (%[[A:.*]]: !emitrust.mut_ref<!emitrust.slice<i32>>, %{{.*}}: i32)
+CHECK: emitrust.deref %[[A]] : (!emitrust.mut_ref<!emitrust.slice<i32>>) -> !emitrust.lvalue<!emitrust.slice<i32>>
+CHECK: emitrust.subscript
+CHECK-LABEL: func.func @first
+CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.slice<i32>>)
+CHECK: emitrust.subscript
+CHECK-LABEL: func.func @head4
+CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.slice<i32>>)
+CHECK: emitrust.subscript
+CHECK-LABEL: func.func @pick
+CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.slice<i32>>, %{{.*}}: i32)
+CHECK: emitrust.subscript
+CHECK-LABEL: func.func @bump
+CHECK-SAME: (%[[V:.*]]: !emitrust.mut_ref<i32>)
+CHECK: emitrust.deref %[[V]] : (!emitrust.mut_ref<i32>) -> !emitrust.lvalue<i32>
+CHECK-LABEL: func.func @vbump
+CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<i32>)
+CHECK: emitrust.deref
+CHECK-LABEL: func.func @drive
+CHECK: emitrust.addr_of
+CHECK: call @bump
+CHECK: emitrust.addr_of
+CHECK: call @vbump
+CHECK: emitrust.slice_of
+CHECK: call @sum
+CHECK: emitrust.slice_of
+CHECK: call @first
+CHECK: emitrust.slice_of
+CHECK: call @head4
+CHECK: emitrust.slice_of
+CHECK: call @pick

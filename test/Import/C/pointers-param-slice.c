@@ -24,7 +24,7 @@ void set_first(int *v) {
 
 // A subscripted parameter becomes a slice: one entry-block deref
 // establishes the base place, and the cursor cell initializes to zero.
-int sum(int *a, int n) {
+int sum(const int *a, int n) {
   int s = 0;
   for (int i = 0; i < n; i++) {
     s = s + a[i];
@@ -42,7 +42,7 @@ int sum(int *a, int n) {
 // CHECK: emitrust.subscript %[[BASE]][%[[IDX]]] : (!emitrust.lvalue<!emitrust.slice<i32>>, i64) -> !emitrust.lvalue<i32>
 
 // Walking a slice parameter updates its cursor cell like a pointer local.
-int walk(int *p, int n) {
+int walk(const int *p, int n) {
   int s = 0;
   while (n > 0) {
     s = s + *p;
@@ -76,7 +76,7 @@ int through(int *q, int n) {
 
 // A forward declaration in the same TU classifies from the later
 // definition, so prototype and definition agree on the slice shape.
-int tail_item(int *a, int n);
+int tail_item(const int *a, int n);
 // CHECK-LABEL: func.func @c_main
 int main(void) {
   int arr[5];
@@ -123,7 +123,7 @@ int main(void) {
   return t + x;
 }
 
-int tail_item(int *a, int n) {
+int tail_item(const int *a, int n) {
   return a[n - 1];
 }
 // CHECK-LABEL: func.func @tail_item

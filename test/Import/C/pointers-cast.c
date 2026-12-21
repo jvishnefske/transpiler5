@@ -11,7 +11,7 @@ int cast_peel(void) {
   int arr[2];
   int *p = (int *)arr;
   p[0] = 5;
-  int *q;
+  const int *q;
   q = (int *)(p + 1);
   return q[-1];
 }

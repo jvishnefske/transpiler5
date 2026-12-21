@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/member-array-void-param.c.checks
 
 // FR-89: a MEMBER-ARRAY call argument to a void*-ADMITTED byte-cursor
 // parameter (FR-71's body-scan admission) lowers exactly like the same
@@ -37,8 +37,6 @@ struct S {
 };
 
 /* Mutable void* callee: FR-71 body-scan admission (u8 pointee). */
-// CHECK-LABEL: func.func @bset(
-// CHECK-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.slice<ui8>>
 static void bset(void *to, unsigned char val, unsigned len) {
   unsigned char *d = to;
   unsigned i;
@@ -47,9 +45,6 @@ static void bset(void *to, unsigned char val, unsigned len) {
 }
 
 /* TWO mutable void* params, fed by SIBLING fields below. */
-// CHECK-LABEL: func.func @two(
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
 static void two(void *a, void *b, unsigned len) {
   unsigned char *x = a;
   unsigned char *y = b;
@@ -61,8 +56,6 @@ static void two(void *a, void *b, unsigned len) {
 }
 
 /* Shared (const void*) callee. */
-// CHECK-LABEL: func.func @csum(
-// CHECK-SAME: %{{[^:]+}}: !emitrust.ref<!emitrust.slice<ui8>>
 static unsigned csum(const void *from, unsigned len) {
   const unsigned char *p = from;
   unsigned i, s = 0;
@@ -72,8 +65,6 @@ static unsigned csum(const void *from, unsigned len) {
 }
 
 /* i8-element void* callee for the literal no-reroute pin. */
-// CHECK-LABEL: func.func @firstc(
-// CHECK-SAME: %{{[^:]+}}: !emitrust.ref<!emitrust.slice<i8>>
 static int firstc(const void *p) {
   const char *c = (const char *)p;
   return c[0];
@@ -82,62 +73,30 @@ static int firstc(const void *p) {
 /* ARROW root: the struct-pointer parameter's member array reaches the
    void* param through the same peeled decay — slice_of over the deref'd
    member place, cursor 0 and the constant-offset cursor. */
-// CHECK-LABEL: func.func @touch(
-// CHECK-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.struct<"S">>
-// CHECK: %[[PA:.+]] = emitrust.member %{{.+}}["iv"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
-// CHECK-NEXT: %[[PC:.+]] = arith.constant 0 : i64
-// CHECK-NEXT: %[[PS:.+]] = emitrust.slice_of mut %[[PA]][%[[PC]]] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
-// CHECK-NEXT: call @bset(%[[PS]],
 static void touch(struct S *p) {
   bset(p->iv, 9, 16u);
   /* ARROW-root constant offset: the `+ 4` folds to a literal cursor. */
-  // CHECK: %[[OA:.+]] = emitrust.member %{{.+}}["iv"]
-  // CHECK-NEXT: %[[OC:.+]] = arith.constant 4 : i64
-  // CHECK-NEXT: %[[OS:.+]] = emitrust.slice_of mut %[[OA]][%[[OC]]]
-  // CHECK-NEXT: call @bset(%[[OS]],
   bset(p->iv + 4, 7, 4u);
   /* Disjoint SIBLING fields of one struct in ONE call: admitted, two
      simultaneous mutable borrows of provably non-overlapping fields. */
-  // CHECK: %[[XA:.+]] = emitrust.member %{{.+}}["iv"]
-  // CHECK: %[[XS:.+]] = emitrust.slice_of mut %[[XA]][%{{.+}}]
-  // CHECK: %[[XB:.+]] = emitrust.member %{{.+}}["tag"]
-  // CHECK: %[[YS:.+]] = emitrust.slice_of mut %[[XB]][%{{.+}}]
-  // CHECK-NEXT: call @two(%[[XS]], %[[YS]],
   two(p->iv, p->tag, 8u);
 }
 
-// CHECK-LABEL: func.func @c_main
 int main(void) {
   struct S s;
   s.n = 12u;
   /* DOT root at cursor 0, mutable. */
-  // CHECK: %[[MA:.+]] = emitrust.member %{{.+}}["iv"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
-  // CHECK-NEXT: %[[C0:.+]] = arith.constant 0 : i64
-  // CHECK-NEXT: %[[SA:.+]] = emitrust.slice_of mut %[[MA]][%[[C0]]] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
-  // CHECK-NEXT: call @bset(%[[SA]],
   bset(s.iv, 1, 16u);
   /* DOT-root constant offset (`s.iv + 4`): literal i64 cursor 4. */
-  // CHECK: %[[OA2:.+]] = emitrust.member %{{.+}}["iv"]
-  // CHECK-NEXT: %[[OC2:.+]] = arith.constant 4 : i64
-  // CHECK-NEXT: %[[OS2:.+]] = emitrust.slice_of mut %[[OA2]][%[[OC2]]]
-  // CHECK-NEXT: call @bset(%[[OS2]],
   bset(s.iv + 4, 2, 4u);
   /* DOT-root addr-of-subscript, RUNTIME PURE index (`&s.iv[s.n - 4u]`,
      the member-load index): shared borrow for the const void* param. */
-  // CHECK: %[[QA:.+]] = emitrust.member %{{.+}}["iv"]
-  // CHECK: %[[QC:.+]] = emitrust.cast %{{.+}} : ui32 to i64
-  // CHECK-NEXT: %[[QS:.+]] = emitrust.slice_of %[[QA]][%[[QC]]]
-  // CHECK-NEXT: call @csum(%[[QS]],
   unsigned c = csum(&s.iv[s.n - 4u], 4u);
   /* String literal to the i8-element void* param: byte-identical to the
      pre-FR-89 lowering — CONST literal backing, shared slice, cursor 0
      (the peel sits BETWEEN the literal head and the member matcher, so
      it cannot re-route this shape to a fresh mutable backing). */
-  // CHECK: %[[LB:.+]] = emitrust.variable const <[97 : i8, 98 : i8, 0 : i8]> : !emitrust.lvalue<!emitrust.array<3xi8>>
-  // CHECK: %[[LS:.+]] = emitrust.slice_of %[[LB]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<3xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
-  // CHECK-NEXT: call @firstc(%[[LS]])
   int f = firstc("ab");
-  // CHECK: call @touch(
   touch(&s);
   return (int)(c & 7u) + (f & 1);
 }

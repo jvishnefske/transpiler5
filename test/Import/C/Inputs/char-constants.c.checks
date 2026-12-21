@@ -1,0 +1,43 @@
+; FileCheck patterns for char-constants.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @letter
+CHECK: arith.constant 97 : i32
+SCF-LABEL: func.func @letter
+CHECK-LABEL: func.func @escapes
+CHECK-DAG: arith.constant 10 : i32
+CHECK-DAG: arith.constant 9 : i32
+CHECK-DAG: arith.constant 0 : i32
+CHECK-DAG: arith.constant 92 : i32
+CHECK-DAG: arith.constant 39 : i32
+CHECK-DAG: arith.constant 34 : i32
+CHECK-DAG: arith.constant 65 : i32
+SCF-LABEL: func.func @escapes
+CHECK-LABEL: func.func @high_byte
+CHECK: arith.constant -1 : i32
+SCF-LABEL: func.func @high_byte
+CHECK-LABEL: func.func @wide
+CHECK-DAG: arith.constant 65 : i32
+CHECK-DAG: arith.constant 0 : i32
+SCF-LABEL: func.func @wide
+CHECK-LABEL: func.func @narrow_store_and_compare
+CHECK-SAME: (%{{.*}}: i8)
+CHECK: arith.constant 90 : i32
+CHECK: arith.trunci %{{.*}} : i32 to i8
+CHECK: arith.extsi %{{.*}} : i8 to i32
+CHECK: arith.constant 113 : i32
+CHECK: arith.cmpi eq
+CHECK: arith.cmpi slt
+SCF-LABEL: func.func @narrow_store_and_compare
+CHECK-LABEL: func.func @classify
+CHECK: cf.switch
+CHECK-DAG: 97: ^bb{{[0-9]+}}
+CHECK-DAG: 10: ^bb{{[0-9]+}}
+CHECK-DAG: 127: ^bb{{[0-9]+}}
+SCF-LABEL: func.func @classify
+CHECK-LABEL: func.func @subscript
+CHECK-DAG: arith.constant 98 : i32
+CHECK-DAG: arith.constant 97 : i32
+CHECK: arith.subi
+CHECK: emitrust.subscript
+CHECK: emitrust.load
+SCF-LABEL: func.func @subscript

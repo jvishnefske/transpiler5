@@ -1,5 +1,5 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/char-constants.c.checks
+// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %S/Inputs/char-constants.c.checks --check-prefix=SCF
 
 // C99-4: plain-char signedness policy and character constants. Plain
 // `char` maps to signless i8 exactly like `signed char` (the x86-64
@@ -9,9 +9,6 @@
 // policy — sign-extended high bytes ('\xff' is -1).
 
 int letter(void) { return 'a'; }
-// CHECK-LABEL: func.func @letter
-// CHECK: arith.constant 97 : i32
-// SCF-LABEL: func.func @letter
 
 int escapes(void) {
   // Simple escapes, octal, and hex, all evaluated by clang to their
@@ -26,23 +23,11 @@ int escapes(void) {
   int hex = '\x41';
   return n + t + nul + backslash + quote + dquote + octal + hex;
 }
-// CHECK-LABEL: func.func @escapes
-// CHECK-DAG: arith.constant 10 : i32
-// CHECK-DAG: arith.constant 9 : i32
-// CHECK-DAG: arith.constant 0 : i32
-// CHECK-DAG: arith.constant 92 : i32
-// CHECK-DAG: arith.constant 39 : i32
-// CHECK-DAG: arith.constant 34 : i32
-// CHECK-DAG: arith.constant 65 : i32
-// SCF-LABEL: func.func @escapes
 
 int high_byte(void) {
   // Signed plain char: '\xff' is the int -1, not 255.
   return '\xff';
 }
-// CHECK-LABEL: func.func @high_byte
-// CHECK: arith.constant -1 : i32
-// SCF-LABEL: func.func @high_byte
 
 int wide(void) {
   // A wide constant is an int-typed rvalue (wchar_t is int on this
@@ -50,10 +35,6 @@ int wide(void) {
   // wide-string policy; the NUL shape is pinned by c-testsuite 00098.
   return L'A' + L'\0';
 }
-// CHECK-LABEL: func.func @wide
-// CHECK-DAG: arith.constant 65 : i32
-// CHECK-DAG: arith.constant 0 : i32
-// SCF-LABEL: func.func @wide
 
 int narrow_store_and_compare(char c) {
   // A plain-char parameter is signless i8 (same mapping as signed
@@ -64,15 +45,6 @@ int narrow_store_and_compare(char c) {
     return z;
   return c < 'A';
 }
-// CHECK-LABEL: func.func @narrow_store_and_compare
-// CHECK-SAME: (%{{.*}}: i8)
-// CHECK: arith.constant 90 : i32
-// CHECK: arith.trunci %{{.*}} : i32 to i8
-// CHECK: arith.extsi %{{.*}} : i8 to i32
-// CHECK: arith.constant 113 : i32
-// CHECK: arith.cmpi eq
-// CHECK: arith.cmpi slt
-// SCF-LABEL: func.func @narrow_store_and_compare
 
 int classify(char c) {
   // Character constants as switch case labels: the scrutinee promotes
@@ -88,12 +60,6 @@ int classify(char c) {
     return 0;
   }
 }
-// CHECK-LABEL: func.func @classify
-// CHECK: cf.switch
-// CHECK-DAG: 97: ^bb{{[0-9]+}}
-// CHECK-DAG: 10: ^bb{{[0-9]+}}
-// CHECK-DAG: 127: ^bb{{[0-9]+}}
-// SCF-LABEL: func.func @classify
 
 int subscript(void) {
   // Character constants in array subscripts: 'b' - 'a' folds through
@@ -101,10 +67,3 @@ int subscript(void) {
   int table[3] = {5, 6, 7};
   return table['b' - 'a'];
 }
-// CHECK-LABEL: func.func @subscript
-// CHECK-DAG: arith.constant 98 : i32
-// CHECK-DAG: arith.constant 97 : i32
-// CHECK: arith.subi
-// CHECK: emitrust.subscript
-// CHECK: emitrust.load
-// SCF-LABEL: func.func @subscript

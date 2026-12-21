@@ -56,7 +56,7 @@ typedef struct {
   unsigned char tail[];
 } rec;
 
-void copy(rec *a, rec *b) {
+void copy(rec *a, const rec *b) {
   *a = *b;
 }
 // ASSIGN: assign.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: whole-record assignment of a flexible-array-member record
@@ -91,7 +91,7 @@ typedef struct {
   unsigned char tail[];
 } gap;
 
-unsigned char read_gap(gap *g) {
+unsigned char read_gap(const gap *g) {
   return g->tail[0];
 }
 // GAPACCESS: gap-access.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: flexible array member access
@@ -165,8 +165,8 @@ typedef struct {
   short index[];
 } hs_index;
 
-unsigned short bad_view(hs_index *h) {
-  unsigned short *w = h->index;
+unsigned short bad_view(const hs_index *h) {
+  const unsigned short *w = h->index;
   return w[0];
 }
 // TYPEDDECAY: typed-decay-mismatch.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer assigned a non-address value
@@ -179,8 +179,8 @@ typedef struct {
   short index[];
 } hs_index;
 
-int void_view(hs_index *h) {
-  void *w = h->index;
+int void_view(const hs_index *h) {
+  const void *w = h->index;
   return w != 0;
 }
 // TYPEDVOID: typed-void-view.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer element type does not match its target array
@@ -195,7 +195,7 @@ typedef struct {
 } hs_index;
 
 unsigned char byte_view(hs_index *h) {
-  unsigned char *b = (unsigned char *)h->index;
+  const unsigned char *b = (unsigned char *)h->index;
   return b[1];
 }
 // TYPEDBYTE: typed-byte-view.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer assigned a non-address value
@@ -226,7 +226,7 @@ typedef struct {
   long double t[];
 } nv;
 
-long double read_nv(nv *p) {
+long double read_nv(const nv *p) {
   return p->t[0];
 }
 // NONVECACCESS: nonvec-tail-access.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: flexible array member access

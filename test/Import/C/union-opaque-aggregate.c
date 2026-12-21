@@ -47,7 +47,7 @@ struct Rec {
   int after;
 };
 
-int sum_rec(struct Rec *r) { return r->before + r->after; }
+int sum_rec(const struct Rec *r) { return r->before + r->after; }
 
 struct Rec make_rec(int seed) {
   struct Rec r;

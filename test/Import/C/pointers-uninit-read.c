@@ -150,7 +150,7 @@ void always(int c) {
 
 int scalar(void) {
   int x = 41;
-  int *p = &x;
+  const int *p = &x;
   return *p;
 }
 

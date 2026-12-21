@@ -1,0 +1,15 @@
+; FileCheck patterns for comma.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @value_position
+CHECK: arith.addi
+CHECK: memref.store
+CHECK: arith.muli
+SCF-LABEL: func.func @value_position
+CHECK-LABEL: func.func @statement_position
+CHECK: call @tick
+CHECK: call @tick
+CHECK: arith.addi
+CHECK: arith.muli
+SCF-LABEL: func.func @statement_position
+CHECK-LABEL: func.func @in_for
+SCF-LABEL: func.func @in_for

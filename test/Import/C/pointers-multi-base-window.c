@@ -42,7 +42,7 @@ static void xw(u8 *buf, const u8 *iv) {
 
 static void enc(struct C *ctx, u8 *buf, size_t_ len) {
   size_t_ i;
-  u8 *Iv = ctx->iv;
+  const u8 *Iv = ctx->iv;
   for (i = 0; i < len; i += 4) {
     xw(buf, Iv);
     Iv = buf;

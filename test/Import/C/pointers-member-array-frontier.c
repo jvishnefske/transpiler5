@@ -108,7 +108,7 @@ int main(void) { g.tab[0] = one; return 0; }
 
 //--- fam-tail.c
 struct S { int n; int *m[]; };
-int f(struct S *s) { return s->n; }
+int f(const struct S *s) { return s->n; }
 // FAMTAIL: emitrust.struct_def @S ["n"] [i32]
 
 //--- probe.cpp

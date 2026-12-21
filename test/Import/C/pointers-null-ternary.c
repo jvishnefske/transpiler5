@@ -48,7 +48,7 @@ long null_only_ternaries(int i) {
 
 // An equality null test of a statically-null pointer folds to true.
 int null_test_eq(int i) {
-  int *q;
+  const int *q;
   q = i ? (int *) 0 : 0;
   if (q == 0)
     return 7;
@@ -65,7 +65,7 @@ int null_test_eq(int i) {
 // null test reads the flag, and the deref is guarded.
 int ternary_real_base(int i) {
   int x = 7;
-  int *q;
+  const int *q;
   q = i ? &x : 0;
   if (q)
     return *q;
@@ -88,7 +88,7 @@ int ternary_real_base(int i) {
 // arm (else) stores true.
 int ternary_real_base_swapped(int i) {
   int y = 9;
-  int *q;
+  const int *q;
   q = i ? 0 : &y;
   if (q != 0)
     return *q;

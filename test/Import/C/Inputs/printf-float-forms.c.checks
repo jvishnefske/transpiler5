@@ -1,0 +1,12 @@
+; FileCheck patterns for printf-float-forms.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-COUNT-2: emitrust.call_opaque "__emitrust_fmt_f64"(%{{.*}}) : (f64) -> !emitrust.opaque<"String">
+CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}) {args = ["{} {}", 0 : index, 1 : index]}
+CHECK-COUNT-7: emitrust.call_opaque "__emitrust_fmt_float"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (f64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+CHECK-COUNT-4: emitrust.call_opaque "__emitrust_fmt_float"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (f64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+CHECK-COUNT-5: emitrust.call_opaque "__emitrust_fmt_float"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (f64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+CHECK: emitrust.call_opaque "__emitrust_fmt_float"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (f64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+CHECK: emitrust.verbatim "fn __emitrust_fmt_f64(x: f64) -> String
+CHECK: emitrust.verbatim "fn __emitrust_fmt_exp(m: &str, ev: i32, alt: bool, upper: bool) -> String
+CHECK-SAME: fn __emitrust_fmt_edigits(mag: f64, prec: usize) -> (String, i32, bool)
+CHECK-SAME: fn __emitrust_fmt_float(x: f64, conv: i32, prec: i32, width: i32,

@@ -1,0 +1,14 @@
+; FileCheck patterns for malloc-local-flat.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @flat
+CHECK: %[[CUR:.*]] = memref.alloca() : memref<i64>
+CHECK: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
+CHECK: memref.store %{{.*}}, %[[CUR]][] : memref<i64>
+CHECK: %[[E0:.*]] = emitrust.subscript %[[BACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<4xi32>>, i64) -> !emitrust.lvalue<i32>
+CHECK: emitrust.assign %[[E0]] = %{{.*}} : !emitrust.lvalue<i32>
+CHECK: %[[E1:.*]] = emitrust.subscript %[[BACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<4xi32>>, i64) -> !emitrust.lvalue<i32>
+CHECK: emitrust.load %[[E1]] : (!emitrust.lvalue<i32>) -> i32
+CHECK-NOT: func.call @free
+CHECK: return
+CHECK-LABEL: func.func @calloc_flat
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xi32>>

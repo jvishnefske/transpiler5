@@ -5,7 +5,7 @@
 // untouched. Referenced VLAs — and VLAs whose size expression has side
 // effects, even when the object is unused — keep the verbatim rejection
 // (see vla-dead-elision-invalid.c).
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/vla-dead-elision.c.checks
 
 extern int printf(const char *, ...);
 
@@ -22,10 +22,6 @@ void f1(int argc)
     return;
   goto label;
 }
-// CHECK-LABEL: func.func @f1
-// CHECK-NOT: !emitrust.array
-// CHECK: emitrust.call_opaque "println!"() {args = ["boom!"]}
-// CHECK-NOT: !emitrust.array
 
 // A dead VLA with a compound — but still side-effect-free — size
 // expression is elided the same way; the remaining body is untouched.
@@ -33,8 +29,3 @@ int dead_compound(int n) {
   char scratch[(n + 1) * 2];
   return n + 7;
 }
-// CHECK-LABEL: func.func @dead_compound
-// CHECK-NOT: !emitrust.array
-// CHECK: arith.addi
-// CHECK: return
-// CHECK-NOT: !emitrust.array

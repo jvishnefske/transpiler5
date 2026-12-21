@@ -25,7 +25,7 @@ wchar_t wg[] = L"h€";
 // CHECK: arith.constant 0 : i32
 int main(void) {
   wchar_t s[] = L"h€z";
-  wchar_t *p;
+  const wchar_t *p;
   int n = 0;
   for (p = s; *p; p++)
     n++;

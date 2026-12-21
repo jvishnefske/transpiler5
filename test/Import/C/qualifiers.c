@@ -39,7 +39,7 @@ int scale_by(const int factor) { return factor * 2; }
 
 // restrict on a deref-only parameter: identical to the unqualified
 // mut_ref shape.
-int deref_restrict(int *restrict p) { return *p; }
+int deref_restrict(const int *restrict p) { return *p; }
 // CHECK-LABEL: func.func @deref_restrict
 // CHECK-SAME: (%[[R:.*]]: !emitrust.mut_ref<i32>)
 // CHECK: emitrust.deref %[[R]] : (!emitrust.mut_ref<i32>) -> !emitrust.lvalue<i32>

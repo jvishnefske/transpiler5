@@ -1,9 +1,9 @@
 // RUN: split-file %s %t
-// RUN: emitrust-import-c %t/endptr.c | FileCheck %s
+// RUN: emitrust-import-c %t/endptr.c | FileCheck %S/Inputs/libc-strtox-endptr.c.checks
 // RUN: emitrust-cc --emit=rust %t/endptr.c -o - \
-// RUN:   | FileCheck %s --check-prefix=RUST --implicit-check-not=unsafe
-// RUN: emitrust-import-c %t/offset.c | FileCheck %s --check-prefix=OFFSET
-// RUN: emitrust-import-c %t/nullinit.c | FileCheck %s --check-prefix=NULLINIT
+// RUN:   | FileCheck %S/Inputs/libc-strtox-endptr.c.checks --check-prefix=RUST --implicit-check-not=unsafe
+// RUN: emitrust-import-c %t/offset.c | FileCheck %S/Inputs/libc-strtox-endptr.c.checks --check-prefix=OFFSET
+// RUN: emitrust-import-c %t/nullinit.c | FileCheck %S/Inputs/libc-strtox-endptr.c.checks --check-prefix=NULLINIT
 
 // FR-234 rung 2: the SHAPE of the `endptr` out-parameter lowering. The
 // BEHAVIOURAL claim -- that `end - buf`, `*end` and `end == buf` are
@@ -57,18 +57,12 @@ int main(void) {
   char buf[8] = "42x";
   char *end;
 
-  // CHECK-LABEL: func.func @c_main
 
   // The region is borrowed ONCE and both calls share it: the value and
   // the cursor are two reads of the same subject string.
-  // CHECK: %[[REGION:.*]] = emitrust.slice_of %{{.*}}[%[[ARGCUR:.*]]] : {{.*}} -> !emitrust.ref<!emitrust.slice<i8>>
   long a = strtol(buf, &end, 10);
-  // CHECK: emitrust.call_opaque "__emitrust_strtol"(%[[REGION]], %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i32) -> i64
-  // CHECK: %[[END:.*]] = emitrust.call_opaque "__emitrust_strto_end"(%[[REGION]], %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i32) -> i64
   // The absolute cursor is argument 0's cursor plus the helper's answer
   // (point 4 above), stored straight into `end`'s own cell.
-  // CHECK: %[[ABS:.*]] = arith.addi %[[ARGCUR]], %[[END]] : i64
-  // CHECK: memref.store %[[ABS]], %{{.*}} : memref<i64>
 
   // `end == buf` is C's no-conversion predicate, and it is a CURSOR
   // COMPARISON here -- no pointer identity is involved, because there is
@@ -78,19 +72,12 @@ int main(void) {
   }
   // Both spellings of the byte AT the cursor subscript the same region at
   // the same cell.
-  // CHECK: emitrust.subscript
   printf("%ld %d %d\n", a, (int)*end, (int)end[0]);
   return 0;
 }
 
 // The emitted crate carries the pair of integer helpers plus the new
 // cursor entry point, all three over the ONE scan.
-// RUST: fn __emitrust_strto_scan(
-// RUST: ) -> (u64, bool, bool, i64) {
-// RUST: fn __emitrust_strto_end(s: &[i8], base: i32) -> i64
-// RUST: __emitrust_strto_scan(s, base, u64::MAX, u64::MAX)
-// RUST: fn __emitrust_strtol(s: &[i8], base: i32) -> i64
-// RUST: __emitrust_strto_scan(s, base, i64::MAX as u64, 1u64 << 63)
 //
 // No `unsafe` ANYWHERE -- carried by the `--implicit-check-not` on the
 // RUN line. An `endptr` is the shape that would most plausibly reach for
@@ -111,9 +98,6 @@ int main(void) {
   printf("%ld %ld\n", v, (long)(end - buf));
   return 0;
 }
-// OFFSET-LABEL: func.func @c_main
-// OFFSET: emitrust.call_opaque "__emitrust_strto_end"
-// OFFSET: arith.addi
 
 //--- nullinit.c
 // A NULLABLE `end` (the region sees the null constant, so the pointer
@@ -132,7 +116,3 @@ int main(void) {
   }
   return 0;
 }
-// NULLINIT-LABEL: func.func @c_main
-// NULLINIT: emitrust.call_opaque "__emitrust_strto_end"
-// NULLINIT: %[[TRUE:.*]] = arith.constant true
-// NULLINIT: memref.store %[[TRUE]], %{{.*}} : memref<i1>

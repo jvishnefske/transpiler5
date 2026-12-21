@@ -39,7 +39,7 @@ void fill(int *p, int n) {
 // CHECK: emitrust.subscript %[[DATA]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi32>>, i64) -> !emitrust.lvalue<i32>
 
 // A walking callee: the cursor cell updates exactly like a pointer local.
-int sum(int *p, int n) {
+int sum(const int *p, int n) {
   int s = 0;
   while (n > 0) {
     s = s + *p;

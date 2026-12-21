@@ -131,7 +131,7 @@ union F {
   } ib;
 };
 
-float float_leaf(union F *p) { return p->fa.f; }
+float float_leaf(const union F *p) { return p->fa.f; }
 
 //--- addrof.c
 // &u.a: taking the address of a union member keeps its established
@@ -153,7 +153,7 @@ union U {
 int addr_of(void) {
   union U u;
   u.a.ax[0] = 9; // an integer-scalar array-element leaf (opened family)
-  struct A *p = &u.a;
+  const struct A *p = &u.a;
   return p->ax[0];
 }
 

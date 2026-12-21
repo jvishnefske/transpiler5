@@ -48,7 +48,7 @@ int main(void) {
 // The same shape spelled with non-const `char **`: the mutable region
 // slot is unambiguous here, not an artifact of const not being honored.
 int printf(const char *, ...);
-int peek2(char *s) { return (int)s[0]; }
+int peek2(const char *s) { return (int)s[0]; }
 void adv3(char **a, char **b) {
   int x = peek2(*a) + peek2(*b);
   *a = *a + 1;

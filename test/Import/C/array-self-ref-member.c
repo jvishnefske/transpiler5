@@ -31,7 +31,7 @@ void link_node(struct node *p) {
 
 // A second owner method: the arrow READ of `self` also roots in the same
 // class, validating the read side independently of the write.
-int check_node(struct node *p) {
+int check_node(const struct node *p) {
   return p->self == p;
 }
 
