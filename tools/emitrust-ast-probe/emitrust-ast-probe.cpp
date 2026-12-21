@@ -335,7 +335,7 @@ std::unique_ptr<clang::ASTUnit> parseInput(llvm::StringRef path) {
 /// mutation case, the parsed input.
 std::unique_ptr<clang::ASTUnit> baseUnit(const Case &entry,
                                          llvm::StringRef input) {
-  if (!entry.change)
+  if (!entry.mutates())
     return parse(entry, "");
   if (input.empty()) {
     llvm::errs() << "error: case '" << entry.name
@@ -381,12 +381,19 @@ std::string rethrowTwinShape(const ASTContext &ctx) {
 
 /// A mutation case prints the changed unit and the unit as parsed; the
 /// test pins the one construct that differs.
+void applyChange(const Case &entry, ASTContext &ctx) {
+  if (entry.declare)
+    entry.declare(ctx);
+  else
+    entry.change(ctx);
+}
+
 int checkMutationShape(const Case &entry, llvm::StringRef input) {
   std::unique_ptr<clang::ASTUnit> changed = baseUnit(entry, input);
   std::unique_ptr<clang::ASTUnit> parsed = baseUnit(entry, input);
   if (!changed || !parsed)
     return 2;
-  entry.change(changed->getASTContext());
+  applyChange(entry, changed->getASTContext());
   llvm::outs() << "case:\n"
                << shapeOf(changed->getASTContext()) << "parsed:\n"
                << shapeOf(parsed->getASTContext());
@@ -394,7 +401,7 @@ int checkMutationShape(const Case &entry, llvm::StringRef input) {
 }
 
 int checkShape(const Case &entry, llvm::StringRef input) {
-  if (entry.change)
+  if (entry.mutates())
     return checkMutationShape(entry, input);
   std::unique_ptr<clang::ASTUnit> built = parse(entry, "");
   std::unique_ptr<clang::ASTUnit> parsed = parse(entry, entry.twinSource);
@@ -460,10 +467,10 @@ int importCase(const Case &entry, const Options &options) {
     return 2;
   }
   ASTContext &ctx = unit->getASTContext();
-  if (entry.change && !options.twin)
-    entry.change(ctx);
-  else if (!entry.change)
+  if (!entry.mutates())
     entry.build(ctx, /*twin=*/false);
+  else if (!options.twin)
+    applyChange(entry, ctx);
 
   mlir::MLIRContext context;
   context.getDiagEngine().registerHandler([](mlir::Diagnostic &diag) {
