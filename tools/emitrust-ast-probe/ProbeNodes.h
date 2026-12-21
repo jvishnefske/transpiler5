@@ -38,6 +38,9 @@ struct Case {
 /// The chain cases (ChainCases.cpp), appended to the probe's case table.
 void appendChainCases(std::vector<Case> &cases);
 
+/// The switch-shape cases (SwitchShapeCases.cpp), likewise.
+void appendSwitchShapeCases(std::vector<Case> &cases);
+
 /// A source text of blank lines for the chain cases' node locations: wide
 /// and long enough that every line and column a builder hands out exists.
 std::string chainCanvas();

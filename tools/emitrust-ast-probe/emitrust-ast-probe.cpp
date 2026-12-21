@@ -265,6 +265,7 @@ const std::vector<Case> &allCases() {
   static const std::vector<Case> cases = [] {
     std::vector<Case> table(fixedCases.begin(), fixedCases.end());
     appendChainCases(table);
+    appendSwitchShapeCases(table);
     return table;
   }();
   return cases;
