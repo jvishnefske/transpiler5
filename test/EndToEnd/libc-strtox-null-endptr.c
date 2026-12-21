@@ -159,14 +159,13 @@ int main(int argc, char **argv) {
   char buf[WIDTH];
   int i;
   int j;
-  int k;
   int b;
 
   for (i = 0; i < NFORMS; i++) {
     for (j = 0; j < WIDTH; j++) {
       buf[j] = forms[i + argc - 1][j];
     }
-    for (k = 0; k < NBASES; k++) {
+    for (int k = 0; k < NBASES; k++) {
       b = bases[(k + argc - 1) % NBASES];
       printf("L %02d %02d %ld\n", i, k, strtol(buf, NULL, b));
       printf("U %02d %02d %lu\n", i, k, strtoul(buf, NULL, b));

@@ -31,14 +31,12 @@ struct S {
 };
 
 static void bump(unsigned char *buf, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++)
+  for (unsigned i = 0; i < len; i++)
     buf[i] = (unsigned char)(buf[i] + 1u);
 }
 
 static void mix(unsigned char *x, unsigned char *y, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++) {
+  for (unsigned i = 0; i < len; i++) {
     x[i] = (unsigned char)(x[i] + y[i]);
     y[i] = (unsigned char)(y[i] ^ x[i]);
   }

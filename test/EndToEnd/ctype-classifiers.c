@@ -96,10 +96,9 @@ static int lskip(const char *s) {
 }
 
 int main(int argc, char **argv) {
-  unsigned i;
   unsigned seed = (unsigned)argc - 1u;
   char buf[8];
-  for (i = 0u; i < 256u; ++i) {
+  for (unsigned i = 0u; i < 256u; ++i) {
     int c = (int)(unsigned char)(i ^ seed);
     printf("%3d %4x %2x\n", c, classify(c), contexts(c));
   }

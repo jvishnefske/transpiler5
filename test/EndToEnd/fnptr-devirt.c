@@ -26,9 +26,8 @@ int (*const scaleptr)(int) = &scale;
 int (*fprintfptr)(FILE *, const char *, ...) = &fprintf;
 
 int main(void) {
-  int i;
   int acc = 0;
-  for (i = 0; i < 6; i++) {
+  for (int i = 0; i < 6; i++) {
     acc = acc + scaleptr(i);
     fprintfptr(stdout, "i=%d scaled=%d acc=%d\n", i, scaleptr(i), acc);
   }

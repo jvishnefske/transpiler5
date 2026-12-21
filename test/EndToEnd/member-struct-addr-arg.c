@@ -63,8 +63,7 @@ static void two(struct Inner *x, struct Inner *y) {
    member array of the SAME root. */
 static void mixed(struct Inner *x, const unsigned char *k,
                   unsigned int len) {
-  unsigned int i;
-  for (i = 0u; i < len; i++)
+  for (unsigned int i = 0u; i < len; i++)
     x->b += (unsigned int)k[i] * (i + 1u);
 }
 
@@ -104,20 +103,18 @@ static void update_solo(Cp s, unsigned int seed) {
    seeded and printed inline so `update_solo` stays its ONLY callee and
    the owner promotion is preserved. */
 static void seedC(struct C *c, unsigned int base) {
-  unsigned int i;
   c->h.a = base + 1u;
   c->h.b = base * 5u + 2u;
   c->g.a = base * 3u + 7u;
   c->g.b = base ^ 0x2bu;
-  for (i = 0u; i < 8u; i++)
+  for (unsigned int i = 0u; i < 8u; i++)
     c->key[i] = (unsigned char)(base * 11u + i * 3u);
   c->n = 0u;
 }
 
 static void show(const struct C *c) {
-  unsigned int i;
   printf("%u %u %u %u %u\n", c->h.a, c->h.b, c->g.a, c->g.b, c->n);
-  for (i = 0u; i < 8u; i++)
+  for (unsigned int i = 0u; i < 8u; i++)
     printf("%u\n", (unsigned int)c->key[i]);
 }
 

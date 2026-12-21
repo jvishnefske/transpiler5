@@ -75,7 +75,7 @@ int connected(struct uf_node *a, struct uf_node *b) {
 
 int main(void) {
   struct uf_node nodes[N];
-  int i, j;
+  int i;
 
   for (i = 0; i < N; i++)
     uf_node_init(&nodes[i]);
@@ -87,7 +87,7 @@ int main(void) {
   uf_union(&nodes[6], &nodes[7]);
 
   for (i = 0; i < N; i++)
-    for (j = 0; j < N; j++)
+    for (int j = 0; j < N; j++)
       printf("connected(%d,%d)=%d\n", i, j, connected(&nodes[i], &nodes[j]));
 
   for (i = 0; i < N; i++)

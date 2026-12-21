@@ -178,8 +178,7 @@ static int f_after_use(unsigned n) {
 static unsigned char gperf_downcase[256];
 
 static void init_downcase(void) {
-  int i;
-  for (i = 0; i < 256; i++)
+  for (int i = 0; i < 256; i++)
     gperf_downcase[i] = (i >= 'A' && i <= 'Z') ? (unsigned char)(i - 'A' + 'a')
                                                : (unsigned char)i;
 }
@@ -221,7 +220,6 @@ static int cmp_pair(unsigned k) {
 
 int main(int argc, char **argv) {
   unsigned n = (unsigned)argc; /* every value below derives from argc */
-  unsigned i;
 
   init_downcase();
 
@@ -230,7 +228,7 @@ int main(int argc, char **argv) {
   printf("%d %d %d %d\n", f_break(n), f_dowhile(n), f_nested(n),
          f_after_use(n));
 
-  for (i = 0; i < 8u; i++)
+  for (unsigned i = 0; i < 8u; i++)
     printf("%d ", cmp_pair(i + n));
   printf("\n");
 

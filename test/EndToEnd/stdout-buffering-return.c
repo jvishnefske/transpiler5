@@ -29,8 +29,7 @@
 
 int main(int argc, char **argv) {
   int seed = argc;
-  int i;
-  for (i = 0; i < 300 * seed; i++)
+  for (int i = 0; i < 300 * seed; i++)
     printf("line %d %d\n", i, i * 3 + seed);
   printf("no newline here %d", seed * 6);
   return seed * 5;

@@ -37,15 +37,13 @@ struct C {
 typedef struct C *Cp;
 
 static void compress_(unsigned int *iv, const unsigned char *data) {
-  unsigned int i;
-  for (i = 0u; i < 4u; i++)
+  for (unsigned int i = 0u; i < 4u; i++)
     iv[i] += (unsigned int)data[i] * (i + 1u);
 }
 
 static void arrInc(unsigned char *arr, unsigned int len) {
-  unsigned int i;
   if (0 != arr) {
-    for (i = len; i > 0u; i--) {
+    for (unsigned int i = len; i > 0u; i--) {
       if (++arr[i - 1u] != 0u)
         break;
     }

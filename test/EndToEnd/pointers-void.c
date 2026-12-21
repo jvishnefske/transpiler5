@@ -23,11 +23,10 @@ int main(void) {
   void *p;
   void *v;
   int *r;
-  int i;
   int acc = 0;
   x = 1;
   p = &x;
-  for (i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; i++) {
     *(int *)p = *(int *)p + i;
     acc = acc + *(int *)p;
     printf("x=%d acc=%d\n", x, acc);

@@ -41,8 +41,7 @@ int through_local(int n) {
   int t = 0;
   struct Q { int *ip; int pad; } q;
   q.ip = &t;
-  int i;
-  for (i = 1; i <= n; i++)
+  for (int i = 1; i <= n; i++)
     *q.ip = *q.ip + i;
   return t;
 }
@@ -61,8 +60,7 @@ int main(void) {
 
   int arr[3];
   int *p = (int *)arr;
-  int k;
-  for (k = 0; k < 3; k++)
+  for (int k = 0; k < 3; k++)
     p[k] = k + *g.gp;
   int *q = (int *)(p + 1);
   printf("cast %d %d %d\n", arr[0], q[0], q[1]);

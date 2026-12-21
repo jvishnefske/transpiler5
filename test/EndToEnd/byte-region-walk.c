@@ -61,8 +61,7 @@ int main(void) {
 
   /* Data-dependent contents: runtime writes through members. */
   struct T lt = {"hello", 42};
-  int i;
-  for (i = 0; i < 16; i++) {
+  for (int i = 0; i < 16; i++) {
     lt.s[i] = (u8)(i * 3 + 1);
   }
   lt.a = lt.s[5];

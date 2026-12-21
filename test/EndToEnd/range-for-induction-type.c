@@ -179,8 +179,7 @@ int s16_fits(int k) {
 // CHECK-NOT:     for {{.*}} in
 unsigned u_step_wraps(unsigned seed) {
   unsigned s = 0;
-  unsigned i;
-  for (i = 4294967290u; i < 4294967295u; i += 7) {
+  for (unsigned i = 4294967290u; i < 4294967295u; i += 7) {
     s += i ^ seed;
     if (s > 100000000u)
       break;

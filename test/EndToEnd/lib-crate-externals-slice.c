@@ -57,8 +57,7 @@ int use_it(int seed) {
 int printf(const char *, ...);
 
 void helper(unsigned char *buf, unsigned int len) {
-  unsigned int i;
-  for (i = 0; i < len; i++)
+  for (unsigned int i = 0; i < len; i++)
     buf[i] = (unsigned char)(buf[i] * 2u + i);
 }
 

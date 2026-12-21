@@ -52,7 +52,6 @@ typedef struct {
 /* The plain FR-99 shape: a parameter validation NULL, the elided malloc
    guard, and the owned return. */
 static bag *bag_alloc(unsigned short n) {
-  unsigned short i;
   if (n == 0 || n > 64) {
     return NULL;
   }
@@ -61,7 +60,7 @@ static bag *bag_alloc(unsigned short n) {
     return NULL;
   }
   b->n = n;
-  for (i = 0; i < n; i++) {
+  for (unsigned short i = 0; i < n; i++) {
     b->buf[i] = (unsigned char)(i + n);
   }
   return b;
@@ -71,7 +70,6 @@ static bag *bag_alloc(unsigned short n) {
    the elided malloc guard, and the member-allocation failure arm that frees
    the container first. */
 static enc *enc_alloc(unsigned short n) {
-  unsigned short i;
   if (n == 0 || n > 64) {
     return NULL;
   }
@@ -80,7 +78,7 @@ static enc *enc_alloc(unsigned short n) {
     return NULL;
   }
   e->n = n;
-  for (i = 0; i < n; i++) {
+  for (unsigned short i = 0; i < n; i++) {
     e->buf[i] = (unsigned char)(i + n);
   }
   e->si = malloc(sizeof(struct hs_index) + n * sizeof(short));
@@ -94,14 +92,13 @@ static enc *enc_alloc(unsigned short n) {
 
 /* GUARDED bind, `== NULL` polarity; the guard body exits. */
 static unsigned bag_tally(unsigned short n) {
-  unsigned short i;
   unsigned s;
   bag *b = bag_alloc(n);
   if (b == NULL) {
     return 0;
   }
   s = b->n;
-  for (i = 0; i < b->n; i++) {
+  for (unsigned short i = 0; i < b->n; i++) {
     s += b->buf[i];
   }
   free(b);
@@ -110,14 +107,13 @@ static unsigned bag_tally(unsigned short n) {
 
 /* GUARDED bind, `!p` polarity. */
 static unsigned enc_tally(unsigned short n) {
-  unsigned short i;
   unsigned s;
   enc *e = enc_alloc(n);
   if (!e) {
     return 111u;
   }
   s = e->si->size;
-  for (i = 0; i < e->n; i++) {
+  for (unsigned short i = 0; i < e->n; i++) {
     s += e->buf[i];
   }
   free(e->si);

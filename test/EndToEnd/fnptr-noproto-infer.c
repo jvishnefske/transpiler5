@@ -34,14 +34,13 @@ int main(void) {
   char c = 'A';
   float f = 9.0f;
   int acc = 0;
-  int i;
 
   printf("%d\n", trampoline(twice, 21));
   printf("%d\n", trampoline(negate, 7));
 
   /* Loop-fed arguments through the inferred local, then a reassignment
      between agreeing call sites feeding the accumulated value back. */
-  for (i = 1; i <= 3; i++)
+  for (int i = 1; i <= 3; i++)
     acc += np(i);
   np = negate;
   acc += np(acc);

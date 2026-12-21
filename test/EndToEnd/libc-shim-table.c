@@ -85,8 +85,7 @@ int main(void) {
      plus an exact division. */
   int numers[6] = {7, -7, 7, -7, 8, 0};
   int denoms[6] = {2, 2, -2, -2, 4, 5};
-  int i;
-  for (i = 0; i < 6; i++) {
+  for (int i = 0; i < 6; i++) {
     div_t d = div(numers[i], denoms[i]);
     printf("div %d %d -> %d %d\n", numers[i], denoms[i], d.quot, d.rem);
   }

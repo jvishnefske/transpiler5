@@ -76,9 +76,8 @@ int SPX_add(int a, int b) { return a * 3 + b; }
 
 /* CLASS 0, interior camel hump: `SPX_crcStep` folds to `spx_crc_step`. */
 unsigned SPX_crcStep(unsigned crc, unsigned char b) {
-  unsigned i;
   crc = crc ^ (unsigned)b;
-  for (i = 0; i < 8; ++i) {
+  for (unsigned i = 0; i < 8; ++i) {
     if (crc & 1u)
       crc = (crc >> 1) ^ 0xA001u;
     else

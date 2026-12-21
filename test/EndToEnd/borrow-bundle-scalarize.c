@@ -63,8 +63,7 @@ static void push_bits(int *st, uint8_t count, uint8_t bits, output_info *oi);
 
 /* Level 3: the write idiom `oi->buf[(*oi->output_size)++] = c`. */
 static void push_bits(int *st, uint8_t count, uint8_t bits, output_info *oi) {
-  uint8_t i;
-  for (i = 0; i < count; i++) {
+  for (uint8_t i = 0; i < count; i++) {
     if (*oi->output_size < oi->buf_size) {
       oi->buf[(*oi->output_size)++] = (uint8_t)(bits + i + (uint8_t)*st);
     }
@@ -100,8 +99,7 @@ static void poll(uint8_t *out_buf, size_t out_buf_size, size_t *output_size,
   oi.buf = out_buf;
   oi.buf_size = out_buf_size;
   oi.output_size = output_size;
-  int i;
-  for (i = 0; i < 40; i++) {
+  for (int i = 0; i < 40; i++) {
     if (!yield_lit(&st, &oi, (uint8_t)(seed + i * 5))) { break; }
   }
 }

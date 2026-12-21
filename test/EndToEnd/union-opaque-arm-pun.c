@@ -57,7 +57,6 @@ int main(int argc, char **argv) {
   unsigned seed = 2654435761u * (unsigned)argc;
   unsigned k = (unsigned)argc % 4u;
   struct Rec r = {0};
-  int i;
 
   printf("localpun=%u\n", local_pun(seed));
 
@@ -71,7 +70,7 @@ int main(int argc, char **argv) {
 
   /* Runtime cursor both ways: fill every element, then overwrite at the
      argc-derived index and read it back at the same runtime index. */
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     arm_write6_elem(&r, (unsigned)i, seed + (unsigned)i);
   arm_write6_elem(&r, k, seed ^ 0x0f0f0f0fu);
   printf("rt=%u\n", arm_read6_elem(&r, k));

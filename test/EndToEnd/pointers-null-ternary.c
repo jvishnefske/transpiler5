@@ -19,8 +19,7 @@ int printf(const char *, ...);
 int main(void) {
   int x = 5;
   int *q;
-  int i;
-  for (i = 0; i < 5; i++) {
+  for (int i = 0; i < 5; i++) {
     q = (i % 2) ? &x : 0;
     if (q) {
       *q = *q + i;
