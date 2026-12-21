@@ -28,78 +28,28 @@
 // refuse a program whose `atof("0x1p3")` sits on a path that never runs
 // while still missing every call that reads its argument from input.
 //
-// RUN: split-file %s %t
+// The sub-units live in Inputs/libc-atof-loud-stop-<name>.c, one translation unit each.
 //
 // 1: a hexadecimal float. C reads 8.0; the crate stops.
-// RUN: emitrust-cc --emit=crate %t/hex.c -o %t/hex.crate --crate-name atof_hex --build
-// RUN: clang -std=c11 -w %t/hex.c -o %t/hex.native
-// RUN: %t/hex.native | FileCheck %s --check-prefix=HEXNATIVE
+// RUN: emitrust-cc --emit=crate %S/Inputs/libc-atof-loud-stop-hex.c -o %t.hex.crate --crate-name atof_hex --build
+// RUN: clang -std=c11 -w %S/Inputs/libc-atof-loud-stop-hex.c -o %t.hex.native
+// RUN: %t.hex.native | FileCheck %s --check-prefix=HEXNATIVE
 // HEXNATIVE: 8.000000
-// RUN: not %t/hex.crate/target/release/atof_hex 2>&1 | FileCheck %s --check-prefix=HEXPANIC
+// RUN: not %t.hex.crate/target/release/atof_hex 2>&1 | FileCheck %s --check-prefix=HEXPANIC
 // HEXPANIC: atof: hexadecimal floating-point input is not supported
 //
 // 2: the same behind a minus sign -- the refusal is after the sign scan.
-// RUN: emitrust-cc --emit=crate %t/neghex.c -o %t/neghex.crate --crate-name atof_neghex --build
-// RUN: clang -std=c11 -w %t/neghex.c -o %t/neghex.native
-// RUN: %t/neghex.native | FileCheck %s --check-prefix=NEGNATIVE
+// RUN: emitrust-cc --emit=crate %S/Inputs/libc-atof-loud-stop-neghex.c -o %t.neghex.crate --crate-name atof_neghex --build
+// RUN: clang -std=c11 -w %S/Inputs/libc-atof-loud-stop-neghex.c -o %t.neghex.native
+// RUN: %t.neghex.native | FileCheck %s --check-prefix=NEGNATIVE
 // NEGNATIVE: -8.000000
-// RUN: not %t/neghex.crate/target/release/atof_neghex 2>&1 | FileCheck %s --check-prefix=NEGPANIC
+// RUN: not %t.neghex.crate/target/release/atof_neghex 2>&1 | FileCheck %s --check-prefix=NEGPANIC
 // NEGPANIC: atof: hexadecimal floating-point input is not supported
 //
 // 3: a NaN payload. C reads a NaN carrying 1 in its significand.
-// RUN: emitrust-cc --emit=crate %t/payload.c -o %t/payload.crate --crate-name atof_payload --build
-// RUN: clang -std=c11 -w %t/payload.c -o %t/payload.native
-// RUN: %t/payload.native | FileCheck %s --check-prefix=PAYNATIVE
+// RUN: emitrust-cc --emit=crate %S/Inputs/libc-atof-loud-stop-payload.c -o %t.payload.crate --crate-name atof_payload --build
+// RUN: clang -std=c11 -w %S/Inputs/libc-atof-loud-stop-payload.c -o %t.payload.native
+// RUN: %t.payload.native | FileCheck %s --check-prefix=PAYNATIVE
 // PAYNATIVE: nan
-// RUN: not %t/payload.crate/target/release/atof_payload 2>&1 | FileCheck %s --check-prefix=PAYPANIC
+// RUN: not %t.payload.crate/target/release/atof_payload 2>&1 | FileCheck %s --check-prefix=PAYPANIC
 // PAYPANIC: atof: a NaN payload, nan(...), is not supported
-
-//--- hex.c
-#include <stdio.h>
-#include <stdlib.h>
-
-/* Row 0 is the refused form; row 1 exists only so the index is a real
-   choice that neither compiler can fold away. argc is 1, so row 0 wins. */
-static const char subject[2][8] = {"0x1p3", "1.5"};
-
-int main(int argc, char **argv) {
-  char buf[8];
-  int j;
-  for (j = 0; j < 8; j++) {
-    buf[j] = subject[argc - 1][j];
-  }
-  printf("%.6f\n", atof(buf));
-  return 0;
-}
-
-//--- neghex.c
-#include <stdio.h>
-#include <stdlib.h>
-
-static const char subject[2][8] = {"-0x1p3", "1.5"};
-
-int main(int argc, char **argv) {
-  char buf[8];
-  int j;
-  for (j = 0; j < 8; j++) {
-    buf[j] = subject[argc - 1][j];
-  }
-  printf("%.6f\n", atof(buf));
-  return 0;
-}
-
-//--- payload.c
-#include <stdio.h>
-#include <stdlib.h>
-
-static const char subject[2][8] = {"nan(1)", "1.5"};
-
-int main(int argc, char **argv) {
-  char buf[8];
-  int j;
-  for (j = 0; j < 8; j++) {
-    buf[j] = subject[argc - 1][j];
-  }
-  printf("%.6f\n", atof(buf));
-  return 0;
-}

@@ -51,21 +51,21 @@ int ladder(int x) {
   int acc = 0;
   switch (x) {
   case 0: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2: acc += 4;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 3: acc += 8;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 4: acc += 16;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 5: acc += 32;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 6: acc += 64;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 7: acc += 128;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default: break;
   }
   return acc;
@@ -77,13 +77,13 @@ int sparse(int x) {
   int acc = 0;
   switch (x) {
   case -7: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1000: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default: acc += 4;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case -1: acc += 8;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 0: acc += 16;
   }
   return acc;
@@ -94,9 +94,9 @@ int no_default(int x) {
   int acc = 0;
   switch (x) {
   case 1: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 3: acc += 4;
   }
   return acc;
@@ -107,9 +107,9 @@ int with_return(int x) {
   int acc = 0;
   switch (x) {
   case 0: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2: return acc + 100;
   }
   return acc;
@@ -120,11 +120,11 @@ int side_effect(int d) {
   int acc = 0;
   switch (bump(d)) {
   case 0: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2: acc += 4;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default: break;
   }
   return acc * 10 + g_calls;
@@ -137,16 +137,16 @@ int nested_loop_break(int x) {
   switch (x) {
   case 0:
     acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1:
     while (acc < 20) {
       acc += 3;
       if (acc > 10) break;
     }
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2:
     acc += 100;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default:
     break;
   }
@@ -159,17 +159,17 @@ int nested_switch(int x) {
   switch (x) {
   case 0:
     acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1:
     switch (acc & 3) {
     case 0: acc += 10; break;
     case 1: acc += 30; break;
     default: acc += 20; break;
     }
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2:
     acc += 100;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default:
     break;
   }
@@ -184,14 +184,14 @@ int in_loop(int n) {
     switch (i % 4) {
     case 0:
       acc += 1;
-    __attribute__((fallthrough));
+      __attribute__((fallthrough));
     case 1:
       if (i == 3) continue;
       acc += 2;
-    __attribute__((fallthrough));
+      __attribute__((fallthrough));
     case 2:
       acc += 4;
-    __attribute__((fallthrough));
+      __attribute__((fallthrough));
     default:
       break;
     }
@@ -210,10 +210,10 @@ int decl_carried(int x) {
     ;
     int carried = 7;
     acc += carried;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1:
     acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default:
     acc += 2;
   }
@@ -227,10 +227,10 @@ int decl_tail(int x) {
   switch (x) {
   case 0:
     acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1:
     acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default:
     ;
     int tail = 5;
@@ -248,10 +248,10 @@ int mid_break(int x) {
     break;
   case 1:
     acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2:
     acc += 4;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default:
     acc += 8;
   }
@@ -264,14 +264,14 @@ int goto_out(int x) {
   switch (x) {
   case 0:
     acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 1:
     acc += 2;
     if (acc > 2) goto done;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 2:
     acc += 4;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default:
     acc += 8;
   }
@@ -283,11 +283,11 @@ unsigned uladder(unsigned x) {
   unsigned acc = 0u;
   switch (x) {
   case 0u: acc += 1u;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 7u: acc += 2u;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 4000000000u: acc += 4u;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default: break;
   }
   return acc;
@@ -297,11 +297,11 @@ long lladder(long x) {
   long acc = 0;
   switch (x) {
   case -1: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 3: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case 5000000000L: acc += 4;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   default: break;
   }
   return acc;
@@ -312,9 +312,9 @@ int eladder(enum E e) {
   int acc = 0;
   switch (e) {
   case EA: acc += 1;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case EB: acc += 2;
-  __attribute__((fallthrough));
+    __attribute__((fallthrough));
   case EC: acc += 4;
   }
   return acc;
