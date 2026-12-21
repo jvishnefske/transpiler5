@@ -67,7 +67,7 @@ int subscript_use(int i) { return (int[]){7, 8, 9}[i]; }
 // CHECK: emitrust.assign %[[P]] = %[[ZERO]]
 // CHECK: emitrust.subscript %[[P]]
 int ptr_array(void) {
-  int *p = (int[]){10, 20, 30};
+  const int *p = (int[]){10, 20, 30};
   p++;
   return *p + p[1];
 }
@@ -78,7 +78,7 @@ int ptr_array(void) {
 // CHECK: %[[Q:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.struct<"S">>
 // CHECK: emitrust.member %[[Q]]["a"]
 int ptr_struct(void) {
-  struct S *q = &(struct S){40, 50};
+  const struct S *q = &(struct S){40, 50};
   return q->a + q->b;
 }
 
@@ -96,7 +96,7 @@ int arg_value(void) { return sum((struct S){1, 2}); }
 // CHECK: %[[SB:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<2xi32>>
 // CHECK: emitrust.slice_of mut %[[SB]]
 // CHECK: call @first_two
-static int first_two(int *p) { return p[0] + p[1]; }
+static int first_two(const int *p) { return p[0] + p[1]; }
 int arg_slice(void) { return first_two((int[]){5, 6}); }
 
 // A returned struct literal loads the temp whole (clang wraps the full
@@ -113,7 +113,7 @@ struct S ret_value(void) { return (struct S){3, 4}; }
 // CHECK: %[[CS:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<3xi8>>
 // CHECK: emitrust.assign {{.*}} : !emitrust.lvalue<i8>
 int char_literal(void) {
-  char *s = (char[]){"hi"};
+  const char *s = (char[]){"hi"};
   return s[0] + s[1];
 }
 

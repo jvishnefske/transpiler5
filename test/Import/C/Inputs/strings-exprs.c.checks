@@ -1,0 +1,35 @@
+; FileCheck patterns for strings-exprs.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK: emitrust.global @ug <[104 : ui8, 105 : ui8, 0 : ui8]> : !emitrust.array<3xui8>
+CHECK-LABEL: func.func @concat
+CHECK: emitrust.variable named "cat" : !emitrust.lvalue<!emitrust.array<6xi8>>
+CHECK: arith.constant 97 : i8
+CHECK: arith.constant 98 : i8
+CHECK: arith.constant 99 : i8
+CHECK: arith.constant 100 : i8
+CHECK: arith.constant 0 : i8
+CHECK-LABEL: func.func @ubytes
+CHECK: emitrust.variable named "u" : !emitrust.lvalue<!emitrust.array<4xui8>>
+CHECK: emitrust.constant <97 : ui8> : ui8
+CHECK: emitrust.constant <98 : ui8> : ui8
+CHECK: emitrust.constant <0 : ui8> : ui8
+CHECK-LABEL: func.func @escapes
+CHECK: arith.constant 7 : i8
+CHECK: arith.constant 8 : i8
+CHECK: arith.constant 12 : i8
+CHECK: arith.constant 11 : i8
+CHECK: arith.constant 13 : i8
+CHECK: arith.constant 63 : i8
+CHECK: arith.constant 65 : i8
+CHECK: arith.constant 65 : i8
+CHECK: arith.constant 0 : i8
+CHECK-LABEL: func.func @size_of
+CHECK: emitrust.constant <4 : ui64> : ui64
+CHECK-LABEL: func.func @subscript
+CHECK: %[[BACK:.*]] = emitrust.variable const <[97 : i8, 98 : i8, 99 : i8, 0 : i8]> : !emitrust.lvalue<!emitrust.array<4xi8>>
+CHECK: %[[EL:.*]] = emitrust.subscript %[[BACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<4xi8>>, i32) -> !emitrust.lvalue<i8>
+CHECK: emitrust.load %[[EL]] : (!emitrust.lvalue<i8>) -> i8
+CHECK-LABEL: func.func @deref
+CHECK: %[[QB:.*]] = emitrust.variable const <[113 : i8, 114 : i8, 0 : i8]> : !emitrust.lvalue<!emitrust.array<3xi8>>
+CHECK: emitrust.subscript %[[QB]][%{{.*}}]
+CHECK: emitrust.load

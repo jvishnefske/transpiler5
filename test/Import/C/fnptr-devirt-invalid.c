@@ -43,7 +43,7 @@ int main(void) {
 // at the use site (existing wording, reused).
 #include <stdio.h>
 int (*fprintfptr)(FILE *, const char *, ...) = &fprintf;
-void take(FILE *f) { (void)f; }
+void take(const FILE *f) { (void)f; }
 int main(void) {
   fprintfptr(stdout, "%d\n", 1);
   take(stdout);

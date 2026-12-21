@@ -78,6 +78,8 @@ static void push_byte(unsigned char *buf, unsigned long buf_size,
   buf[(*output_size)++] = byte;
 }
 static int can_take(unsigned long buf_size, unsigned long *output_size) {
+  if (*output_size > buf_size)
+    *output_size = buf_size;
   return *output_size < buf_size;
 }
 static void fill(unsigned char *out_buf, unsigned long out_buf_size,

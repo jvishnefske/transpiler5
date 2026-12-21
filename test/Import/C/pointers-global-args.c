@@ -34,7 +34,7 @@ int reader(void) {
 // A subscripted parameter whose only bases are globals becomes a
 // cell-slice; element reads are cell_get on the reference at an i64
 // index.
-int sum4(int *a) {
+int sum4(const int *a) {
   int s = 0;
   int i;
   for (i = 0; i < 4; i++)

@@ -31,12 +31,12 @@ int main(void) { return g; }
 // VOLGLOBAL: volatile-global.c:1:14: error: unsupported: volatile-qualified type
 
 //--- volatile-param-pointee.c
-int f(volatile int *p) { return *p; }
+int f(const volatile int *p) { return *p; }
 int main(void) {
   int x = 2;
   return f(&x);
 }
-// VOLPARAM: volatile-param-pointee.c:1:21: error: unsupported: volatile-qualified type
+// VOLPARAM: volatile-param-pointee.c:1:27: error: unsupported: volatile-qualified type
 
 //--- volatile-field.c
 struct S {

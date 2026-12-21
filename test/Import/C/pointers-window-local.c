@@ -30,7 +30,7 @@ static u8 fold(const u8 *xs, int n) {
 // Arrow root: `p = b->iv` binds the parameter's byte region with the
 // cursor at layout offset 8 plus the parameter's own runtime cursor;
 // the walk and the reads subscript the region place absolutely.
-static u8 win(struct B *b, int k) {
+static u8 win(const struct B *b, int k) {
   const u8 *p = b->iv;
   u8 a;
   p += k;
@@ -39,8 +39,9 @@ static u8 win(struct B *b, int k) {
   return (u8)(a + fold(p, 4));
 }
 // CHECK-LABEL: func.func @win
-//   the parameter's region place: one entry-block deref of &mut [u8].
-// CHECK: %[[REG:.*]] = emitrust.deref %arg0 : (!emitrust.mut_ref<!emitrust.slice<ui8>>) -> !emitrust.lvalue<!emitrust.slice<ui8>>
+//   the parameter's region place: one entry-block deref of &[u8] (the
+//   parameter is pointer-to-const, so the region borrow is shared).
+// CHECK: %[[REG:.*]] = emitrust.deref %arg0 : (!emitrust.ref<!emitrust.slice<ui8>>) -> !emitrust.lvalue<!emitrust.slice<ui8>>
 //   the init binding: cursor = field byte offset 8 (+ the parameter's
 //   runtime cursor), stored into the local's cursor cell.
 // CHECK: %[[OFF:.*]] = arith.constant 8 : i64

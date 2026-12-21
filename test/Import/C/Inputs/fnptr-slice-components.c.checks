@@ -1,0 +1,22 @@
+; FileCheck patterns for fnptr-slice-components.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+DEF: emitrust.struct_def @Ops ["cb", "sum"] [!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>, !emitrust.fn_ptr<(!emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32>]
+CHECK-LABEL: func.func @fill
+CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-LABEL: func.func @poke_first
+CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-LABEL: func.func @sum_all
+CHECK-SAME: !emitrust.ref<!emitrust.slice<ui8>>
+CHECK-LABEL: func.func @c_main
+CHECK: emitrust.constant <#emitrust.opaque<"Some(fill)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>
+CHECK: emitrust.constant <#emitrust.opaque<"Some(sum_all)">> : !emitrust.fn_ptr<(!emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32>
+CHECK: emitrust.slice_of mut %{{.*}} : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK: call @fill(%{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32) -> ()
+CHECK: emitrust.slice_of mut %{{.*}} : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>, !emitrust.mut_ref<!emitrust.slice<ui8>>, ui32) -> ()
+CHECK: emitrust.constant <#emitrust.opaque<"Some(poke_first)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>
+CHECK: emitrust.call_indirect
+CHECK: emitrust.variable named "held" : !emitrust.lvalue<!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>>
+CHECK: emitrust.call_indirect
+CHECK: emitrust.slice_of %{{.*}} : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(!emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32>, !emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32

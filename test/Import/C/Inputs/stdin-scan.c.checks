@@ -1,0 +1,30 @@
+; FileCheck patterns for stdin-scan.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @one_int
+CHECK: %[[R0:.*]] = emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<i32>
+CHECK-NEXT: %[[S1:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%c0{{[a-z0-9_]*}}, %[[R0]])
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[S1]])
+CHECK-LABEL: func.func @two_ints
+CHECK: %[[T1:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%c0{{[a-z0-9_]*}}, %{{.*}})
+CHECK-NEXT: %[[T2:.*]] = emitrust.call_opaque "__emitrust_scan_ws"(%[[T1]])
+CHECK-NEXT: %{{.*}} = emitrust.addr_of mut
+CHECK-NEXT: %[[T3:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%[[T2]], %{{.*}})
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[T3]])
+CHECK-LABEL: func.func @unsigned_and_char
+CHECK: emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<ui32>
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_u"
+CHECK: emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<i8>
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_c"
+CHECK-LABEL: func.func @checked_read
+CHECK: %[[C:.*]] = emitrust.call_opaque "__emitrust_scan_done"
+CHECK: arith.cmpi ne, %[[C]]
+CHECK-LABEL: func.func @via_fscanf
+CHECK: emitrust.call_opaque "__emitrust_scan_d"
+CHECK: emitrust.call_opaque "__emitrust_scan_done"
+CHECK-LABEL: func.func @one_byte
+CHECK: emitrust.call_opaque "__emitrust_stdin_getc"() : () -> i32
+CHECK-LABEL: func.func @stdin_bytes
+CHECK: emitrust.call_opaque "__emitrust_stdin"() : () -> !emitrust.opaque<"__EmitrustFile">
+CHECK: emitrust.call_opaque "__emitrust_fgetc"
+CHECK: emitrust.call_opaque "__emitrust_stdin"() : () -> !emitrust.opaque<"__EmitrustFile">
+CHECK: emitrust.call_opaque "__emitrust_fgets"

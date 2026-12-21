@@ -1,0 +1,10 @@
+; FileCheck patterns for slice-param-delegation-record.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+RECORD: func.func @helper({{.*}}!emitrust.mut_ref<!emitrust.struct<"Ctx">>{{.*}}attributes {emitrust.param_names = ["c"]}
+RECORD: func.func @outer(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"], emitrust.slice_param_delegation = [{callee = "helper", index = 0 : i64, param = "c", site = {{.*}}}]}
+ROUNDTRIP: func.func @outer(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"], emitrust.slice_param_delegation = [{callee = "helper", index = 0 : i64, param = "c", site = {{.*}}}]}
+SILENT: func.func @both(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"]}
+SILENT: func.func @quiet(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"]}
+SILENT-NOT: slice_param_delegation
+SCALAR: func.func @fwd_scalar(%arg0: !emitrust.mut_ref<i32>) -> i32 attributes {emitrust.param_names = ["n"]}
+SCALAR-NOT: slice_param_delegation

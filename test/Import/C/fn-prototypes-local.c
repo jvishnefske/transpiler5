@@ -9,10 +9,10 @@
 // block-scope declarations keep the located rejection.
 
 //--- block-scope.c
-int f2(char *);
+int f2(const char *);
 
 int main(void) {
-  int f1(char *);
+  int f1(const char *);
   char s = 1;
   if (f1(&s) != f2(&s)) {
     return 1;
@@ -20,11 +20,11 @@ int main(void) {
   return 0;
 }
 
-int f1(char *p) {
+int f1(const char *p) {
   return *p + 1;
 }
 
-int f2(char *p) {
+int f2(const char *p) {
   return *p + 1;
 }
 // The block-scope prototype's symbol, call, and definition import exactly

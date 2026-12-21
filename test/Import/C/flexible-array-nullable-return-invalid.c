@@ -202,7 +202,7 @@ static bag *bag_alloc(unsigned short n) {
   b->n = n;
   return b;
 }
-static unsigned take(bag *b) { return b->n; }
+static unsigned take(const bag *b) { return b->n; }
 unsigned use(unsigned short n) { return take(bag_alloc(n)); }
 // CALLARG: error: unsupported pointer expression: CallExpr
 

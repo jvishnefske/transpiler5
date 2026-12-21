@@ -1,0 +1,16 @@
+; FileCheck patterns for owner-region-string-alias.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @mv
+CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy"
+CHECK: emitrust.call_opaque "__emitrust_memcpy_within"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, i64, i64, i64) -> ()
+CHECK-LABEL: func.func @cpu
+CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy_u8"
+CHECK: emitrust.call_opaque "__emitrust_memcpy_within_u8"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, i64, i64, i64) -> ()
+CHECK-LABEL: func.func @fill
+CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy_within"
+CHECK: emitrust.call_opaque "__emitrust_memcpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK-LABEL: func.func @cx
+CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy_within"
+CHECK: emitrust.call_opaque "__emitrust_memcpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK: emitrust.verbatim "fn __emitrust_memcpy_within(s: &mut [i8], dst: i64, src: i64, n: i64)
+CHECK: emitrust.verbatim "fn __emitrust_memcpy_within_u8(s: &mut [u8], dst: i64, src: i64, n: i64)

@@ -1,0 +1,22 @@
+; FileCheck patterns for libc-strtox-endptr.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @c_main
+CHECK: %[[REGION:.*]] = emitrust.slice_of %{{.*}}[%[[ARGCUR:.*]]] : {{.*}} -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_strtol"(%[[REGION]], %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i32) -> i64
+CHECK: %[[END:.*]] = emitrust.call_opaque "__emitrust_strto_end"(%[[REGION]], %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i32) -> i64
+CHECK: %[[ABS:.*]] = arith.addi %[[ARGCUR]], %[[END]] : i64
+CHECK: memref.store %[[ABS]], %{{.*}} : memref<i64>
+CHECK: emitrust.subscript
+RUST: fn __emitrust_strto_scan(
+RUST: ) -> (u64, bool, bool, i64) {
+RUST: fn __emitrust_strto_end(s: &[i8], base: i32) -> i64
+RUST: __emitrust_strto_scan(s, base, u64::MAX, u64::MAX)
+RUST: fn __emitrust_strtol(s: &[i8], base: i32) -> i64
+RUST: __emitrust_strto_scan(s, base, i64::MAX as u64, 1u64 << 63)
+OFFSET-LABEL: func.func @c_main
+OFFSET: emitrust.call_opaque "__emitrust_strto_end"
+OFFSET: arith.addi
+NULLINIT-LABEL: func.func @c_main
+NULLINIT: emitrust.call_opaque "__emitrust_strto_end"
+NULLINIT: %[[TRUE:.*]] = arith.constant true
+NULLINIT: memref.store %[[TRUE]], %{{.*}} : memref<i1>

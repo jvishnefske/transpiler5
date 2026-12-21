@@ -22,7 +22,7 @@
 //   FIRM  - a float directive threads the state exactly like `%d`, and mixes
 //           with `%d`/`%u`/`%c`/whitespace in one format;
 //   LOOSE - SSA numbering and the emitted Rust text.
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/stdin-scan-float.c.checks
 
 #include <stdio.h>
 
@@ -32,10 +32,6 @@ float one_float(void) {
   scanf("%f", &x);
   return x;
 }
-// CHECK-LABEL: func.func @one_float
-// CHECK: %[[R0:.*]] = emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<f32>
-// CHECK-NEXT: %[[S1:.*]] = emitrust.call_opaque "__emitrust_scan_f"(%c0{{[a-z0-9_]*}}, %[[R0]])
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[S1]])
 
 // `%lf` is the SAME conversion with a `double *` argument, so it is a
 // distinct helper only because the out-reference's type must stay exact.
@@ -44,10 +40,6 @@ double one_double(void) {
   scanf("%lf", &d);
   return d;
 }
-// CHECK-LABEL: func.func @one_double
-// CHECK: %[[R1:.*]] = emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<f64>
-// CHECK-NEXT: %[[T1:.*]] = emitrust.call_opaque "__emitrust_scan_lf"(%c0{{[a-z0-9_]*}}, %[[R1]])
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[T1]])
 
 // `%e`, `%g` and `%a` are `%f` in C's scanf grammar -- same input syntax,
 // same argument type. Admitting one and refusing the others would be an
@@ -63,11 +55,6 @@ float aliases(void) {
   scanf("%E", &d);
   return a + b + c + d;
 }
-// CHECK-LABEL: func.func @aliases
-// CHECK: emitrust.call_opaque "__emitrust_scan_f"
-// CHECK: emitrust.call_opaque "__emitrust_scan_f"
-// CHECK: emitrust.call_opaque "__emitrust_scan_f"
-// CHECK: emitrust.call_opaque "__emitrust_scan_f"
 
 // ... and the `l`-modified spellings likewise.
 double double_aliases(void) {
@@ -79,10 +66,6 @@ double double_aliases(void) {
   scanf("%lA", &c);
   return a + b + c;
 }
-// CHECK-LABEL: func.func @double_aliases
-// CHECK: emitrust.call_opaque "__emitrust_scan_lf"
-// CHECK: emitrust.call_opaque "__emitrust_scan_lf"
-// CHECK: emitrust.call_opaque "__emitrust_scan_lf"
 
 // A float directive threads the state exactly like an integer one: the
 // chain is one call per directive, in format order, and mixing conversions
@@ -94,15 +77,6 @@ int mixed(void) {
   scanf("%d %f %lf", &n, &x, &y);
   return n;
 }
-// CHECK-LABEL: func.func @mixed
-// CHECK: %[[M1:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%c0{{[a-z0-9_]*}}, %{{.*}})
-// CHECK-NEXT: %[[M2:.*]] = emitrust.call_opaque "__emitrust_scan_ws"(%[[M1]])
-// CHECK-NEXT: %{{.*}} = emitrust.addr_of mut
-// CHECK-NEXT: %[[M3:.*]] = emitrust.call_opaque "__emitrust_scan_f"(%[[M2]], %{{.*}})
-// CHECK-NEXT: %[[M4:.*]] = emitrust.call_opaque "__emitrust_scan_ws"(%[[M3]])
-// CHECK-NEXT: %{{.*}} = emitrust.addr_of mut
-// CHECK-NEXT: %[[M5:.*]] = emitrust.call_opaque "__emitrust_scan_lf"(%[[M4]], %{{.*}})
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[M5]])
 
 // `fscanf(stdin, ...)` is the same reader for floats too.
 float via_fscanf_float(void) {
@@ -110,6 +84,3 @@ float via_fscanf_float(void) {
   fscanf(stdin, "%f", &x);
   return x;
 }
-// CHECK-LABEL: func.func @via_fscanf_float
-// CHECK: emitrust.call_opaque "__emitrust_scan_f"
-// CHECK: emitrust.call_opaque "__emitrust_scan_done"

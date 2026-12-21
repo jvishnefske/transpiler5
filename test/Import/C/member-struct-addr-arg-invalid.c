@@ -75,7 +75,7 @@ unsigned int drive(struct Outer *o) {
 //--- same-member.c
 struct Inner { unsigned int a; unsigned int b; };
 struct Outer { struct Inner h; struct Inner g; };
-static void two(struct Inner *x, struct Inner *y) { x->a += y->a; }
+static void two(struct Inner *x, const struct Inner *y) { x->a += y->a; }
 unsigned int drive(struct Outer *o) {
   if (o == (struct Outer *)0) { return 1u; }
   two(&o->h, &o->h);

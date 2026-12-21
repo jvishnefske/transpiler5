@@ -126,7 +126,7 @@ float to_float_ws(enum WS a) { return (float)a; }
 // CHECK: cf.switch %[[SW]] : i32, [
 // CHECK: emitrust.cast %{{[0-9]+}} : !emitrust.enum<"U32"> to i32
 // CHECK: emitrust.subscript
-int untouched(enum U32 a, int *tbl) {
+int untouched(enum U32 a, const int *tbl) {
   int r = a ? 1 : 0;
   switch (a) {
   case U32_A:

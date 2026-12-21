@@ -60,7 +60,7 @@ int rebind_arrays(void) {
 int scalar_rebind(void) {
   int x;
   int y;
-  int *d;
+  const int *d;
   int *e;
   int same;
   int now;

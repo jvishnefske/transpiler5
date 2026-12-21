@@ -1,5 +1,5 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/stmt-expr.c.checks
+// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %S/Inputs/stmt-expr.c.checks --check-prefix=SCF
 
 // GNU statement expressions `({ ... })`. The body lowers as FLATTENED
 // statements in the enclosing function — never as a walled-off region op —
@@ -31,23 +31,12 @@ int init_value(int x) {
 
 // The body statements run inline; the last expression's value transits a
 // temp cell that the initializer reads. No region op is created.
-// CHECK-LABEL: func.func @init_value
-// CHECK-NOT: scf.execute_region
-// CHECK: arith.addi
-// CHECK: arith.muli
-// CHECK: memref.store
-// CHECK: memref.load
-// CHECK: return
 
 int in_arith(int x) {
   int b = ({ x + 2; }) * 3 + ({ int u = x - 1; u; });
   return b;
 }
 
-// CHECK-LABEL: func.func @in_arith
-// CHECK-NOT: scf.execute_region
-// CHECK: arith.muli
-// CHECK: return
 
 int nested(int x) {
   int c = ({
@@ -60,11 +49,6 @@ int nested(int x) {
 
 // Nested statement expressions flatten recursively; each level's value
 // lands in its own temp.
-// CHECK-LABEL: func.func @nested
-// CHECK-NOT: scf.execute_region
-// CHECK: arith.addi
-// CHECK: arith.muli
-// CHECK: return
 
 int const_ternary_live(int x) {
   // The condition is a compile-time constant: the dead arm (whose call has
@@ -74,11 +58,6 @@ int const_ternary_live(int x) {
   return r;
 }
 
-// CHECK-LABEL: func.func @const_ternary_live
-// CHECK-NOT: side_effect
-// CHECK: arith.addi
-// CHECK: arith.muli
-// CHECK: return
 
 int const_ternary_dead_stmtexpr(int x) {
   // The dead arm is itself a StmtExpr containing an unimportable call; it
@@ -87,10 +66,6 @@ int const_ternary_dead_stmtexpr(int x) {
   return r;
 }
 
-// CHECK-LABEL: func.func @const_ternary_dead_stmtexpr
-// CHECK-NOT: side_effect
-// CHECK: arith.addi
-// CHECK: return
 
 #define STEP(v) do { (v) = (v) + ({ int _d = (v) / 2; _d + 1; }); } while (0)
 
@@ -102,10 +77,6 @@ int macro_step(int x) {
 
 // The classic do { ... } while (0) macro wrapper around a StmtExpr: two
 // expansions, each with its own flattened body.
-// CHECK-LABEL: func.func @macro_step
-// CHECK-NOT: scf.execute_region
-// CHECK: arith.divsi
-// CHECK: return
 
 int label_in_stmtexpr(int n) {
   int r = ({
@@ -124,14 +95,6 @@ int label_in_stmtexpr(int n) {
 // dispatch: the backward goto is a plain cf.br to the label block (this is
 // the 00213 within-StmtExpr shape). It must lower, not reject, and it
 // lifts to a structured loop.
-// CHECK-LABEL: func.func @label_in_stmtexpr
-// CHECK: cf.br ^[[AGAIN:bb[0-9]+]]
-// CHECK: ^[[AGAIN]]:
-// CHECK: cf.cond_br
-// SCF-LABEL: func.func @label_in_stmtexpr
-// SCF: scf.while
-// SCF-NOT: cf.br
-// SCF: return
 
 int dead_if_live_label(int i) {
   // A constant-false if whose arm holds a goto-targeted label must NOT be
@@ -148,12 +111,6 @@ int dead_if_live_label(int i) {
   return i;
 }
 
-// CHECK-LABEL: func.func @dead_if_live_label
-// CHECK: arith.constant 77
-// CHECK: return
-// SCF-LABEL: func.func @dead_if_live_label
-// SCF-NOT: cf.br
-// SCF: return
 
 int discarded(int ret) {
   // A StmtExpr in statement position (the 00214 `bla` shape): its value is
@@ -170,6 +127,3 @@ int discarded(int ret) {
   return ret;
 }
 
-// CHECK-LABEL: func.func @discarded
-// CHECK-NOT: arith.constant 99
-// CHECK: return

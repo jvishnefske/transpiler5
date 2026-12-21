@@ -1,5 +1,5 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/comma.c.checks
+// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %S/Inputs/comma.c.checks --check-prefix=SCF
 
 void tick(int *counter) {
   *counter = *counter + 1;
@@ -13,11 +13,6 @@ int value_position(int a) {
   return b;
 }
 
-// CHECK-LABEL: func.func @value_position
-// CHECK: arith.addi
-// CHECK: memref.store
-// CHECK: arith.muli
-// SCF-LABEL: func.func @value_position
 
 int statement_position(int a) {
   int calls = 0;
@@ -28,12 +23,6 @@ int statement_position(int a) {
   return a + calls;
 }
 
-// CHECK-LABEL: func.func @statement_position
-// CHECK: call @tick
-// CHECK: call @tick
-// CHECK: arith.addi
-// CHECK: arith.muli
-// SCF-LABEL: func.func @statement_position
 
 int in_for(int n) {
   int s = 0;
@@ -45,5 +34,3 @@ int in_for(int n) {
   return s + j;
 }
 
-// CHECK-LABEL: func.func @in_for
-// SCF-LABEL: func.func @in_for

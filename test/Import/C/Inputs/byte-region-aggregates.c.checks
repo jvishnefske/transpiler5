@@ -1,0 +1,48 @@
+; FileCheck patterns for byte-region-aggregates.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+GLOBALS-DAG: emitrust.global @ce <[1 : ui8, 18 : ui8]> : !emitrust.array<2xui8>
+GLOBALS-DAG: emitrust.global @sinit16 <[1 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 2 : ui8, 0 : ui8, 0 : ui8, 0 : ui8]> : !emitrust.array<8xui8>
+GLOBALS-DAG: emitrust.global @gs <[1 : ui8, 2 : ui8, 3 : ui8, 4 : ui8]> : !emitrust.array<4xui8>
+GLOBALS-DAG: emitrust.global @gt <[104 : ui8, 101 : ui8, 108 : ui8, 108 : ui8, 111 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 42 : ui8]> : !emitrust.array<17xui8>
+GLOBALS-DAG: emitrust.global @gsu <[5 : ui8, 6 : ui8]> : !emitrust.array<2xui8>
+GLOBALS-DAG: emitrust.global @guv <[6 : ui8, 5 : ui8, 0 : ui8, 0 : ui8]> : !emitrust.array<4xui8>
+GLOBALS-DAG: emitrust.global @guv2 <[8 : ui8, 7 : ui8, 0 : ui8, 0 : ui8]> : !emitrust.array<4xui8>
+GLOBALS-DAG: emitrust.global @guv3 <[7 : ui8, 8 : ui8, 0 : ui8, 0 : ui8]> : !emitrust.array<4xui8>
+GLOBALS-DAG: emitrust.global @phdr <[6 : ui8, 5 : ui8, 4 : ui8, 3 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 9 : ui8, 8 : ui8, 7 : ui8, 6 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8]> : !emitrust.array<32xui8>
+ACCESS-LABEL: func.func @print_
+ACCESS-SAME: !emitrust.{{(mut_)?}}ref<!emitrust.slice<ui8>>
+ACCESS-LABEL: func.func @members
+ACCESS: %[[LS:.*]] = emitrust.variable named "ls" : !emitrust.lvalue<!emitrust.array<4xui8>>
+ACCESS-DAG: arith.constant 3 : i64
+ACCESS-DAG: arith.constant 1 : i64
+ACCESS-DAG: emitrust.subscript %[[LS]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.lvalue<ui8>
+ACCESS-DAG: emitrust.global_load @gs : !emitrust.array<4xui8>
+ACCESS-DAG: arith.constant 2 : i64
+ACCESS-DAG: emitrust.cast %{{.*}} : ui8 to i32
+ACCESS-LABEL: func.func @walks
+ACCESS-DAG: emitrust.slice_of %{{.*}} -> !emitrust.{{(mut_)?}}ref<!emitrust.slice<ui8>>
+ACCESS-DAG: arith.constant 4 : i64
+ACCESS-DAG: arith.constant 1 : i64
+ACCESS: call @print_
+ACCESS: call @print_
+ACCESS: call @print_
+PARAMS-DAG: emitrust.global @gw <[1 : ui8, 2 : ui8, 3 : ui8, 4 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 0 : ui8, 1 : ui8, 2 : ui8, 3 : ui8, 4 : ui8, 5 : ui8, 0 : ui8, 0 : ui8, 0 : ui8]> : !emitrust.array<30xui8>
+PARAMS-LABEL: func.func @foo
+PARAMS-SAME: slice<ui8>
+PARAMS-DAG: emitrust.variable named "copy" : !emitrust.lvalue<!emitrust.array<4xui8>>
+PARAMS-DAG: emitrust.variable named "lt" : !emitrust.lvalue<!emitrust.array<17xui8>>
+PARAMS-DAG: arith.constant 22 : i64
+PARAMS: call @walk
+PARAMS: call @walk
+PARAMS: call @walk
+TYPEDFAM-DAG: emitrust.struct_def @SEA ["i", "j", "k", "l"] [i32, i32, i32, i32]
+TYPEDFAM-DAG: emitrust.struct_def @SEB ["a", "r"] [!emitrust.struct<"SEA">, !emitrust.array<1xi32>]
+TYPEDFAM-DAG: emitrust.struct_def @SEC ["a"] [!emitrust.struct<"SEA">]
+TYPEDFAM-DAG: emitrust.struct_def @SED ["a", "r"] [!emitrust.struct<"SEA">, !emitrust.opaque<"Vec<i32>">]
+TYPEDFAM-LABEL: func.func @test_zero_init
+TYPEDFAM: emitrust.variable named "b" : !emitrust.lvalue<!emitrust.struct<"SEB">>
+TYPEDFAM: emitrust.variable named "c" : !emitrust.lvalue<!emitrust.struct<"SEC">>
+TYPEDFAM: emitrust.variable named "d" : !emitrust.lvalue<!emitrust.struct<"SED">>
+TYPEDFAM: call @test_correct_filling
+TYPEDFAM: call @test_correct_filling
+TYPEDFAM: call @test_correct_filling

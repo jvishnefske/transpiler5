@@ -89,7 +89,7 @@ struct hs_index *peek(struct enc *e) {
 struct hs_index { unsigned short size; short index[]; };
 struct enc { unsigned short n; struct hs_index *search_index; unsigned char buffer[]; };
 
-void clone_enc(struct enc *a, struct enc *b) {
+void clone_enc(struct enc *a, const struct enc *b) {
   *a = *b;
 }
 // CONTCOPY: container-copy.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: whole-record assignment of a flexible-array-member record
@@ -127,7 +127,7 @@ void link_node(struct node *a) {
 struct hs_index { unsigned short size; short index[]; };
 struct enc2 { unsigned short n; struct hs_index *search_index; };
 
-void clone2(struct enc2 *a, struct enc2 *b) {
+void clone2(struct enc2 *a, const struct enc2 *b) {
   *a = *b;
 }
 // NONFAM: emitrust.struct_def @enc2 ["n", "search_index"] [ui16, i64]

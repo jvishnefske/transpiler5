@@ -108,7 +108,7 @@ int main(void) {
 // The forwarding shape, also rejected ahead of the call: a `char **`
 // parameter is outside the admitted cursor-parameter grammar.
 #include <stdlib.h>
-long parse(char *buf, char **out) { return strtol(buf, out, 10); }
+long parse(const char *buf, char **out) { return strtol(buf, out, 10); }
 // PARAM: endptr-param.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer-to-pointer parameter escapes the cursor-parameter shape
 
 //--- strtoll.c

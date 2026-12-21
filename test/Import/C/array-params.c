@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/array-params.c.checks
 
 // C99-36: array parameters with decay semantics. Every bracketed
 // parameter form — unsized `a[]`, sized `a[40]`, the C99 minimum-length
@@ -11,7 +11,7 @@
 // they are accepted and ignored.
 
 /* Unsized array parameter, subscripted in a loop: slice. */
-int sum(int a[], int n) {
+int sum(const int a[], int n) {
   int s = 0;
   for (int i = 0; i < n; i++)
     s = s + a[i];
@@ -19,18 +19,18 @@ int sum(int a[], int n) {
 }
 
 /* Sized array parameter (the 40 is documentation only in C): slice. */
-int first(int a[40]) {
+int first(const int a[40]) {
   return a[0];
 }
 
 /* C99 `static 4` minimum-length guarantee: decays identically. */
-int head4(int a[static 4]) {
+int head4(const int a[static 4]) {
   return a[0] + a[3];
 }
 
 /* `const` inside the brackets const-qualifies the decayed pointer
    (`int *const a`); the pointer is decomposed away, so nothing changes. */
-int pick(int a[const], int i) {
+int pick(const int a[const], int i) {
   return a[i];
 }
 
@@ -59,45 +59,13 @@ int drive(void) {
 }
 
 // Subscripted forms all classify as slice parameters.
-// CHECK-LABEL: func.func @sum
-// CHECK-SAME: (%[[A:.*]]: !emitrust.mut_ref<!emitrust.slice<i32>>, %{{.*}}: i32)
-// CHECK: emitrust.deref %[[A]] : (!emitrust.mut_ref<!emitrust.slice<i32>>) -> !emitrust.lvalue<!emitrust.slice<i32>>
-// CHECK: emitrust.subscript
 
-// CHECK-LABEL: func.func @first
-// CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.slice<i32>>)
-// CHECK: emitrust.subscript
 
-// CHECK-LABEL: func.func @head4
-// CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.slice<i32>>)
-// CHECK: emitrust.subscript
 
-// CHECK-LABEL: func.func @pick
-// CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<!emitrust.slice<i32>>, %{{.*}}: i32)
-// CHECK: emitrust.subscript
 
 // Deref-only forms stay scalar references; the bracket qualifier and the
 // static length leave no trace.
-// CHECK-LABEL: func.func @bump
-// CHECK-SAME: (%[[V:.*]]: !emitrust.mut_ref<i32>)
-// CHECK: emitrust.deref %[[V]] : (!emitrust.mut_ref<i32>) -> !emitrust.lvalue<i32>
 
-// CHECK-LABEL: func.func @vbump
-// CHECK-SAME: (%{{.*}}: !emitrust.mut_ref<i32>)
-// CHECK: emitrust.deref
 
 // Call sites: the local array reslices for slice parameters, the scalar
 // borrows for the deref-only callees.
-// CHECK-LABEL: func.func @drive
-// CHECK: emitrust.addr_of
-// CHECK: call @bump
-// CHECK: emitrust.addr_of
-// CHECK: call @vbump
-// CHECK: emitrust.slice_of
-// CHECK: call @sum
-// CHECK: emitrust.slice_of
-// CHECK: call @first
-// CHECK: emitrust.slice_of
-// CHECK: call @head4
-// CHECK: emitrust.slice_of
-// CHECK: call @pick

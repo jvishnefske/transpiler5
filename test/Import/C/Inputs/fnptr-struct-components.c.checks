@@ -1,0 +1,22 @@
+; FileCheck patterns for fnptr-struct-components.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+DEF: emitrust.struct_def @ops ["apply", "tag"] [!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"payload">>, i32) -> i32>, i32]
+DEF: emitrust.struct_def @node ["val", "visit"] [i32, !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"node">>, i32) -> i32>]
+DEF: emitrust.struct_def @reader_ops ["read"] [!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"cfg">>)>]
+DEF: emitrust.struct_def @union_ops ["take"] [!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"tagged">>) -> i32>]
+DEF: emitrust.struct_def @byte_ops ["hash"] [!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>) -> i32>]
+CHECK-LABEL: func.func @visit_double
+CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"node">>
+CHECK-LABEL: func.func @add_bounds
+CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"payload">>
+CHECK-LABEL: func.func @reader
+CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"cfg">>
+CHECK-LABEL: func.func @c_main
+CHECK: emitrust.constant <#emitrust.opaque<"Some(add_bounds)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"payload">>, i32) -> i32>
+CHECK: emitrust.addr_of mut
+CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"payload">>, i32) -> i32>, !emitrust.mut_ref<!emitrust.struct<"payload">>, i32) -> i32
+CHECK: emitrust.constant <#emitrust.opaque<"Some(visit_double)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"node">>, i32) -> i32>
+CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"node">>, i32) -> i32>, !emitrust.mut_ref<!emitrust.struct<"node">>, i32) -> i32
+CHECK: emitrust.constant <#emitrust.opaque<"Some(reader)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"cfg">>)>
+CHECK: emitrust.variable named "held" : !emitrust.lvalue<!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"node">>, i32) -> i32>>
+CHECK: emitrust.call_indirect

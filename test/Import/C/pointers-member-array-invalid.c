@@ -71,7 +71,7 @@ int main(void) { return *g.m[0]; }
 // The same through a struct-POINTER instance path, which the per-instance
 // model cannot key at all.
 struct H { int *m[4]; };
-int f(struct H *h) { return *h->m[0]; }
+int f(const struct H *h) { return *h->m[0]; }
 // ARROW: elem-arrow.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported pointer cast (LValueToRValue)
 
 //--- elem-nonconst.c
@@ -93,7 +93,7 @@ int main(void) { int **q = &g.m[0]; return **q; }
 // Passing a slot as a pointer argument.
 struct H { int *m[4]; };
 struct H g;
-int use(int *p) { return *p; }
+int use(const int *p) { return *p; }
 int main(void) { return use(g.m[0]); }
 // ARG: elem-arg.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported pointer cast (LValueToRValue)
 

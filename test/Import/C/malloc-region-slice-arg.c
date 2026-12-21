@@ -79,7 +79,7 @@ int f(void) {
 // borrow can never reinterpret 8 bytes as a differently sized element.
 //--- typed.c
 #include <stdlib.h>
-static int head(int *b) { return b[0]; }
+static int head(const int *b) { return b[0]; }
 int f(void) {
   int *p = (int *)malloc(8);
   p[0] = 7;

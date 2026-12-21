@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/fnptr-devirt.c.checks
 
 // CTS-S (00189): static devirtualization of never-reassigned global
 // function pointers. A global function pointer initialized to a known
@@ -24,20 +24,10 @@ int (*const addptr)(int, int) = &add;
 int (*fprintfptr)(FILE *, const char *, ...) = &fprintf;
 
 // Neither alias materializes a global, and nothing from stdio leaks in.
-// CHECK-NOT: emitrust.global @addptr
-// CHECK-NOT: emitrust.global @fprintfptr
-// CHECK-NOT: @stdout
 
 // Calls through the alias — both the plain and the `(*p)(...)` spelling —
 // are direct calls; no fn_ptr value and no indirect call is created.
 int direct_devirt(void) { return addptr(2, 3) + (*addptr)(4, 1); }
-// CHECK-LABEL: func.func @direct_devirt
-// CHECK-NOT: emitrust.call_indirect
-// CHECK: call @add(%{{.*}}, %{{.*}}) : (i32, i32) -> i32
-// CHECK: call @add(%{{.*}}, %{{.*}}) : (i32, i32) -> i32
-// CHECK: arith.addi
-// CHECK-NOT: emitrust.call_indirect
-// CHECK-NOT: !emitrust.fn_ptr
 
 // A direct printf call and a devirtualized fprintfptr call mix in one
 // function, and a devirtualized value call feeds the %d argument (the
@@ -48,17 +38,8 @@ int devirt_print(int x) {
   fprintfptr(stdout, "value %d\n", addptr(x, 1));
   return 0;
 }
-// CHECK-LABEL: func.func @devirt_print
-// CHECK: emitrust.call_opaque "println!"(%{{.*}}) {args = ["direct {}", 0 : index]} : (i32) -> ()
-// CHECK: %[[R:.*]] = call @add(%{{.*}}, %{{.*}}) : (i32, i32) -> i32
-// CHECK: emitrust.call_opaque "println!"(%[[R]]) {args = ["value {}", 0 : index]} : (i32) -> ()
-// CHECK-NOT: emitrust.call_indirect
 
 // Multiple converted directives through the alias in one format.
 void devirt_two(int a, int b) { fprintfptr(stdout, "a=%d b=%d\n", a, b); }
-// CHECK-LABEL: func.func @devirt_two
-// CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}) {args = ["a={} b={}", 0 : index, 1 : index]} : (i32, i32) -> ()
 
 // The aliases stay erased through the whole module.
-// CHECK-NOT: emitrust.global @addptr
-// CHECK-NOT: emitrust.global @fprintfptr
