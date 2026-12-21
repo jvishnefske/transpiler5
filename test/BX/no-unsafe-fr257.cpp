@@ -20,7 +20,7 @@
 struct Acc {
     std::vector<long long> log;
     long long sum;
-    Acc(const long long start) : log({start}), sum(start) {}
+    explicit Acc(const long long start) : log({start}), sum(start) {}
     void add(const long long k) {
         log.push_back(k);
         sum += k;

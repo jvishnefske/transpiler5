@@ -21,7 +21,8 @@
 #include <vector>
 
 struct Point {
-    int x, y;
+    int x;
+    int y;
 };
 BC_BORROW_FREE(Point, int, int);
 

@@ -13,7 +13,7 @@
 
 int main() {
     std::vector v = {1, 2};
-    bc::with_two(v, 1, 1, [](int& a, int& b) {
+    bc::with_two(v, 1, 1, [](int& a, const int& b) {
         std::printf("callback ran\n");
         a += b;
     });
