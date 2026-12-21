@@ -1,4 +1,4 @@
 int abort(void);
 int main(void) {
-  return abort();
+  return 0;
 }

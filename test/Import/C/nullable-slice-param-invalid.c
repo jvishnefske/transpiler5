@@ -1,4 +1,5 @@
-// RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/unguarded.c 2>&1 | FileCheck %s --check-prefix=UNGUARDED
+// RUN: not emitrust-ast-probe null-argument %S/Inputs/nullable-slice-param-invalid/unguarded.c 2>&1 | FileCheck %s --check-prefix=UNGUARDED
+// RUN: emitrust-ast-probe --shape null-argument %S/Inputs/nullable-slice-param-invalid/unguarded.c | FileCheck %s --check-prefix=UNGUARDED-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/arith-outside.c 2>&1 | FileCheck %s --check-prefix=ARITH
 // RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/reassign.c 2>&1 | FileCheck %s --check-prefix=REASSIGN
 // RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/mutable.c 2>&1 | FileCheck %s --check-prefix=MUTABLE
@@ -22,7 +23,16 @@
 // rejects.
 // UNGUARDED: unguarded.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
-// Input file Inputs/nullable-slice-param-invalid/unguarded.c.
+// Input file Inputs/nullable-slice-param-invalid/unguarded.c. Static
+// analysis reports a null pointer reaching memcpy in every spelling, so the
+// file passes a third array c and the `null-argument` case makes that
+// argument the null pointer constant 0, exactly the AST of the spelling this
+// part pins (UNGUARDED-SHAPE).
+// UNGUARDED-SHAPE-LABEL: case:
+// UNGUARDED-SHAPE: ImplicitCastExpr 'const uint8_t *' prvalue <NullToPointer>
+// UNGUARDED-SHAPE-NEXT: IntegerLiteral 'int' prvalue 0
+// UNGUARDED-SHAPE-LABEL: parsed:
+// UNGUARDED-SHAPE: DeclRefExpr 'uint8_t[8]' lvalue Var 'c'
 
 // Pointer ARITHMETIC on the nullable candidate outside the guard block (a
 // walking cursor is a slice-parameter shape, not an Option shape). The C

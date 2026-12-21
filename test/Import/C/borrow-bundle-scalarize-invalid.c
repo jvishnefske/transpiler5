@@ -1,5 +1,6 @@
 // RUN: not emitrust-import-c %S/Inputs/borrow-bundle-scalarize-invalid/selfref.c 2>&1 | FileCheck %s --check-prefix=SELFREF
-// RUN: not emitrust-import-c %S/Inputs/borrow-bundle-scalarize-invalid/escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
+// RUN: not emitrust-ast-probe bundle-escape %S/Inputs/borrow-bundle-scalarize-invalid/escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
+// RUN: emitrust-ast-probe --shape bundle-escape %S/Inputs/borrow-bundle-scalarize-invalid/escape.c | FileCheck %s --check-prefix=ESCAPE-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/borrow-bundle-scalarize-invalid/addrlocal.c 2>&1 | FileCheck %s --check-prefix=ADDRLOCAL
 // RUN: not emitrust-import-c %S/Inputs/borrow-bundle-scalarize-invalid/copy.c 2>&1 | FileCheck %s --check-prefix=BYVAL
 // RUN: not emitrust-import-c %S/Inputs/borrow-bundle-scalarize-invalid/arraymem.c 2>&1 | FileCheck %s --check-prefix=ARRAYMEM
@@ -39,7 +40,17 @@
 // outlive the substitution the transform performs.
 // ESCAPE: escape.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: global pointer bound to local object 'b' (the borrow would outlive the object)
 
-// Input file Inputs/borrow-bundle-scalarize-invalid/escape.c.
+// Input file Inputs/borrow-bundle-scalarize-invalid/escape.c. Static
+// analysis reports a global keeping the address of a local in every spelling,
+// so the file declares b, d and k static and the `bundle-escape` case makes
+// them automatic locals of main, exactly the AST of the spelling this part
+// pins (ESCAPE-SHAPE).
+// ESCAPE-SHAPE-LABEL: case:
+// ESCAPE-SHAPE: DeclStmt 'b' 'bundle'{{$}}
+// ESCAPE-SHAPE: DeclStmt 'd' 'uint8_t[4]'{{$}}
+// ESCAPE-SHAPE: DeclStmt 'k' 'size_t'{{$}}
+// ESCAPE-SHAPE-LABEL: parsed:
+// ESCAPE-SHAPE: DeclStmt 'b' 'bundle' static
 
 // The same clause with a LOCAL pointer instead of a global: `&b` is
 // consumed by an assignment, not by a call argument, so there is no

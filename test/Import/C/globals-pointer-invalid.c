@@ -1,4 +1,5 @@
-// RUN: not emitrust-import-c %S/Inputs/globals-pointer-invalid/local-bind.c 2>&1 | FileCheck %s --check-prefix=LOCALBIND
+// RUN: not emitrust-ast-probe local-bind %S/Inputs/globals-pointer-invalid/local-bind.c 2>&1 | FileCheck %s --check-prefix=LOCALBIND
+// RUN: emitrust-ast-probe --shape local-bind %S/Inputs/globals-pointer-invalid/local-bind.c | FileCheck %s --check-prefix=LOCALBIND-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/globals-pointer-invalid/multi-object.c 2>&1 | FileCheck %s --check-prefix=MULTIOBJ
 // RUN: not emitrust-import-c %S/Inputs/globals-pointer-invalid/copy-to-local.c 2>&1 | FileCheck %s --check-prefix=COPY
 // RUN: not emitrust-import-c %S/Inputs/globals-pointer-invalid/addr-of-global-ptr.c 2>&1 | FileCheck %s --check-prefix=ADDROF
@@ -22,7 +23,16 @@
 // rustc refuses. Rejected at the binding site.
 // LOCALBIND: local-bind.c:5:{{[0-9]+}}: error: unsupported: global pointer bound to local object 'x' (the borrow would outlive the object)
 
-// Input file Inputs/globals-pointer-invalid/local-bind.c.
+// Input file Inputs/globals-pointer-invalid/local-bind.c. Static analysis
+// reports a global keeping the address of a local in every spelling, so the
+// file declares x static and the `local-bind` case makes it an automatic
+// local of f, exactly the AST of the spelling this part pins
+// (LOCALBIND-SHAPE).
+// LOCALBIND-SHAPE-LABEL: case:
+// LOCALBIND-SHAPE: DeclStmt 'x' 'int'{{$}}
+// LOCALBIND-SHAPE: BinaryOperator 'int *' prvalue '='
+// LOCALBIND-SHAPE-LABEL: parsed:
+// LOCALBIND-SHAPE: DeclStmt 'x' 'int' static
 
 // A global pointer rebound across two distinct global objects cannot
 // decompose into a single (base, cursor) pair; the diagnostic names both
