@@ -2,7 +2,7 @@
 // RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/log-call.c 2>&1 | FileCheck %s --check-prefix=LOG
 // RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/pow-call.c 2>&1 | FileCheck %s --check-prefix=POW
 // RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/llabs-call.c 2>&1 | FileCheck %s --check-prefix=LLABS
-// RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/strtok-call.c 2>&1 | FileCheck %s --check-prefix=STRTOK
+// RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/strcoll-call.c 2>&1 | FileCheck %s --check-prefix=STRCOLL
 // RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/memmove-value.c 2>&1 | FileCheck %s --check-prefix=MEMMOVEVALUE
 // RUN: not emitrust-import-c %S/Inputs/libc-subset-invalid/atoi-scalar.c 2>&1 | FileCheck %s --check-prefix=ATOISCALAR
 
@@ -31,8 +31,8 @@
 // LLABS: llabs-call.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'llabs' declared in a system header; not part of the supported C subset
 
 // So does an uncurated <string.h> function.
-// Input file Inputs/libc-subset-invalid/strtok-call.c.
-// STRTOK: strtok-call.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'strtok' declared in a system header; not part of the supported C subset
+// Input file Inputs/libc-subset-invalid/strcoll-call.c.
+// STRCOLL: strcoll-call.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'strcoll' declared in a system header; not part of the supported C subset
 
 // memmove's char* result has no decomposed representation; like memcpy it
 // is statement-position only. (The K&R-style int declaration reaches the
