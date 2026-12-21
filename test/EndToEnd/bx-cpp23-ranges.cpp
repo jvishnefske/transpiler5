@@ -6,7 +6,8 @@
 // identity projection, so every FR-253 row and refusal carries over. This is
 // test/EndToEnd/bx-alg-callable.cpp (the callable rows: count_if, any_of /
 // all_of / none_of, for_each, transform in place and into a back_inserter)
-// spelled with the range overloads, byte-diffed against clang++ -std=c++23;
+// spelled with the range overloads, deduced lambda return types and C++23
+// std::print / std::println, byte-diffed against clang++ -std=c++23;
 // the iterator-pair spelling keeps its own test, and accumulate keeps the
 // classic spelling (its C++23 twin, std::ranges::fold_left, is not mapped).
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
@@ -15,14 +16,14 @@
 // RUN: %t.crate/target/release/bx_cpp23_ranges > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <algorithm>
-#include <cstdio>
 #include <iterator>
 #include <numeric>
 #include <vector>
+#include <print>
 
 std::vector<int> make(int n, int seed) {
     std::vector<int> v;
-    unsigned x = static_cast<unsigned>(seed);
+    auto x = static_cast<unsigned>(seed);
     for (int i = 0; i < n; ++i) {
         x = x * 1103515245U + 12345U;
         v.push_back(static_cast<int>((x >> 16) % 61U) - 30);
@@ -33,12 +34,12 @@ std::vector<int> make(int n, int seed) {
 void predicates(int seed) {
     std::vector<int> v = make(25, seed);
     int lim = seed % 7;
-    auto big = [lim](int a) -> bool {
+    auto big = [lim](int a) {
         return a > lim;
     };
     lim = 1000;
     int seen = 0;
-    auto neg = [&seen](int a) -> bool {
+    auto neg = [&seen](int a) {
         seen += 1;
         return a < 0;
     };
@@ -47,17 +48,17 @@ void predicates(int seed) {
     bool any = std::ranges::any_of(v, neg);
     bool all = std::ranges::all_of(v, neg);
     bool none = std::ranges::none_of(v, big);
-    std::printf("pred: %lld %lld %d %d %d %d %d\n", n, m, any, all, seen, none, lim);
+    std::println("pred: {} {} {} {} {} {} {}", n, m, static_cast<int>(any), static_cast<int>(all), seen, static_cast<int>(none), lim);
 }
 
 void folds(int seed) {
     std::vector<int> v = make(12, seed);
-    auto horner = [](long long acc, int d) -> long long {
+    auto horner = [](long long acc, int d) {
         return acc * 3LL + static_cast<long long>(d);
     };
     long long h = std::accumulate(v.begin(), v.end(), 1LL, horner);
     int steps = 0;
-    auto maxer = [&steps](int acc, int a) -> int {
+    auto maxer = [&steps](int acc, int a) {
         steps += 1;
         if (a > acc) {
             return a;
@@ -65,12 +66,12 @@ void folds(int seed) {
         return acc;
     };
     int best = std::accumulate(v.begin(), v.end(), -100, maxer);
-    std::vector<double> d = {0.5, 0.25, 4.0};
-    auto halve = [](double acc, double x) -> double {
+    std::vector d = {0.5, 0.25, 4.0};
+    auto halve = [](double acc, double x) {
         return acc / 2.0 + x;
     };
     double hd = std::accumulate(d.begin(), d.end(), static_cast<double>(seed), halve);
-    std::printf("fold: %lld %d %d %.4f\n", h, best, steps, hd);
+    std::println("fold: {} {} {} {:.4f}", h, best, steps, hd);
 }
 
 void effects(int seed) {
@@ -84,39 +85,39 @@ void effects(int seed) {
     std::ranges::for_each(v, add);
     std::ranges::for_each(v, add);
     auto shout = [](int a) {
-        std::printf("<%d>", a);
+        std::print("<{}>", a);
     };
     std::ranges::for_each(v, shout);
-    std::printf("\neach: %lld %d\n", total, calls);
+    std::println("\neach: {} {}", total, calls);
 }
 
 void transforms(int seed) {
     std::vector<int> v = make(8, seed);
     int k = seed % 5;
-    auto twice = [k](int a) -> int {
+    auto twice = [k](int a) {
         return a * 2 + k;
     };
     std::ranges::transform(v, v.begin(), twice);
-    std::vector<long long> sq = {99LL};
-    auto widen = [](int a) -> long long {
+    std::vector sq = {99LL};
+    auto widen = [](int a) {
         return static_cast<long long>(a) * static_cast<long long>(a) * 100000LL;
     };
     std::ranges::transform(v, std::back_inserter(sq), widen);
     int order = 0;
-    auto stamp = [&order](int a) -> int {
+    auto stamp = [&order](int a) {
         order += 1;
         return a * 100 + order;
     };
     std::ranges::transform(v, v.begin(), stamp);
-    std::printf("transform:");
+    std::print("transform:");
     for (int x : v) {
-        std::printf(" %d", x);
+        std::print(" {}", x);
     }
-    std::printf(" |");
+    std::print(" |");
     for (long long x : sq) {
-        std::printf(" %lld", x);
+        std::print(" {}", x);
     }
-    std::printf(" | %d %zu\n", order, sq.size());
+    std::println(" | {} {}", order, sq.size());
 }
 
 int main() {
