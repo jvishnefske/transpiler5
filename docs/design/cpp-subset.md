@@ -121,7 +121,7 @@ the ranking instrument").
 
 ### 3. Index of the reject tests
 
-`test/BX/Reject` holds 55 files. Each pins located refusals with `CHECK` lines (406 in all);
+`test/BX/Reject` holds 55 files. Each pins located refusals with `CHECK` lines (414 in all);
 a `.rs` file is the Rust side of the same fence. The index is complete: the doc-test fails
 if a file is added without a row here.
 
@@ -223,8 +223,8 @@ tool** that fail the run whatever the ledger says.
 
 | Verdict | Meaning | Samples |
 |---|---|---|
-| `canonical` | in the subset; both programs print the same bytes | 14 |
-| `normal-form` | accepted through the normal forms; same bytes | 28 |
+| `canonical` | in the subset; both programs print the same bytes | 13 |
+| `normal-form` | accepted through the normal forms; same bytes | 29 |
 | `refused:N` | N located refusals, nothing emitted | 78 |
 | `clang-refused` | clang itself rejects the sample | 1 |
 | `ub-input/rust-panics` | the C++ is undefined on this input (sanitizer report); the Rust panics | 10 |
@@ -363,7 +363,7 @@ The full table, generated from the samples and the ledger by
 | `order_logical_short.cpp` | evaluation order | `&&` and `\|\|` short-circuit left to right on both sides. | canonical | both print 'note1 note3 0 1\n' |
 | `order_member_init.cpp` | evaluation order | aggregate initializers that both print. | refused:1 | 15:26: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first) |
 | `order_ternary.cpp` | evaluation order | `?:` evaluates only the chosen arm. | canonical | both print 'say1 1\n' |
-| `param_by_value_mutation.cpp` | value semantics | a by-value vector parameter is the callee's own copy. | canonical | both print '3 2\n' |
+| `param_by_value_mutation.cpp` | value semantics | a by-value vector parameter is the callee's own copy. | normal-form | both print '3 2\n' |
 | `printf_d_unsigned.cpp` | printf | `%d` of an unsigned value prints it as signed in C++ (-1294967296); a Rust `{}` of a u32 prints 3000000000. | refused:1 | 6:25: unsupported: printf argument of type 'unsigned int' for '%d' |
 | `printf_hex.cpp` | printf | `%x` (hex) is not in the subset: a located refusal. | refused:1 | 6:5: unsupported: printf conversion '%x' |
 | `printf_mismatch.cpp` | printf | a `%d` given a long long. | refused:1 | 6:25: unsupported: printf argument of type 'long long' for '%d' |
