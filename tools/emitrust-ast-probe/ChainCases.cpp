@@ -3,11 +3,11 @@
 // FR-198, FR-207 and the goto-ladder bound refuse a switch or a `goto`
 // ladder whose sections fall into one another more than 32 times, because
 // the structurizer duplicates the tail into every entry and stops finishing
-// (see test/Import/AST/*-chain*.test for the measurements). Testing those
-// bounds takes bodies of 32 to 64 sections, and every C spelling of them is
-// reported by static analysis: more than 30 non-empty switch cases (c:S1479),
-// labels nested below the switch body (c:S916), 33 labels no `goto` names
-// (c:S1065), and the cognitive complexity of a 33-way ladder (c:S3776).
+// (the three chain tests in test/Import/AST record the measurements). Testing
+// those bounds takes bodies of 32 to 64 sections, and every C spelling of them
+// is reported by static analysis: more than 30 non-empty switch cases
+// (c:S1479), labels nested below the switch body (c:S916), 33 labels no `goto`
+// names (c:S1065), and the cognitive complexity of a 33-way ladder (c:S3776).
 //
 // So these cases have no source text. Each builds its function from clang
 // AST nodes, statement by statement, the way Sema builds it from the source
@@ -106,7 +106,8 @@ std::vector<clang::Stmt *> buildSection(Writer &w, clang::VarDecl *acc,
   int value = static_cast<int>(k) + 1;
   if (sameLine) {
     SourceLocation loc = w.here(depth);
-    section.push_back(w.addAssign(acc, intLiteral(w.ctx, value, loc), loc));
+    section.push_back(
+        w.addAssign(acc, intLiteral(w.context(), value, loc), loc));
   } else {
     section.push_back(w.addAssign(acc, value, depth));
   }
@@ -123,17 +124,18 @@ clang::Stmt *layOut(Writer &w, const SwitchChain &spec,
                     std::vector<clang::Stmt *> labelled,
                     SourceLocation switchLoc, SourceLocation nestLoc) {
   if (spec.layout == Layout::Nested)
-    return compound(w.ctx, {compound(w.ctx, labelled, nestLoc)}, switchLoc);
+    return compound(w.context(), {compound(w.context(), labelled, nestLoc)},
+                    switchLoc);
   if (spec.layout != Layout::Duff)
-    return compound(w.ctx, labelled, switchLoc);
+    return compound(w.context(), labelled, switchLoc);
   // Duff: `case 0:` labels a do-while whose body opens with case 0's own
   // statement and holds every later label.
   auto *head = llvm::cast<clang::CaseStmt>(labelled.front());
   labelled.front() = head->getSubStmt();
   SourceLocation whileLoc = w.next(2);
-  head->setSubStmt(w.doWhileDecrement(compound(w.ctx, labelled, whileLoc),
+  head->setSubStmt(w.doWhileDecrement(compound(w.context(), labelled, whileLoc),
                                       w.param(1), whileLoc));
-  return compound(w.ctx, {head}, switchLoc);
+  return compound(w.context(), {head}, switchLoc);
 }
 
 /// int chain(int x[, int n]) {
@@ -273,7 +275,7 @@ struct GotoLadder {
 void buildGotoLadder(ASTContext &ctx, const GotoLadder &spec) {
   Writer w(ctx, "chain", {"sel"});
   clang::VarDecl *acc = nullptr;
-  std::vector<clang::Stmt *> body = {w.local("acc", 0, 1, acc)};
+  std::vector body{w.local("acc", 0, 1, acc)};
   if (spec.entry == Entry::Switch) {
     SourceLocation switchLoc = w.next(1);
     std::vector<clang::Stmt *> arms;
