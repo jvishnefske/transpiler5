@@ -54,6 +54,7 @@
 
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
@@ -8729,6 +8730,27 @@ static inline const clang::Stmt *findLadderHazard(const clang::Stmt *stmt,
     if (const clang::Stmt *found = findLadderHazard(child, childBreakIsHazard))
       return found;
   return nullptr;
+}
+
+/// FR-287. Whether `stmt` is an explicit fall-through annotation:
+/// `__attribute__((fallthrough));` in C or `[[fallthrough]];` in C++ (and
+/// C23). clang parses both as an `AttributedStmt` carrying only
+/// `FallThroughAttr`s over a `NullStmt`, and Sema has already checked that
+/// it sits directly before a `case`/`default` label. The annotation has no
+/// run-time effect -- control reaches the next label whether or not it is
+/// written -- so the importer lowers it exactly like the bare `;` it wraps.
+/// That keeps every switch analysis below unchanged: it is a statement that
+/// FALLS THROUGH (`switchStmtFallsThrough` answers true), which is what it
+/// says. Any OTHER statement attribute (`[[likely]]`, `nomerge`, ...) is not
+/// matched here and keeps its located "unsupported statement" rejection.
+static inline bool isFallThroughAnnotation(const clang::Stmt *stmt) {
+  const auto *attributed =
+      llvm::dyn_cast_if_present<clang::AttributedStmt>(stmt);
+  if (!attributed || !llvm::isa<clang::NullStmt>(attributed->getSubStmt()))
+    return false;
+  return llvm::all_of(attributed->getAttrs(), [](const clang::Attr *attr) {
+    return llvm::isa<clang::FallThroughAttr>(attr);
+  });
 }
 
 /// Whether control leaving `stmt` can reach the statement that textually

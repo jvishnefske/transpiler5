@@ -1960,3 +1960,14 @@ title = "Every rule set re-measured on three corpora; the routine frontier run i
 summary = "docs/design/cpp-subset.md section 7.6, evidence docs/pmf/renormalize-2026-12-12/. Five rule sets (plain, R1..R3, R5+R6 only via a throwaway snapshot patch, all, plain at the old revision) on zlib+bzip2, the local 158 programs and woff2+brunsli. zlib+bzip2 own-clean 1 / 1 / 18 / 19 of 196 (closure 1 / 1 / 5 / 6): stacking adds exactly bi_reverse, a do-while ending in a comma statement that needs R2 AND R6 (FR-285 credited R6 alone: corrected). local 50 / 50 / 50 / 50 of 2,034, the same 50 functions. woff2+brunsli 19 / 31 / 19 / 31 of 392: R5+R6 add +0 on top of R1..R3, and the FR-285 'after' run already carried them. R5 and R6 sit under --normalize, so 'R5+R6 alone' is not a CLI configuration. No new blocker from stacking; the next is printf %s of a non-literal (7 bzip2 functions). DECISION: scripts/bx-frontier.py passes --normalize by default, --plain is the labelled baseline (meta.bx_args, title, file name); bx-census.py records its BX_EXTRA_ARGS. TRACTOR +0."
 blocked_by = []
 anchor = "FR-286 (opened and LANDED 2026-12-12, owner request \"renormalize the bx frontier"
+
+[[items]]
+id = "FR-287"
+kind = "feature"
+status = "landed"
+rank = 60
+size = "S"
+title = "Explicit fall-through annotations (__attribute__((fallthrough)); in C, [[fallthrough]]; in C++) are lowered as null statements"
+summary = "An AttributedStmt with only FallThroughAttr over a NullStmt was refused as 'unsupported statement: AttributedStmt'; emitStmt now lowers it like the bare ';'. Switch analyses unchanged. Importer output byte-identical to the unannotated twin (C and C++), EndToEnd byte-diff vs clang, other statement attributes still refused. TRACTOR not measured (corpus not on the build machine); the change only admits previously refused input."
+blocked_by = []
+anchor = "FR-287 (opened and LANDED 2026-12-21, owner request \"fix the Sonar findings in the test corpus\";"
