@@ -45,7 +45,7 @@ template <typename T> struct Box {
   Box(const Box &o) : v(o.v) {}
 };
 int use_box() {
-  Box<int> *b = 0;
+  Box<int> *b = nullptr;
   return b ? b->v : 0;
 }
 

@@ -32,7 +32,7 @@ extern "C" int printf(const char *, ...);
 
 struct T {
   int id;
-  T(int i) : id(i) {}
+  explicit T(int i) : id(i) {}
   ~T() { printf("dtor %d\n", id); }
 };
 
@@ -179,7 +179,7 @@ int outerAndInnerShape(int n) {
 int counter = 0;
 struct G {
   int id;
-  G(int i) : id(i) {}
+  explicit G(int i) : id(i) {}
   ~G() { printf("gdtor %d %d\n", id, counter); }
 };
 int globalStoreShape(int n) {
@@ -225,7 +225,7 @@ int doWhileConditionShape(int n) {
 int tick = 0;
 struct K {
   int id;
-  K(int i) : id(i) {}
+  explicit K(int i) : id(i) {}
   ~K() { printf("kdtor %d %d\n", id, tick); }
 };
 int forIncrementStoreShape(int n) {

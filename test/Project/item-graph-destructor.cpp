@@ -12,7 +12,7 @@ extern "C" int printf(const char *, ...);
 
 struct Tracer {
   int id;
-  Tracer(int i) : id(i) { printf("ctor %d\n", id); }
+  explicit Tracer(int i) : id(i) { printf("ctor %d\n", id); }
   ~Tracer() { printf("dtor %d\n", id); }
 };
 
