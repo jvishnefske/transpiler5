@@ -12,9 +12,12 @@ unsigned char ug[] = "hi";
 
 // Adjacent string literals concatenate in translation phase 6 (clang folds
 // them into one StringLiteral before import); the array fills with the
-// joined bytes plus the NUL, remaining elements keeping the zero fill.
+// joined bytes plus the NUL, remaining elements keeping the zero fill. The
+// first piece comes from a macro, the usual reason to write adjacent
+// literals at all.
+#define CAT_HEAD "ab"
 int concat(void) {
-  char cat[6] = "ab" "cd";
+  char cat[6] = CAT_HEAD "cd";
   return cat[3];
 }
 
