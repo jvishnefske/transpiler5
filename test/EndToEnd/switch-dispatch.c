@@ -21,7 +21,8 @@ int duff_copy(int count) {
   int from[24];
   int to[24];
   int sum = 0;
-  int n, i;
+  int n;
+  int i;
   for (i = 0; i < 24; i++) {
     from[i] = i * 3 + 1;
     to[i] = 0;
@@ -128,7 +129,8 @@ int case_in_loop_break(int x) {
 }
 
 int main(void) {
-  int c, f;
+  int c;
+  int f;
   /* Duff's device: every entry residue and short data-dependent trip
      counts, including a full multiple of 8. */
   for (c = 1; c <= 24; c++)

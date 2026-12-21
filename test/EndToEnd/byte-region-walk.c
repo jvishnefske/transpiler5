@@ -21,7 +21,7 @@
 
 typedef unsigned char u8;
 
-struct S { u8 a, b; u8 c[2]; };
+struct S { u8 a; u8 b; u8 c[2]; };
 struct T { u8 s[16]; u8 a; };
 struct V { struct S s; struct T t; u8 a; };
 struct W {
@@ -29,7 +29,7 @@ struct W {
   struct S s[];
 };
 union UV {
-  struct { u8 a, b; };
+  struct { u8 a; u8 b; };
   struct S s;
 };
 

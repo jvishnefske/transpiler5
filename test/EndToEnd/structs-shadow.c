@@ -23,7 +23,8 @@ int both_scopes(void) {
   outer.x = 10;
   outer.y = 20;
   {
-    struct T { int z; } inner;
+    struct T { int z; };
+    struct T inner;
     inner.z = outer.x + 3;
     printf("inner z %d\n", inner.z);
     outer.y = outer.y + inner.z;
@@ -33,7 +34,8 @@ int both_scopes(void) {
 }
 
 int same_shape(void) {
-  struct T { int x; int y; } local;
+  struct T { int x; int y; };
+  struct T local;
   local.x = 7;
   local.y = 9;
   printf("local %d %d\n", local.x, local.y);

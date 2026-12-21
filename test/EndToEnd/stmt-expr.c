@@ -48,7 +48,8 @@ static int label_loop(int n) {
 }
 
 int main(void) {
-  int x = 4, y = 9;
+  int x = 4;
+  int y = 9;
   SWAP_ADD(x, y);
   printf("x=%d y=%d\n", x, y);
   printf("max=%d min=%d\n", MAXV(x + 1, y - 2), MINV(x - y, y));

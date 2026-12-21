@@ -38,7 +38,8 @@ int side_total = 0;
 static int bump(int x) { side_total += x; return side_total; }
 
 int duff_call(int count) {
-  int i = 0, n = (count + 7) / 8;
+  int i = 0;
+  int n = (count + 7) / 8;
   int last = 0;
   switch (count % 8) {
   case 0: do { last = bump(i); i++;

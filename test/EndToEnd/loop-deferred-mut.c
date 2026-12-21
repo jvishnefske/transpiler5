@@ -50,7 +50,9 @@ static void f_repro(unsigned n, unsigned char *out) {
    `j = i * 4; k = (i - Nk) * 4;` (aes.c:211), which emitted `let j: u32;`
    on one line and `let mut k: u32;` on the next. */
 static unsigned f_two_bindings(unsigned n) {
-  unsigned j, k, s = 0;
+  unsigned j;
+  unsigned k;
+  unsigned s = 0;
   for (unsigned i = 4; i < n; ++i) { j = i * 4; k = (i - 4) * 4; s += j + k; }
   return s;
 }
@@ -75,7 +77,8 @@ static unsigned f_early_return(unsigned n) {
 /* 5. Write then `continue`: the write never falls through the body, yet it
    DOES reach the back edge, so this one needs `mut`. */
 static unsigned f_continue(unsigned n) {
-  unsigned t, s = 0;
+  unsigned t;
+  unsigned s = 0;
   for (unsigned i = 0; i < n; ++i) {
     if (i & 1) { t = i * 3; s += t; continue; }
     s += 1;
@@ -86,7 +89,8 @@ static unsigned f_continue(unsigned n) {
 /* 6. A `switch` arm that writes and leaves the match by its own `break`
    still reaches the loop's back edge. */
 static unsigned f_switch(unsigned n) {
-  unsigned v, s = 0;
+  unsigned v;
+  unsigned s = 0;
   for (unsigned i = 0; i < n; ++i) {
     switch (i % 3) {
       case 0: v = i * 13; s += v; break;
@@ -99,14 +103,17 @@ static unsigned f_switch(unsigned n) {
 
 /* 7. do/while: unconditional write, tail-conditional back edge. */
 static unsigned f_do_while(unsigned n) {
-  unsigned i = 0, q, s = 0;
+  unsigned i = 0;
+  unsigned q;
+  unsigned s = 0;
   do { q = i * 5; s += q; ++i; } while (i < n);
   return s;
 }
 
 /* 8. Nested loops: the inner write reaches the INNER back edge. */
 static unsigned f_nested(unsigned n) {
-  unsigned b, s = 0;
+  unsigned b;
+  unsigned s = 0;
   for (unsigned i = 0; i < n; ++i) {
     for (unsigned a = 0; a < 3; ++a) { b = a * i + 1; s += b; }
   }
@@ -118,7 +125,8 @@ static unsigned f_nested(unsigned n) {
    leaks that write onto the inner loop's exit and marks `base` mutable --
    `deny(unused_mut)` then fails this build. */
 static unsigned f_before_loops(unsigned n) {
-  unsigned base, s = 0;
+  unsigned base;
+  unsigned s = 0;
   base = n * 2;
   for (unsigned i = 0; i < n; ++i) {
     for (unsigned a = 0; a < 2; ++a) { if (a) break; }
@@ -129,14 +137,18 @@ static unsigned f_before_loops(unsigned n) {
 
 /* 10. `while` head instead of a counting `for`. */
 static unsigned f_while(unsigned n) {
-  unsigned i = 0, w, s = 0;
+  unsigned i = 0;
+  unsigned w;
+  unsigned s = 0;
   while (i < n) { if (i % 2 == 0) { w = i * 9; s += w; } ++i; }
   return s;
 }
 
 /* 11. A `goto` to the loop tail -- the same back edge by another spelling. */
 static unsigned f_goto_tail(unsigned n) {
-  unsigned i, g, s = 0;
+  unsigned i;
+  unsigned g;
+  unsigned s = 0;
   for (i = 0; i < n; ++i) {
     if (i > 5) { g = i * 17; s += g; goto next; }
     s += 3;
