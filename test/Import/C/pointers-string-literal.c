@@ -8,10 +8,12 @@
 // backing, and pointer arithmetic is cursor arithmetic. Writes through the
 // region are rejected (see pointers-local-invalid.c).
 
-// The literal (adjacent pieces concatenate in C) becomes a 6-byte backing
-// including the NUL; walking with ++ terminates on the NUL byte.
+// The literal (adjacent pieces concatenate in C; the first comes from a
+// macro) becomes a 6-byte backing including the NUL; walking with ++
+// terminates on the NUL byte.
+#define WALK_HEAD "hel"
 int walk(void) {
-  const char *p = "hel" "lo";
+  const char *p = WALK_HEAD "lo";
   int n = 0;
   while (*p != 0) {
     n = n + 1;
