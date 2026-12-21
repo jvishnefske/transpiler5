@@ -1,7 +1,6 @@
-// RUN: split-file %s %t
-// RUN: emitrust-cc --emit=rust %t/cursors.c -o - | FileCheck %s --check-prefix=CURSORS
-// RUN: emitrust-cc --emit=rust %t/byte-region-field.c -o - | FileCheck %s --check-prefix=FIELD
-// RUN: emitrust-cc --emit=rust %t/heap.c -o - | FileCheck %s --check-prefix=HEAP
+// RUN: emitrust-cc --emit=rust %S/Inputs/alias-shared-borrow-args/cursors.c -o - | FileCheck %s --check-prefix=CURSORS
+// RUN: emitrust-cc --emit=rust %S/Inputs/alias-shared-borrow-args/byte-region-field.c -o - | FileCheck %s --check-prefix=FIELD
+// RUN: emitrust-cc --emit=rust %S/Inputs/alias-shared-borrow-args/heap.c -o - | FileCheck %s --check-prefix=HEAP
 
 // FR-222: `emitCall`'s aliasing collision key now carries the borrow's
 // MUTABILITY, so two SHARED borrows of one object no longer collide. That
@@ -33,12 +32,7 @@
 // root is deliberate: the Phase-4 owner lift is gated to caller-LOCAL
 // regions by `planOwners`, so it cannot quietly promote these pointers
 // into i64 indices and make the aliasing key moot.
-//--- cursors.c
-typedef unsigned char u8;
-static int f(const u8 *a, const u8 *b) { return a[0] + b[0]; }
-int run_same(u8 *p) { return f(p, p); }
-int run_cursor(u8 *p) { return f(p, p + 4); }
-int run_runtime(u8 *p, int i, int j) { return f(p + i, p + j); }
+// Input file Inputs/alias-shared-borrow-args/cursors.c.
 // CURSORS: fn tu0_f(a: &[u8], b: &[u8]) -> i32 {
 // CURSORS-LABEL: pub fn run_same(p: &mut [u8]) -> i32 {
 // CURSORS:         let v1: &[u8] = &(*p)[0i64 as usize..];
@@ -59,11 +53,7 @@ int run_runtime(u8 *p, int i, int j) { return f(p + i, p + j); }
 // is legal Rust. The MUTABLE spelling of this same shape stays a located
 // rejection (obj-field.c next door): the prefix-overlap key is unchanged,
 // only its mutability guard is new.
-//--- byte-region-field.c
-typedef unsigned char u8;
-typedef struct { u8 x[4]; u8 y[4]; } T;
-static int f(const T *t, const u8 *b) { return t->x[0] + b[0]; }
-int run(T *t) { return f(t, t->y); }
+// Input file Inputs/alias-shared-borrow-args/byte-region-field.c.
 // FIELD: fn tu0_f(t: &[u8], b: &[u8]) -> i32 {
 // FIELD-LABEL: pub fn run(t: &mut [u8]) -> i32 {
 // FIELD:         let v2: &[u8] = &(*t)[0i64 as usize..];
@@ -76,15 +66,7 @@ int run(T *t) { return f(t, t->y); }
 // open-ended windows on one allocation are `&v[i..]` beside `&v[j..]`.
 // This arm is DEAD in the TRACTOR corpus (0 of 83 aliasing events name an
 // allocation); it is fixed for consistency with its sibling, not yield.
-//--- heap.c
-#include <stdlib.h>
-typedef unsigned char u8;
-static int f(const u8 *a, const u8 *b) { return a[0] + b[0]; }
-int run(void) {
-  u8 *h = (u8 *)malloc(64);
-  h[0] = 3;
-  return f(h, h + 4);
-}
+// Input file Inputs/alias-shared-borrow-args/heap.c.
 // HEAP: fn tu0_f(a: &[u8], b: &[u8]) -> i32 {
 // HEAP-LABEL: pub fn run() -> i32 {
 // HEAP:         let v5: &[u8] = &v3[0i64 as usize..];

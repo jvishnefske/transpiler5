@@ -1,16 +1,15 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/strlen.c 2>&1 | FileCheck %s --check-prefix=SIG
-// RUN: not emitrust-import-c %t/fprintf.c 2>&1 | FileCheck %s --check-prefix=SIG
-// RUN: not emitrust-import-c %t/arith.c 2>&1 | FileCheck %s --check-prefix=SIG
-// RUN: not emitrust-import-c %t/ordered-argv.c 2>&1 | FileCheck %s --check-prefix=SIG
-// RUN: not emitrust-import-c %t/nullcmp.c 2>&1 | FileCheck %s --check-prefix=SIG
-// RUN: not emitrust-import-c %t/own-strtol.c 2>&1 | FileCheck %s --check-prefix=OWN
-// RUN: not emitrust-import-c %t/deref.c 2>&1 | FileCheck %s --check-prefix=DEREF
-// RUN: not emitrust-import-c %t/write.c 2>&1 | FileCheck %s --check-prefix=WRITE
-// RUN: not emitrust-import-c %t/join.c 2>&1 | FileCheck %s --check-prefix=JOIN
-// RUN: not emitrust-import-c %t/nullinit.c 2>&1 | FileCheck %s --check-prefix=NULLINIT
-// RUN: not emitrust-import-c %t/ordered-end.c 2>&1 | FileCheck %s --check-prefix=ORDERED
-// RUN: emitrust-cc --emit=rust --recover %t/ordered-end.c -o - 2>&1 \
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/strlen.c 2>&1 | FileCheck %s --check-prefix=SIG
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/fprintf.c 2>&1 | FileCheck %s --check-prefix=SIG
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/arith.c 2>&1 | FileCheck %s --check-prefix=SIG
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/ordered-argv.c 2>&1 | FileCheck %s --check-prefix=SIG
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/nullcmp.c 2>&1 | FileCheck %s --check-prefix=SIG
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/own-strtol.c 2>&1 | FileCheck %s --check-prefix=OWN
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/deref.c 2>&1 | FileCheck %s --check-prefix=DEREF
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/write.c 2>&1 | FileCheck %s --check-prefix=WRITE
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/join.c 2>&1 | FileCheck %s --check-prefix=JOIN
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/nullinit.c 2>&1 | FileCheck %s --check-prefix=NULLINIT
+// RUN: not emitrust-import-c %S/Inputs/main-argv-strtox-invalid/ordered-end.c 2>&1 | FileCheck %s --check-prefix=ORDERED
+// RUN: emitrust-cc --emit=rust --recover %S/Inputs/main-argv-strtox-invalid/ordered-end.c -o - 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=RECOVER
 
 // FR-234 rung 3 pinned the frontier the widening STOPS at. The admission
@@ -59,134 +58,32 @@
 
 // SIG: error: unsupported: use of main's argv parameter (command-line argument values are not modeled)
 
-//--- strlen.c
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-int main(int argc, char **argv) {
-  char *end;
-  long v = strtol(argv[1], &end, 10);
-  return (int)v + (int)strlen(argv[1]);
-}
+// Input file Inputs/main-argv-strtox-invalid/strlen.c.
 
-//--- fprintf.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  strtol(argv[1], &end, 10);
-  fprintf(stderr, "bad: %s\n", argv[1]);
-  return 1;
-}
+// Input file Inputs/main-argv-strtox-invalid/fprintf.c.
 
-//--- arith.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  return (int)strtol(argv[1] + 1, &end, 10);
-}
+// Input file Inputs/main-argv-strtox-invalid/arith.c.
 
-//--- ordered-argv.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  strtol(argv[1], &end, 10);
-  return end < argv[1];
-}
+// Input file Inputs/main-argv-strtox-invalid/ordered-argv.c.
 
-//--- nullcmp.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  strtol(argv[1], &end, 10);
-  return argv[1] == 0;
-}
+// Input file Inputs/main-argv-strtox-invalid/nullcmp.c.
 
-//--- own-strtol.c
-// A project that supplies its own `strtol` gets an ordinary call to its
-// own code, so `argv[1]` is not a hosted subject string and the table is
-// never granted. The FIRST rejection is the one the own definition's
-// `char **` parameter raises, which is the pre-rung-2 frontier and is
-// exactly right: nothing about argv was ever admitted here.
-#include <stdio.h>
-long strtol(const char *s, char **e, int b);
-long strtol(const char *s, char **e, int b) { (void)e; return (long)*s + b; }
-int main(int argc, char **argv) {
-  char *end;
-  return (int)strtol(argv[1], &end, 10);
-}
+// Input file Inputs/main-argv-strtox-invalid/own-strtol.c.
 // OWN: error: unsupported: pointer-to-pointer parameter escapes the cursor-parameter shape
 
-//--- deref.c
-// Reading the byte AT the endptr is representable (`argv[i][cursor]`) and
-// is deliberately NOT admitted this rung. It must reject with ITS OWN
-// reason and never fall into the only-ever-null rejection an argv-rooted
-// pointer would otherwise match (it is base-less exactly like one).
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  strtol(argv[1], &end, 10);
-  return *end;
-}
+// Input file Inputs/main-argv-strtox-invalid/deref.c.
 // DEREF: error: unsupported: dereference of a pointer into main's argv
 
-//--- write.c
-// argv's storage is borrowed SHARED (`&[Vec<i8>]`); a write through it has
-// no representation at all and is refused at the write site.
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  strtol(argv[1], &end, 10);
-  *end = 0;
-  return 0;
-}
+// Input file Inputs/main-argv-strtox-invalid/write.c.
 // WRITE: error: unsupported: write through a pointer into main's argv
 
-//--- join.c
-// An argv argument is not a modeled C object, so a region that also binds
-// one has no single representation. Refused rather than approximated.
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char buf[4] = "a";
-  char *end = buf;
-  strtol(argv[1], &end, 10);
-  return end == argv[1];
-}
+// Input file Inputs/main-argv-strtox-invalid/join.c.
 // JOIN: error: unsupported: pointer joins main's argv with another object into one region
 
-//--- nullinit.c
-// The argv decomposition has no null state (no CTS-P8 flag cell), so a
-// null binding is refused at the binding rather than silently dropped.
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end = 0;
-  strtol(argv[1], &end, 10);
-  return end == argv[1];
-}
+// Input file Inputs/main-argv-strtox-invalid/nullinit.c.
 // NULLINIT: error: unsupported: null pointer constant assigned to a pointer into main's argv
 
-//--- ordered-end.c
-// Form B of the ordered comparison: NEITHER operand mentions argv, so the
-// program IS admitted and the refusal has to come from the comparison
-// lowering. C defines ordered comparison only within one object and which
-// argv argument each side walks is a runtime fact, so there is nothing to
-// compare against.
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *e1;
-  char *e2;
-  strtol(argv[1], &e1, 10);
-  strtol(argv[1], &e2, 10);
-  return e1 < e2;
-}
+// Input file Inputs/main-argv-strtox-invalid/ordered-end.c.
 // ORDERED: error: unsupported: ordered comparison of pointers into main's argv
 // FR-52's marker contract for the new class: a located warning plus a stub
 // that fails loudly rather than an emitted wrong answer.

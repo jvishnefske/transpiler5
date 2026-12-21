@@ -1,8 +1,7 @@
-// RUN: split-file %s %t
-// RUN: emitrust-import-c %t/hosted.c | FileCheck %s --check-prefix=HOSTED
-// RUN: emitrust-import-c --extra-arg=-isystem --extra-arg=%t/inc %t/spelled.c \
+// RUN: emitrust-import-c %S/Inputs/alloca-local-region/hosted.c | FileCheck %s --check-prefix=HOSTED
+// RUN: emitrust-import-c --extra-arg=-isystem --extra-arg=%S/Inputs/alloca-local-region/inc %S/Inputs/alloca-local-region/spelled.c \
 // RUN:   | FileCheck %s --check-prefix=SPELLED
-// RUN: emitrust-import-c %t/userdef.c | FileCheck %s --check-prefix=USERDEF
+// RUN: emitrust-import-c %S/Inputs/alloca-local-region/userdef.c | FileCheck %s --check-prefix=USERDEF
 
 // FR-230 (D + G): `alloca` joins the fixed-backing allocation model.
 //
@@ -32,26 +31,9 @@
 // therefore only covers non-region pointers. The allocation arm was the
 // exception that comment did not cover.
 
-//--- inc/myalloca.h
-#ifndef MYALLOCA_H
-#define MYALLOCA_H
-extern void *alloca(unsigned long);
-#endif
+// Input file Inputs/alloca-local-region/inc/myalloca.h.
 
-//--- hosted.c
-#include <alloca.h>
-#include <stdlib.h>
-
-// The corpus shape (B01_synthetic/018_stack_buffer_overflow_loop1 `good()`):
-// declare, null, allocate, fill, read.
-int stack_buffer(void) {
-  int *data;
-  data = NULL;
-  data = (int *)alloca(10 * sizeof(int));
-  for (int i = 0; i < 10; i++)
-    data[i] = i * i;
-  return data[3];
-}
+// Input file Inputs/alloca-local-region/hosted.c.
 // HOSTED-LABEL: func.func @stack_buffer
 // The flag cell, the cursor cell, and the mutable backing are all
 // synthesized; 40 bytes over a 4-byte element is a [10 x i32].
@@ -77,46 +59,18 @@ int stack_buffer(void) {
 // HOSTED: emitrust.call_opaque "assert!"(%{{.*}}) {args = [0 : index, "null pointer dereference"]}
 // HOSTED: emitrust.subscript %[[BACK]]
 // HOSTED: return
-
-// A NON-nullable allocation-backed region materializes NO flag cell and no
-// assert: the discriminant is state only a null-receiving region pays for.
-// This is what keeps every pre-FR-230 malloc lowering byte-identical.
-int no_null_no_flag(void) {
-  int *p = (int *)alloca(4 * sizeof(int));
-  p[0] = 1;
-  return p[0];
-}
 // HOSTED-LABEL: func.func @no_null_no_flag
 // HOSTED-NOT: memref<i1>
 // HOSTED-NOT: null pointer dereference
 // HOSTED: return
 
-//--- spelled.c
-// The literal `alloca` identifier, from a declaration the preprocessor never
-// turns into `__builtin_alloca`, decomposes identically -- and emits no call
-// to any `alloca` symbol.
-#include <myalloca.h>
-
-int spelled_alloca(void) {
-  int *p = (int *)alloca(4 * sizeof(int));
-  p[2] = 9;
-  return p[2];
-}
+// Input file Inputs/alloca-local-region/spelled.c.
 // SPELLED-LABEL: func.func @spelled_alloca
 // SPELLED: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
 // SPELLED-NOT: call @alloca
 // SPELLED: return
 
-//--- userdef.c
-// A project that DEFINES its own `alloca` keeps the ordinary-call lowering:
-// `asAllocCall`'s `hasBody` guard means a definition of the name is never a
-// promotable allocation, exactly as it already was for `malloc`. The caller
-// returns a comparison of the result, not the result itself, so the input
-// stays well-defined even under a reading that takes the call for the
-// builtin stack allocator.
-long alloca(unsigned long n) { return (long)n; }
-
-int user_defined_alloca(void) { return alloca(16) == 16; }
+// Input file Inputs/alloca-local-region/userdef.c.
 // USERDEF-LABEL: func.func @user_defined_alloca
 // USERDEF: call @alloca
 // USERDEF: return

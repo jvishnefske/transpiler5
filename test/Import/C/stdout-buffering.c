@@ -1,13 +1,12 @@
-// RUN: split-file %s %t
-// RUN: emitrust-cc --emit=rust %t/program.c -o - | FileCheck %s --check-prefix=PROG
-// RUN: emitrust-cc --emit=rust %t/library.c -o - | FileCheck %s --check-prefix=LIB
-// RUN: emitrust-cc --emit=rust %t/library.c -o - | FileCheck %s --check-prefix=LIBNOT
-// RUN: emitrust-cc --emit=rust %t/silent.c -o - | FileCheck %s --check-prefix=SILENT --strict-whitespace --match-full-lines
-// RUN: emitrust-cc --emit=rust %t/abort.c -o - | FileCheck %s --check-prefix=ABORT
-// RUN: emitrust-cc --emit=rust %t/print-only.c -o - | FileCheck %s --check-prefix=PRINTONLY
-// RUN: not emitrust-import-c %t/underscore-exit.c 2>&1 | FileCheck %s --check-prefix=UNDEREXIT
-// RUN: not emitrust-import-c %t/quick-exit.c 2>&1 | FileCheck %s --check-prefix=QUICKEXIT
-// RUN: not emitrust-import-c %t/raise.c 2>&1 | FileCheck %s --check-prefix=RAISE
+// RUN: emitrust-cc --emit=rust %S/Inputs/stdout-buffering/program.c -o - | FileCheck %s --check-prefix=PROG
+// RUN: emitrust-cc --emit=rust %S/Inputs/stdout-buffering/library.c -o - | FileCheck %s --check-prefix=LIB
+// RUN: emitrust-cc --emit=rust %S/Inputs/stdout-buffering/library.c -o - | FileCheck %s --check-prefix=LIBNOT
+// RUN: emitrust-cc --emit=rust %S/Inputs/stdout-buffering/silent.c -o - | FileCheck %s --check-prefix=SILENT --strict-whitespace --match-full-lines
+// RUN: emitrust-cc --emit=rust %S/Inputs/stdout-buffering/abort.c -o - | FileCheck %s --check-prefix=ABORT
+// RUN: emitrust-cc --emit=rust %S/Inputs/stdout-buffering/print-only.c -o - | FileCheck %s --check-prefix=PRINTONLY
+// RUN: not emitrust-import-c %S/Inputs/stdout-buffering/underscore-exit.c 2>&1 | FileCheck %s --check-prefix=UNDEREXIT
+// RUN: not emitrust-import-c %S/Inputs/stdout-buffering/quick-exit.c 2>&1 | FileCheck %s --check-prefix=QUICKEXIT
+// RUN: not emitrust-import-c %S/Inputs/stdout-buffering/raise.c 2>&1 | FileCheck %s --check-prefix=RAISE
 
 // FR-228: the SHAPE pins for C's stdout buffering model. What each of these
 // asserts is a decision the runtime makes at IMPORT time; the byte-diff that
@@ -20,16 +19,7 @@
 // for every termination that does not flush, so the crate now carries its own
 // writer and every stdout write is routed through it.
 
-//--- program.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  printf("v=%d", argc);
-  printf("\n");
-  if (argc > 1)
-    exit(2);
-  return 0;
-}
+// Input file Inputs/stdout-buffering/program.c.
 
 // The runtime is the crate's FIRST item and it has to be: `macro_rules!`
 // scoping is TEXTUAL, so a `print!` shadow covers only the uses that follow
@@ -67,9 +57,7 @@ int main(int argc, char **argv) {
 // PROG:      crate::__emitrust_out_flush();
 // PROG-NEXT: std::process::exit(2i32);
 
-//--- library.c
-#include <stdio.h>
-void report(int n) { printf("n=%d\n", n); }
+// Input file Inputs/stdout-buffering/library.c.
 
 // A module with no `c_main` is a LIBRARY: it runs inside a process whose exit
 // it does not own, so there is nowhere to flush from and a buffer would be
@@ -98,14 +86,7 @@ void report(int n) { printf("n=%d\n", n); }
 // A library has no entry wrapper, so nothing ever turns buffering on.
 // LIBNOT-NOT: __emitrust_stdout_init();
 
-//--- silent.c
-#include <stdlib.h>
-int main(void) {
-  int a = 3;
-  if (a > 2)
-    exit(1);
-  return 0;
-}
+// Input file Inputs/stdout-buffering/silent.c.
 
 // A program that writes NOTHING to stdout gets no runtime, no flush and the
 // historical entry wrapper, byte for byte: there is no buffer, so there is
@@ -118,15 +99,7 @@ int main(void) {
 // SILENT-EMPTY:
 // SILENT-NEXT:fn main() { std::process::exit(c_main()); }
 
-//--- abort.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  printf("before abort %d\n", argc);
-  if (argc > 0)
-    abort();
-  return 0;
-}
+// Input file Inputs/stdout-buffering/abort.c.
 
 // FR-224 refused `abort` because the emitted crate printed bytes the clang
 // native did not. `std::process::abort` always matched C's abort exactly --
@@ -143,12 +116,7 @@ int main(int argc, char **argv) {
 // ABORT-NEXT:         std::process::abort();
 // ABORT-NEXT:     }
 
-//--- print-only.c
-#include <stdio.h>
-int main(void) {
-  printf("no newline");
-  return 0;
-}
+// Input file Inputs/stdout-buffering/print-only.c.
 
 // Only the macros the crate actually uses are emitted -- this one never
 // completes a line, so it gets `print!` and `__emitrust_out_fmt` and neither
@@ -184,30 +152,11 @@ int main(void) {
 // `raise` is further away: Rust std has no `raise`, `raise(SIGABRT)` is only
 // abort-equivalent while no handler is installed, and proving that is a
 // whole-program question about `signal`.
-//--- underscore-exit.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(void) {
-  printf("before\n");
-  _Exit(3);
-}
+// Input file Inputs/stdout-buffering/underscore-exit.c.
 // UNDEREXIT: underscore-exit.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to '_Exit' declared in a system header; not part of the supported C subset
 
-//--- quick-exit.c
-#include <stdio.h>
-#include <stdlib.h>
-int main(void) {
-  printf("before\n");
-  quick_exit(3);
-}
+// Input file Inputs/stdout-buffering/quick-exit.c.
 // QUICKEXIT: quick-exit.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'quick_exit' declared in a system header; not part of the supported C subset
 
-//--- raise.c
-#include <signal.h>
-#include <stdio.h>
-int main(void) {
-  printf("before\n");
-  raise(SIGABRT);
-  return 0;
-}
+// Input file Inputs/stdout-buffering/raise.c.
 // RAISE: raise.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'raise' declared in a system header; not part of the supported C subset

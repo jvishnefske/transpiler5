@@ -1,10 +1,9 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/unguarded.c 2>&1 | FileCheck %s --check-prefix=UNGUARDED
-// RUN: not emitrust-import-c %t/arith-outside.c 2>&1 | FileCheck %s --check-prefix=ARITH
-// RUN: not emitrust-import-c %t/reassign.c 2>&1 | FileCheck %s --check-prefix=REASSIGN
-// RUN: not emitrust-import-c %t/mutable.c 2>&1 | FileCheck %s --check-prefix=MUTABLE
-// RUN: not emitrust-import-c %t/char-elem.c 2>&1 | FileCheck %s --check-prefix=CHARELEM
-// RUN: not emitrust-import-c --externals-trait %t/decl-only.c %t/decl-only-other.c 2>&1 | FileCheck %s --check-prefix=DECLONLY
+// RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/unguarded.c 2>&1 | FileCheck %s --check-prefix=UNGUARDED
+// RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/arith-outside.c 2>&1 | FileCheck %s --check-prefix=ARITH
+// RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/reassign.c 2>&1 | FileCheck %s --check-prefix=REASSIGN
+// RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/mutable.c 2>&1 | FileCheck %s --check-prefix=MUTABLE
+// RUN: not emitrust-import-c %S/Inputs/nullable-slice-param-invalid/char-elem.c 2>&1 | FileCheck %s --check-prefix=CHARELEM
+// RUN: not emitrust-import-c --externals-trait %S/Inputs/nullable-slice-param-invalid/decl-only.c %S/Inputs/nullable-slice-param-invalid/decl-only-other.c 2>&1 | FileCheck %s --check-prefix=DECLONLY
 
 // FR-88 frontier: the NULLABLE (Option-wrapped) byte-slice class covers
 // EXACTLY the conservative guard-dominance shapes — a `const uint8_t *`
@@ -23,22 +22,7 @@
 // rejects.
 // UNGUARDED: unguarded.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
-//--- unguarded.c
-#include <string.h>
-typedef unsigned char uint8_t;
-int f(const uint8_t *p, unsigned int n) {
-  uint8_t buf[8];
-  memcpy(buf, p, 8);
-  if (p != 0) {
-    n += 1u;
-  }
-  return (int)buf[0] + (int)n;
-}
-int main(void) {
-  uint8_t a[8];
-  uint8_t b[8];
-  return f(a, 1u) + f(b, 2u) + f(0, 3u);
-}
+// Input file Inputs/nullable-slice-param-invalid/unguarded.c.
 
 // Pointer ARITHMETIC on the nullable candidate outside the guard block (a
 // walking cursor is a slice-parameter shape, not an Option shape). The C
@@ -46,23 +30,7 @@ int main(void) {
 // guard-dominance shapes do not model, so the parameter still declines.
 // ARITH: arith-outside.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
-//--- arith-outside.c
-#include <string.h>
-typedef unsigned char uint8_t;
-int g(const uint8_t *p, unsigned int n) {
-  uint8_t buf[4];
-  if (p != 0) {
-    memcpy(buf, p, 4);
-  }
-  if (p == 0)
-    return (int)n;
-  return (int)*(p + 1) + (int)n;
-}
-int main(void) {
-  uint8_t a[8] = {0};
-  uint8_t b[8] = {0};
-  return g(a, 1u) + g(b, 2u) + g(0, 3u);
-}
+// Input file Inputs/nullable-slice-param-invalid/arith-outside.c.
 
 // REASSIGNMENT of the parameter: the pointer acts as a mutable cursor
 // variable, which the Option value model cannot represent. The declined
@@ -71,22 +39,7 @@ int main(void) {
 // measured decline wording.
 // REASSIGN: reassign.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer assignment would rebind to a different object
 
-//--- reassign.c
-#include <string.h>
-typedef unsigned char uint8_t;
-int h(const uint8_t *p, unsigned int n) {
-  uint8_t buf[4];
-  if (p != 0) {
-    memcpy(buf, p, 4);
-    p = buf;
-  }
-  return (int)n;
-}
-int main(void) {
-  uint8_t a[8];
-  uint8_t b[8];
-  return h(a, 1u) + h(b, 2u) + h(0, 3u);
-}
+// Input file Inputs/nullable-slice-param-invalid/reassign.c.
 
 // A MUTABLE (non-const) pointee never qualifies this wave:
 // `Option<&mut [u8]>` is not Copy, so the per-use-site unwrap model
@@ -94,24 +47,7 @@ int main(void) {
 // site keeps its rejection.
 // MUTABLE: mutable.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
-//--- mutable.c
-#include <string.h>
-typedef unsigned char uint8_t;
-void w(uint8_t *p, unsigned int n) {
-  uint8_t src[4] = {1, 2, 3, 4};
-  if (p != 0) {
-    memcpy(p, src, 4);
-  }
-  (void)n;
-}
-int main(void) {
-  uint8_t a[8];
-  uint8_t b[8];
-  w(a, 1u);
-  w(b, 2u);
-  w(0, 3u);
-  return 0;
-}
+// Input file Inputs/nullable-slice-param-invalid/mutable.c.
 
 // A `const char *` (i8) parameter stays outside the class — the
 // convention is the u8 byte-region domain (`Option<&[u8]>`); the same
@@ -119,23 +55,7 @@ int main(void) {
 // its rejection.
 // CHARELEM: char-elem.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
-//--- char-elem.c
-#include <string.h>
-void s(const char *p, unsigned int len) {
-  char buf[16] = {0};
-  unsigned int n = len > 16u ? 16u : len;
-  if (0 != p) {
-    memcpy(buf, p, n);
-  }
-}
-int main(void) {
-  char a[4];
-  char b[4];
-  s(a, 4u);
-  s(b, 4u);
-  s(0, 0u);
-  return 0;
-}
+// Input file Inputs/nullable-slice-param-invalid/char-elem.c.
 
 // FR-75 interplay: a DECLARATION-ONLY callee cannot be classified (no
 // body to scan), so its requirement signature stays the plain FR-75
@@ -145,17 +65,6 @@ int main(void) {
 // to it keeps the located rejection.
 // DECLONLY: decl-only.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: null pointer constant in a pointer expression
 
-//--- decl-only.c
-typedef unsigned char uint8_t;
-void sink_decl(const uint8_t *p, unsigned int n);
-void caller(void) {
-  sink_decl(0, 0u);
-}
+// Input file Inputs/nullable-slice-param-invalid/decl-only.c.
 
-//--- decl-only-other.c
-typedef unsigned char uint8_t;
-void sink_decl(const uint8_t *p, unsigned int n);
-void other_caller(void) {
-  uint8_t buf[4];
-  sink_decl(buf, 4u);
-}
+// Input file Inputs/nullable-slice-param-invalid/decl-only-other.c.

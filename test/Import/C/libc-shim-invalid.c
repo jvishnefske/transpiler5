@@ -1,16 +1,15 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/expf.c 2>&1 | FileCheck %s --check-prefix=EXPF
-// RUN: not emitrust-import-c %t/logf.c 2>&1 | FileCheck %s --check-prefix=LOGF
-// RUN: not emitrust-import-c %t/powf.c 2>&1 | FileCheck %s --check-prefix=POWF
-// RUN: not emitrust-import-c %t/fputs-stderr.c 2>&1 | FileCheck %s --check-prefix=STDERR
-// RUN: not emitrust-import-c %t/fputs-value.c 2>&1 | FileCheck %s --check-prefix=FPUTSVALUE
-// RUN: not emitrust-import-c %t/locale-native.c 2>&1 | FileCheck %s --check-prefix=NATIVE
-// RUN: not emitrust-import-c %t/locale-value.c 2>&1 | FileCheck %s --check-prefix=LOCALEVALUE
-// RUN: not emitrust-import-c %t/abort-value.c 2>&1 | FileCheck %s --check-prefix=ABORTVALUE
-// RUN: not emitrust-import-c %t/strcspn-scalar.c 2>&1 | FileCheck %s --check-prefix=CSPNSCALAR
-// RUN: not emitrust-import-c %t/sqrtl.c 2>&1 | FileCheck %s --check-prefix=SQRTL
-// RUN: emitrust-cc --emit=import --recover %t/ledger.c -o - 2>&1 | FileCheck %s --check-prefix=LEDGER
-// RUN: emitrust-cc --emit=import --recover %t/ledger.c -o /dev/null 2>&1 | FileCheck %s --check-prefix=NOTSTUBBED
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/expf.c 2>&1 | FileCheck %s --check-prefix=EXPF
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/logf.c 2>&1 | FileCheck %s --check-prefix=LOGF
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/powf.c 2>&1 | FileCheck %s --check-prefix=POWF
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/fputs-stderr.c 2>&1 | FileCheck %s --check-prefix=STDERR
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/fputs-value.c 2>&1 | FileCheck %s --check-prefix=FPUTSVALUE
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/locale-native.c 2>&1 | FileCheck %s --check-prefix=NATIVE
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/locale-value.c 2>&1 | FileCheck %s --check-prefix=LOCALEVALUE
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/abort-value.c 2>&1 | FileCheck %s --check-prefix=ABORTVALUE
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/strcspn-scalar.c 2>&1 | FileCheck %s --check-prefix=CSPNSCALAR
+// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/sqrtl.c 2>&1 | FileCheck %s --check-prefix=SQRTL
+// RUN: emitrust-cc --emit=import --recover %S/Inputs/libc-shim-invalid/ledger.c -o - 2>&1 | FileCheck %s --check-prefix=LEDGER
+// RUN: emitrust-cc --emit=import --recover %S/Inputs/libc-shim-invalid/ledger.c -o /dev/null 2>&1 | FileCheck %s --check-prefix=NOTSTUBBED
 
 // FR-224 BOUNDARIES of the shim table. Every shape below is a LOCATED
 // rejection on purpose, and the reason differs per shape -- which is why
@@ -26,28 +25,13 @@
 // floorf/ceilf, which IEEE-754 mandates exactly and which ARE admitted.
 // This costs the corpus one case (gaussian_kernel_lib) and that is the
 // correct price.
-//--- expf.c
-#include <math.h>
-int main(void) {
-  float x = expf(1.0f);
-  return x > 2.0f;
-}
+// Input file Inputs/libc-shim-invalid/expf.c.
 // EXPF: expf.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 'expf' has no bit-exact Rust mapping
 
-//--- logf.c
-#include <math.h>
-int main(void) {
-  float x = logf(2.0f);
-  return x > 0.0f;
-}
+// Input file Inputs/libc-shim-invalid/logf.c.
 // LOGF: logf.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 'logf' has no bit-exact Rust mapping
 
-//--- powf.c
-#include <math.h>
-int main(void) {
-  float x = powf(2.0f, 3.0f);
-  return x > 7.0f;
-}
+// Input file Inputs/libc-shim-invalid/powf.c.
 // POWF: powf.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 'powf' has no bit-exact Rust mapping
 
 // The fputs stream slot is the same devirtualized-stdout frontier the
@@ -55,23 +39,14 @@ int main(void) {
 // DIFFERENT stream, and the differential oracle compares stdout -- a
 // silent redirection of stderr bytes into stdout would pass every test
 // this project runs and still be wrong.
-//--- fputs-stderr.c
-#include <stdio.h>
-int main(void) {
-  fputs("oops\n", stderr);
-  return 0;
-}
+// Input file Inputs/libc-shim-invalid/fputs-stderr.c.
 // STDERR: fputs-stderr.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: fputs to a FILE* stream (only the literal 'stdout' is supported)
 
 // fputs' int result (a nonnegative value, or EOF) has no representation
 // in the statement-position lowering, so a value use keeps the
 // system-header rejection rather than silently yielding a made-up
 // number.
-//--- fputs-value.c
-#include <stdio.h>
-int main(void) {
-  return fputs("x", stdout) < 0;
-}
+// Input file Inputs/libc-shim-invalid/fputs-value.c.
 // FPUTSVALUE: fputs-value.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to 'fputs' declared in a system header
 
 // `setlocale(LC_ALL, "")` selects the IMPLEMENTATION-DEFINED native
@@ -79,23 +54,13 @@ int main(void) {
 // locale it is exactly what makes `isalpha` accept accented bytes. Only
 // the literal "C" -- which is already the startup state (C11 7.11.1.1p4)
 // -- is observationally empty, so only "C" is admitted.
-//--- locale-native.c
-#include <locale.h>
-int main(void) {
-  setlocale(LC_ALL, "");
-  return 0;
-}
+// Input file Inputs/libc-shim-invalid/locale-native.c.
 // NATIVE: locale-native.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: setlocale to a locale other than the literal "C"
 
 // setlocale's `char *` result names the locale in effect; the elision
 // has no value to give back, so a use of it rejects rather than
 // inventing one.
-//--- locale-value.c
-#include <locale.h>
-#include <string.h>
-int main(void) {
-  return strlen(setlocale(LC_ALL, "C")) > 0;
-}
+// Input file Inputs/libc-shim-invalid/locale-value.c.
 // LOCALEVALUE: locale-value.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported
 
 // FR-228 FLIPPED FR-224's abort NO-GO, and the history is worth keeping
@@ -122,23 +87,14 @@ int main(void) {
 // abort returns void in every conforming declaration, so a value use can
 // only come from a redeclaration; it rejects rather than silently
 // dropping a call that terminates the process. That half did NOT move.
-//--- abort-value.c
-int abort(void);
-int main(void) {
-  return abort();
-}
+// Input file Inputs/libc-shim-invalid/abort-value.c.
 // ABORTVALUE: abort-value.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: abort return value must be unused
 
 // strcspn keeps strcmp's region rule: its arguments must designate char
 // arrays. The address of a scalar is not a string region, and refusing
 // here is what keeps the helper from being handed a one-element slice
 // with no NUL in it.
-//--- strcspn-scalar.c
-#include <string.h>
-int main(void) {
-  char c = 'x';
-  return (int)strcspn(&c, "x");
-}
+// Input file Inputs/libc-shim-invalid/strcspn-scalar.c.
 // CSPNSCALAR: strcspn-scalar.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported
 
 // The LONG DOUBLE forms are not admitted at any name: Rust has no
@@ -146,12 +102,7 @@ int main(void) {
 // `double f(double)` or `float f(float)` EXACTLY) is what keeps them
 // out. This pins that the FR-224 widening did not accidentally admit a
 // third width.
-//--- sqrtl.c
-#include <math.h>
-int main(void) {
-  long double x = sqrtl(2.0L);
-  return x > 1.0L;
-}
+// Input file Inputs/libc-shim-invalid/sqrtl.c.
 // SQRTL: sqrtl.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported
 
 // FR-224 COUNTING HYGIENE. This wave's NO-GO wordings previously
@@ -171,14 +122,7 @@ int main(void) {
 // absence to be inferred from an unstubbed list. A tag that can never fire
 // is worse than no tag: it tells a census reader the frontier is still
 // there.
-//--- ledger.c
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-void uses_abort(int n) { if (n < 0) abort(); printf("%d\n", n); }
-float uses_expf(float x) { return expf(x); }
-double uses_pow(double x) { return pow(x, 2.0); }
-int fine(int a) { return a * 2; }
+// Input file Inputs/libc-shim-invalid/ledger.c.
 // LEDGER: stubbed 'uses_expf' [libm-not-bit-exact]
 // LEDGER: stubbed 'uses_pow' [libm-not-bit-exact]
 // LEDGER: blocker tabulation
