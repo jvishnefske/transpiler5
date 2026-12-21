@@ -23,20 +23,20 @@
 #include <print>
 
 int draw(int seed, int range) {
-  unsigned x = static_cast<unsigned>(seed) * 1103515245U + 12345U;
+  auto x = static_cast<unsigned>(seed) * 1103515245U + 12345U;
   return static_cast<int>((x >> 16) & 0x7fffU) % range;
 }
 
 void integers() {
   int a = draw(1, 1000) - 500;
   int b = draw(2, 100);
-  long long big = static_cast<long long>(draw(3, 30000)) * 100000000LL;
-  unsigned u = static_cast<unsigned>(draw(4, 60000)) * 70000U;
-  unsigned long long ub = static_cast<unsigned long long>(u) * 3ULL;
-  short sh = static_cast<short>(-draw(5, 3000));
-  unsigned short ush = static_cast<unsigned short>(60000 + draw(6, 5000));
-  signed char sc = static_cast<signed char>(-draw(7, 100));
-  unsigned char uc = static_cast<unsigned char>(200 + draw(8, 50));
+  auto big = static_cast<long long>(draw(3, 30000)) * 100000000LL;
+  auto u = static_cast<unsigned>(draw(4, 60000)) * 70000U;
+  auto ub = static_cast<unsigned long long>(u) * 3ULL;
+  auto sh = static_cast<short>(-draw(5, 3000));
+  auto ush = static_cast<unsigned short>(60000 + draw(6, 5000));
+  auto sc = static_cast<signed char>(-draw(7, 100));
+  auto uc = static_cast<unsigned char>(200 + draw(8, 50));
   std::println("int {} {:d} [{:6}] [{:<6}] [{:>6}] [{:06}] [{:<06}]", a, b,
                a, a, b, a, b);
   std::println("sign [{:+}] [{:+}] [{: }] [{: 05}] [{:-}]", a, b, b, a, a);
@@ -48,15 +48,15 @@ void integers() {
 }
 
 void chars() {
-  char c = static_cast<char>('a' + draw(9, 26));
-  char d = static_cast<char>('A' + draw(10, 26));
+  auto c = static_cast<char>('a' + draw(9, 26));
+  auto d = static_cast<char>('A' + draw(10, 26));
   std::println("char {} {:c} {:d} [{:4}] [{:>4}] [{:<4}]", c, d, c, c, d, c);
 }
 
 void floats() {
   double x = (draw(11, 20000) - 10000) / 64.0;
   double y = draw(12, 1000) / 7.0;
-  float f = static_cast<float>(draw(13, 1000)) / 3.0F;
+  auto f = static_cast<float>(draw(13, 1000)) / 3.0F;
   double tiny = y / 1000000.0;
   double huge = y * 1e20;
   std::println("f {:f} {:.2f} {:.0f} [{:10.3f}] [{:<10.1f}] [{:+.1f}]", x, y,
