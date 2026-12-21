@@ -7,7 +7,7 @@ static void ph(const unsigned char *p, int n) {
     printf("%02x", p[i]);
 }
 int main(void) {
-  short a[4] = {1, 2, 3, 4};
+  static short a[4] = {1, 2, 3, 4};
   ph((unsigned char *)&a, sizeof(a));
   return 0;
 }
