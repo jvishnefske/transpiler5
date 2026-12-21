@@ -67,7 +67,7 @@ int Loop(int x) {
         x += kOk;
     }
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:21: error: unsupported: variable 'kOk' has the name of a constant
-    auto f = [](int kOk) -> int { return kOk; };
+    auto f = [](int kOk) { return kOk; };
     return f(x);
 }
 

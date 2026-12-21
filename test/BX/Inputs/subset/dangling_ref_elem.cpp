@@ -8,7 +8,7 @@ void grow_and_set(std::vector<int>& v, int& e) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     grow_and_set(v, v[0]);
     std::printf("%d\n", v[0]);
     return 0;

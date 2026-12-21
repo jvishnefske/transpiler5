@@ -46,7 +46,7 @@ int sum(const int* p, std::size_t n) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     Counter c = {3};
     c.reset();
     clear_all(&c, 9);

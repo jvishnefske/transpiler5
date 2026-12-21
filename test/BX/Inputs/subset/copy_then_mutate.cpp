@@ -3,7 +3,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     std::vector<int> w = v;
     w.push_back(3);
     v[0] = 9;

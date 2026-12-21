@@ -16,7 +16,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     // CHECK: foreach-mutation.cpp:[[@LINE+1]]:5: error: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
     for (int x : v) {
         v.push_back(x);

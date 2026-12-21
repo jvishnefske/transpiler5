@@ -49,7 +49,7 @@ int main() {
     for (int i = 0; i < kB; ++i) {
         s += codec::Pack(i);
     }
-    auto add = [](int x) -> int { return x + kA; };
+    auto add = [](int x) { return x + kA; };
     std::printf("%d %d %u %u %d\n", s, add(kC), kWrap, kNeg, (int)kNarrow);
     std::printf("%d %zu %d %.3f %d\n", kFixed, kLen, (int)kBig, kScale, codec::kShift);
     return 0;

@@ -58,7 +58,7 @@ struct Box2 {
 
 int Box2::get() const {
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:22: error: unsupported: capture of `this` (a closure in the subset captures local variables only)
-    auto self_read = [this]() -> int {
+    auto self_read = [this]() {
         return v;
     };
     return self_read();
@@ -66,7 +66,7 @@ int Box2::get() const {
 
 int defaults(int k, int& acc) {
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: default capture `[=]` (normalizer: list the captures explicitly: `[k]`)
-    auto a = [=](int x) -> int {
+    auto a = [=](int x) {
         return x * k;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: default capture `[&]` (normalizer: list the captures explicitly: `[&acc, &k]`)
@@ -82,7 +82,7 @@ int defaults(int k, int& acc) {
         acc = acc + k + x;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: init-capture `z = k + 1` (normalizer: declare it as a local before the lambda and capture that)
-    auto e = [z = k + 1](int x) -> int {
+    auto e = [z = k + 1](int x) {
         return x + z;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:14: error: unsupported: generic lambda (an `auto` parameter)
@@ -93,36 +93,36 @@ int defaults(int k, int& acc) {
 }
 
 int shapes(int k, std::vector<int>& v) {
-    auto outer = [k](int x) -> int {
+    auto outer = [k](int x) {
         // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:9: error: unsupported: lambda inside a lambda body (nested closures are not in the subset)
-        auto inner = [x]() -> int {
+        auto inner = [x]() {
             return x;
         };
         return inner() + k;
     };
-    auto f = [k]() mutable -> int {
+    auto f = [k]() mutable {
         k = k + 1;
         return k;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: copy of a closure (`auto g = f;` copies its state in C++, Rust would move it; the subset only calls a closure)
     auto f2 = f;
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:13: error: unsupported: lambda expression
-    int t = [k](int x) -> int { return x + k; }(3);
+    int t = [k](int x) { return x + k; }(3);
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:20: error: unsupported: closure returning 'std::vector<int>' (the subset's closures return a scalar or nothing)
     auto vec_ret = [k]() -> std::vector<int> {
         return {k};
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:42: error: unsupported: closure parameter of type 'std::vector<int>' (the subset's closures take scalars)
-    auto vec_param = [](std::vector<int> w) -> int {
+    auto vec_param = [](std::vector<int> w) {
         return 0;
     };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'copy_ref' captures the reference 'v' by copy (C++ copies the referent, a Rust `move` closure the reference)
-    auto copy_ref = [v]() -> std::size_t {
+    auto copy_ref = [v]() {
         return v.size();
     };
-    auto add = [k](int x) -> int { return x + k; };
+    auto add = [k](int x) { return x + k; };
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'uses' uses the callable 'add' (a closure is not captured by another closure in the subset)
-    auto uses = [&add](int x) -> int {
+    auto uses = [&add](int x) {
         return add(x);
     };
     auto narrow = [](int x) -> long long { return x; };
@@ -133,7 +133,7 @@ int shapes(int k, std::vector<int>& v) {
 int pointer(int k) {
     int* p = &k;
     // CHECK-NEXT: closure-captures.cpp:[[@LINE+1]]:5: error: unsupported: closure 'ptr' captures the pointer 'p'
-    auto ptr = [p]() -> int {
+    auto ptr = [p]() {
         return p[0];
     };
     return ptr();

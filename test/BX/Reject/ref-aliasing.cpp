@@ -25,8 +25,8 @@ int bump(int& k) {
 }
 
 int main() {
-    std::vector<int> v = {1};
-    std::vector<int> w = {2};
+    std::vector v = {1};
+    std::vector w = {2};
     merge(v, w);
     // CHECK: ref-aliasing.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is passed to 'merge' by non-const reference and also used by another argument of the same call (aliasing)
     merge(v, v);

@@ -9,7 +9,7 @@ void copy(int* dst, const int* src, std::size_t n) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3, 4};
+    std::vector v = {1, 2, 3, 4};
     copy(v.data() + 1, v.data(), 3);
     std::printf("%d %d %d %d\n", v[0], v[1], v[2], v[3]);
     return 0;

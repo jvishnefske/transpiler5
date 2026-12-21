@@ -26,7 +26,7 @@ std::string& itself(std::string& s) {
 }
 
 int main() {
-    std::vector<int> x = {1};
+    std::vector x = {1};
     // CHECK-NEXT: return-reference.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'int &'
     int& r = x[0];
     return 0;

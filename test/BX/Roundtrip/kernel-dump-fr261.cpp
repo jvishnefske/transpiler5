@@ -44,7 +44,7 @@ void touch(Cell* c, int* out) {
 }
 
 int main() {
-    std::vector<int> xs = {1, 2, 3};
+    std::vector xs = {1, 2, 3};
     Cell c = {4};
     int got = 0;
     {

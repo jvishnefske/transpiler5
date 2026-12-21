@@ -4298,17 +4298,52 @@ class CxxImporter:
         closure's operator(); clang prints `auto (int) const -> int` for a
         written trailing return type and `int (int) const` for a deduced one."""
         q = self.qual(op.get("type")) or ""
-        if ") const ->" in q or ") ->" in q or ") mutable ->" in q:
+        written = ") const ->" in q or ") ->" in q or ") mutable ->" in q
+        if written:
             rs = q.rsplit("->", 1)[1].strip()
         else:
             rs = q[: q.find("(")].strip() if "(" in q else q
         ret = TYPE_MAP.get(rs) or parse_cxx_type(rs, self.struct_written, self.td_ok)[0]
+        if ret is None and not written:
+            # A DEDUCED return type keeps the sugar of the returned
+            # expression: `[&v]() { return v[0]; }` reads `value_type ()
+            # const` and `return v.size();` reads `size_type () const`, with
+            # no desugared spelling on the function type. The returned
+            # expression's own type carries it (`int`, `unsigned long`).
+            ds = self.deduced_return_spelling(op)
+            if ds is not None:
+                dret = TYPE_MAP.get(ds) or parse_cxx_type(
+                    ds, self.struct_written, self.td_ok
+                )[0]
+                if dret is not None:
+                    rs, ret = ds, dret
         ptys = [
             self.map_type(p.get("type"))
             for p in op.get("inner", [])
             if p.get("kind") == "ParmVarDecl"
         ]
         return ptys, ret, rs
+
+    @staticmethod
+    def deduced_return_spelling(op):
+        """The desugared type of the first `return e;` in a closure body
+        (None when there is no such return or its type has no spelling)."""
+        body = next(
+            (c for c in op.get("inner", []) if c.get("kind") == "CompoundStmt"), None
+        )
+        todo = [body] if body is not None else []
+        while todo:
+            n = todo.pop()
+            if n.get("kind") == "LambdaExpr":
+                continue
+            if n.get("kind") == "ReturnStmt":
+                e = (n.get("inner") or [None])[0]
+                t = e.get("type") if isinstance(e, dict) else None
+                if not isinstance(t, dict):
+                    return None
+                return t.get("desugaredQualType") or t.get("qualType")
+            todo.extend(reversed([c for c in n.get("inner", []) if isinstance(c, dict)]))
+        return None
 
     def capture_list(self, lam, rec, inits):
         """The explicit list a default capture stands for, read off the

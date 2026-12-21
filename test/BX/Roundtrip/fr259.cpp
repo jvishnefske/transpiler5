@@ -176,7 +176,7 @@ int drain(int n, std::vector<int>& out, std::uint32_t& total) {
 int main() {
     std::vector<std::uint8_t> d = {7, 200};
     std::vector<std::uint16_t> z = {0, 0, 9};
-    std::vector<int> out = {0, 0, 0};
+    std::vector out = {0, 0, 0};
     std::uint32_t t = 1;
     int k = drain(3, out, t);
     std::printf("%u %d %d %d %d %u\n", checksum(d), narrow(70000), static_cast<int>(codec::first(z)), pick(true, -2, 5U, 'q'), k, t);

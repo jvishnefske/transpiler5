@@ -69,11 +69,11 @@ long long rows(std::vector<int>& v, std::vector<int>& u, std::vector<long long>&
 
 long long callables(std::vector<int>& v, std::vector<int>& w) {
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:53: error: unsupported: lambda expression as an argument of std::count_if (normalizer: bind it to a local closure first, `auto f = [..](..) {..};`, and pass `f`)
-    long long a = std::count_if(v.begin(), v.end(), [](int x) -> bool { return x > 1; });
+    long long a = std::count_if(v.begin(), v.end(), [](int x) { return x > 1; });
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:53: error: unsupported: function 'pos' passed to std::count_if (the subset passes a local closure)
     long long b = std::count_if(v.begin(), v.end(), pos);
     int k = 0;
-    auto step = [k](int x) mutable -> bool {
+    auto step = [k](int x) mutable {
         k += x;
         return k > 3;
     };
@@ -84,12 +84,12 @@ long long callables(std::vector<int>& v, std::vector<int>& w) {
     };
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:51: error: unsupported: closure 'wide' has type impl Fn(i32) -> i64, but std::transform calls it as impl Fn(i32) -> i32 (the subset has no implicit conversion of an argument or result)
     std::transform(v.begin(), v.end(), v.begin(), wide);
-    auto keep = [](int x) -> int {
+    auto keep = [](int x) {
         return x;
     };
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:5: error: unsupported: std::transform appends to 'v' while reading it (iterator invalidation in C++, a second borrow in Rust)
     std::transform(v.begin(), v.end(), std::back_inserter(v), keep);
-    auto each = [](int x) -> int {
+    auto each = [](int x) {
         return x;
     };
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:39: error: unsupported: closure 'each' has type impl Fn(i32) -> i32, but std::for_each calls it as impl Fn(i32) (the subset has no implicit conversion of an argument or result)
@@ -103,19 +103,19 @@ long long effects(std::vector<int>& v, int n) {
     };
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:19: error: unsupported: 'v' is used while closure 'grow', which modifies it through a by-reference capture, is still called later (a second borrow in Rust)
     std::for_each(v.begin(), v.end(), grow);
-    std::vector<int> w = {1, 2};
-    auto peek = [&w](int a, int b) -> bool {
+    std::vector w = {1, 2};
+    auto peek = [&w](int a, int b) {
         return a + w[0] < b;
     };
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:5: error: unsupported: 'w' is modified or moved while closure 'peek', which captures it by reference, is still called later (a borrow conflict in Rust)
     std::sort(w.begin(), w.end(), peek);
-    auto loud = [](int a) -> bool {
+    auto loud = [](int a) {
         std::printf("%d\n", a);
         return a > 0;
     };
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:64: error: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
     long long both = std::count_if(v.begin(), v.end(), loud) + std::count_if(v.begin(), v.end(), loud);
-    auto shrink = [&n](int a) -> bool {
+    auto shrink = [&n](int a) {
         n -= 1;
         return a > 0;
     };
@@ -135,8 +135,8 @@ long long via(const std::vector<int>& v, const F& f) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2};
-    auto p = [](int a) -> bool {
+    std::vector v = {1, 2};
+    auto p = [](int a) {
         return a > 1;
     };
     std::printf("%lld\n", via(v, p));

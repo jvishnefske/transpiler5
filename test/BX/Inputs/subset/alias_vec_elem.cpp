@@ -8,7 +8,7 @@ void add(int& a, const std::vector<int>& v) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     add(v[0], v);
     std::printf("%d\n", v[0]);
     return 0;

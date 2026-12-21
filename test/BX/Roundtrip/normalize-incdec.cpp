@@ -60,11 +60,11 @@ int Strided(const int* d, std::size_t* pos, int n) {
 
 int main() {
     std::vector<std::uint8_t> buf(8, 0);
-    std::vector<int> v = {300, 7, 41};
+    std::vector v = {300, 7, 41};
     std::size_t off = 1;
     Pack(buf.data(), &off, v);
     StoreBase128(buf.data() + 4, 1000, 2);
-    std::vector<int> ints(8, 5);
+    std::vector ints(8, 5);
     std::size_t pos = 2;
     Marks(ints.data(), &pos, 3);
     std::size_t at = 3;
