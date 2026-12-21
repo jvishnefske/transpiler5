@@ -18,7 +18,7 @@
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
-// COUNT: {{^}}27{{$}}
+// COUNT: {{^}}28{{$}}
 #include <cstdio>
 #include <string>
 
@@ -35,9 +35,8 @@ struct Derived : Base {
 class Hidden {
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:9: error: unsupported: private or protected member
     int secret;
-
-public:
-    int open;
+    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:9: error: unsupported: private or protected member
+    int hidden_too;
 };
 
 // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:1: error: unsupported: struct with members outside the subset
@@ -64,7 +63,7 @@ struct Poly {
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:17: error: unsupported: virtual member function
     virtual int get() const;
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:9: error: unsupported: operator overload
-    int operator+(const Poly& o) const;
+    int operator[](int i) const;
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:5: error: unsupported: user-declared destructor
     ~Poly();
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:5: error: unsupported: user-declared copy or move constructor
@@ -77,22 +76,22 @@ struct Poly {
 struct Ctors {
     int a;
     int b;
-    Ctors(int x) : a(x), b(x) {}
+    explicit Ctors(int x) : a(x), b(x) {}
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:5: error: unsupported: overloaded constructor
     Ctors(int x, int y) : a(x), b(y) {}
 };
 
 struct Body {
     int a;
-    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:5: error: unsupported: constructor whose body is not a member-initializer list of every data member
-    Body(int x) : a(0) { a = x; }
+    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:14: error: unsupported: constructor whose body is not a member-initializer list of every data member
+    explicit Body(int x) : a(x) { std::printf("%d\n", x); }
 };
 
 struct Partial {
     int a;
     int b;
-    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:5: error: unsupported: constructor whose body is not a member-initializer list of every data member
-    Partial(int x) : a(x) {}
+    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:14: error: unsupported: constructor whose body is not a member-initializer list of every data member
+    explicit Partial(int x) : a(x) {}
 };
 
 // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:1: error: unsupported: struct with members outside the subset
@@ -101,17 +100,16 @@ struct Nest {
     struct Inner {
         int z;
     };
-    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:10: error: unsupported: enum inside a class
-    enum Kind { One };
-    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:17: error: unsupported: member typedef
-    typedef int Alias;
+    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:16: error: unsupported: enum inside a class
+    enum class Kind { One };
+    // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:11: error: unsupported: member typedef
+    using Alias = int;
     int n;
 };
 
 // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:1: error: unsupported: union
 union U {
     int i;
-    float f;
 };
 
 // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:1: error: unsupported: class template

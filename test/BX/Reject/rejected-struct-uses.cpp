@@ -62,7 +62,7 @@ Bad make(int k) {
 }
 // CHECK-NEXT: rejected-struct-uses.cpp:[[@LINE+1]]:34: error: unsupported: use of a rejected struct 'Bad'
 int many(const std::vector<Bad>& v) {
-    return 0;
+    return static_cast<int>(v.size());
 }
 // CHECK-NEXT: rejected-struct-uses.cpp:[[@LINE+1]]:24: error: unsupported: use of a rejected struct 'Outer'
 int outer(const Outer& o) {

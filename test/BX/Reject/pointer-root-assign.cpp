@@ -17,6 +17,7 @@ void assign() {
     int* p = &x;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     x = 5;
+    *p += 1;
     std::printf("%d\n", *p);
 }
 
@@ -25,6 +26,7 @@ void compound() {
     int* p = &x;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     x += 5;
+    *p += 1;
     std::printf("%d\n", *p);
 }
 
@@ -33,6 +35,7 @@ void incr() {
     int* p = &x;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     ++x;
+    *p += 1;
     std::printf("%d\n", *p);
 }
 
@@ -41,6 +44,7 @@ void field() {
     S* p = &s;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 's' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     s.a = 4;
+    p->a += 1;
     std::printf("%d\n", p->a);
 }
 

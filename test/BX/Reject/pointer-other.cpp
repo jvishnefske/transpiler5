@@ -14,11 +14,10 @@
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
-// COUNT: {{^}}24{{$}}
+// COUNT: {{^}}25{{$}}
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include <vector>
 
 // CHECK: pointer-other.cpp:[[@LINE+1]]:1: error: unsupported: struct with members outside the subset
 struct Node {
@@ -37,19 +36,22 @@ const int* first(const int* p) {
     return p;
 }
 
-// CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:15: error: unsupported: parameter of type 'int **'
-void pp(int** q) {
+// CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:32: error: unsupported: parameter of type 'int **'
+void pp([[maybe_unused]] int** q) {
+    // only the parameter's type is under test
 }
 
-// CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:15: error: unsupported: parameter of type 'void *'
-void vp(void* q) {
+// CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:32: error: unsupported: parameter of type 'void *'
+void vp([[maybe_unused]] void* q) {
+    // only the parameter's type is under test
 }
 
-// CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:15: error: unsupported: parameter of type 'int (*)(int)'
-void fp(int (*g)(int)) {
+// CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:32: error: unsupported: parameter of type 'int (*)(int)'
+void fp([[maybe_unused]] int (*g)(int)) {
+    // only the parameter's type is under test
 }
 
-int nulls(int* p, const int* q) {
+int nulls(const int* p, const int* q) {
     int r = 0;
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:9: error: unsupported: null pointer (the subset's pointers always point into an object)
     if (p) { r += 1; }
@@ -60,15 +62,17 @@ int nulls(int* p, const int* q) {
     return r;
 }
 
-void casts(const int* p, Pair* s) {
-    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:14: error: unsupported: const_cast
-    int* m = const_cast<int*>(p);
-    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:30: error: unsupported: reinterpret_cast
-    const unsigned char* b = reinterpret_cast<const unsigned char*>(p);
-    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:20: error: unsupported: cast to 'const int *'
-    const int* c = (const int*)s;
+void casts(const int* p, const Pair* s) {
+    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:15: error: unsupported: const_cast
+    auto* m = const_cast<int*>(p);
+    *m = 1;
+    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: reinterpret_cast
+    const auto* b = reinterpret_cast<const unsigned*>(p);
+    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: cast to 'const int *'
+    const auto* c = (const int*)s;
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: cast to 'const long *'
-    const long* d = static_cast<const long*>(static_cast<const void*>(p));
+    const auto* d = static_cast<const long*>(static_cast<const void*>(p));
+    std::printf("%u %d %d %ld\n", b[0], c[0], m[0], d[0]);
 }
 
 void libc(int* d, const int* s) {
@@ -78,7 +82,7 @@ void libc(int* d, const int* s) {
     std::memset(d, 0, 4);
 }
 
-void shapes(const int* p, const int* q, Pair* s, std::vector<int>& v, std::string& text) {
+void shapes(const int* p, const int* q, const Pair* s, std::string& text) {
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:5: error: unsupported: assignment of a pointer (the subset re-slices a pointer only by `p += k;` / `++p;`)
     p = q;
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'const int *const *'
@@ -91,7 +95,8 @@ void shapes(const int* p, const int* q, Pair* s, std::vector<int>& v, std::strin
     const char* c = text.data();
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: std::string::c_str outside a printf %s argument
     const char* t = text.c_str();
-    std::printf("%d %d\n", x, y);
+    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:43: error: unsupported: array subscript
+    std::printf("%d %d %d %c %c\n", x, y, pp2[0][0], c[0], t[0]);
 }
 
 int main() {
@@ -100,7 +105,8 @@ int main() {
     std::printf("%d\n", nulls(&k, nullptr));
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:11: error: unsupported: null pointer (the subset's pointers always point into an object)
     nulls(nullptr, &k);
-    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:15: error: unsupported: null pointer (the subset's pointers always point into an object)
-    int* np = 0;
+    // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: null pointer (the subset's pointers always point into an object)
+    const int* np = 0;
+    std::printf("%d\n", np[0]);
     return 0;
 }
