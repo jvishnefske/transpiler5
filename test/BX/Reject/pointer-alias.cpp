@@ -41,7 +41,7 @@ int bump(int* p) {
     return *p;
 }
 
-void two(int* p, int* q) {
+void two(int* p, const int* q) {
     *p += *q;
 }
 
@@ -75,6 +75,7 @@ void r2(int* p, std::vector<int>& v, Acc* s, std::size_t* sp) {
     *t = 5;
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: a mutable slice of 'sp' starts at an offset that reads 'sp' (a second borrow in Rust)
     sp += sp[0];
+    sp[0] = 1;
 }
 
 int bounds(std::vector<std::vector<int>>& vv, int n) {
@@ -83,7 +84,7 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
     for (std::size_t i = 0; i < vv[0].size(); ++i) {
         std::vector<std::vector<int>>* pv = &vv;
         (*pv)[0].push_back(7);
-        t += 1;
+        t += static_cast<int>(i);
     }
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: counting loop body assigns or shadows the bound 'n'
     for (int i = 0; i < n; ++i) {

@@ -9,18 +9,20 @@
 // an initializer_list; `auto z{3}` (list-initialization) and
 // `decltype(auto)`; a `static` local. `for (auto&& y : v)` over an lvalue
 // vector deduces `int&` and IS accepted (a mutable range-for reference), and
-// since FR-252 so is `auto lam = [](int q) {..};` (a closure).
+// since FR-252 so is `auto lam = [](int q) {..};` (a closure). The other
+// shadow `uint8_t` is a `using` alias (the same rule as a typedef), and the
+// dereference of the iterator variable is its own overloaded-operator refusal.
 // RUN: not %emitrust-bx %s -o %t.rs 2> %t.err
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
-// COUNT: {{^}}11{{$}}
+// COUNT: {{^}}12{{$}}
 #include <cstdio>
 #include <vector>
 
 namespace a {
-// CHECK:      spellings-fr259.cpp:[[@LINE+1]]:1: error: unsupported: typedef
-typedef int uint8_t;
+// CHECK:      spellings-fr259.cpp:[[@LINE+1]]:1: error: unsupported: type alias
+using uint8_t = int;
 // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:22: error: unsupported: parameter of type 'const uint8_t &'
 int f(const uint8_t& x) {
     return x;
@@ -49,8 +51,8 @@ constexpr int k(int x) {
 }
 
 int g(std::vector<int>& v, int x) {
-    // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'int &'
-    auto& rx = x;
+    // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'const int &'
+    const auto& rx = x;
     // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'iterator'
     auto it = v.begin();
     auto lam = [](int q) { return q; };
@@ -61,11 +63,13 @@ int g(std::vector<int>& v, int x) {
     // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:5: error: unsupported: decltype-typed declaration
     decltype(auto) d = x;
     for (auto&& y : v) {
+        y += 1;
         x += y;
     }
     // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:5: error: unsupported: static local variable
     static auto s = 4;
-    return x;
+    // CHECK-NEXT: spellings-fr259.cpp:[[@LINE+1]]:21: error: unsupported: overloaded operator call
+    return x + rx + *it + lam(1) + static_cast<int>(il.size()) + z + d + s;
 }
 
 int main() {

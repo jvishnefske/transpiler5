@@ -172,3 +172,17 @@ def test_main_rules(tmp_path):
         ("1:27", "unsupported: parameter of type 'char **'"),
         ("2:15", "unsupported: return inside main other than the final `return 0;`"),
     ]
+
+
+def test_maybe_unused_parameter_is_a_spelling(tmp_path):
+    # clang puts `[[maybe_unused]]` in the ParmVarDecl's `inner`, where a
+    # default argument's expression lives too; the attribute is no default
+    # argument (the same parameter, used or not), so both spellings import to
+    # one Kernel function, and a real default argument is still refused
+    a = ok(tmp_path, "int f([[maybe_unused]] int a, int b) {\n    return b;\n}\n")
+    b = ok(tmp_path, "int f(int a, int b) {\n    return b;\n}\n")
+    assert a.funcs()[0].params == b.funcs()[0].params
+    assert a.funcs()[0].body == b.funcs()[0].body
+    assert errs(tmp_path, "int f(int a, int b = 1) {\n    return a + b;\n}\n") == [
+        ("1:18", "unsupported: default argument")
+    ]

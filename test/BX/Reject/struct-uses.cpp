@@ -33,7 +33,7 @@ struct P {
 
 struct Q {
     int a;
-    Q(int v) : a(v) {}
+    explicit Q(int v) : a(v) {}
 };
 
 struct Pair {
@@ -62,7 +62,7 @@ int main() {
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: use of a rejected declaration
     d.x = 0;
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:14: error: unsupported: value-initialized or default-initialized struct (`S()`, `S s;`)
-    Pair z = Pair();
+    auto z = Pair();
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:17: error: unsupported: aggregate initialization that omits data members
     Pair half = {1};
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:13: error: unsupported: member access on a temporary
@@ -89,6 +89,7 @@ int main() {
     int k = bump(p) + p.x;
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: expression statement without effect
     Q(3);
+    ptr->x = 1;
     std::printf("%d %d %d %d %d %d\n", y, w, s0, u, k, z.a + half.a + d.x + ptr->x);
     std::printf("%s\n", t.c_str());
     return 0;

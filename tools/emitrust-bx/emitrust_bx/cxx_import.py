@@ -374,6 +374,16 @@ def run_clang(path, clang="clang++"):
     return json.loads(p.stdout, object_hook=_drop_comments)
 
 
+def has_default_arg(p):
+    """Does the ParmVarDecl ``p`` carry a default argument? Its `inner` is the
+    default argument's expression; a `[[maybe_unused]]` is an UnusedAttr
+    there too, and it is no default argument (only a spelling: the parameter
+    is the same, used or not)."""
+    if p.get("init"):
+        return True
+    return any(c.get("kind") != "UnusedAttr" for c in p.get("inner", []))
+
+
 def _drop_comments(node):
     """A `///` or `/** */` doc comment is a FullComment child of the decl it
     documents (a class, a namespace, a variable); it is a comment, dropped like
@@ -1910,7 +1920,7 @@ class CxxImporter:
             bs = self.rejected_struct(ty)
             if bs is not None:
                 pre.append(K.ResidualStmt(STRUCT_USE % bs, pl))
-            if p.get("init") or p.get("inner"):
+            if has_default_arg(p):
                 pre.append(K.ResidualStmt(_MSG_DEFAULT_ARG, pl))
             mut = not const and not isinstance(ty, K.RefT)
             params.append(K.Param(pname, ty, mut, pl))
@@ -4500,7 +4510,7 @@ class CxxImporter:
                         % spelled,
                         pl,
                     )
-                if p.get("init") or p.get("inner"):
+                if has_default_arg(p):
                     return K.ResidualStmt(_MSG_DEFAULT_ARG, pl)
                 params.append(K.Param(pname, pty, not const, pl))
                 self.scope.declare(pname, pty, not const)

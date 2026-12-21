@@ -14,8 +14,8 @@
 #include <vector>
 
 void merge(std::vector<int>& into, const std::vector<int>& from) {
-    for (std::size_t i = 0; i < from.size(); ++i) {
-        into.push_back(from[i]);
+    for (int e : from) {
+        into.push_back(e);
     }
 }
 
