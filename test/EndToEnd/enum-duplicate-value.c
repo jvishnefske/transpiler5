@@ -18,6 +18,6 @@ enum E { A = 1, B = 1, C = 2, D = 2, E_LAST };
 int main(void) {
   enum E x = B;
   enum E y = D;
-  printf("%d %d %d %d %d\n", (int)x, (int)y, x == A, C == D, (int)E_LAST);
+  printf("%d %d %d %d %d\n", x, y, x == A, C == D, E_LAST);
   return 0;
 }

@@ -63,7 +63,7 @@ int main(void) {
   int *p = (int *)arr;
   for (int k = 0; k < 3; k++)
     p[k] = k + *g.gp;
-  const int *q = (int *)(p + 1);
+  const int *q = p + 1;
   printf("cast %d %d %d\n", arr[0], q[0], q[1]);
   return 0;
 }

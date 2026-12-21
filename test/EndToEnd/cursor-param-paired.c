@@ -62,7 +62,7 @@ int main(void) {
     cur = end;
     rounds = rounds + 1;
   }
-  printf("total %ld consumed %ld\n", total, (long)(end - text));
+  printf("total %ld consumed %ld\n", total, end - text);
 
   int nums[4] = {2, 4, 6, 8};
   int *ip = nums;
@@ -72,6 +72,6 @@ int main(void) {
     s1 = s1 + sum_step(&ip);
     k = k + 1;
   }
-  printf("sum %d advanced %ld\n", s1, (long)(ip - nums));
+  printf("sum %d advanced %ld\n", s1, ip - nums);
   return 0;
 }

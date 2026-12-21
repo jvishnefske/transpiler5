@@ -112,7 +112,7 @@ int main(int argc, char **argv) {
   size_t off = (argc > 1) ? (size_t)0 : (size_t)24;
   for (i = 0; i < sizeof(buf); i++) { buf[i] = 0; }
   poll(&buf[off], sizeof(buf) - off, &n, argc);
-  printf("n=%zu\n", (size_t)n);
+  printf("n=%zu\n", n);
   for (i = 0; i < n; i++) { printf("%d ", (int)buf[i]); }
   printf("\n");
   return 0;

@@ -44,7 +44,7 @@ enum cplus_tree_code {
 int matched(void) { return 41; }
 
 int convert_like_real(tree convs) {
-  switch ((enum tree_code)(convs)->common.code) {
+  switch (convs->common.code) {
   case AMBIG_CONV:
     return matched();
   default:

@@ -202,7 +202,7 @@ static const char walks[1][WIDTH] = {" 12 -3 0x1f 7q9"};
 static long parse_one(const char *s, long *consumed) {
   char *e;
   long v = strtol(s, &e, 0);
-  *consumed = (long)(e - s);
+  *consumed = e - s;
   return v;
 }
 
@@ -226,7 +226,7 @@ int main(int argc, char **argv) {
          through both spellings (`*end` and `end[0]`), and the
          no-conversion predicate C defines as `end == nptr`. */
       lv = strtol(buf, &end, b);
-      printf("L %02d %02d %ld %ld %d %d %d %d\n", i, k, lv, (long)(end - buf),
+      printf("L %02d %02d %ld %ld %d %d %d %d\n", i, k, lv, end - buf,
              (int)(unsigned char)*end, (int)(unsigned char)end[0],
              end == buf, end != buf);
       /* The unsigned column shares the subject sequence exactly -- the
@@ -234,7 +234,7 @@ int main(int argc, char **argv) {
          do (rows 25/27/29/32), which is what makes these two columns a
          cross-check rather than a repetition. */
       uv = strtoul(buf, &end, b);
-      printf("U %02d %02d %lu %ld %d %d %d %d\n", i, k, uv, (long)(end - buf),
+      printf("U %02d %02d %lu %ld %d %d %d %d\n", i, k, uv, end - buf,
              (int)(unsigned char)*end, (int)(unsigned char)end[0],
              end == buf, end != buf);
     }
@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
       buf[j] = dforms[i + argc - 1][j];
     }
     dv = strtod(buf, &end);
-    printf("D %02d %.17g %ld %d %d\n", i, dv, (long)(end - buf),
+    printf("D %02d %.17g %ld %d %d\n", i, dv, end - buf,
            (int)(unsigned char)*end, end == buf);
   }
 
@@ -268,11 +268,11 @@ int main(int argc, char **argv) {
     }
     p = wide + 2 * (argc > 0);
     lv = strtol(p, &wend, 10);
-    printf("O %ld %ld %ld %d\n", lv, (long)(wend - wide), (long)(wend - p),
+    printf("O %ld %ld %ld %d\n", lv, wend - wide, wend - p,
            (int)(unsigned char)*wend);
     p = wide + 7 * (argc > 0);
     lv = strtol(p, &wend, 10);
-    printf("O %ld %ld %ld %d\n", lv, (long)(wend - wide), (long)(wend - p),
+    printf("O %ld %ld %ld %d\n", lv, wend - wide, wend - p,
            (int)(unsigned char)*wend);
   }
 
@@ -317,11 +317,11 @@ int main(int argc, char **argv) {
       }
       total += v;
       steps++;
-      printf("W %d %ld %ld %d\n", steps, v, (long)(w - text),
+      printf("W %d %ld %ld %d\n", steps, v, w - text,
              (int)(unsigned char)*w);
       p = w;
     }
-    printf("W done %d %ld %ld\n", steps, total, (long)(p - text));
+    printf("W done %d %ld %ld\n", steps, total, p - text);
   }
   /* THE SELF-ALIASING SHAPE, `strtol(q, &q, 0)`, which is the walk loop
      written in one argument list instead of two statements. Nothing above
@@ -342,7 +342,7 @@ int main(int argc, char **argv) {
     for (steps = 0; steps < 4; steps++) {
       long v = strtol(q, &q, 0);
       total += v;
-      printf("Q %d %ld %ld\n", steps, v, (long)(q - q_text));
+      printf("Q %d %ld %ld\n", steps, v, q - q_text);
     }
     printf("Q done %ld\n", total);
   }

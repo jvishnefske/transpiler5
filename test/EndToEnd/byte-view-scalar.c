@@ -13,7 +13,8 @@
 // Every seed is derived from `argc` so no constant fold can pre-compute the
 // byte string on either side, and the viewed objects cover both a
 // PARAMETER (`driver`'s `x`, the corpus 034 shape) and a local. Widths
-// 1/2/4/8 and both signednesses are covered, plus the const (`&[u8]`)
+// 1/2/4/8 and both signednesses are covered (width 1 as `signed char`, whose
+// view through `unsigned char *` is a real reinterpretation), plus the const (`&[u8]`)
 // borrow shape beside the mutable (`&mut [u8]`) one. The program is
 // deterministic and has no UB: every viewed object is fully initialized
 // before the view is taken, and the callees only read.
@@ -25,7 +26,7 @@
 
 int printf(const char *, ...);
 
-static void print_hex(const unsigned char *p, int len) {
+static void print_hex(unsigned char *p, int len) {
   for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");
@@ -50,7 +51,7 @@ int main(int argc, char **argv) {
   long long i64v = -1234605616436508552LL + seed;
   unsigned short u16v = (unsigned short)(0xbeef + seed);
   short i16v = (short)(-31000 + seed);
-  unsigned char u8v = (unsigned char)(0xa5 + seed);
+  signed char i8v = (signed char)(-91 + seed); /* 0xa5 + seed: high bit set */
 
   driver(i32v);
   driver(-i32v);
@@ -60,7 +61,7 @@ int main(int argc, char **argv) {
   print_hex((unsigned char *)&i64v, sizeof(i64v));
   print_hex((unsigned char *)&u16v, sizeof(u16v));
   print_hex((unsigned char *)&i16v, sizeof(i16v));
-  print_hex((unsigned char *)&u8v, sizeof(u8v));
+  print_hex((unsigned char *)&i8v, sizeof(i8v));
 
   print_hex_const((const unsigned char *)&i32v, sizeof(i32v));
   print_hex_const((const unsigned char *)&i64v, sizeof(i64v));

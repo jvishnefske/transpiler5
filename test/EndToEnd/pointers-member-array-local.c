@@ -59,7 +59,7 @@ static int window_walk(const struct B *b, int k) {
   const u8 *p = b->iv;
   int acc;
   p += k;
-  acc = (int)(p[1] ^ *p);
+  acc = p[1] ^ *p;
   p = b->iv;
   return acc + (int)fold(p, 4);
 }
