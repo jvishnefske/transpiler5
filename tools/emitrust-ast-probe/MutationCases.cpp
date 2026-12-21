@@ -345,6 +345,22 @@ void scanfCountExtra(const ASTContext &ctx) {
   replaceFormat(ctx, findFunction(ctx, "main"), "%d");
 }
 
+/// qualifiers.c cast_qualifiers: `int *mp = &x;` becomes
+/// `int *mp = (int *)cp;`, the qualification-dropping cast back from the
+/// `const int *` view of the same variable.
+void castAwayConst(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "cast_qualifiers");
+  clang::VarDecl *mp = findVar(fn, "mp");
+  clang::SourceLocation loc = mp->getInit()->getBeginLoc();
+  auto *read =
+      llvm::cast<clang::ImplicitCastExpr>(readVar(ctx, findVar(fn, "cp"), loc));
+  read->setIsPartOfExplicitCast(true);
+  mp->setInit(clang::CStyleCastExpr::Create(
+      ctx, mp->getType(), clang::VK_PRValue, clang::CK_NoOp, read,
+      /*BasePath=*/nullptr, clang::FPOptionsOverride(),
+      ctx.getTrivialTypeSourceInfo(mp->getType(), loc), loc, loc));
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -380,6 +396,7 @@ void appendMutationCases(std::vector<Case> &cases) {
        implicitBoolPromotion},
       {"printf-length-L", false, nullptr, {}, false, printfLengthL},
       {"scanf-count-extra", false, nullptr, {}, false, scanfCountExtra},
+      {"cast-away-const", false, nullptr, {}, false, castAwayConst},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
 }

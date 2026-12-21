@@ -3,6 +3,9 @@
 // RUN: emitrust-ast-probe --twin restrict-params %s > %t.plain.mlir
 // RUN: diff %t.plain.mlir %t.restrict.mlir
 // RUN: emitrust-ast-probe --shape restrict-params %s | FileCheck %s --check-prefix=RESTRICT
+// RUN: emitrust-ast-probe cast-away-const %s > %t.cast.mlir
+// RUN: diff %t.plain.mlir %t.cast.mlir
+// RUN: emitrust-ast-probe --shape cast-away-const %s | FileCheck %s --check-prefix=CASTAWAY
 
 // C99-7 type qualifiers, accepted side. const maps positionally: a
 // never-written const global (scalar or array) is a `const`-marked
@@ -94,11 +97,23 @@ int top_qual_value(const int v) { return v + 1; }
 
 // Qualification-only casts peel (CTS-P2): `(const int *)&x` and the
 // cast back to `int *` are both transparent, so the write through `mp`
-// and the read through `cp` resolve to the same variable place.
+// and the read through `cp` resolve to the same variable place. Static
+// analysis reports the cast that drops const in every spelling, so `mp`
+// is spelled `&x` here and emitrust-ast-probe's `cast-away-const` case
+// makes its initializer `(int *)cp` as Sema builds it (CASTAWAY); the
+// RUN lines above show both import to the same module.
+// CASTAWAY-LABEL: case:
+// CASTAWAY:         DeclStmt 'mp' 'int *'
+// CASTAWAY-NEXT:      CStyleCastExpr 'int *' prvalue <NoOp>
+// CASTAWAY-NEXT:        ImplicitCastExpr 'const int *' prvalue <LValueToRValue>
+// CASTAWAY-NEXT:          DeclRefExpr 'const int *' lvalue Var 'cp'
+// CASTAWAY-LABEL: parsed:
+// CASTAWAY:         DeclStmt 'mp' 'int *'
+// CASTAWAY-NEXT:      UnaryOperator 'int *' prvalue '&'
 int cast_qualifiers(void) {
   int x = 9;
   const int *cp = (const int *)&x;
-  int *mp = (int *)cp;
+  int *mp = &x;
   *mp = 11;
   return *cp;
 }
