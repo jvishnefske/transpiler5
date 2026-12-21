@@ -23,6 +23,8 @@
 
 #include "StdFormatString.h"
 
+#include "llvm/Support/raw_ostream.h"
+
 #include <optional>
 
 namespace mlir::emitrust::stdformat {
@@ -194,15 +196,15 @@ bool Parser::parseField(FieldSpec &spec, std::string &reason) {
 /// Builds `%[flags][width][.prec][length]conv`.
 std::string directive(llvm::StringRef flags, int width, int precision,
                       llvm::StringRef length, char conv) {
-  std::string out = "%";
-  out += flags.str();
+  std::string out;
+  llvm::raw_string_ostream os(out);
+  os << '%' << flags;
   if (width >= 0)
-    out += std::to_string(width);
+    os << width;
   if (precision >= 0)
-    out += "." + std::to_string(precision);
-  out += length.str();
-  out += conv;
-  return out;
+    os << '.' << precision;
+  os << length << conv;
+  return os.str();
 }
 
 /// The '-' (left-align) flag for a field whose default alignment is
@@ -328,25 +330,25 @@ bool mapString(const FieldSpec &spec, std::string &out, std::string &reason) {
   return true;
 }
 
+bool isInteger(ArgKind kind) {
+  return kind == ArgKind::SignedInt || kind == ArgKind::UnsignedInt;
+}
+
 bool mapField(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
               std::string &reason) {
-  switch (arg.kind) {
-  case ArgKind::SignedInt:
-  case ArgKind::UnsignedInt:
+  if (isInteger(arg.kind)) {
     if (spec.precision >= 0) {
       reason = "std::format precision on an integer argument";
       return false;
     }
     return mapInteger(spec, arg, out, reason);
-  case ArgKind::Char:
-    return mapChar(spec, arg, out, reason);
-  case ArgKind::Float:
-    return mapFloat(spec, out, reason);
-  case ArgKind::CString:
-    return mapString(spec, out, reason);
-  case ArgKind::Other:
-    break;
   }
+  if (arg.kind == ArgKind::Char)
+    return mapChar(spec, arg, out, reason);
+  if (arg.kind == ArgKind::Float)
+    return mapFloat(spec, out, reason);
+  if (arg.kind == ArgKind::CString)
+    return mapString(spec, out, reason);
   reason = "std::format argument of a type outside the supported set "
            "(integers, char, float, double, C strings)";
   return false;

@@ -3723,80 +3723,63 @@ CImporter::emitPointerLocalRead(Location loc, const clang::VarDecl *var) {
   return value;
 }
 
-/// The read of a pointer GLVALUE: the decomposition its lvalue-to-rvalue
-/// conversion yields. Sets `unmodeled` (and returns failure without a
-/// diagnostic) when the glvalue is none of the modeled shapes, so the caller
-/// raises its own located rejection.
+/// A data-pointer struct member's read (CTS-P2 and its array-member
+/// stage 2): the decomposition of the object the member is bound to.
 FailureOr<PtrExprValue>
-CImporter::emitPointerLValueRead(const clang::Expr *glvalue, Location loc,
-                                 bool &unmodeled) {
-  IntegerType cursorType = builder.getIntegerType(64);
-  // A read of a data-pointer struct member resolves through its
-  // static per-instance binding (CTS-P2): the member designates one
-  // whole object, so the value is the degenerate (cursor-less) form
-  // of that object — no runtime state is read at all. A
-  // literal-bound member stays write-only.
-  if (const clang::FieldDecl *field = dataPointerFieldOf(glvalue)) {
-    const auto *member = llvm::cast<clang::MemberExpr>(stripTrivia(glvalue));
-    // Stage 2 of the owner-struct self-reference extension: a field
-    // Pass A (`planArrayMemberPointers`) proved usable is consulted
-    // BEFORE the historical per-instance static-binding model below,
-    // so every existing test of a field it could not prove (absent
-    // here) sees byte-identical output.
-    auto arrayIt = arrayMemberPtrBindings.find(field);
-    if (arrayIt != arrayMemberPtrBindings.end() &&
-        arrayIt->second.invalidReason.empty())
-      return emitArrayMemberPointerRead(member, field, arrayIt->second, loc);
-    FailureOr<const MemberPointerFacts *> binding =
-        resolveMemberPointerBinding(member, loc);
-    if (failed(binding))
-      return failure();
-    if ((*binding)->literal)
-      return emitError(loc)
-             << "unsupported: pointer struct member '" << field->getName()
-             << "' bound to a string literal";
-    return PtrExprValue{(*binding)->base, Value()};
-  }
-  // FR-234 rung 3: a whole-value `argv[i]` read decomposes to (argv
-  // index i, cursor 0) -- the base of argument i's own byte run. The
-  // slice itself is NOT materialized here: only the char-region
-  // channel needs one, and emitting an `emitrust.argv_arg` for every
-  // `end == argv[i]` test would leave a dead borrow in the output.
-  if (const clang::Expr *argvIndexExpr = matchArgvWholeSubscript(glvalue)) {
-    FailureOr<Value> index = emitRValue(argvIndexExpr);
-    if (failed(index))
-      return failure();
-    PtrExprValue value{nullptr, createIntConstant(loc, cursorType, 0)};
-    value.argvIndex = castToIntType(loc, *index, cursorType);
-    return value;
-  }
-  // A read of a pointer local: its base is static, its cursor is the
-  // current value of the cursor cell (none for a degenerate base).
-  const clang::Expr *sub = stripTrivia(glvalue);
-  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
-  const auto *var =
-      ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-  if (!var) {
-    // `*s` on a string-cursor parameter (CTS 00204): the read is the
-    // (region base, current cursor) decomposition the prologue bound
-    // for the parameter.
-    if (const clang::ParmVarDecl *cursorParam = asPointerPointerParamDeref(sub);
-        cursorParam && pointerLocals.contains(cursorParam))
-      return emitPointerLocalRead(loc, cursorParam);
-    // `*pp`: reading the first-order pointer a second-order pointer
-    // selects is exactly a read of that pointer — the selection is
-    // static under the degenerate one-cell region (CTS-P5).
-    if (const clang::VarDecl *pp = secondOrderDerefVar(sub)) {
-      auto target = pointerPointerLocals.find(pp);
-      if (target == pointerPointerLocals.end())
-        return emitError(loc)
-               << "unsupported: pointer-to-pointer variable '" << pp->getName()
-               << "' has no bound pointer variable";
-      return emitPointerLocalRead(loc, target->second);
-    }
-    unmodeled = true;
+CImporter::emitPointerMemberRead(const clang::Expr *glvalue,
+                                 const clang::FieldDecl *field, Location loc) {
+  const auto *member = llvm::cast<clang::MemberExpr>(stripTrivia(glvalue));
+  // Stage 2 of the owner-struct self-reference extension: a field
+  // Pass A (`planArrayMemberPointers`) proved usable is consulted
+  // BEFORE the historical per-instance static-binding model below,
+  // so every existing test of a field it could not prove (absent
+  // here) sees byte-identical output.
+  auto arrayIt = arrayMemberPtrBindings.find(field);
+  if (arrayIt != arrayMemberPtrBindings.end() &&
+      arrayIt->second.invalidReason.empty())
+    return emitArrayMemberPointerRead(member, field, arrayIt->second, loc);
+  FailureOr<const MemberPointerFacts *> binding =
+      resolveMemberPointerBinding(member, loc);
+  if (failed(binding))
     return failure();
+  if ((*binding)->literal)
+    return emitError(loc) << "unsupported: pointer struct member '"
+                          << field->getName() << "' bound to a string literal";
+  return PtrExprValue{(*binding)->base, Value()};
+}
+
+/// A pointer read that names no variable: `*s` on a string-cursor
+/// parameter, or `*pp` through a second-order pointer. Sets `unmodeled`
+/// when it is neither.
+FailureOr<PtrExprValue> CImporter::emitPointerDerefRead(const clang::Expr *sub,
+                                                        Location loc,
+                                                        bool &unmodeled) {
+  // `*s` on a string-cursor parameter (CTS 00204): the read is the
+  // (region base, current cursor) decomposition the prologue bound
+  // for the parameter.
+  if (const clang::ParmVarDecl *cursorParam = asPointerPointerParamDeref(sub);
+      cursorParam && pointerLocals.contains(cursorParam))
+    return emitPointerLocalRead(loc, cursorParam);
+  // `*pp`: reading the first-order pointer a second-order pointer
+  // selects is exactly a read of that pointer — the selection is
+  // static under the degenerate one-cell region (CTS-P5).
+  if (const clang::VarDecl *pp = secondOrderDerefVar(sub)) {
+    auto target = pointerPointerLocals.find(pp);
+    if (target == pointerPointerLocals.end())
+      return emitError(loc)
+             << "unsupported: pointer-to-pointer variable '" << pp->getName()
+             << "' has no bound pointer variable";
+    return emitPointerLocalRead(loc, target->second);
   }
+  unmodeled = true;
+  return failure();
+}
+
+/// A read of a pointer variable: a local's (base, cursor) cell, a FAM
+/// owner's degenerate pointer, or a global's static base and cursor.
+FailureOr<PtrExprValue> CImporter::emitPointerVarRead(const clang::VarDecl *var,
+                                                      Location loc) {
+  IntegerType cursorType = builder.getIntegerType(64);
   // A second-order pointer has no first-order decomposition; its only
   // modeled uses are its (static) rebinding and its dereferences.
   if (pointerPointerLocals.contains(var) ||
@@ -3840,6 +3823,45 @@ CImporter::emitPointerLValueRead(const clang::Expr *glvalue, Location loc,
   return emitError(loc) << "unsupported: pointer variable '"
                         << canonicalStreamName(var->getName())
                         << "' has no known target object";
+}
+
+/// The read of a pointer GLVALUE: the decomposition its lvalue-to-rvalue
+/// conversion yields. Sets `unmodeled` (and returns failure without a
+/// diagnostic) when the glvalue is none of the modeled shapes, so the caller
+/// raises its own located rejection.
+FailureOr<PtrExprValue>
+CImporter::emitPointerLValueRead(const clang::Expr *glvalue, Location loc,
+                                 bool &unmodeled) {
+  IntegerType cursorType = builder.getIntegerType(64);
+  // A read of a data-pointer struct member resolves through its
+  // static per-instance binding (CTS-P2): the member designates one
+  // whole object, so the value is the degenerate (cursor-less) form
+  // of that object — no runtime state is read at all. A
+  // literal-bound member stays write-only.
+  if (const clang::FieldDecl *field = dataPointerFieldOf(glvalue))
+    return emitPointerMemberRead(glvalue, field, loc);
+  // FR-234 rung 3: a whole-value `argv[i]` read decomposes to (argv
+  // index i, cursor 0) -- the base of argument i's own byte run. The
+  // slice itself is NOT materialized here: only the char-region
+  // channel needs one, and emitting an `emitrust.argv_arg` for every
+  // `end == argv[i]` test would leave a dead borrow in the output.
+  if (const clang::Expr *argvIndexExpr = matchArgvWholeSubscript(glvalue)) {
+    FailureOr<Value> index = emitRValue(argvIndexExpr);
+    if (failed(index))
+      return failure();
+    PtrExprValue value{nullptr, createIntConstant(loc, cursorType, 0)};
+    value.argvIndex = castToIntType(loc, *index, cursorType);
+    return value;
+  }
+  // A read of a pointer local: its base is static, its cursor is the
+  // current value of the cursor cell (none for a degenerate base).
+  const clang::Expr *sub = stripTrivia(glvalue);
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
+  const auto *var =
+      ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+  if (!var)
+    return emitPointerDerefRead(sub, loc, unmodeled);
+  return emitPointerVarRead(var, loc);
 }
 
 FailureOr<PtrExprValue> CImporter::emitPointerRValue(const clang::Expr *expr) {
