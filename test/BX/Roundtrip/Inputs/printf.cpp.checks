@@ -1,0 +1,49 @@
+; FileCheck patterns for printf.cpp (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK: fn main() {
+CHECK-NEXT:     let mut i: i32 = -42;
+CHECK-NEXT:     let mut l: i64 = 1234567890123i64;
+CHECK-NEXT:     let mut u: u32 = 7u32;
+CHECK-NEXT:     let mut ul: u64 = 18446744073709551615u64;
+CHECK-NEXT:     let mut z: usize = 99usize;
+CHECK-NEXT:     let mut d: f64 = 2.5;
+CHECK-NEXT:     let mut c: i8 = 113i8;
+CHECK-NEXT:     print!("{}|{:5}|{:<5}|{:05}|{}\n", i, i, i, i, i);
+CHECK-NEXT:     print!("{} {} {} {} {} {}\n", l, l, u, ul, z, z);
+CHECK-NEXT:     print!("{} {} {} {}\n", bx::fmt_f(d, 6), bx::fmt_f(d, 0), bx::fmt_f(d, 2), bx::fmt_f(d, 6));
+CHECK-NEXT:     print!("{} {} {{[{][{]}}braces{{[}][}]}} 100%\n", bx::chr(c as i32), "str");
+CHECK-NEXT: }
+CHECK-EMPTY:
+CHECK-NEXT: mod bx {
+CHECK-NEXT:     pub fn fmt_f(x: f64, prec: usize) -> String {
+CHECK-NEXT:         if x.is_nan() {
+CHECK-NEXT:             if x.is_sign_negative() {
+CHECK-NEXT:                 return String::from("-nan");
+CHECK-NEXT:             }
+CHECK-NEXT:             return String::from("nan");
+CHECK-NEXT:         }
+CHECK-NEXT:         format!("{:.*}", prec, x)
+CHECK-NEXT:     }
+CHECK-EMPTY:
+CHECK-NEXT:     pub fn chr(x: i32) -> char {
+CHECK-NEXT:         let b: u8 = x as u8;
+CHECK-NEXT:         assert!(b < 128, "bx::chr: printf %c of a non-ASCII byte is outside the subset");
+CHECK-NEXT:         b as char
+CHECK-NEXT:     }
+CHECK-NEXT: }
+CPP: #include <cstdio>
+CPP-EMPTY:
+CPP-NEXT: int main() {
+CPP-NEXT:     int i = -42;
+CPP-NEXT:     long long l = 1234567890123LL;
+CPP-NEXT:     unsigned u = 7U;
+CPP-NEXT:     unsigned long long ul = 18446744073709551615ULL;
+CPP-NEXT:     std::size_t z = static_cast<std::size_t>(99);
+CPP-NEXT:     double d = 2.5;
+CPP-NEXT:     char c = 'q';
+CPP-NEXT:     std::printf("%d|%5d|%-5d|%05d|%d\n", i, i, i, i, i);
+CPP-NEXT:     std::printf("%lld %lld %u %llu %zu %zu\n", l, l, u, ul, z, z);
+CPP-NEXT:     std::printf("%f %.0f %.2f %f\n", d, d, d, d);
+CPP-NEXT:     std::printf("%c %s {braces} 100%%\n", static_cast<int>(c), "str");
+CPP-NEXT:     return 0;
+CPP-NEXT: }
