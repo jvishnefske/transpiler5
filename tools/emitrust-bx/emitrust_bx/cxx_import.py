@@ -636,6 +636,9 @@ class CxxImporter:
         self.bad_funcs = (
             set()
         )  # FR-252: decl ids of rejected function templates (pattern + instances)
+        # decl ids of the functions inside a refused namespace: a call of one
+        # is a cascade of the namespace's own report, not a library call
+        self.bad_ns_funcs = set()
         self._std = (
             None  # FR-253: ids of the functions declared directly in namespace std
         )
@@ -1366,6 +1369,7 @@ class CxxImporter:
             name = n.get("name") or ""
             if n.get("isInline"):
                 items.append(K.ResidualItem("inline namespace", self.loc(n)))
+                self.reject_namespace_funcs(n)
                 return
             if name and internal:
                 items.append(
@@ -1373,6 +1377,7 @@ class CxxImporter:
                         "named namespace inside an anonymous namespace", self.loc(n)
                     )
                 )
+                self.reject_namespace_funcs(n)
                 return
             if name:
                 p = TC.ident_problem(name) or (
@@ -1382,6 +1387,7 @@ class CxxImporter:
                 )
                 if p:
                     items.append(K.ResidualItem("namespace name: " + p, self.loc(n)))
+                    self.reject_namespace_funcs(n)
                     return
             inner_ns, inner_internal = (ns + (name,), internal) if name else (ns, True)
             self.cpath.append(name or "(anonymous namespace)")
@@ -3075,6 +3081,10 @@ class CxxImporter:
                 return K.ResidualExpr(
                     "call of a rejected function template", L, cascade=True
                 )
+            if fname is None and rd.get("id") in self.bad_ns_funcs:
+                return K.ResidualExpr(
+                    "call of a function in a rejected namespace", L, cascade=True
+                )
             if fname is None and rd.get("id") in self.hdr_bad:
                 return self.rexpr(n, HDR_CALL % self.hdr_bad[rd["id"]])
             if fname is None:
@@ -4312,9 +4322,10 @@ class CxxImporter:
             # expression's own type carries it (`int`, `unsigned long`).
             ds = self.deduced_return_spelling(op)
             if ds is not None:
-                dret = TYPE_MAP.get(ds) or parse_cxx_type(
-                    ds, self.struct_written, self.td_ok
-                )[0]
+                dret = (
+                    TYPE_MAP.get(ds)
+                    or parse_cxx_type(ds, self.struct_written, self.td_ok)[0]
+                )
                 if dret is not None:
                     rs, ret = ds, dret
         ptys = [
@@ -4323,6 +4334,17 @@ class CxxImporter:
             if p.get("kind") == "ParmVarDecl"
         ]
         return ptys, ret, rs
+
+    def reject_namespace_funcs(self, ns_node):
+        """Record every function declared in a refused namespace (nested
+        namespaces included), so that a call of one cascades."""
+        todo = list(ns_node.get("inner", []))
+        while todo:
+            c = todo.pop()
+            if c.get("kind") == "FunctionDecl":
+                self.bad_ns_funcs.add(c.get("id"))
+            elif c.get("kind") == "NamespaceDecl":
+                todo.extend(c.get("inner", []))
 
     @staticmethod
     def deduced_return_spelling(op):
@@ -4342,7 +4364,9 @@ class CxxImporter:
                 if not isinstance(t, dict):
                     return None
                 return t.get("desugaredQualType") or t.get("qualType")
-            todo.extend(reversed([c for c in n.get("inner", []) if isinstance(c, dict)]))
+            todo.extend(
+                reversed([c for c in n.get("inner", []) if isinstance(c, dict)])
+            )
         return None
 
     def capture_list(self, lam, rec, inits):

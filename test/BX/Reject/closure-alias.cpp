@@ -50,8 +50,9 @@ int borrowed_vector(std::vector<int>& out) {
         return w.size();
     };
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'w' is modified or moved while closure 'len', which captures it by reference, is still called later (a borrow conflict in Rust)
-    out = std::move(w);
+    w = out;
     std::size_t n = len();
+    out.push_back(a);
     return a + static_cast<int>(n);
 }
 
@@ -88,14 +89,16 @@ int copies(int seed) {
     std::vector v = {seed};
     std::string s = "x";
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is used after closure 'peek' captures it by copy (C++ copies it, Rust moves it into the closure: the subset requires no later mention of 'v')
-    auto peek = [v, s]() {
+    auto peek = [v, s]() mutable {
+        v.push_back(1);
         return v[0] + static_cast<int>(s.size());
     };
     int a = peek() + static_cast<int>(v.size());
     std::vector keep = {1};
     for (int i = 0; i < 3; ++i) {
         // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:9: error: unsupported: closure 'f' captures 'keep' by copy inside a loop 'keep' was declared outside of (Rust moves it on the first iteration)
-        auto f = [keep](int j) {
+        auto f = [keep](int j) mutable {
+            keep.push_back(j);
             return keep[0] + j;
         };
         a += f(i);
@@ -135,7 +138,7 @@ int loops(int n) {
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+2]]:5: error: unsupported: counting loop body modifies or shadows 'v', whose size is the bound
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:33: error: unsupported: 'v' is used while closure 'grow', which modifies it through a by-reference capture, is still called later (a second borrow in Rust)
     for (std::size_t i = 0; i < v.size(); ++i) {
-        grow(1);
+        grow(static_cast<int>(i));
     }
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
     for (int e : v) {
