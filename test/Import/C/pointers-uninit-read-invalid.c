@@ -127,6 +127,7 @@ void f(void) {
   char *data;
   char **pp = &data;
   printLine(data);
+  (void)pp;
 }
 // SECONDORDER: second-order.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer variable 'data' has no known target object
 
@@ -137,8 +138,8 @@ int g(const char *);
 void f(void) {
   char *data;
   int i;
-  for (i = 0; i < 2; g(data)) {
-    i = i + 1;
+  for (i = 0; i < 2; i = i + g(data)) {
+    g("step");
   }
 }
 // FORINC: for-increment.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer variable 'data' has no known target object

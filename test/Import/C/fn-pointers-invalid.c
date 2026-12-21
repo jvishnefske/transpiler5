@@ -26,7 +26,7 @@
 int printf(const char *, ...);
 int main(void) {
   int (*fp)(const char *, ...) = printf;
-  return 0;
+  return fp == 0;
 }
 
 //--- mismatch.c
@@ -66,5 +66,5 @@ struct S { int x; };
 void taker(struct S *p) { p->x = 1; }
 int main(void) {
   void (*fp)(struct S *) = taker;
-  return 0;
+  return fp == 0;
 }

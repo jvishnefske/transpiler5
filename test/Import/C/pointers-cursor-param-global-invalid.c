@@ -47,8 +47,10 @@ int main(void) {
 unsigned a_flags[4];
 unsigned b_flags[4];
 void flip(int c, unsigned **out) {
-  *out = a_flags;
-  *out = b_flags;
+  if (c)
+    *out = a_flags;
+  else
+    *out = b_flags;
 }
 int main(void) {
   unsigned *e;

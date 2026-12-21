@@ -5,6 +5,7 @@ int rd(void) { return *g; }
 
 void esc(void) {
   int **pp = &g;
+  *pp = 0;
 }
 
 int main(void) { return 0; }

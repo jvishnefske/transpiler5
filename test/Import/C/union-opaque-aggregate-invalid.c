@@ -177,7 +177,7 @@ union U {
 
 int init_local(void) {
   union U u = {.b = {1, 2}};
-  return 0;
+  return u.b.bs;
 }
 
 //--- init-global.c
@@ -218,7 +218,7 @@ union U {
 
 int clit(void) {
   union U u = (union U){.b = {1, 2}};
-  return 0;
+  return u.b.bs;
 }
 
 //--- anon-member.c
