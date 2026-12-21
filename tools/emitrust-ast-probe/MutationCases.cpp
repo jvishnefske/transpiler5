@@ -420,6 +420,28 @@ void oversizedCopy(const ASTContext &ctx) {
   llvm::report_fatal_error("no memcpy in 'main'");
 }
 
+/// strchr-cursor-bind.c count_for: the loop condition `strchr(s, c)`
+/// becomes corpus 028's `s = strchr(s, c)` -- the assignment is the
+/// condition, its value the stored pointer.
+void assignInCondition(const ASTContext &ctx) {
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "count_for"))) {
+    auto *loop = llvm::dyn_cast<clang::ForStmt>(stmt);
+    if (!loop)
+      continue;
+    auto *cursor = llvm::cast<clang::VarDecl>(
+        llvm::cast<clang::DeclStmt>(loop->getInit())->getSingleDecl());
+    clang::Expr *call = loop->getCond();
+    clang::SourceLocation loc = call->getBeginLoc();
+    loop->setCond(clang::BinaryOperator::Create(
+        ctx, ref(ctx, cursor, clang::VK_LValue, loc),
+        implicitCast(ctx, cursor->getType(), clang::CK_NoOp, call),
+        clang::BO_Assign, cursor->getType(), clang::VK_PRValue,
+        clang::OK_Ordinary, loc, clang::FPOptionsOverride()));
+    return;
+  }
+  llvm::report_fatal_error("no for loop in 'count_for'");
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -457,6 +479,7 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"scanf-count-extra", false, nullptr, {}, false, scanfCountExtra},
       {"cast-away-const", false, nullptr, {}, false, castAwayConst},
       {"oversized-copy", false, nullptr, {}, false, oversizedCopy},
+      {"assign-in-condition", false, nullptr, {}, false, assignInCondition},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());

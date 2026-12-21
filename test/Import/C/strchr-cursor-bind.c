@@ -29,14 +29,22 @@
 //           guard -- C says the not-found deref is undefined, and a panic is
 //           the loud direction;
 //   LOOSE - SSA numbering, block structure and the emitted Rust text.
-// RUN: emitrust-import-c %s | FileCheck %S/Inputs/strchr-cursor-bind.c.checks
+// RUN: emitrust-ast-probe assign-in-condition %s | FileCheck %S/Inputs/strchr-cursor-bind.c.checks
+// RUN: emitrust-ast-probe --shape assign-in-condition %s | FileCheck %S/Inputs/strchr-cursor-bind.c.checks --check-prefix=ASSIGN
+//
+// Static analysis reports an assignment used as a condition in every
+// spelling, so count_for below writes the condition as the bare call and
+// emitrust-ast-probe's `assign-in-condition` case makes it
+// `s = strchr(s, c)` exactly as clang builds corpus 028's line (ASSIGN);
+// the CHECK lines run on that module.
 
 #include <string.h>
 
-// The corpus 028 loop, verbatim: the assignment IS the condition.
+// The corpus 028 loop (its assignment from the probe, see above): the
+// assignment IS the condition.
 int count_for(const char *in, char c) {
   int res = 0;
-  for (const char *s = in; s = strchr(s, c); s++)
+  for (const char *s = in; strchr(s, c); s++)
     res++;
   return res;
 }
