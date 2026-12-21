@@ -102,6 +102,22 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
+def _collect_root_files(root, exts, recursive):
+    found = set()
+    if recursive:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            for name in filenames:
+                if name.endswith(exts):
+                    found.add(os.path.normpath(os.path.join(dirpath, name)))
+        return found
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if name.endswith(exts) and os.path.isfile(path):
+            found.add(os.path.normpath(path))
+    return found
+
+
 def _enumerate(roots, exts=(".c",), recursive=False, exclude=()):
     """Deterministic union enumeration over one or more roots/extensions.
 
@@ -114,17 +130,7 @@ def _enumerate(roots, exts=(".c",), recursive=False, exclude=()):
     skip = {os.path.normpath(p) for p in exclude}
     found = set()
     for root in roots:
-        if recursive:
-            for dirpath, dirnames, filenames in os.walk(root):
-                dirnames.sort()
-                for name in filenames:
-                    if name.endswith(exts):
-                        found.add(os.path.normpath(os.path.join(dirpath, name)))
-        else:
-            for name in os.listdir(root):
-                path = os.path.join(root, name)
-                if name.endswith(exts) and os.path.isfile(path):
-                    found.add(os.path.normpath(path))
+        found |= _collect_root_files(root, exts, recursive)
     return sorted(found - skip)
 
 
@@ -505,13 +511,7 @@ def ledger_append(epoch_id, rev, metrics_path, note="", timestamp=None):
     return 0
 
 
-def ledger_show(epoch_id):
-    ledger = load_ledger()
-    ep = ledger["epochs"].get(str(epoch_id))
-    if not ep:
-        print(f"epoch-{epoch_id}: no recorded revisions")
-        return 1
-    print(f"epoch-{epoch_id}  corpus={ep['corpus_root']}  {ep['corpus_hash']}")
+def _print_epoch_status(epoch_id):
     # A trajectory over a population that has since moved is history, not a
     # baseline. Say so at the top of the descent rather than letting the
     # numbers be read as current evidence (FR-144).
@@ -530,13 +530,24 @@ def ledger_show(epoch_id):
             )
             for d in state["drifted_files"]:
                 print(f"    {d['state']:16s} {d['path']}  [{d['last_changed']}]")
-    elif os.path.exists(epoch_path(epoch_id)):
+        return
+    if os.path.exists(epoch_path(epoch_id)):
         bad = drift(load_epoch(epoch_id))
         if bad:
             print(
                 f"  WARNING: {len(bad)} pinned files have DRIFTED since the "
                 "freeze -- `close` this epoch and freeze a new one."
             )
+
+
+def ledger_show(epoch_id):
+    ledger = load_ledger()
+    ep = ledger["epochs"].get(str(epoch_id))
+    if not ep:
+        print(f"epoch-{epoch_id}: no recorded revisions")
+        return 1
+    print(f"epoch-{epoch_id}  corpus={ep['corpus_root']}  {ep['corpus_hash']}")
+    _print_epoch_status(epoch_id)
     print(f"{'rev':14s} {'total':>7s} {'delta':>7s}  {'held_out':>8s}  when")
     prev = None
     for r in ep["revisions"]:

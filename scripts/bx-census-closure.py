@@ -33,6 +33,52 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _safe_paths import checked_path
 
 
+def _own_tags(f, diags):
+    return {diags[i]["tag"] for i in f["diags"]}
+
+
+def _callee_closure_tags(f, by_name, diags):
+    tags = _own_tags(f, diags)
+    seen, stack = {f["name"]}, [f]
+    while stack:
+        for c in stack.pop().get("callees", []):
+            if c in seen or c not in by_name:
+                continue
+            seen.add(c)
+            for g in by_name[c]:
+                if g.get("container_diags"):
+                    tags.add("(calls a function hidden in a rejected container)")
+                else:
+                    tags |= _own_tags(g, diags)
+                    stack.append(g)
+    return tags
+
+
+def _tally_record(r, blocked, sole):
+    diags = r["diags"]
+    by_name = collections.defaultdict(list)
+    for f in r["functions"]:
+        by_name[f["name"]].append(f)
+
+    clean_own = clean_closure = hidden = total = 0
+    for f in r["functions"]:
+        total += 1
+        if f.get("container_diags"):
+            hidden += 1
+            continue
+        own = _own_tags(f, diags)
+        tags = _callee_closure_tags(f, by_name, diags)
+        if not own:
+            clean_own += 1
+        if not tags:
+            clean_closure += 1
+        for t in tags:
+            blocked[t] += 1
+        if len(tags) == 1:
+            sole[next(iter(tags))] += 1
+    return clean_own, clean_closure, hidden, total
+
+
 def closure_tags(records):
     """(clean_own, clean_closure, hidden, total, blocked, sole) over every
     record of a census.json ``records`` list.
@@ -47,42 +93,11 @@ def closure_tags(records):
     for r in records:
         if r.get("status") not in ("BLOCKED", "IN_SUBSET"):
             continue
-        diags = r["diags"]
-        by_name = collections.defaultdict(list)
-        for f in r["functions"]:
-            by_name[f["name"]].append(f)
-
-        def own(f):
-            return {diags[i]["tag"] for i in f["diags"]}
-
-        for f in r["functions"]:
-            total += 1
-            if f.get("container_diags"):
-                hidden += 1
-                continue
-            tags = own(f)
-            seen, stack = {f["name"]}, [f]
-            while stack:
-                for c in stack.pop().get("callees", []):
-                    if c in seen or c not in by_name:
-                        continue
-                    seen.add(c)
-                    for g in by_name[c]:
-                        if g.get("container_diags"):
-                            tags.add(
-                                "(calls a function hidden in a rejected container)"
-                            )
-                        else:
-                            tags |= own(g)
-                            stack.append(g)
-            if not own(f):
-                clean_own += 1
-            if not tags:
-                clean_closure += 1
-            for t in tags:
-                blocked[t] += 1
-            if len(tags) == 1:
-                sole[next(iter(tags))] += 1
+        co, cc, h, tot = _tally_record(r, blocked, sole)
+        clean_own += co
+        clean_closure += cc
+        hidden += h
+        total += tot
     return clean_own, clean_closure, hidden, total, blocked, sole
 
 

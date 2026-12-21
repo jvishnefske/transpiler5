@@ -256,6 +256,32 @@ class Explorer:
             self.seen.add(f)
             return k, f
 
+    def _probe_safe(self, f):
+        try:
+            return self.probe(f)
+        except Exception as exc:
+            return self.record(
+                "HARNESS-ERROR:" + type(exc).__name__,
+                f,
+                os.path.basename(f),
+                str(exc)[:120],
+            )
+
+    def _reached_plateau(self):
+        # Plateau on EITHER a quiet wall-clock window (matters when
+        # per-file cost is high, e.g. --byte-diff) OR a run of samples
+        # with no new signature (matters on a big cheap redundant corpus
+        # where the whole tree runs faster than the time window).
+        idle_t = (
+            (time.time() - self.start) - self.new_sig_times[-1]
+            if self.new_sig_times
+            else 0
+        )
+        idle_n = self.runs - self.last_new_run
+        return self.runs >= self.args.min_files and (
+            idle_t > self.args.plateau or idle_n > self.args.plateau_files
+        )
+
     def worker(self, deadline, max_files):
         while time.time() < deadline:
             with self.lock:
@@ -267,32 +293,12 @@ class Explorer:
             k, f = got
             with self.lock:
                 self.runs += 1
-            try:
-                novel = self.probe(f)
-            except Exception as exc:
-                novel = self.record(
-                    "HARNESS-ERROR:" + type(exc).__name__,
-                    f,
-                    os.path.basename(f),
-                    str(exc)[:120],
-                )
+            novel = self._probe_safe(f)
             with self.lock:
                 self.cstat[k]["samples"] += 1
                 if novel:
                     self.cstat[k]["novel"] += 1
-                # Plateau on EITHER a quiet wall-clock window (matters when
-                # per-file cost is high, e.g. --byte-diff) OR a run of samples
-                # with no new signature (matters on a big cheap redundant corpus
-                # where the whole tree runs faster than the time window).
-                idle_t = (
-                    (time.time() - self.start) - self.new_sig_times[-1]
-                    if self.new_sig_times
-                    else 0
-                )
-                idle_n = self.runs - self.last_new_run
-                if self.runs >= self.args.min_files and (
-                    idle_t > self.args.plateau or idle_n > self.args.plateau_files
-                ):
+                if self._reached_plateau():
                     return
 
     def run(self):

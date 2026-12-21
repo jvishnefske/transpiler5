@@ -89,6 +89,27 @@ def _includes(argv, base):
     return dirs
 
 
+def _parse_cpp_compdb(path, db):
+    with open(db, encoding="utf-8") as h:
+        entries = json.load(h)
+    sources, incs = [], []
+    for e in entries:
+        d = e.get("directory", ".")
+        if not os.path.isabs(d):
+            d = os.path.join(path, d)
+        d = os.path.normpath(d)
+        s = e["file"]
+        if not os.path.isabs(s):
+            s = os.path.join(d, s)
+        s = os.path.normpath(s)
+        if s not in sources:
+            sources.append(s)
+        for inc in _includes(_argv(e), d):
+            if inc not in incs:
+                incs.append(inc)
+    return sorted(sources), incs
+
+
 def discover_cpp(corpus_dir):
     progs = []
     for entry in sorted(os.listdir(corpus_dir)):
@@ -96,25 +117,30 @@ def discover_cpp(corpus_dir):
         db = os.path.join(path, "compile_commands.json")
         if not os.path.isdir(path) or not os.path.isfile(db):
             continue
-        with open(db, encoding="utf-8") as h:
-            entries = json.load(h)
-        sources, incs = [], []
-        for e in entries:
-            d = e.get("directory", ".")
-            if not os.path.isabs(d):
-                d = os.path.join(path, d)
-            d = os.path.normpath(d)
-            s = e["file"]
-            if not os.path.isabs(s):
-                s = os.path.join(d, s)
-            s = os.path.normpath(s)
-            if s not in sources:
-                sources.append(s)
-            for inc in _includes(_argv(e), d):
-                if inc not in incs:
-                    incs.append(inc)
-        progs.append((entry, sorted(sources), incs))
+        sources, incs = _parse_cpp_compdb(path, db)
+        progs.append((entry, sources, incs))
     return progs
+
+
+def _detect_crate_kind(crate):
+    if os.path.isfile(os.path.join(crate, "src", "lib.rs")):
+        return "lib"
+    if os.path.isfile(os.path.join(crate, "src", "main.rs")):
+        return "bin"
+    return ""
+
+
+def _read_progress_totals(crate):
+    prog = os.path.join(crate, "emitrust-progress.json")
+    if not os.path.isfile(prog):
+        return None, None
+    try:
+        with open(prog, encoding="utf-8") as h:
+            report = json.load(h)
+        t = report.get("totals", {})
+        return t.get("graph_items"), t.get("ported")
+    except (OSError, ValueError):
+        return None, None
 
 
 def measure(tool, corpus, name, sources, incs, workdir, mode):
@@ -125,7 +151,13 @@ def measure(tool, corpus, name, sources, incs, workdir, mode):
     if mode == "incremental":
         cmd.append("--incremental")
     cmd += list(sources) + ["-I" + d for d in incs] + ["-o", crate]
-    rc, out, err, to = run(cmd, TRANSPILE_TIMEOUT)
+    rc, _, err, to = run(cmd, TRANSPILE_TIMEOUT)
+    manifest = os.path.join(crate, "Cargo.toml")
+    emitted = 1 if (rc == 0 and os.path.isfile(manifest)) else 0
+    graph_items, ported = _read_progress_totals(crate)
+    # FR-51: which kind of crate came out.  Raw-JSON only -- the CSV schema is
+    # frozen for comparability with the prior run.  A `lib` crate compiles but
+    # has no entry point, so it carries no differential evidence.
     rec = {
         "corpus": corpus,
         "project": name,
@@ -133,36 +165,13 @@ def measure(tool, corpus, name, sources, incs, workdir, mode):
         "tool_rc": rc,
         "tool_timeout": to,
         "tool_stderr_head": err[:800],
-        "crate_emitted": 0,
+        "crate_emitted": emitted,
         "crate_builds": 0,
-        "graph_items": None,
-        "ported": None,
+        "graph_items": graph_items,
+        "ported": ported,
+        "crate_kind": _detect_crate_kind(crate) if emitted else "",
     }
-    manifest = os.path.join(crate, "Cargo.toml")
-    rec["crate_emitted"] = 1 if (rc == 0 and os.path.isfile(manifest)) else 0
-
-    # FR-51: which kind of crate came out.  Raw-JSON only -- the CSV schema is
-    # frozen for comparability with the prior run.  A `lib` crate compiles but
-    # has no entry point, so it carries no differential evidence.
-    rec["crate_kind"] = ""
-    if rec["crate_emitted"]:
-        if os.path.isfile(os.path.join(crate, "src", "lib.rs")):
-            rec["crate_kind"] = "lib"
-        elif os.path.isfile(os.path.join(crate, "src", "main.rs")):
-            rec["crate_kind"] = "bin"
-
-    prog = os.path.join(crate, "emitrust-progress.json")
-    if os.path.isfile(prog):
-        try:
-            with open(prog, encoding="utf-8") as h:
-                report = json.load(h)
-            t = report.get("totals", {})
-            rec["graph_items"] = t.get("graph_items")
-            rec["ported"] = t.get("ported")
-        except (OSError, ValueError):
-            pass
-
-    if rec["crate_emitted"]:
+    if emitted:
         brc, _, berr, bto = run(
             ["cargo", "build", "--release", "--offline", "--manifest-path", manifest],
             CARGO_TIMEOUT,

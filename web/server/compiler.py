@@ -290,6 +290,14 @@ def _compile_blocking(source: str, options: CompileOptions) -> CompileResult:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def _find_primary_source(files: list[dict[str, str]]) -> str:
+    by_path = {f["path"]: f["content"] for f in files}
+    for candidate in ("src/main.rs", "src/lib.rs"):
+        if candidate in by_path:
+            return by_path[candidate]
+    return ""
+
+
 def _collect_crate(outdir: Path) -> tuple[str, list[dict[str, str]]]:
     """Flatten an emitted crate into (primary source, [{path, content}])."""
     files: list[dict[str, str]] = []
@@ -308,12 +316,4 @@ def _collect_crate(outdir: Path) -> tuple[str, list[dict[str, str]]]:
         if budget <= 0:
             break
 
-    primary = ""
-    for candidate in ("src/main.rs", "src/lib.rs"):
-        for f in files:
-            if f["path"] == candidate:
-                primary = f["content"]
-                break
-        if primary:
-            break
-    return primary, files
+    return _find_primary_source(files), files

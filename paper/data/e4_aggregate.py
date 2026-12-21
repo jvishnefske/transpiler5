@@ -77,101 +77,114 @@ def load(order, sha, mode):
         return json.load(h)
 
 
+def _accumulate_commit(order, sha, subject, date, mode, recs):
+    acc = {
+        key: {
+            "projects": 0,
+            "emitted": 0,
+            "building": 0,
+            "gi": 0,
+            "p": 0,
+            "scored": False,
+        }
+        for key in ("c", "cpp", "all")
+    }
+    commit_rows = []
+    for r in recs:
+        gi = r["graph_items"]
+        po = r["ported"]
+        commit_rows.append(
+            {
+                "order": order,
+                "sha": sha,
+                "subject": subject,
+                "date": date,
+                "corpus": r["corpus"],
+                "project": r["project"],
+                "mode_used": MODE_LABEL[mode],
+                "crate_emitted": r["crate_emitted"],
+                "crate_builds": r["crate_builds"],
+                "graph_items": "" if gi is None else gi,
+                "ported": "" if po is None else po,
+            }
+        )
+        for key in (r["corpus"], "all"):
+            a = acc[key]
+            a["projects"] += 1
+            a["emitted"] += r["crate_emitted"]
+            a["building"] += r["crate_builds"]
+            if gi is not None:
+                a["scored"] = True
+                a["gi"] += gi
+                a["p"] += po
+    commit_totals = [
+        {
+            "order": order,
+            "sha": sha,
+            "subject": subject,
+            "date": date,
+            "corpus": key,
+            "projects": acc[key]["projects"],
+            "crates_emitted": acc[key]["emitted"],
+            "crates_building": acc[key]["building"],
+            "graph_items_total": acc[key]["gi"] if acc[key]["scored"] else "",
+            "ported_total": acc[key]["p"] if acc[key]["scored"] else "",
+        }
+        for key in ("c", "cpp", "all")
+    ]
+    return commit_rows, commit_totals
+
+
+def _write_csv(path, fieldnames, data):
+    with open(path, "w", newline="", encoding="utf-8") as h:
+        w = csv.DictWriter(h, fieldnames=fieldnames)
+        w.writeheader()
+        w.writerows(data)
+
+
 def emit(rows_path, totals_path, mode_of):
     rows, totals = [], []
     for order, sha, subject, date, default_mode in COMMITS:
         mode = mode_of(order, default_mode)
         recs = load(order, sha, mode)
-        acc = {}
-        for key in ("c", "cpp", "all"):
-            acc[key] = {
-                "projects": 0,
-                "emitted": 0,
-                "building": 0,
-                "gi": 0,
-                "p": 0,
-                "scored": False,
-            }
-        for r in recs:
-            gi = r["graph_items"]
-            po = r["ported"]
-            rows.append(
-                {
-                    "order": order,
-                    "sha": sha,
-                    "subject": subject,
-                    "date": date,
-                    "corpus": r["corpus"],
-                    "project": r["project"],
-                    "mode_used": MODE_LABEL[mode],
-                    "crate_emitted": r["crate_emitted"],
-                    "crate_builds": r["crate_builds"],
-                    "graph_items": "" if gi is None else gi,
-                    "ported": "" if po is None else po,
-                }
-            )
-            for key in (r["corpus"], "all"):
-                a = acc[key]
-                a["projects"] += 1
-                a["emitted"] += r["crate_emitted"]
-                a["building"] += r["crate_builds"]
-                if gi is not None:
-                    a["scored"] = True
-                    a["gi"] += gi
-                    a["p"] += po
-        for key in ("c", "cpp", "all"):
-            a = acc[key]
-            totals.append(
-                {
-                    "order": order,
-                    "sha": sha,
-                    "subject": subject,
-                    "date": date,
-                    "corpus": key,
-                    "projects": a["projects"],
-                    "crates_emitted": a["emitted"],
-                    "crates_building": a["building"],
-                    "graph_items_total": a["gi"] if a["scored"] else "",
-                    "ported_total": a["p"] if a["scored"] else "",
-                }
-            )
-    with open(rows_path, "w", newline="", encoding="utf-8") as h:
-        w = csv.DictWriter(
-            h,
-            fieldnames=[
-                "order",
-                "sha",
-                "subject",
-                "date",
-                "corpus",
-                "project",
-                "mode_used",
-                "crate_emitted",
-                "crate_builds",
-                "graph_items",
-                "ported",
-            ],
+        commit_rows, commit_totals = _accumulate_commit(
+            order, sha, subject, date, mode, recs
         )
-        w.writeheader()
-        w.writerows(rows)
-    with open(totals_path, "w", newline="", encoding="utf-8") as h:
-        w = csv.DictWriter(
-            h,
-            fieldnames=[
-                "order",
-                "sha",
-                "subject",
-                "date",
-                "corpus",
-                "projects",
-                "crates_emitted",
-                "crates_building",
-                "graph_items_total",
-                "ported_total",
-            ],
-        )
-        w.writeheader()
-        w.writerows(totals)
+        rows.extend(commit_rows)
+        totals.extend(commit_totals)
+    _write_csv(
+        rows_path,
+        [
+            "order",
+            "sha",
+            "subject",
+            "date",
+            "corpus",
+            "project",
+            "mode_used",
+            "crate_emitted",
+            "crate_builds",
+            "graph_items",
+            "ported",
+        ],
+        rows,
+    )
+    _write_csv(
+        totals_path,
+        [
+            "order",
+            "sha",
+            "subject",
+            "date",
+            "corpus",
+            "projects",
+            "crates_emitted",
+            "crates_building",
+            "graph_items_total",
+            "ported_total",
+        ],
+        totals,
+    )
     return rows, totals
 
 
