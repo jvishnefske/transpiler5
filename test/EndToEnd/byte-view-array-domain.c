@@ -57,23 +57,20 @@ typedef struct {
 } house_t;
 
 static void print_hex(unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+  for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");
 }
 
 static void print_hex_const(const unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+  for (int i = 0; i < len; i++)
     printf("[%02x]", p[i]);
   printf("\n");
 }
 
 /* Writes every byte: the whole copy-out is exercised. */
 static void zap(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = (unsigned char)(0xa0 + i);
 }
 
@@ -85,15 +82,13 @@ static void low_byte(unsigned char *p, int n) {
 
 /* Read-modify-write through the view. */
 static void bump(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = (unsigned char)(p[i] + 1);
 }
 
 static void print_chars(const char *tag, char *a, int n) {
-  int i;
   printf("%s", tag);
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     printf(" %d", (int)a[i]);
   printf("\n");
 }

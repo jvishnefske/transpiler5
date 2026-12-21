@@ -35,8 +35,7 @@ struct Ctx { u8 RoundKey[176]; u8 Iv[16]; };
 
 /* The defined callee taking the window as a mut slice parameter. */
 static void key_expansion(u8 *rk, const u8 *key) {
-  unsigned i;
-  for (i = 0u; i < 176u; i++)
+  for (unsigned i = 0u; i < 176u; i++)
     rk[i] = (u8)(key[i % 16u] + (u8)(i * 7u));
 }
 
@@ -47,8 +46,7 @@ static void init_ctx(struct Ctx *ctx, const u8 *key, const u8 *iv) {
 
 /* Iv counter step through region element writes (aes.c ctr shape). */
 static void ctr_step(struct Ctx *ctx) {
-  int i;
-  for (i = 15; i >= 0; i--) {
+  for (int i = 15; i >= 0; i--) {
     if (ctx->Iv[i] == 255u) {
       ctx->Iv[i] = 0u;
       continue;
@@ -60,8 +58,7 @@ static void ctr_step(struct Ctx *ctx) {
 
 static void xcrypt(struct Ctx *ctx, u8 *buf, unsigned len) {
   u8 stream[16];
-  unsigned i;
-  for (i = 0u; i < len; i++) {
+  for (unsigned i = 0u; i < len; i++) {
     if (i % 16u == 0u) {
       memcpy(stream, ctx->Iv, 16); /* window as SHARED memcpy SRC */
       ctr_step(ctx);
@@ -86,9 +83,8 @@ static void mix(struct Ctx *ctx) {
 }
 
 static void dump(const char *tag, const u8 *p, unsigned n) {
-  unsigned i;
   printf("%s:", tag);
-  for (i = 0u; i < n; i++)
+  for (unsigned i = 0u; i < n; i++)
     printf(" %02x", (unsigned)p[i]);
   printf("\n");
 }

@@ -47,8 +47,7 @@ typedef unsigned char u8;
    shared byte slice `&[u8]`, so neither borrow is mutable. */
 static int mix(const u8 *a, const u8 *b) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s += (int)a[i] * (i + 1) - (int)b[i];
   return s;
 }
@@ -75,8 +74,7 @@ struct Box {
 int main(int argc, char **argv) {
   struct Box s;
   int seed = argc;
-  int i;
-  for (i = 0; i < 16; i++)
+  for (int i = 0; i < 16; i++)
     s.buf[i] = (u8)(i * 7 + seed * 13);
   s.tag = seed * 3;
   printf("const %d\n", const_cursors(s.buf));

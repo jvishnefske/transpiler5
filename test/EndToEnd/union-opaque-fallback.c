@@ -116,7 +116,6 @@ int main(int argc, char **argv) {
   struct AnonPtrArm ap;
   struct UnnamedArm un;
   struct WidthMix wcopy;
-  int i;
 
 
   /* --- differing widths: write the WHOLE 8 bytes first, then pun. --- */
@@ -164,7 +163,7 @@ int main(int argc, char **argv) {
   g_width.tag = argc;
   g_agg.tag = argc;
   g_ptr.tag = argc;
-  for (i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; i++) {
     g_width.u.l = wide + (long)i;
     g_agg.u.n.a = lo + i;
     g_agg.u.n.b = hi - i;

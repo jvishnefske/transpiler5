@@ -49,8 +49,7 @@ int main(void) {
   /* Loop over several starting indices, calling the method and
      dereferencing the returned pointer through a freshly bound local each
      time. */
-  int i;
-  for (i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; i++) {
     int *cur = bigger(&arr[i]);
     printf("i=%d val=%d\n", i, *cur);
   }

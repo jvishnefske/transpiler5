@@ -28,8 +28,7 @@ void direct_scale(int i, int f) { garr[i] = garr[i] * f; }
 
 int direct_sum(void) {
   int s = 0;
-  int i;
-  for (i = 0; i < 6; i++)
+  for (int i = 0; i < 6; i++)
     s = s + garr[i];
   return s;
 }

@@ -51,8 +51,7 @@ typedef struct {
 } house_t;
 
 static void print_hex(unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+  for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");
 }
@@ -95,7 +94,6 @@ int main(int argc, char **argv) {
   house_t house;
   unsigned char raw[16];
   unsigned char window[24];
-  int i;
 
   driver_int(i32v);
   driver_int(-i32v);
@@ -128,7 +126,7 @@ int main(int argc, char **argv) {
 
   /* A copy at a NONZERO destination cursor. Every byte of `window` is
      written before it is read, so nothing indeterminate is printed. */
-  for (i = 0; i < 24; i++)
+  for (int i = 0; i < 24; i++)
     window[i] = (unsigned char)(0x10 + i);
   memcpy(window + 4, &i32v, sizeof(i32v));
   memcpy(&window[12], &d, sizeof(d));

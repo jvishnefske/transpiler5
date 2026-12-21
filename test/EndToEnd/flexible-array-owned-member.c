@@ -48,8 +48,7 @@ struct enc {
  * builds the chain walk() follows (index[0] = -1 terminates it). */
 static void do_index(struct enc *hse) {
   struct hs_index *hsi = hse->search_index;
-  unsigned short i;
-  for (i = 0; i < hse->input_size; i++) {
+  for (unsigned short i = 0; i < hse->input_size; i++) {
     hsi->index[i] = (short)((short)i - 1);
     hse->buffer[i] = (unsigned char)(hse->buffer[i] + i);
   }

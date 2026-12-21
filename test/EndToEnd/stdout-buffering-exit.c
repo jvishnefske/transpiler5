@@ -49,8 +49,7 @@
 int main(int argc, char **argv) {
   // Seeded from argc so constant folding cannot hide a miscompile.
   int seed = argc;
-  int i;
-  for (i = 0; i < 600 * seed; i++)
+  for (int i = 0; i < 600 * seed; i++)
     printf("row %d value %d\n", i, i * seed + 7);
   printf("trailing partial %d", seed);
   if (seed > 0)

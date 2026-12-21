@@ -19,8 +19,7 @@ int printf(const char *, ...);
 int region[8];
 
 void region_fill(int *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = i;
 }
 

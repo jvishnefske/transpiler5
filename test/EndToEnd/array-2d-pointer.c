@@ -33,9 +33,8 @@ typedef uint8_t state_t[4][4];
 
 /* Runtime [i][j] double loop (the AddRoundKey/SubBytes shape). */
 static void AddK(state_t* state, const uint8_t* rk, uint8_t round) {
-  uint8_t i, j;
-  for (i = 0; i < 4; ++i)
-    for (j = 0; j < 4; ++j)
+  for (uint8_t i = 0; i < 4; ++i)
+    for (uint8_t j = 0; j < 4; ++j)
       (*state)[i][j] ^= rk[(round * 16u) + (i * 4u) + j];
 }
 
@@ -50,8 +49,7 @@ static void Rows(state_t* state) {
 
 /* Runtime-row, constant-column mix (the MixColumns shape). */
 static void Mix(state_t* state) {
-  uint8_t i;
-  for (i = 0; i < 4; ++i) {
+  for (uint8_t i = 0; i < 4; ++i) {
     uint8_t a = (*state)[i][0];
     (*state)[i][0] = (uint8_t)((*state)[i][1] ^ (uint8_t)(a << 1));
     (*state)[i][1] = (uint8_t)((*state)[i][2] ^ a);
@@ -62,9 +60,8 @@ static void Mix(state_t* state) {
 
 /* Pure forward — never indexes state (the Cipher/InvCipher shape). */
 static void Cipher(state_t* state, const uint8_t* rk) {
-  uint8_t r;
   AddK(state, rk, 0);
-  for (r = 1; r < 3; ++r) {
+  for (uint8_t r = 1; r < 3; ++r) {
     Rows(state);
     Mix(state);
     AddK(state, rk, r);
@@ -79,8 +76,7 @@ static void ecb(uint8_t* buf, const uint8_t* rk) {
 /* Flavor B: cast of a WALKING cursor — the second iteration reslices
    at offset 16, so a window pinned to 0 diverges (aes.c:508 CBC). */
 static void cbc(uint8_t* buf, unsigned len, const uint8_t* rk) {
-  unsigned off;
-  for (off = 0; off < len; off += 16) {
+  for (unsigned off = 0; off < len; off += 16) {
     Cipher((state_t*)buf, rk);
     buf += 16;
   }

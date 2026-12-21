@@ -23,8 +23,7 @@ extern int printf(const char *, ...);
 static int _seed = 3;
 
 static void _set(unsigned char *to, unsigned char val, unsigned len) {
-  unsigned i;
-  for (i = 0; i < len; i++)
+  for (unsigned i = 0; i < len; i++)
     to[i] = val;
 }
 
@@ -32,10 +31,9 @@ static int __mix(int a, int b) { return a * 7 + b; }
 
 int main(int argc, char **argv) {
   unsigned char buf[8];
-  unsigned i;
   _set(buf, (unsigned char)(argc + _seed), 8u);
   _set(buf, (unsigned char)(argc * 3), 4u);
-  for (i = 0; i < 8u; i++)
+  for (unsigned i = 0; i < 8u; i++)
     printf("%u ", (unsigned)buf[i]);
   printf("\n");
   printf("mix=%d\n", __mix(argc, _seed));

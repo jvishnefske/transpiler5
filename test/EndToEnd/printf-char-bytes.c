@@ -89,7 +89,6 @@ int main(int argc, char **argv) {
   char out[64];
   int i;
   int j;
-  int k;
   int n;
 
   /* 1. printf("%c") over ALL 256 byte values, rotated by argc. Before the
@@ -155,7 +154,7 @@ int main(int argc, char **argv) {
       n = snprintf(out, j, "%c%c%c", (0x80 + i + argc) & 0xff,
                    (0xfd - i) & 0xff, 'q');
       printf("s%d,%d:%d:", i, j, n);
-      for (k = 0; k < 6; k++)
+      for (int k = 0; k < 6; k++)
         printf("%02x", (unsigned char)out[k]);
       printf("\n");
     }

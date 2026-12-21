@@ -211,7 +211,6 @@ int main(int argc, char **argv) {
   char *end;
   int i;
   int j;
-  int k;
   int b;
   long lv;
   unsigned long uv;
@@ -221,7 +220,7 @@ int main(int argc, char **argv) {
     for (j = 0; j < WIDTH; j++) {
       buf[j] = forms[i + argc - 1][j];
     }
-    for (k = 0; k < NBASES; k++) {
+    for (int k = 0; k < NBASES; k++) {
       b = bases[(k + argc - 1) % NBASES];
       /* The signed column: value, cursor offset, the byte AT the cursor
          through both spellings (`*end` and `end[0]`), and the

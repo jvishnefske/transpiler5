@@ -57,8 +57,7 @@ static int fill_and_sum(int seed) {
     printf("null\n");
   {
     int total = 0;
-    int i;
-    for (i = 0; i < 10; i++)
+    for (int i = 0; i < 10; i++)
       total += data[i];
     printf("first=%d last=%d total=%d\n", data[0], data[9], total);
     return total;
@@ -72,8 +71,7 @@ static int walk(int seed) {
   base = NULL;
   base = (int *)alloca(6 * sizeof(int));
   {
-    int i;
-    for (i = 0; i < 6; i++)
+    for (int i = 0; i < 6; i++)
       base[i] = seed * (i + 2);
   }
   {

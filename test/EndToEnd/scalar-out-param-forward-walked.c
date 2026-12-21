@@ -46,17 +46,15 @@ static void tail(unsigned char *run, int value, int *total) {
 /* Walks its own cursor first, so the argument it forwards is a slice at
    a NON-ZERO offset -- the case the exclusion exists for. */
 static void walk(unsigned char *buf, int skip, int value, int *total) {
-    int i;
-    for (i = 0; i < skip; i++) {
+    for (int i = 0; i < skip; i++) {
         buf++;
     }
     tail(buf, value, total);
 }
 
 static int sum_from(const unsigned char *buf, int skip) {
-    int i;
     int acc = 0;
-    for (i = 0; i < skip; i++) {
+    for (int i = 0; i < skip; i++) {
         buf++;
     }
     acc += buf[0];

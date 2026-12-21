@@ -46,9 +46,8 @@
 int scale(int v, int k) { return v * k; }
 
 unsigned crc_step(unsigned crc, unsigned char b) {
-  unsigned i;
   crc = crc ^ (unsigned)b;
-  for (i = 0; i < 8; ++i) {
+  for (unsigned i = 0; i < 8; ++i) {
     if (crc & 1u)
       crc = (crc >> 1) ^ 0xA001u;
     else

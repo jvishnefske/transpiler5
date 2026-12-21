@@ -45,8 +45,7 @@ static void bump_prev(int *p, int by) { p[-1] = p[-1] + by; }
 
 int main(int argc, char **argv) {
   int a[4];
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     a[i] = (i + 1) * 10 + argc;
   printf("%d %d\n", prev(&a[1]), prev2(&a[3]));
   printf("%d %d\n", prev_deref(&a[2]), back(&a[2], argc > 1 ? 2 : 1));

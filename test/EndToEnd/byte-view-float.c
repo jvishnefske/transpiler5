@@ -25,8 +25,7 @@
 int printf(const char *, ...);
 
 static void print_hex(unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+  for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");
 }

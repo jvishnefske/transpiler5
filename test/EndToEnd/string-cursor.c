@@ -23,8 +23,7 @@ int main(void) {
 
   // Walk the literal, printing each byte and its value; the walk ends on
   // the terminating NUL that the region's backing must include.
-  char *b;
-  for (b = p; *b != 0; b++)
+  for (char *b = p; *b != 0; b++)
     printf("%c: %d\n", *b, *b);
 
   // Index arithmetic in both directions relative to a moved cursor.

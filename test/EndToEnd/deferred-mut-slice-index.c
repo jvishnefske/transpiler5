@@ -55,8 +55,7 @@ static long grow(unsigned long n) { return (long)(n % 5) + 1; }
 static void sink(char *p) { printf("[%d]\n", (int)p[0]); }
 
 static void bump(char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = (char)(p[i] + 1);
 }
 
@@ -138,13 +137,12 @@ static long switch_index(char *s, unsigned long avail, unsigned long len) {
 // CHECK-SAME:    [[CUR]] as usize..];
 static long loop_index(char *s, unsigned long avail, unsigned long len) {
   long off;
-  unsigned long i;
   if (avail < len) {
     off = grow(len - avail);
   } else {
     off = 0;
   }
-  for (i = 0; i < len; i++) {
+  for (unsigned long i = 0; i < len; i++) {
     sink(s + off);
     off = (off + 1) % 4;
   }

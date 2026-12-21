@@ -57,8 +57,7 @@ int main(void) {
   link_node(&arr[1]);
   link_node(&arr[2]);
 
-  int i;
-  for (i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     printf("i=%d same=%d x=%d\n", i, check_node(&arr[i]), arr[i].x);
   }
 

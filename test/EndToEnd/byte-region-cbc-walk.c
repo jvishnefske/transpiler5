@@ -35,22 +35,19 @@ typedef unsigned char uint8_t;
 struct AES_ctx { uint8_t RoundKey[176]; uint8_t Iv[16]; };
 
 static void XorWithIv(uint8_t *buf, const uint8_t *Iv) {
-  uint8_t i;
-  for (i = 0; i < 16; ++i)
+  for (uint8_t i = 0; i < 16; ++i)
     buf[i] ^= Iv[i];
 }
 
 static void Cipher(uint8_t *state, const uint8_t *RoundKey) {
-  int i;
-  for (i = 0; i < 16; ++i)
+  for (int i = 0; i < 16; ++i)
     state[i] = (uint8_t)(state[i] + RoundKey[(i * 7 + 3) % 176] + 1);
 }
 
 static void AES_CBC_encrypt_buffer(struct AES_ctx *ctx, uint8_t *buf,
                                    unsigned long length) {
-  unsigned long i;
   uint8_t *Iv = ctx->Iv;
-  for (i = 0; i < length; i += 16) {
+  for (unsigned long i = 0; i < length; i += 16) {
     XorWithIv(buf, Iv);
     Cipher(buf, ctx->RoundKey);
     Iv = buf;

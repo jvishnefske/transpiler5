@@ -45,8 +45,7 @@
 /* A read-only slice parameter. */
 static int sum_from(const char *b, int n) {
   int total = 0;
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     total += b[i];
   return total;
 }
@@ -54,32 +53,28 @@ static int sum_from(const char *b, int n) {
 /* A mutable slice parameter: every write has to land in the CALLER's
    backing array, at the caller's own cursor. */
 static void bump(char *b, int n, int delta) {
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     b[i] = (char)(b[i] + delta);
 }
 
 /* Two heap regions in one call. Distinct allocations, so two simultaneous
    borrows are legal — and each must name its OWN backing. */
 static void copy(char *dst, const char *src, int n) {
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     dst[i] = src[i];
 }
 
 /* A TYPED (non-byte) allocation on the same path. */
 static int total_ints(int *b, int n) {
   int total = 0;
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     total += b[i];
   return total;
 }
 
 static void show(const char *tag, char *buf) {
-  int i;
   printf("%s", tag);
-  for (i = 0; i < 16; ++i)
+  for (int i = 0; i < 16; ++i)
     printf(" %d", buf[i]);
   printf("\n");
 }

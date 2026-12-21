@@ -23,11 +23,10 @@
 
 int main(void) {
   char buf[64];
-  int count;
   int total = 0;
 
   // The 00186 loop shape: format into buf, then printf("%s", buf).
-  for (count = 1; count <= 20; count++) {
+  for (int count = 1; count <= 20; count++) {
     snprintf(buf, sizeof buf, "->%02d<-\n", count);
     printf("%s", buf);
   }

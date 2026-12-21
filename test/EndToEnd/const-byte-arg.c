@@ -27,8 +27,7 @@ static unsigned char mix(const unsigned char *p) {
 }
 
 static int digest(const unsigned char *k, int n, unsigned char *out) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     out[i] = mix(&k[i]);
   return n;
 }
