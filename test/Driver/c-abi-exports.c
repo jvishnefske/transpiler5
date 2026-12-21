@@ -83,7 +83,7 @@ int scale(int v, int k) { return v * k; }
 double blend(double a, float b) { return a + (double)b; }
 
 // A void result and an empty parameter list both qualify.
-void tick(void) {}
+void tick(void) { /* intentionally empty: only the function itself is under test */ }
 
 // Internal linkage: never exported, so never given a C-ABI symbol either --
 // and no warning, because nothing was ever promised for it.
