@@ -1,3 +1,3 @@
 int helper(__builtin_va_list ap) {
-  return 0;
+  return __builtin_va_arg(ap, int);
 }

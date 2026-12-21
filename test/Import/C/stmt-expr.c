@@ -121,6 +121,7 @@ int discarded(int ret) {
       if (ret)
         ret = 99;
       int x = ret + 1;
+      ret = x;
     }
     ret;
   });
