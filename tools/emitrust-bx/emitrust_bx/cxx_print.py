@@ -363,166 +363,155 @@ class _Printer:
             return str(e.value)
         return self.expr(e, scope)
 
-    def nc_expr(self, e, scope):
-        if isinstance(e, K.Clone):
-            return self.expr(e.operand, scope)
-        if isinstance(e, K.Field):
-            return self.member(e.base, scope) + e.name
-        if isinstance(e, K.StructLit):
-            return "%s{%s}" % (cxx_path(e.path, self.ns), self.struct_values(e, scope))
-        if isinstance(e, K.MethodCall):
-            rt = self.ty(e.recv, scope)
-            sig = self.sigs[TC.method_path(rt.path, e.name)]
-            return "%s%s(%s)" % (
-                self.member(e.recv, scope),
-                e.name,
-                self.args(sig[0], e.args, scope),
-            )
-        if isinstance(e, K.Index) and isinstance(self.ty(e.base, scope), K.PtrT):
+    def _nc_method_call(self, e, scope):
+        rt = self.ty(e.recv, scope)
+        sig = self.sigs[TC.method_path(rt.path, e.name)]
+        return "%s%s(%s)" % (
+            self.member(e.recv, scope),
+            e.name,
+            self.args(sig[0], e.args, scope),
+        )
+
+    def _nc_index(self, e, scope):
+        if isinstance(self.ty(e.base, scope), K.PtrT):
             if self.is_deref(e, scope):
                 return "*" + self.expr(e.base, scope)
             return "%s[%s]" % (
                 self.expr(e.base, scope),
                 self.offset_index(e.index, scope),
             )
-        if isinstance(e, (K.Index, K.ByteAt)):
-            return "%s[%s]" % (self.recv(e.base, scope), self.expr(e.index, scope))
-        if isinstance(e, K.Offset):
-            if isinstance(self.ty(e.base, scope), K.PtrT):
-                head = self.expr(e.base, scope)
-            else:
-                head = self.member(e.base, scope) + "data()"
-            if e.start is None:
-                return head
-            st = self.offset_index(e.start, scope)
-            return "%s + %s" % (
-                head,
-                "(" + st + ")" if isinstance(e.start, K.Binary) else st,
-            )
-        if isinstance(e, K.AddrOf):
-            if isinstance(e.place, K.Var) and e.place.name == "self":
-                return "this"
-            return "&" + self.expr(e.place, scope)
-        if isinstance(e, K.Len):
-            return self.member(e.base, scope) + "size()"
-        if isinstance(e, K.IsEmpty):
-            return self.member(e.base, scope) + "empty()"
-        if isinstance(e, K.VecLit):
-            t = self.tyname(K.VecT(e.elem))
-            if not e.elems:
-                return t + "{}"
-            return "%s{%s}" % (t, ", ".join(self.expr(x, scope) for x in e.elems))
-        if isinstance(e, K.VecFill):
-            t = self.tyname(self.ty(e, scope))
-            return "%s(%s, %s)" % (
-                t,
-                self.expr(e.count, scope),
-                self.expr(e.value, scope),
-            )
-        if isinstance(e, K.StrNew):
-            self.includes.add("string")
-            return "std::string{}"
-        if isinstance(e, K.StrFrom):
-            self.includes.add("string")
-            return 'std::string("%s")' % fmt.c_escape(e.value, False)
-        if isinstance(e, K.Substr):
-            args = self.expr(e.pos, scope)
-            if e.count is not None:
-                args += ", " + self.expr(e.count, scope)
-            return "%ssubstr(%s)" % (self.member(e.base, scope), args)
-        if isinstance(e, K.ToStr):
-            self.includes.add("string")
-            return "std::to_string(%s)" % self.expr(e.operand, scope)
-        raise PrintError(_CANNOT_PRINT % (e,))
+        return self._nc_byte_at(e, scope)
 
-    def expr(self, e, scope):
-        if isinstance(e, K.IntLit):
-            return cxx_int_lit(e)
-        if isinstance(e, K.FloatLit):
-            return e.text
-        if isinstance(e, K.BoolLit):
-            return "true" if e.value else "false"
-        if isinstance(e, K.StrLit):
-            return '"' + fmt.c_escape(e.value, False) + '"'
-        if isinstance(e, K.Var):
-            return "*this" if e.name == "self" else e.name
-        if isinstance(e, K.ConstRef):
-            # FR-277: like a callee -- bare in its own namespace (the checker
-            # refuses a local of its name there), else `::`-qualified; inside
-            # a member function a data member could hide it
-            ns, leaf = K.split_path(e.path)
-            return leaf if ns == self.ns and self.method is None else "::" + e.path
-        if isinstance(e, K.Call):
-            ptys = self.sigs[e.name][0]
-            return _CALL_FMT % (self.callee(e.name), self.args(ptys, e.args, scope))
-        if isinstance(e, K.ClosureCall):
-            return _CALL_FMT % (e.name, ", ".join(self.expr(a, scope) for a in e.args))
-        if isinstance(
-            e,
-            (
-                K.Clone,
-                K.Index,
-                K.ByteAt,
-                K.Len,
-                K.IsEmpty,
-                K.VecLit,
-                K.VecFill,
-                K.StrNew,
-                K.StrFrom,
-                K.Substr,
-                K.ToStr,
-                K.Field,
-                K.StructLit,
-                K.MethodCall,
-                K.Offset,
-                K.AddrOf,
-            ),
-        ):
-            return self.nc_expr(e, scope)
-        if isinstance(e, K.Cast):
-            return "static_cast<%s>(%s)" % (
-                CXX_TYPE[e.ty.name],
-                self.expr(e.operand, scope),
-            )
-        if isinstance(e, K.Cond):
+    def _nc_byte_at(self, e, scope):
+        return "%s[%s]" % (self.recv(e.base, scope), self.expr(e.index, scope))
 
-            def arm(x):
-                s = self.expr(x, scope)
-                return "(" + s + ")" if isinstance(x, K.Cond) else s
+    def _nc_offset(self, e, scope):
+        if isinstance(self.ty(e.base, scope), K.PtrT):
+            head = self.expr(e.base, scope)
+        else:
+            head = self.member(e.base, scope) + "data()"
+        if e.start is None:
+            return head
+        st = self.offset_index(e.start, scope)
+        return "%s + %s" % (
+            head,
+            "(" + st + ")" if isinstance(e.start, K.Binary) else st,
+        )
 
-            return "%s ? %s : %s" % (arm(e.cond), arm(e.then), arm(e.els))
-        if isinstance(e, K.IncDec):
-            sym = "++" if e.op == "add" else "--"
-            return e.var.name + sym if e.post else sym + e.var.name
-        if isinstance(e, K.Alg):
-            return self.alg(e, scope)
+    def _nc_addr_of(self, e, scope):
+        if isinstance(e.place, K.Var) and e.place.name == "self":
+            return "this"
+        return "&" + self.expr(e.place, scope)
+
+    def _nc_vec_lit(self, e, scope):
+        t = self.tyname(K.VecT(e.elem))
+        if not e.elems:
+            return t + "{}"
+        return "%s{%s}" % (t, ", ".join(self.expr(x, scope) for x in e.elems))
+
+    def _nc_vec_fill(self, e, scope):
+        t = self.tyname(self.ty(e, scope))
+        return "%s(%s, %s)" % (
+            t,
+            self.expr(e.count, scope),
+            self.expr(e.value, scope),
+        )
+
+    def _nc_str_new(self, e, scope):
+        self.includes.add("string")
+        return "std::string{}"
+
+    def _nc_str_from(self, e, scope):
+        self.includes.add("string")
+        return 'std::string("%s")' % fmt.c_escape(e.value, False)
+
+    def _nc_substr(self, e, scope):
+        args = self.expr(e.pos, scope)
+        if e.count is not None:
+            args += ", " + self.expr(e.count, scope)
+        return "%ssubstr(%s)" % (self.member(e.base, scope), args)
+
+    def _nc_to_str(self, e, scope):
+        self.includes.add("string")
+        return "std::to_string(%s)" % self.expr(e.operand, scope)
+
+    def _nc_struct_lit(self, e, scope):
+        return "%s{%s}" % (cxx_path(e.path, self.ns), self.struct_values(e, scope))
+
+    def nc_expr(self, e, scope):
+        h = _NC_HANDLERS.get(type(e))
+        if h is None:
+            raise PrintError(_CANNOT_PRINT % (e,))
+        return h(self, e, scope)
+
+    def _x_const_ref(self, e, scope):
+        # FR-277: like a callee -- bare in its own namespace (the checker
+        # refuses a local of its name there), else `::`-qualified; inside
+        # a member function a data member could hide it
+        ns, leaf = K.split_path(e.path)
+        return leaf if ns == self.ns and self.method is None else "::" + e.path
+
+    def _x_call(self, e, scope):
+        ptys = self.sigs[e.name][0]
+        return _CALL_FMT % (self.callee(e.name), self.args(ptys, e.args, scope))
+
+    def _x_closure_call(self, e, scope):
+        return _CALL_FMT % (e.name, ", ".join(self.expr(a, scope) for a in e.args))
+
+    def _x_cast(self, e, scope):
+        return "static_cast<%s>(%s)" % (
+            CXX_TYPE[e.ty.name],
+            self.expr(e.operand, scope),
+        )
+
+    def _x_cond(self, e, scope):
+        def arm(x):
+            s = self.expr(x, scope)
+            return "(" + s + ")" if isinstance(x, K.Cond) else s
+
+        return "%s ? %s : %s" % (arm(e.cond), arm(e.then), arm(e.els))
+
+    def _x_incdec(self, e, scope):
+        sym = "++" if e.op == "add" else "--"
+        return e.var.name + sym if e.post else sym + e.var.name
+
+    def _x_alg(self, e, scope):
+        return self.alg(e, scope)
+
+    def _x_minmax(self, e, scope):
+        self.includes.add("algorithm")
+        return "std::%s(%s, %s)" % (
+            e.op,
+            self.expr(e.lhs, scope),
+            self.expr(e.rhs, scope),
+        )
+
+    def _x_unary(self, e, scope):
         if self.alg_not(e):
             return self.alg(e.operand, scope, negated=True)
-        if isinstance(e, K.MinMax):
-            self.includes.add("algorithm")
-            return "std::%s(%s, %s)" % (
-                e.op,
-                self.expr(e.lhs, scope),
-                self.expr(e.rhs, scope),
-            )
-        if isinstance(e, K.Unary):
-            t = self.ty(e.operand, scope)
-            if e.op == "neg":
-                sym = "-"
-            else:
-                sym = "!" if t == K.BOOL else "~"
-            inner = self.expr(e.operand, scope)
-            return sym + (
-                "(" + inner + ")" if not self.atomic(e.operand, scope) else inner
-            )
-        if isinstance(e, K.Binary):
-            consume = e.op == "add" and self.ty(e.lhs, scope) == K.STRING
-            return "%s %s %s" % (
-                self.operand(e, e.lhs, scope, True, consume),
-                CXX_BINOP[e.op],
-                self.operand(e, e.rhs, scope, False),
-            )
-        raise PrintError(_CANNOT_PRINT % (e,))
+        t = self.ty(e.operand, scope)
+        if e.op == "neg":
+            sym = "-"
+        else:
+            sym = "!" if t == K.BOOL else "~"
+        inner = self.expr(e.operand, scope)
+        return sym + ("(" + inner + ")" if not self.atomic(e.operand, scope) else inner)
+
+    def _x_binary(self, e, scope):
+        consume = e.op == "add" and self.ty(e.lhs, scope) == K.STRING
+        return "%s %s %s" % (
+            self.operand(e, e.lhs, scope, True, consume),
+            CXX_BINOP[e.op],
+            self.operand(e, e.rhs, scope, False),
+        )
+
+    def expr(self, e, scope):
+        h = _EXPR_HANDLERS.get(type(e))
+        if h is None:
+            if type(e) in _NC_HANDLERS:
+                return self.nc_expr(e, scope)
+            raise PrintError(_CANNOT_PRINT % (e,))
+        return h(self, e, scope)
 
     def args(self, ptys, args, scope):
         return ", ".join(
@@ -556,241 +545,264 @@ class _Printer:
         for s in b.stmts:
             self.stmt(s, inner, depth)
 
-    def stmt(self, s, scope, d):
-        if isinstance(s, K.Block):
-            self.emit(d, "{")
-            self.block_body(s, scope, d + 1)
-            self.emit(d, "}")
-        elif isinstance(s, K.Closure):
-            # FR-252: `auto f = [k, v](int a) mutable -> int {` .. `};`
-            caps = ", ".join(("" if s.move else "&") + c for c in K.closure_captures(s))
-            ps = ", ".join(
-                "%s%s %s"
-                % ("" if p.mutable else _CONST_PREFIX, self.tyname(p.ty), p.name)
-                for p in s.params
+    def _s_block(self, s, scope, d):
+        self.emit(d, "{")
+        self.block_body(s, scope, d + 1)
+        self.emit(d, "}")
+
+    def _s_closure(self, s, scope, d):
+        # FR-252: `auto f = [k, v](int a) mutable -> int {` .. `};`
+        caps = ", ".join(("" if s.move else "&") + c for c in K.closure_captures(s))
+        ps = ", ".join(
+            "%s%s %s" % ("" if p.mutable else _CONST_PREFIX, self.tyname(p.ty), p.name)
+            for p in s.params
+        )
+        mutable = " mutable" if s.move and s.name in self.fnmut else ""
+        ret = "" if s.ret == K.UNIT else " -> " + self.tyname(s.ret)
+        self.emit(d, "auto %s = [%s](%s)%s%s {" % (s.name, caps, ps, mutable, ret))
+        inner = scope.child()
+        for p in s.params:
+            inner.declare(p.name, p.ty, p.mutable)
+        self.block_body(s.body, inner, d + 1, same=True)
+        self.emit(d, "};")
+        scope.declare(s.name, K.FnT(tuple(p.ty for p in s.params), s.ret), True)
+
+    def _let_head(self, s):
+        if isinstance(s.ty, K.PtrT):
+            # FR-261: top-level const follows the pointer (`T* const q`)
+            return "%s%s %s" % (
+                self.tyname(s.ty),
+                "" if s.mutable else _CONST_SUFFIX,
+                s.name,
             )
-            mutable = " mutable" if s.move and s.name in self.fnmut else ""
-            ret = "" if s.ret == K.UNIT else " -> " + self.tyname(s.ret)
-            self.emit(d, "auto %s = [%s](%s)%s%s {" % (s.name, caps, ps, mutable, ret))
-            inner = scope.child()
-            for p in s.params:
-                inner.declare(p.name, p.ty, p.mutable)
-            self.block_body(s.body, inner, d + 1, same=True)
-            self.emit(d, "};")
-            scope.declare(s.name, K.FnT(tuple(p.ty for p in s.params), s.ret), True)
-        elif isinstance(s, K.Let):
-            if isinstance(s.ty, K.PtrT):
-                # FR-261: top-level const follows the pointer (`T* const q`)
-                head = "%s%s %s" % (
-                    self.tyname(s.ty),
-                    "" if s.mutable else _CONST_SUFFIX,
-                    s.name,
-                )
+        return "%s%s %s" % (
+            "" if s.mutable else _CONST_PREFIX,
+            self.tyname(s.ty),
+            s.name,
+        )
+
+    def _let_text(self, head, i, scope):
+        if isinstance(i, K.VecLit) and not i.elems or isinstance(i, K.StrNew):
+            return head + ";"
+        if isinstance(i, K.VecLit):
+            return "%s = {%s};" % (
+                head,
+                ", ".join(self.expr(x, scope) for x in i.elems),
+            )
+        if isinstance(i, K.VecFill):
+            return "%s(%s, %s);" % (
+                head,
+                self.expr(i.count, scope),
+                self.expr(i.value, scope),
+            )
+        if isinstance(i, K.StrFrom):
+            return '%s = "%s";' % (head, fmt.c_escape(i.value, False))
+        if isinstance(i, K.StructLit):
+            return "%s = {%s};" % (head, self.struct_values(i, scope))
+        return _ASSIGN_FMT % (head, self.consume(i, scope))
+
+    def _s_let(self, s, scope, d):
+        self.emit(d, self._let_text(self._let_head(s), s.init, scope))
+        scope.declare(s.name, s.ty, s.mutable)
+
+    def _s_assign(self, s, scope, d):
+        self.emit(
+            d,
+            _ASSIGN_FMT
+            % (
+                "*this" if s.name == "self" else s.name,
+                self.consume(s.value, scope),
+            ),
+        )
+
+    @staticmethod
+    def _is_unit_step(s, v, t):
+        return (
+            s.op in ("add", "sub")
+            and isinstance(v, K.IntLit)
+            and v.value == 1
+            and v.ty == t
+            and t in K.ARITH_INT
+        )
+
+    def _s_compound_assign(self, s, scope, d):
+        t = K.deref(scope.lookup(s.name)[0])
+        v = s.value
+        if isinstance(t, K.PtrT):
+            # FR-261: a forward re-slice `p += k;` / `++p;`
+            if v == K.IntLit(1, K.USIZE):
+                self.emit(d, "++%s;" % s.name)
             else:
-                head = "%s%s %s" % (
-                    "" if s.mutable else _CONST_PREFIX,
-                    self.tyname(s.ty),
-                    s.name,
-                )
-            i = s.init
-            if isinstance(i, K.VecLit) and not i.elems or isinstance(i, K.StrNew):
-                self.emit(d, head + ";")
-            elif isinstance(i, K.VecLit):
-                self.emit(
-                    d,
-                    "%s = {%s};"
-                    % (head, ", ".join(self.expr(x, scope) for x in i.elems)),
-                )
-            elif isinstance(i, K.VecFill):
-                self.emit(
-                    d,
-                    "%s(%s, %s);"
-                    % (head, self.expr(i.count, scope), self.expr(i.value, scope)),
-                )
-            elif isinstance(i, K.StrFrom):
-                self.emit(d, '%s = "%s";' % (head, fmt.c_escape(i.value, False)))
-            elif isinstance(i, K.StructLit):
-                self.emit(d, "%s = {%s};" % (head, self.struct_values(i, scope)))
-            else:
-                self.emit(d, _ASSIGN_FMT % (head, self.consume(i, scope)))
-            scope.declare(s.name, s.ty, s.mutable)
-        elif isinstance(s, K.Assign):
-            self.emit(
-                d,
-                _ASSIGN_FMT
-                % (
-                    "*this" if s.name == "self" else s.name,
-                    self.consume(s.value, scope),
-                ),
-            )
-        elif isinstance(s, K.CompoundAssign):
-            t = K.deref(scope.lookup(s.name)[0])
-            v = s.value
-            if isinstance(t, K.PtrT):
-                # FR-261: a forward re-slice `p += k;` / `++p;`
-                if v == K.IntLit(1, K.USIZE):
-                    self.emit(d, "++%s;" % s.name)
-                else:
-                    self.emit(d, "%s += %s;" % (s.name, self.offset_index(v, scope)))
-            elif (
-                s.op in ("add", "sub")
-                and isinstance(v, K.IntLit)
-                and v.value == 1
-                and v.ty == t
-                and t in K.ARITH_INT
-            ):
-                self.emit(d, "%s%s;" % ("++" if s.op == "add" else "--", s.name))
-            else:
-                self.emit(
-                    d, "%s %s= %s;" % (s.name, CXX_BINOP[s.op], self.expr(v, scope))
-                )
-        elif isinstance(s, K.Store):
-            self.emit(
-                d,
-                _ASSIGN_FMT
-                % (self.expr(s.target, scope), self.consume(s.value, scope)),
-            )
-        elif isinstance(s, K.CompoundStore):
-            t = self.ty(s.target, scope)
-            v = s.value
-            tgt = self.expr(s.target, scope)
-            if (
-                s.op in ("add", "sub")
-                and isinstance(v, K.IntLit)
-                and v.value == 1
-                and v.ty == t
-                and t in K.ARITH_INT
-            ):
-                self.emit(d, "%s%s;" % ("++" if s.op == "add" else "--", tgt))
-            else:
-                self.emit(d, "%s %s= %s;" % (tgt, CXX_BINOP[s.op], self.expr(v, scope)))
-        elif isinstance(s, K.Push):
-            self.emit(
-                d,
-                "%spush_back(%s);"
-                % (self.member(s.target, scope), self.consume(s.value, scope)),
-            )
-        elif isinstance(s, K.Pop):
-            self.emit(d, "%spop_back();" % self.member(s.target, scope))
-        elif isinstance(s, K.Clear):
-            self.emit(d, "%sclear();" % self.member(s.target, scope))
-        elif isinstance(s, K.Resize):
-            self.emit(
-                d,
-                "%sresize(%s, %s);"
-                % (
-                    self.member(s.target, scope),
-                    self.expr(s.count, scope),
-                    self.expr(s.value, scope),
-                ),
-            )
-        elif isinstance(s, K.PushStr):
-            self.emit(
-                d, "%s += %s;" % (self.expr(s.target, scope), self.expr(s.value, scope))
-            )
-        elif isinstance(s, K.PushByte):
-            self.emit(
-                d,
-                "%spush_back(%s);"
-                % (self.member(s.target, scope), self.expr(s.value, scope)),
-            )
-        elif isinstance(s, K.AlgStmt):
-            self.includes.add("algorithm")
-            name = {"sort_by": "sort", "extend_map": "transform"}.get(s.op, s.op)
-            parts = [
-                self.range_(
-                    s.src if s.target is None or s.op == "extend_map" else s.target,
-                    scope,
-                )
-            ]
-            if s.op == "transform":
-                parts.append(self.member(s.target, scope) + "begin()")
-            elif s.op == "extend_map":
-                self.includes.add("iterator")
-                parts.append("std::back_inserter(%s)" % self.expr(s.target, scope))
-            parts += [self.expr(a, scope) for a in s.args]
-            self.emit(d, "std::%s(%s);" % (name, ", ".join(parts)))
-        elif isinstance(s, K.ForEach):
-            t = self.ty(s.iterable, scope)
-            el = self.tyname(t.elem)
-            if s.mode == "copy":
-                decl = "%s%s %s" % ("" if s.mutable else _CONST_PREFIX, el, s.var)
-                vt, vm = t.elem, s.mutable
-            else:
-                decl = "%s%s& %s" % (
-                    _CONST_PREFIX if s.mode == "ref" else "",
-                    el,
-                    s.var,
-                )
-                vt, vm = K.RefT(t.elem, s.mode == "mut"), False
-            self.emit(d, "for (%s : %s) {" % (decl, self.expr(s.iterable, scope)))
-            inner = scope.child()
-            inner.declare(s.var, vt, vm)
-            self.block_body(s.body, inner, d + 1, same=True)
-            self.emit(d, "}")
-        elif isinstance(s, K.ExprStmt):
-            self.emit(d, self.expr(s.expr, scope) + ";")
-        elif isinstance(s, K.Print):
-            text = []
-            args = []
-            for sg in s.segs:
-                if isinstance(sg, K.Text):
-                    text.append(fmt.c_escape(sg.text, True))
-                    continue
-                argty = K.STR if sg.kind == "s" else self.ty(sg.arg, scope)
-                text.append(fmt.c_spec_text(sg, argty))
-                if sg.kind == "s" and not isinstance(sg.arg, K.StrLit):
-                    args.append(self.member(sg.arg, scope) + "c_str()")
-                else:
-                    args.append(self.expr(sg.arg, scope))
-            self.emit(
-                d,
-                'std::%s"%s"%s);'
-                % (
-                    "fprintf(stderr, " if s.err else "printf(",
-                    "".join(text),
-                    "".join(", " + a for a in args),
-                ),
-            )
-        elif isinstance(s, K.If):
-            self.emit(d, "if (%s) {" % self.expr(s.cond, scope))
-            self.block_body(s.then, scope, d + 1)
-            self.else_part(s.els, scope, d)
-        elif isinstance(s, K.While):
-            self.emit(d, "while (%s) {" % self.expr(s.cond, scope))
-            self.block_body(s.body, scope, d + 1)
-            self.emit(d, "}")
-        elif isinstance(s, K.For):
-            t = self.ty(s.lo, scope)
-            self.emit(
-                d,
-                "for (%s %s = %s; %s < %s; ++%s) {"
-                % (
-                    CXX_TYPE[t.name],
-                    s.var,
-                    self.expr(s.lo, scope),
-                    s.var,
-                    self.expr(s.hi, scope),
-                    s.var,
-                ),
-            )
-            inner = scope.child()
-            inner.declare(s.var, t, True)
-            self.block_body(s.body, inner, d + 1, same=True)
-            self.emit(d, "}")
-        elif isinstance(s, K.Break):
-            self.emit(d, "break;")
-        elif isinstance(s, K.Continue):
-            self.emit(d, "continue;")
-        elif isinstance(s, K.Return):
-            if s.value is None:
-                self.emit(d, "return;")
-            else:
-                self.emit(
-                    d, "return %s;" % self.consume(s.value, scope, is_return=True)
-                )
+                self.emit(d, "%s += %s;" % (s.name, self.offset_index(v, scope)))
+        elif self._is_unit_step(s, v, t):
+            self.emit(d, "%s%s;" % ("++" if s.op == "add" else "--", s.name))
         else:
+            self.emit(d, "%s %s= %s;" % (s.name, CXX_BINOP[s.op], self.expr(v, scope)))
+
+    def _s_store(self, s, scope, d):
+        self.emit(
+            d,
+            _ASSIGN_FMT % (self.expr(s.target, scope), self.consume(s.value, scope)),
+        )
+
+    def _s_compound_store(self, s, scope, d):
+        t = self.ty(s.target, scope)
+        v = s.value
+        tgt = self.expr(s.target, scope)
+        if self._is_unit_step(s, v, t):
+            self.emit(d, "%s%s;" % ("++" if s.op == "add" else "--", tgt))
+        else:
+            self.emit(d, "%s %s= %s;" % (tgt, CXX_BINOP[s.op], self.expr(v, scope)))
+
+    def _s_push(self, s, scope, d):
+        self.emit(
+            d,
+            "%spush_back(%s);"
+            % (self.member(s.target, scope), self.consume(s.value, scope)),
+        )
+
+    def _s_pop(self, s, scope, d):
+        self.emit(d, "%spop_back();" % self.member(s.target, scope))
+
+    def _s_clear(self, s, scope, d):
+        self.emit(d, "%sclear();" % self.member(s.target, scope))
+
+    def _s_resize(self, s, scope, d):
+        self.emit(
+            d,
+            "%sresize(%s, %s);"
+            % (
+                self.member(s.target, scope),
+                self.expr(s.count, scope),
+                self.expr(s.value, scope),
+            ),
+        )
+
+    def _s_push_str(self, s, scope, d):
+        self.emit(
+            d, "%s += %s;" % (self.expr(s.target, scope), self.expr(s.value, scope))
+        )
+
+    def _s_push_byte(self, s, scope, d):
+        self.emit(
+            d,
+            "%spush_back(%s);"
+            % (self.member(s.target, scope), self.expr(s.value, scope)),
+        )
+
+    def _s_alg_stmt(self, s, scope, d):
+        self.includes.add("algorithm")
+        name = {"sort_by": "sort", "extend_map": "transform"}.get(s.op, s.op)
+        parts = [
+            self.range_(
+                s.src if s.target is None or s.op == "extend_map" else s.target,
+                scope,
+            )
+        ]
+        if s.op == "transform":
+            parts.append(self.member(s.target, scope) + "begin()")
+        elif s.op == "extend_map":
+            self.includes.add("iterator")
+            parts.append("std::back_inserter(%s)" % self.expr(s.target, scope))
+        parts += [self.expr(a, scope) for a in s.args]
+        self.emit(d, "std::%s(%s);" % (name, ", ".join(parts)))
+
+    def _s_for_each(self, s, scope, d):
+        t = self.ty(s.iterable, scope)
+        el = self.tyname(t.elem)
+        if s.mode == "copy":
+            decl = "%s%s %s" % ("" if s.mutable else _CONST_PREFIX, el, s.var)
+            vt, vm = t.elem, s.mutable
+        else:
+            decl = "%s%s& %s" % (
+                _CONST_PREFIX if s.mode == "ref" else "",
+                el,
+                s.var,
+            )
+            vt, vm = K.RefT(t.elem, s.mode == "mut"), False
+        self.emit(d, "for (%s : %s) {" % (decl, self.expr(s.iterable, scope)))
+        inner = scope.child()
+        inner.declare(s.var, vt, vm)
+        self.block_body(s.body, inner, d + 1, same=True)
+        self.emit(d, "}")
+
+    def _s_expr_stmt(self, s, scope, d):
+        self.emit(d, self.expr(s.expr, scope) + ";")
+
+    def _print_seg(self, sg, scope):
+        """(format text, argument or None) for one Print segment."""
+        if isinstance(sg, K.Text):
+            return fmt.c_escape(sg.text, True), None
+        argty = K.STR if sg.kind == "s" else self.ty(sg.arg, scope)
+        text = fmt.c_spec_text(sg, argty)
+        if sg.kind == "s" and not isinstance(sg.arg, K.StrLit):
+            return text, self.member(sg.arg, scope) + "c_str()"
+        return text, self.expr(sg.arg, scope)
+
+    def _s_print(self, s, scope, d):
+        text = []
+        args = []
+        for sg in s.segs:
+            t, a = self._print_seg(sg, scope)
+            text.append(t)
+            if a is not None:
+                args.append(a)
+        self.emit(
+            d,
+            'std::%s"%s"%s);'
+            % (
+                "fprintf(stderr, " if s.err else "printf(",
+                "".join(text),
+                "".join(", " + a for a in args),
+            ),
+        )
+
+    def _s_if(self, s, scope, d):
+        self.emit(d, "if (%s) {" % self.expr(s.cond, scope))
+        self.block_body(s.then, scope, d + 1)
+        self.else_part(s.els, scope, d)
+
+    def _s_while(self, s, scope, d):
+        self.emit(d, "while (%s) {" % self.expr(s.cond, scope))
+        self.block_body(s.body, scope, d + 1)
+        self.emit(d, "}")
+
+    def _s_for(self, s, scope, d):
+        t = self.ty(s.lo, scope)
+        self.emit(
+            d,
+            "for (%s %s = %s; %s < %s; ++%s) {"
+            % (
+                CXX_TYPE[t.name],
+                s.var,
+                self.expr(s.lo, scope),
+                s.var,
+                self.expr(s.hi, scope),
+                s.var,
+            ),
+        )
+        inner = scope.child()
+        inner.declare(s.var, t, True)
+        self.block_body(s.body, inner, d + 1, same=True)
+        self.emit(d, "}")
+
+    def _s_break(self, s, scope, d):
+        self.emit(d, "break;")
+
+    def _s_continue(self, s, scope, d):
+        self.emit(d, "continue;")
+
+    def _s_return(self, s, scope, d):
+        if s.value is None:
+            self.emit(d, "return;")
+        else:
+            self.emit(d, "return %s;" % self.consume(s.value, scope, is_return=True))
+
+    def stmt(self, s, scope, d):
+        h = _STMT_HANDLERS.get(type(s))
+        if h is None:
             raise PrintError(_CANNOT_PRINT % (s,))
+        h(self, s, scope, d)
 
     def else_part(self, e, scope, d):
         if e is None:
@@ -894,6 +906,71 @@ class _Printer:
         self.emit(0, "};")
 
 
+_NC_HANDLERS = {
+    K.Clone: lambda self, e, scope: self.expr(e.operand, scope),
+    K.Field: lambda self, e, scope: self.member(e.base, scope) + e.name,
+    K.StructLit: _Printer._nc_struct_lit,
+    K.MethodCall: _Printer._nc_method_call,
+    K.Index: _Printer._nc_index,
+    K.ByteAt: _Printer._nc_byte_at,
+    K.Offset: _Printer._nc_offset,
+    K.AddrOf: _Printer._nc_addr_of,
+    K.Len: lambda self, e, scope: self.member(e.base, scope) + "size()",
+    K.IsEmpty: lambda self, e, scope: self.member(e.base, scope) + "empty()",
+    K.VecLit: _Printer._nc_vec_lit,
+    K.VecFill: _Printer._nc_vec_fill,
+    K.StrNew: _Printer._nc_str_new,
+    K.StrFrom: _Printer._nc_str_from,
+    K.Substr: _Printer._nc_substr,
+    K.ToStr: _Printer._nc_to_str,
+}
+
+_EXPR_HANDLERS = {
+    K.IntLit: lambda self, e, scope: cxx_int_lit(e),
+    K.FloatLit: lambda self, e, scope: e.text,
+    K.BoolLit: lambda self, e, scope: "true" if e.value else "false",
+    K.StrLit: lambda self, e, scope: '"' + fmt.c_escape(e.value, False) + '"',
+    K.Var: lambda self, e, scope: "*this" if e.name == "self" else e.name,
+    K.ConstRef: _Printer._x_const_ref,
+    K.Call: _Printer._x_call,
+    K.ClosureCall: _Printer._x_closure_call,
+    K.Cast: _Printer._x_cast,
+    K.Cond: _Printer._x_cond,
+    K.IncDec: _Printer._x_incdec,
+    K.Alg: _Printer._x_alg,
+    K.MinMax: _Printer._x_minmax,
+    K.Unary: _Printer._x_unary,
+    K.Binary: _Printer._x_binary,
+    **{t: _Printer.nc_expr for t in _NC_HANDLERS},
+}
+
+_STMT_HANDLERS = {
+    K.Block: _Printer._s_block,
+    K.Closure: _Printer._s_closure,
+    K.Let: _Printer._s_let,
+    K.Assign: _Printer._s_assign,
+    K.CompoundAssign: _Printer._s_compound_assign,
+    K.Store: _Printer._s_store,
+    K.CompoundStore: _Printer._s_compound_store,
+    K.Push: _Printer._s_push,
+    K.Pop: _Printer._s_pop,
+    K.Clear: _Printer._s_clear,
+    K.Resize: _Printer._s_resize,
+    K.PushStr: _Printer._s_push_str,
+    K.PushByte: _Printer._s_push_byte,
+    K.AlgStmt: _Printer._s_alg_stmt,
+    K.ForEach: _Printer._s_for_each,
+    K.ExprStmt: _Printer._s_expr_stmt,
+    K.Print: _Printer._s_print,
+    K.If: _Printer._s_if,
+    K.While: _Printer._s_while,
+    K.For: _Printer._s_for,
+    K.Break: _Printer._s_break,
+    K.Continue: _Printer._s_continue,
+    K.Return: _Printer._s_return,
+}
+
+
 def definitions(program):
     """FR-257: the C++ definition sequence -- free functions, and in a
     StructDef's place its member functions (defined out of line)."""
@@ -958,6 +1035,21 @@ def _close_comment(name):
     return "}  // namespace" + (" " + name if name else "")
 
 
+def _retarget_blocks(open_, want, line):
+    """Close / open namespace blocks so the open path becomes ``want``."""
+    common = 0
+    while common < min(len(open_), len(want)) and open_[common] == want[common]:
+        common += 1
+    while len(open_) > common:
+        line(_close_comment(open_[-1]))
+        open_ = open_[:-1]
+    while len(open_) < len(want):
+        name = want[len(open_)]
+        line("namespace %s{" % (name + " " if name else ""))
+        open_ = open_ + (name,)
+    return open_
+
+
 def emit_nested(p, funcs, body, spaced):
     """Print ``funcs`` (in N13 order) opening and closing namespace blocks
     as the block path changes.  ``spaced``: a blank line around every item
@@ -970,17 +1062,7 @@ def emit_nested(p, funcs, body, spaced):
         p.lines.append(text)
 
     for f in funcs:
-        want = _block_path(f)
-        common = 0
-        while common < min(len(open_), len(want)) and open_[common] == want[common]:
-            common += 1
-        while len(open_) > common:
-            line(_close_comment(open_[-1]))
-            open_ = open_[:-1]
-        while len(open_) < len(want):
-            name = want[len(open_)]
-            line("namespace %s{" % (name + " " if name else ""))
-            open_ = open_ + (name,)
+        open_ = _retarget_blocks(open_, _block_path(f), line)
         p.ns = f.ns
         if spaced and p.lines and p.lines[-1] != "":
             p.lines.append("")
