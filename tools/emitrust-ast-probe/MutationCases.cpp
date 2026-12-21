@@ -408,9 +408,9 @@ void oversizedCopy(const ASTContext &ctx) {
   const clang::FunctionDecl *fn = findFunction(ctx, "main");
   for (clang::Stmt *stmt : statementsOf(fn)) {
     auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
-    const clang::FunctionDecl *callee =
-        call ? call->getDirectCallee() : nullptr;
-    if (!callee || callee->getName() != "memcpy")
+    if (const clang::FunctionDecl *callee =
+            call ? call->getDirectCallee() : nullptr;
+        !callee || callee->getName() != "memcpy")
       continue;
     auto *size = llvm::cast<clang::UnaryExprOrTypeTraitExpr>(call->getArg(2));
     clang::SourceLocation loc = size->getArgumentExpr()->getBeginLoc();
@@ -577,10 +577,10 @@ void nullArgument(const ASTContext &ctx) {
       const auto *array =
           arg ? llvm::dyn_cast<clang::ImplicitCastExpr>(arg->getSubExpr())
               : nullptr;
-      const auto *name =
-          array ? llvm::dyn_cast<clang::DeclRefExpr>(array->getSubExpr())
-                : nullptr;
-      if (!name || name->getDecl()->getName() != "c")
+      if (const auto *name =
+              array ? llvm::dyn_cast<clang::DeclRefExpr>(array->getSubExpr())
+                    : nullptr;
+          !name || name->getDecl()->getName() != "c")
         continue;
       call->setArg(0, implicitCast(ctx, arg->getType(), clang::CK_NullToPointer,
                                    intLiteral(ctx, 0, arg->getBeginLoc())));

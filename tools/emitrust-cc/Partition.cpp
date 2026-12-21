@@ -49,6 +49,17 @@ struct GraphEdge {
   llvm::StringRef kind;
 };
 
+/// Extracts the `kind=` and `def=` tokens of a `node` line's tail.
+void parseNodeFields(llvm::StringRef rest, llvm::StringRef &kind,
+                     llvm::StringRef &def) {
+  for (llvm::StringRef token : llvm::split(rest, ' ')) {
+    if (token.consume_front("kind="))
+      kind = token;
+    else if (token.consume_front("def="))
+      def = token;
+  }
+}
+
 /// Parses the two pinned line shapes of `ItemGraph::print` (every field is
 /// a whole space-separated token — the format's stated grep contract).
 void parseGraphText(llvm::StringRef text,
@@ -58,12 +69,7 @@ void parseGraphText(llvm::StringRef text,
     if (line.consume_front("node ")) {
       auto [symbol, rest] = line.split(' ');
       llvm::StringRef kind, def;
-      for (llvm::StringRef token : llvm::split(rest, ' ')) {
-        if (token.consume_front("kind="))
-          kind = token;
-        else if (token.consume_front("def="))
-          def = token;
-      }
+      parseNodeFields(rest, kind, def);
       nodes.push_back({symbol, kind, def == "1"});
     } else if (line.consume_front("edge ")) {
       auto [from, rest] = line.split(' ');
@@ -241,6 +247,64 @@ PartitionPlan emitrustcc::planPartition(
   };
 
   bool changed = true;
+
+  // Cycle: path suffix from `target` plus the back edge, condensed into its
+  // smallest member.
+  auto condenseCycle = [&](llvm::ArrayRef<unsigned> path, unsigned target) {
+    llvm::SmallVector<unsigned> cycle;
+    bool in = false;
+    for (unsigned v : path) {
+      in = in || v == target;
+      if (in)
+        cycle.push_back(v);
+    }
+    std::string names;
+    for (unsigned v : cycle) {
+      if (!names.empty())
+        names += " -> ";
+      names += seedNames[v];
+    }
+    unsigned survivor = *llvm::min_element(cycle);
+    for (unsigned v : cycle)
+      if (v != survivor)
+        condense(v, survivor, "dependency cycle " + names);
+    changed = true;
+  };
+
+  auto dfsFromRoot = [&](unsigned root,
+                         std::map<unsigned, llvm::SmallVector<unsigned>> &succ,
+                         llvm::DenseSet<unsigned> &done) {
+    llvm::SmallVector<unsigned> path;
+    llvm::DenseSet<unsigned> onPath;
+    // Iterative DFS with an explicit color scheme: a sentinel marks
+    // "pop path".
+    llvm::SmallVector<std::pair<unsigned, unsigned>> work; // (vertex, next)
+    work.push_back({root, 0});
+    path.push_back(root);
+    onPath.insert(root);
+    while (!work.empty() && !changed) {
+      auto &[vertex, next] = work.back();
+      llvm::ArrayRef<unsigned> out = succ[vertex];
+      if (next < out.size()) {
+        unsigned target = out[next++];
+        if (onPath.contains(target)) {
+          condenseCycle(path, target);
+          break;
+        }
+        if (!done.contains(target)) {
+          work.push_back({target, 0});
+          path.push_back(target);
+          onPath.insert(target);
+        }
+        continue;
+      }
+      done.insert(vertex);
+      onPath.erase(vertex);
+      path.pop_back();
+      work.pop_back();
+    }
+  };
+
   while (changed) {
     changed = false;
     std::set<std::pair<unsigned, unsigned>> graph = crateEdges();
@@ -261,70 +325,23 @@ PartitionPlan emitrustcc::planPartition(
         break;
       if (done.contains(root))
         continue;
-      llvm::SmallVector<unsigned> stack{root};
-      llvm::SmallVector<unsigned> path;
-      llvm::DenseSet<unsigned> onPath;
-      // Iterative DFS with an explicit color scheme: a sentinel marks
-      // "pop path".
-      llvm::SmallVector<std::pair<unsigned, unsigned>> work; // (vertex, next)
-      work.push_back({root, 0});
-      path.push_back(root);
-      onPath.insert(root);
-      while (!work.empty() && !changed) {
-        auto &[vertex, next] = work.back();
-        llvm::ArrayRef<unsigned> out = succ[vertex];
-        if (next < out.size()) {
-          unsigned target = out[next++];
-          if (onPath.contains(target)) {
-            // Cycle: path suffix from `target` plus the back edge.
-            llvm::SmallVector<unsigned> cycle;
-            bool in = false;
-            for (unsigned v : path) {
-              in = in || v == target;
-              if (in)
-                cycle.push_back(v);
-            }
-            std::string names;
-            for (unsigned v : cycle) {
-              if (!names.empty())
-                names += " -> ";
-              names += seedNames[v];
-            }
-            unsigned survivor = *llvm::min_element(cycle);
-            for (unsigned v : cycle)
-              if (v != survivor)
-                condense(v, survivor, "dependency cycle " + names);
-            changed = true;
-            break;
-          }
-          if (!done.contains(target)) {
-            work.push_back({target, 0});
-            path.push_back(target);
-            onPath.insert(target);
-          }
-          continue;
-        }
-        done.insert(vertex);
-        onPath.erase(vertex);
-        path.pop_back();
-        work.pop_back();
-      }
+      dfsFromRoot(root, succ, done);
     }
     if (changed)
       continue;
 
     // Bin-inbound: cargo cannot depend on a binary crate, so a crate that
     // references items in the bin crate is condensed into it.
-    if (binUnit) {
-      unsigned binRoot = merged.find(unitSeed[*binUnit]);
-      for (const auto &[from, to] : graph)
-        if (to == binRoot && from != binRoot) {
-          condense(from, binRoot,
-                   "it references items in the binary crate, which cargo "
-                   "cannot depend on");
-          changed = true;
-        }
-    }
+    if (!binUnit)
+      continue;
+    unsigned binRoot = merged.find(unitSeed[*binUnit]);
+    for (const auto &[from, to] : graph)
+      if (to == binRoot && from != binRoot) {
+        condense(from, binRoot,
+                 "it references items in the binary crate, which cargo "
+                 "cannot depend on");
+        changed = true;
+      }
   }
 
   // Final crates, ordered by earliest member unit.
