@@ -5,8 +5,7 @@ static void put(oi_t *oi, uint8_t b) {
   if (*oi->output_size < oi->buf_size) { oi->buf[(*oi->output_size)++] = b; }
 }
 static void run(oi_t *a, oi_t *b, int n) {
-  int i;
-  for (i = 0; i < n; i++) { put(a, (uint8_t)i); put(b, (uint8_t)(i * 2)); }
+  for (int i = 0; i < n; i++) { put(a, (uint8_t)i); put(b, (uint8_t)(i * 2)); }
 }
 static void drive(uint8_t *p, size_t pn, size_t *po,
                   uint8_t *q, size_t qn, size_t *qo, int n) {

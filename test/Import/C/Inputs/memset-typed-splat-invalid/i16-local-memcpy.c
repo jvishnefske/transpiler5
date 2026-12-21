@@ -7,4 +7,4 @@ int16_t f(void) {
   memcpy(a, b, 16);
   return a[0];
 }
-int main(void) { return (int)(f() & 1); }
+int main(void) { return f() & 1; }

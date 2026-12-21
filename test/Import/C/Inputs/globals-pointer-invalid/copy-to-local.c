@@ -2,7 +2,7 @@ int a[2];
 int *g = a;
 
 int rd(void) {
-  int *p;
+  const int *p;
   p = g;
   return *p;
 }

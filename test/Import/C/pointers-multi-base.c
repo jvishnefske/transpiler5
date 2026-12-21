@@ -61,7 +61,7 @@ int scalar_rebind(void) {
   int x;
   int y;
   const int *d;
-  int *e;
+  const int *e;
   int same;
   int now;
   d = &x;

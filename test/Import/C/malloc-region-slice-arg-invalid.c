@@ -36,21 +36,21 @@
 
 // Both arguments are the SAME pointer.
 // Input file Inputs/malloc-region-slice-arg-invalid/alias-same.c.
-// SAME: alias-same.c:6:10: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
+// SAME: alias-same.c:6:16: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
 // SAME-NOT: error: unsupported: aliasing mutable pointer arguments (two arguments borrow object
 
 // OFFSET arguments into one allocation. The two windows are disjoint in C
 // but the emitted borrows are not (each runs to the end of the backing),
 // so the pair is refused rather than narrowed.
 // Input file Inputs/malloc-region-slice-arg-invalid/alias-offset.c.
-// OFFSET: alias-offset.c:6:10: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
+// OFFSET: alias-offset.c:7:10: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
 
 // A COPIED pointer. `q = p` unites q into p's allocation region, so both
 // decompose against the SAME backing place — the key is the backing, not
 // the pointer variable, precisely so this shape cannot slip through as two
 // different names.
 // Input file Inputs/malloc-region-slice-arg-invalid/alias-copy.c.
-// COPY: alias-copy.c:7:10: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
+// COPY: alias-copy.c:7:16: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
 
 // A named root and a heap region TOGETHER, with the heap region repeated.
 // The named key admits `w`, and the backing key still catches `p` twice —
@@ -58,7 +58,7 @@
 // The diagnostic is the HEAP one, so no decl name is formatted for the
 // root-less borrow.
 // Input file Inputs/malloc-region-slice-arg-invalid/alias-mixed.c.
-// MIXED: alias-mixed.c:10:10: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
+// MIXED: alias-mixed.c:10:16: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
 // MIXED-NOT: borrow object
 
 // REGRESSION GUARD for the NAMED-root path, which FR-147 must not shift.
@@ -74,7 +74,7 @@
 // NOT key on the backing, so it keeps FR-146's rejection verbatim.
 // Refusing is safe; admitting an unkeyed borrow is not.
 // Input file Inputs/malloc-region-slice-arg-invalid/indirect.c.
-// INDIRECT: indirect.c:7:10: error: unsupported: passing a pointer into a heap allocation as a slice argument
+// INDIRECT: indirect.c:7:16: error: unsupported: passing a pointer into a heap allocation as a slice argument
 
 // A callee that RETURNS a pointer into its slice parameter (FR-104). The
 // re-slice needs the argument's caller-local region base to re-index, and
@@ -87,6 +87,6 @@
 
 // Recovery mode must not launder the aliasing pair into emitted code: the
 // function is dropped with the SAME located diagnostic, never lowered.
-// SAMEREC: alias-same.c:6:10: warning: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation) (recovered: emitted an unimplemented!() stub with the mapped signature)
+// SAMEREC: alias-same.c:6:16: warning: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation) (recovered: emitted an unimplemented!() stub with the mapped signature)
 // SAMEREC: emitrust.call_opaque "unimplemented!"() {args = ["unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)"]}
 // SAMEREC-NOT: emitrust.slice_of

@@ -10,8 +10,7 @@ struct Pair {
 };
 
 static void ph(const unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     printf("%02x", p[i]);
 }
 
@@ -33,8 +32,7 @@ void copy_pair(int a) {
 
 void copy_window(int x) {
   unsigned char w[16];
-  int i;
-  for (i = 0; i < 16; i++)
+  for (int i = 0; i < 16; i++)
     w[i] = 0;
   memcpy(w + 8, &x, sizeof(x));
   ph(w, 16);

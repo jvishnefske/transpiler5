@@ -2,7 +2,7 @@
 // wording, reused).
 #include <stdio.h>
 int main(void) {
-  FILE *g = stdout;
+  const FILE *g = stdout;
   (void)g;
   return 0;
 }

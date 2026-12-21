@@ -1,7 +1,7 @@
 #include <string.h>
 #include <stdint.h>
 struct S { int16_t a[8]; int16_t b[8]; unsigned int n; };
-int f(struct S *s) {
+int f(const struct S *s) {
   return memcmp(s->a, s->b, 16);
 }
 int main(void) {

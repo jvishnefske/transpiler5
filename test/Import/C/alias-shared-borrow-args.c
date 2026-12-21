@@ -34,15 +34,15 @@
 // into i64 indices and make the aliasing key moot.
 // Input file Inputs/alias-shared-borrow-args/cursors.c.
 // CURSORS: fn tu0_f(a: &[u8], b: &[u8]) -> i32 {
-// CURSORS-LABEL: pub fn run_same(p: &mut [u8]) -> i32 {
+// CURSORS-LABEL: pub fn run_same(p: &[u8]) -> i32 {
 // CURSORS:         let v1: &[u8] = &(*p)[0i64 as usize..];
 // CURSORS-NEXT:    let v2: &[u8] = &(*p)[0i64 as usize..];
 // CURSORS-NEXT:    tu0_f(v1, v2)
-// CURSORS-LABEL: pub fn run_cursor(p: &mut [u8]) -> i32 {
+// CURSORS-LABEL: pub fn run_cursor(p: &[u8]) -> i32 {
 // CURSORS:         let v2: &[u8] = &(*p)[0i64 as usize..];
 // CURSORS-NEXT:    let v3: &[u8] = &(*p)[4i64 as usize..];
 // CURSORS-NEXT:    tu0_f(v2, v3)
-// CURSORS-LABEL: pub fn run_runtime(p: &mut [u8], i: i32, j: i32) -> i32 {
+// CURSORS-LABEL: pub fn run_runtime(p: &[u8], i: i32, j: i32) -> i32 {
 // CURSORS:         let v1: &[u8] = &(*p)[i as i64 as usize..];
 // CURSORS-NEXT:    let v3: &[u8] = &(*p)[j as i64 as usize..];
 // CURSORS-NEXT:    tu0_f(v1, v3)
@@ -55,7 +55,7 @@
 // only its mutability guard is new.
 // Input file Inputs/alias-shared-borrow-args/byte-region-field.c.
 // FIELD: fn tu0_f(t: &[u8], b: &[u8]) -> i32 {
-// FIELD-LABEL: pub fn run(t: &mut [u8]) -> i32 {
+// FIELD-LABEL: pub fn run(t: &[u8]) -> i32 {
 // FIELD:         let v2: &[u8] = &(*t)[0i64 as usize..];
 // FIELD-NEXT:    let v3: &[u8] = &(*t)[4i64 as usize..];
 // FIELD-NEXT:    tu0_f(v2, v3)
@@ -69,6 +69,6 @@
 // Input file Inputs/alias-shared-borrow-args/heap.c.
 // HEAP: fn tu0_f(a: &[u8], b: &[u8]) -> i32 {
 // HEAP-LABEL: pub fn run() -> i32 {
-// HEAP:         let v5: &[u8] = &v3[0i64 as usize..];
-// HEAP-NEXT:    let v6: &[u8] = &v3[4i64 as usize..];
-// HEAP-NEXT:    tu0_f(v5, v6)
+// HEAP:         let [[A:v[0-9]+]]: &[u8] = &[[H:v[0-9]+]][0i64 as usize..];
+// HEAP-NEXT:    let [[B:v[0-9]+]]: &[u8] = &[[H]][4i64 as usize..];
+// HEAP-NEXT:    tu0_f([[A]], [[B]])

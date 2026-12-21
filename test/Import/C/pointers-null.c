@@ -76,7 +76,7 @@ int static_not_null(void) {
 // one nullable region, and each carries its own flag cell.
 int copy_flag(void) {
   int x = 3;
-  int *p = 0;
+  const int *p = 0;
   const int *q;
   p = &x;
   q = p;

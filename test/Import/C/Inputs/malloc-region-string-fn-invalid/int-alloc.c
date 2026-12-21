@@ -3,5 +3,7 @@
 int f(void) {
   int *p = (int *)malloc(8);
   memset(p, 0, 8);
-  return p[0];
+  int result = p[0];
+  free(p);
+  return result;
 }
