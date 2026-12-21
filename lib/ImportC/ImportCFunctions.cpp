@@ -317,6 +317,165 @@ static bool isSliceRefinementOf(FunctionType earlier, FunctionType later) {
   return true;
 }
 
+LogicalResult CImporter::appendCursorParamInputs(
+    const clang::ParmVarDecl *param, unsigned index,
+    const clang::FunctionDecl *definition, SmallVectorImpl<Type> &inputTypes) {
+  FailureOr<Type> sliceType = mapCursorParamSliceType(param);
+  if (failed(sliceType))
+    return failure();
+  // FR-153: the region view is shared by default and MUTABLE only
+  // when the definition's own body demands it (it forwards `*p` to
+  // a mutable parameter). Keyed on the DEFINITION's parameter so a
+  // prototype visit builds the identical signature.
+  const clang::ParmVarDecl *defParam = param;
+  if (definition && index < definition->getNumParams())
+    defParam = definition->getParamDecl(index);
+  bool needsMut = definition && definition->getBody() &&
+                  cursorRegionNeedsMutBorrow(definition->getBody(), defParam);
+  inputTypes.push_back(needsMut ? Type(emitrust::MutRefType::get(*sliceType))
+                                : Type(emitrust::RefType::get(*sliceType)));
+  inputTypes.push_back(emitrust::MutRefType::get(builder.getIntegerType(64)));
+  return success();
+}
+
+SmallVector<Attribute>
+CImporter::sliceParamDelegationRecords(const clang::FunctionDecl *body,
+                                       FunctionType built) {
+  size_t cParams = body->getNumParams();
+  SmallVector<Attribute> records;
+  if (built.getNumInputs() < cParams)
+    return records;
+  // The receiver shift, derived rather than assumed: a variadic or
+  // otherwise repacked signature that does not line up leaves the loop
+  // finding no slice and writing nothing.
+  size_t shift = built.getNumInputs() - cParams;
+  for (auto [index, param] : llvm::enumerate(body->parameters())) {
+    auto note = forwardSliceDelegations.find(param);
+    if (note == forwardSliceDelegations.end() || !note->second.callee ||
+        !note->second.soleReason)
+      continue;
+    Type input = built.getInput(index + shift);
+    Type pointee;
+    if (auto mutRef = dyn_cast<emitrust::MutRefType>(input))
+      pointee = mutRef.getPointee();
+    else if (auto ref = dyn_cast<emitrust::RefType>(input))
+      pointee = ref.getPointee();
+    if (!pointee || !isa<emitrust::SliceType>(pointee))
+      continue;
+    records.push_back(builder.getDictionaryAttr({
+        builder.getNamedAttr("index", builder.getI64IntegerAttr(
+                                          static_cast<int64_t>(index + shift))),
+        builder.getNamedAttr("param", builder.getStringAttr(param->getName())),
+        builder.getNamedAttr(
+            "callee", builder.getStringAttr(note->second.callee->getName())),
+        builder.getNamedAttr(
+            "site", mlir::LocationAttr(translateLoc(note->second.site))),
+    }));
+  }
+  return records;
+}
+
+LogicalResult
+CImporter::emitCtorBaseInitializer(const clang::CXXCtorInitializer *init,
+                                   emitrust::StructType cxxOwnerStructType) {
+  Location baseLoc = translateLoc(init->getSourceLocation());
+  const auto *baseConstruct =
+      llvm::dyn_cast<clang::CXXConstructExpr>(init->getInit());
+  if (!baseConstruct)
+    return emitError(baseLoc) << "unsupported: base constructor initializer";
+  const clang::CXXRecordDecl *baseRecord =
+      init->getBaseClass()->getAsCXXRecordDecl();
+  if (baseRecord && baseRecord->hasDefinition() && baseRecord->isEmpty()) {
+    // An EMPTY base has no `base` field to construct into (see
+    // `collectRecordFields`). A TRIVIAL construction of it has no
+    // observable effect, so there is nothing to emit; a user-provided
+    // constructor body would be silently DROPPED, so it rejects.
+    const clang::CXXConstructorDecl *baseCtor = baseConstruct->getConstructor();
+    if (baseCtor && baseCtor->isTrivial())
+      return success();
+    return emitError(baseLoc)
+           << "unsupported: constructor of an empty base class";
+  }
+  FailureOr<Type> baseFieldType =
+      mapType(init->getBaseClass()->getCanonicalTypeInternal(), baseLoc);
+  if (failed(baseFieldType))
+    return failure();
+  Value baseSelfPlace =
+      builder
+          .create<emitrust::DerefOp>(
+              baseLoc, emitrust::LValueType::get(cxxOwnerStructType),
+              currentCxxThisRef)
+          .getResult();
+  Value basePlace = builder
+                        .create<emitrust::MemberOp>(
+                            baseLoc, emitrust::LValueType::get(*baseFieldType),
+                            baseSelfPlace, builder.getStringAttr("base"))
+                        .getResult();
+  if (failed(emitCXXConstructInit(basePlace, baseConstruct, baseLoc)))
+    return failure();
+  return success();
+}
+
+/// The definitions among `specs` that come AFTER `failed` in iteration order
+/// (the siblings an aborted specialization walk never visited).
+template <typename Range, typename Spec>
+static SmallVector<const clang::Decl *> laterDefinitions(Range specs,
+                                                         const Spec *failed) {
+  SmallVector<const clang::Decl *> later;
+  bool after = false;
+  for (const auto *candidate : specs) {
+    if (candidate == failed) {
+      after = true;
+      continue;
+    }
+    if (after && candidate->isThisDeclarationADefinition())
+      later.push_back(candidate);
+  }
+  return later;
+}
+
+void CImporter::ledgerSpecializationFailure(
+    const clang::Decl *failed, bool ledgerFailedRow, Location failLoc,
+    const std::string &failReason,
+    llvm::ArrayRef<const clang::Decl *> laterSpecs) {
+  std::string failedSym = graphItemSymbol(failed);
+  if (!rejectionLedger || recoveryStubOnly || failedSym.empty())
+    return;
+  if (ledgerFailedRow)
+    rejectionLedger->record(
+        emitrust::RejectedItem{failedSym, failLoc, failReason,
+                               emitrust::classifyBlocker(failReason, failLoc),
+                               /*stubbed=*/false, /*ownerSymbol=*/"",
+                               cascadeSourceForReason(failReason)});
+  for (const clang::Decl *later : laterSpecs) {
+    std::string laterSym = graphItemSymbol(later);
+    if (laterSym.empty())
+      continue;
+    Location laterLoc = translateLoc(later->getLocation());
+    std::string message =
+        (llvm::Twine("unsupported: specialization was not reached: "
+                     "sibling specialization '") +
+         failedSym + "' of the same template was rejected first")
+            .str();
+    rejectionLedger->record(emitrust::RejectedItem{
+        laterSym, laterLoc, message,
+        emitrust::classifyBlocker(message, laterLoc),
+        /*stubbed=*/false, /*ownerSymbol=*/"", failedSym});
+  }
+}
+
+std::string
+CImporter::reserveRecoveryCollisionName(const clang::FunctionDecl *func,
+                                        llvm::StringRef name) {
+  std::string reserved;
+  if (recoverFromRejections) {
+    reserved = reserveCollisionSymbol(func, name);
+    if (!recoveryStubOnly)
+      reserved.clear();
+  }
+  return reserved;
+}
+
 LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
                                         bool signatureOnly) {
   Location loc = translateLoc(func->getLocation());
@@ -384,28 +543,26 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
 
   if (func->isVariadic()) {
     const clang::FunctionDecl *definition = func->getDefinition();
-    if (definition && definition->hasBody()) {
-      // A variadic definition whose body never touches va_list (no
-      // va_start/va_arg/va_copy, no va_list declarations) can never
-      // observe its trailing arguments, so it imports as its fixed
-      // prototype — the named parameters only (CTS-P9). Call sites drop
-      // effect-free trailing extras in `emitCall`. A body that uses
-      // va_list in the bounded shape monomorphizes per call site
-      // (CTS 00204, planVaMonomorph); any other va_list-using body
-      // keeps the blanket rejection.
-      if (bodyUsesVaList(astContext(), definition->getBody())) {
-        auto planIt = vaMonomorphPlans.find(definition->getCanonicalDecl());
-        if (planIt == vaMonomorphPlans.end())
-          return emitError(loc) << "unsupported: variadic function definition";
-        if (!func->isThisDeclarationADefinition())
-          return success(); // Clones are emitted at the definition.
-        return emitVaClones(definition, planIt->second);
-      }
-    } else {
-      // Body-less variadic declarations (printf in particular) are
-      // skipped; calls to them are handled specially or rejected at the
-      // call site.
+    // Body-less variadic declarations (printf in particular) are
+    // skipped; calls to them are handled specially or rejected at the
+    // call site.
+    if (!definition || !definition->hasBody())
       return success();
+    // A variadic definition whose body never touches va_list (no
+    // va_start/va_arg/va_copy, no va_list declarations) can never
+    // observe its trailing arguments, so it imports as its fixed
+    // prototype — the named parameters only (CTS-P9). Call sites drop
+    // effect-free trailing extras in `emitCall`. A body that uses
+    // va_list in the bounded shape monomorphizes per call site
+    // (CTS 00204, planVaMonomorph); any other va_list-using body
+    // keeps the blanket rejection.
+    if (bodyUsesVaList(astContext(), definition->getBody())) {
+      auto planIt = vaMonomorphPlans.find(definition->getCanonicalDecl());
+      if (planIt == vaMonomorphPlans.end())
+        return emitError(loc) << "unsupported: variadic function definition";
+      if (!func->isThisDeclarationADefinition())
+        return success(); // Clones are emitted at the definition.
+      return emitVaClones(definition, planIt->second);
     }
   }
   // Body-less puts/putchar declarations are skipped like printf's: their
@@ -548,12 +705,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // FR-195: same disposition as the keyword mangle above -- under
       // recovery the loser is given its own symbol so no reference to it
       // can resolve onto `firstRaw`'s body.
-      std::string reserved;
-      if (recoverFromRejections) {
-        reserved = reserveCollisionSymbol(func, name);
-        if (!recoveryStubOnly)
-          reserved.clear();
-      }
+      std::string reserved = reserveRecoveryCollisionName(func, name);
       if (reserved.empty())
         return emitError(loc)
                << "unsupported: function name '" << cName << "' emits as '"
@@ -575,29 +727,27 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
     // Template instantiations are exempt on either side of the clash --
     // their aliasing is the suffix table's, diagnosed with the W2.15
     // wording at reconciliation.
-    if (!func->getTemplateSpecializationArgs() &&
-        !templateSpecSymbolNames.contains(name)) {
-      std::string firstQualified = ordinaryTuQualifiedOwners.lookup(name);
-      std::string qualified = func->getQualifiedNameAsString();
-      if (!firstQualified.empty() && firstQualified != qualified) {
-        // FR-195: same disposition as the two folds above. This is the
-        // channel the FR-193 hunt measured silently miscompiling -- `Foo`
-        // beside `foo`, exit 0, clean cargo build, wrong answer, and
-        // fn-ptr identity collapsed onto one item.
-        std::string reserved;
-        if (recoverFromRejections) {
-          reserved = reserveCollisionSymbol(func, name);
-          if (!recoveryStubOnly)
-            reserved.clear();
-        }
-        if (reserved.empty())
-          return emitError(loc)
-                 << "unsupported: function '" << qualified << "' emits as '"
-                 << name << "', which collides with '" << firstQualified
-                 << "' (the idiomatic rename folds both spellings onto one "
-                    "symbol)";
-        name = reserved;
-      }
+    const bool checkQualifiedClash = !func->getTemplateSpecializationArgs() &&
+                                     !templateSpecSymbolNames.contains(name);
+    std::string firstQualified = checkQualifiedClash
+                                     ? ordinaryTuQualifiedOwners.lookup(name)
+                                     : std::string();
+    std::string qualified = !firstQualified.empty()
+                                ? func->getQualifiedNameAsString()
+                                : std::string();
+    if (!firstQualified.empty() && firstQualified != qualified) {
+      // FR-195: same disposition as the two folds above. This is the
+      // channel the FR-193 hunt measured silently miscompiling -- `Foo`
+      // beside `foo`, exit 0, clean cargo build, wrong answer, and
+      // fn-ptr identity collapsed onto one item.
+      std::string reserved = reserveRecoveryCollisionName(func, name);
+      if (reserved.empty())
+        return emitError(loc)
+               << "unsupported: function '" << qualified << "' emits as '"
+               << name << "', which collides with '" << firstQualified
+               << "' (the idiomatic rename folds both spellings onto one "
+                  "symbol)";
+      name = reserved;
     }
   }
   // W2.25: the MEMBER half of the synthesized-spelling collision guard. A
@@ -786,39 +936,26 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // 00209) refines to the inferred signature instead of the
       // zero-parameter no-proto mapping; keyed by the DEFINITION's decl
       // so a prototype visit maps identically.
-      if (definition && index < definition->getNumParams())
-        if (emitrust::FnPtrType refined =
-                inferredSigs.lookup(definition->getParamDecl(index))) {
-          inputTypes.push_back(refined);
-          continue;
-        }
+      emitrust::FnPtrType refined =
+          definition && index < definition->getNumParams()
+              ? inferredSigs.lookup(definition->getParamDecl(index))
+              : emitrust::FnPtrType();
+      if (refined) {
+        inputTypes.push_back(refined);
+        continue;
+      }
       // A planned cursor parameter (CTS 00204, element-generalized by
       // C99-43 slice 1) lowers to TWO inputs: a shared element slice
       // over the region and an in-out i64 cursor. The advancement
       // `*s = p` becomes a cursor write the caller observes through the
       // reference. Mutually exclusive with the inferred-fn-ptr class
       // above (different parameter types).
-      if (cursorParams.contains(param)) {
-        FailureOr<Type> sliceType = mapCursorParamSliceType(param);
-        if (failed(sliceType))
-          return failure();
-        // FR-153: the region view is shared by default and MUTABLE only
-        // when the definition's own body demands it (it forwards `*p` to
-        // a mutable parameter). Keyed on the DEFINITION's parameter so a
-        // prototype visit builds the identical signature.
-        const clang::ParmVarDecl *defParam = param;
-        if (definition && index < definition->getNumParams())
-          defParam = definition->getParamDecl(index);
-        bool needsMut =
-            definition && definition->getBody() &&
-            cursorRegionNeedsMutBorrow(definition->getBody(), defParam);
-        inputTypes.push_back(needsMut
-                                 ? Type(emitrust::MutRefType::get(*sliceType))
-                                 : Type(emitrust::RefType::get(*sliceType)));
-        inputTypes.push_back(
-            emitrust::MutRefType::get(builder.getIntegerType(64)));
+      bool isCursorParam = cursorParams.contains(param);
+      if (isCursorParam &&
+          failed(appendCursorParamInputs(param, index, definition, inputTypes)))
+        return failure();
+      if (isCursorParam)
         continue;
-      }
       // A planned Shape-P paired out-cursor parameter (C99-43 slice 1b)
       // lowers to ONE `&mut i64` input: the callee never touches content
       // through it, and the co-parameter's slice carries the region.
@@ -1149,41 +1286,8 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // so the first function in a TU cannot read it empty. Cached by
       // canonical decl, so this is a lookup and not a second analysis.
       (void)classifyPointerParams(func);
-      FunctionType built = funcOp.getFunctionType();
-      size_t cParams = body->getNumParams();
-      SmallVector<Attribute> records;
-      if (built.getNumInputs() >= cParams) {
-        // The receiver shift, derived rather than assumed: a variadic or
-        // otherwise repacked signature that does not line up leaves the loop
-        // finding no slice and writing nothing.
-        size_t shift = built.getNumInputs() - cParams;
-        for (auto [index, param] : llvm::enumerate(body->parameters())) {
-          auto note = forwardSliceDelegations.find(param);
-          if (note == forwardSliceDelegations.end() || !note->second.callee ||
-              !note->second.soleReason)
-            continue;
-          Type input = built.getInput(index + shift);
-          Type pointee;
-          if (auto mutRef = dyn_cast<emitrust::MutRefType>(input))
-            pointee = mutRef.getPointee();
-          else if (auto ref = dyn_cast<emitrust::RefType>(input))
-            pointee = ref.getPointee();
-          if (!pointee || !isa<emitrust::SliceType>(pointee))
-            continue;
-          records.push_back(builder.getDictionaryAttr({
-              builder.getNamedAttr("index",
-                                   builder.getI64IntegerAttr(
-                                       static_cast<int64_t>(index + shift))),
-              builder.getNamedAttr("param",
-                                   builder.getStringAttr(param->getName())),
-              builder.getNamedAttr(
-                  "callee",
-                  builder.getStringAttr(note->second.callee->getName())),
-              builder.getNamedAttr(
-                  "site", mlir::LocationAttr(translateLoc(note->second.site))),
-          }));
-        }
-      }
+      SmallVector<Attribute> records =
+          sliceParamDelegationRecords(body, funcOp.getFunctionType());
       if (!records.empty())
         funcOp->setAttr(emitrust::kSliceParamDelegationAttrName,
                         builder.getArrayAttr(records));
@@ -1479,16 +1583,17 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
     // spelling so the signature reads `argv: &[Vec<i8>]`; otherwise it
     // was dropped from the imported signature (no entry-block argument;
     // uses were rejected at signature time, so no binding is needed).
-    if (currentIsMain && isPointerType(param->getType())) {
-      if (param == mainArgvAdmittedParam) {
-        Value tableArg = entryBlock->getArgument(entryArgIndex++);
-        if (!param->getName().empty())
-          paramNameSlots[entryArgIndex - 1] =
-              builder.getStringAttr(mangleMemberName(param->getName()));
-        bindArgvParam(param, tableArg);
-      }
-      continue;
+    const bool isMainPointerParam =
+        currentIsMain && isPointerType(param->getType());
+    if (isMainPointerParam && param == mainArgvAdmittedParam) {
+      Value tableArg = entryBlock->getArgument(entryArgIndex++);
+      if (!param->getName().empty())
+        paramNameSlots[entryArgIndex - 1] =
+            builder.getStringAttr(mangleMemberName(param->getName()));
+      bindArgvParam(param, tableArg);
     }
+    if (isMainPointerParam)
+      continue;
     Location paramLoc = translateLoc(param->getLocation());
     // A string-cursor parameter (CTS 00204) owns TWO entry-block
     // arguments: the shared region slice and the in-out cursor.
@@ -1605,48 +1710,12 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // through `emitRValue` like a field initializer: measured, that path
       // rejects any class-typed initializer as `unsupported: constructor in
       // value position`.
-      if (init->isBaseInitializer()) {
-        Location baseLoc = translateLoc(init->getSourceLocation());
-        const auto *baseConstruct =
-            llvm::dyn_cast<clang::CXXConstructExpr>(init->getInit());
-        if (!baseConstruct)
-          return emitError(baseLoc)
-                 << "unsupported: base constructor initializer";
-        const clang::CXXRecordDecl *baseRecord =
-            init->getBaseClass()->getAsCXXRecordDecl();
-        if (baseRecord && baseRecord->hasDefinition() &&
-            baseRecord->isEmpty()) {
-          // An EMPTY base has no `base` field to construct into (see
-          // `collectRecordFields`). A TRIVIAL construction of it has no
-          // observable effect, so there is nothing to emit; a user-provided
-          // constructor body would be silently DROPPED, so it rejects.
-          const clang::CXXConstructorDecl *baseCtor =
-              baseConstruct->getConstructor();
-          if (baseCtor && baseCtor->isTrivial())
-            continue;
-          return emitError(baseLoc)
-                 << "unsupported: constructor of an empty base class";
-        }
-        FailureOr<Type> baseFieldType =
-            mapType(init->getBaseClass()->getCanonicalTypeInternal(), baseLoc);
-        if (failed(baseFieldType))
-          return failure();
-        Value baseSelfPlace =
-            builder
-                .create<emitrust::DerefOp>(
-                    baseLoc, emitrust::LValueType::get(cxxOwnerStructType),
-                    currentCxxThisRef)
-                .getResult();
-        Value basePlace =
-            builder
-                .create<emitrust::MemberOp>(
-                    baseLoc, emitrust::LValueType::get(*baseFieldType),
-                    baseSelfPlace, builder.getStringAttr("base"))
-                .getResult();
-        if (failed(emitCXXConstructInit(basePlace, baseConstruct, baseLoc)))
-          return failure();
+      const bool isBaseInit = init->isBaseInitializer();
+      if (isBaseInit &&
+          failed(emitCtorBaseInitializer(init, cxxOwnerStructType)))
+        return failure();
+      if (isBaseInit)
         continue;
-      }
       if (!init->isMemberInitializer())
         return emitError(loc)
                << "unsupported: non-member constructor initializer";
@@ -1670,10 +1739,12 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
               .getResult();
       const clang::Expr *initExpr = init->getInit()->IgnoreParenImpCasts();
       Value rawParamArg;
-      if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(initExpr))
-        if (const auto *param =
-                llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()))
-          rawParamArg = rawCtorParamArgs.lookup(param);
+      const auto *initRef = llvm::dyn_cast<clang::DeclRefExpr>(initExpr);
+      const auto *initParam =
+          initRef ? llvm::dyn_cast<clang::ParmVarDecl>(initRef->getDecl())
+                  : nullptr;
+      if (initParam)
+        rawParamArg = rawCtorParamArgs.lookup(initParam);
       FailureOr<Value> initValue = rawParamArg ? FailureOr<Value>(rawParamArg)
                                                : emitRValue(init->getInit());
       if (failed(initValue))
@@ -2073,6 +2144,36 @@ LogicalResult CImporter::bindOrdinaryParam(const clang::ParmVarDecl *param,
   return success();
 }
 
+bool CImporter::callForwardsCursorDerefAsMut(const clang::CallExpr *call,
+                                             const clang::FunctionDecl *callee,
+                                             const clang::ParmVarDecl *param) {
+  ArrayRef<ParamKind> kinds = classifyPointerParams(callee);
+  for (unsigned index = 0, end = call->getNumArgs(); index != end; ++index) {
+    if (index >= callee->getNumParams())
+      break;
+    const clang::Expr *arg = call->getArg(index)->IgnoreParenImpCasts();
+    const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(arg);
+    if (!deref || deref->getOpcode() != clang::UO_Deref)
+      continue;
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
+        deref->getSubExpr()->IgnoreParenImpCasts());
+    if (!ref || ref->getDecl() != param)
+      continue;
+    // The callee's slot decides, not the argument: `const unsigned
+    // char *` maps to a SHARED byte slice (CTS-BR), so forwarding to
+    // it is not a demand.
+    const clang::ParmVarDecl *calleeParam = callee->getParamDecl(index);
+    FailureOr<Type> mapped = mapParamType(
+        calleeParam->getType(), translateLoc(calleeParam->getLocation()),
+        index < kinds.size() ? kinds[index] : ParamKind::ScalarRef,
+        voidByteSliceElem(callee, index),
+        requirementSharedConstStructParam(callee, calleeParam));
+    if (succeeded(mapped) && llvm::isa<emitrust::MutRefType>(*mapped))
+      return true;
+  }
+  return false;
+}
+
 bool CImporter::cursorRegionNeedsMutBorrow(const clang::Stmt *stmt,
                                            const clang::ParmVarDecl *param) {
   // FR-153: the only admitted mutable demand is a DIRECT `*p` argument
@@ -2080,34 +2181,10 @@ bool CImporter::cursorRegionNeedsMutBorrow(const clang::Stmt *stmt,
   // demand reached through a local copy is deliberately left unadmitted.
   if (!stmt)
     return false;
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
-    if (const clang::FunctionDecl *callee = call->getDirectCallee()) {
-      ArrayRef<ParamKind> kinds = classifyPointerParams(callee);
-      for (unsigned index = 0, end = call->getNumArgs(); index != end;
-           ++index) {
-        if (index >= callee->getNumParams())
-          break;
-        const clang::Expr *arg = call->getArg(index)->IgnoreParenImpCasts();
-        const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(arg);
-        if (!deref || deref->getOpcode() != clang::UO_Deref)
-          continue;
-        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-            deref->getSubExpr()->IgnoreParenImpCasts());
-        if (!ref || ref->getDecl() != param)
-          continue;
-        // The callee's slot decides, not the argument: `const unsigned
-        // char *` maps to a SHARED byte slice (CTS-BR), so forwarding to
-        // it is not a demand.
-        const clang::ParmVarDecl *calleeParam = callee->getParamDecl(index);
-        FailureOr<Type> mapped = mapParamType(
-            calleeParam->getType(), translateLoc(calleeParam->getLocation()),
-            index < kinds.size() ? kinds[index] : ParamKind::ScalarRef,
-            voidByteSliceElem(callee, index),
-            requirementSharedConstStructParam(callee, calleeParam));
-        if (succeeded(mapped) && llvm::isa<emitrust::MutRefType>(*mapped))
-          return true;
-      }
-    }
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
+  if (callee && callForwardsCursorDerefAsMut(call, callee, param))
+    return true;
   return llvm::any_of(
       stmt->children(), [this, param](const clang::Stmt *child) {
         return child && cursorRegionNeedsMutBorrow(child, param);
@@ -2787,39 +2864,17 @@ LogicalResult CImporter::importTopLevelDecl(const clang::Decl *decl) {
       // instantiation of one template shares a diagnostic location. That
       // is accepted (there is no better source position for generated
       // code) and is why the lit pins match line/column loosely.
-      if (failed(importRecord(spec, translateLoc(spec->getLocation())))) {
+      Location classSpecLoc = translateLoc(spec->getLocation());
+      if (failed(importRecord(spec, classSpecLoc))) {
         // FR-126 (channel 2, class arm): same not-reached attribution
         // as the function-template loop below; the failing spec's own row
         // is already ledgered by importRecord (FR-115), so only the
         // never-visited later siblings need rows. A sibling that a body
         // later demands on demand imports anyway and the report's
         // emission-wins guard keeps it Ported.
-        std::string failedSym = graphItemSymbol(spec);
-        if (rejectionLedger && !recoveryStubOnly && !failedSym.empty()) {
-          bool after = false;
-          for (const clang::ClassTemplateSpecializationDecl *later :
-               classTmpl->specializations()) {
-            if (later == spec) {
-              after = true;
-              continue;
-            }
-            if (!after || !later->isThisDeclarationADefinition())
-              continue;
-            std::string laterSym = graphItemSymbol(later);
-            if (laterSym.empty())
-              continue;
-            Location laterLoc = translateLoc(later->getLocation());
-            std::string message =
-                (llvm::Twine("unsupported: specialization was not reached: "
-                             "sibling specialization '") +
-                 failedSym + "' of the same template was rejected first")
-                    .str();
-            rejectionLedger->record(emitrust::RejectedItem{
-                laterSym, laterLoc, message,
-                emitrust::classifyBlocker(message, laterLoc),
-                /*stubbed=*/false, /*ownerSymbol=*/"", failedSym});
-          }
-        }
+        ledgerSpecializationFailure(
+            spec, /*ledgerFailedRow=*/false, classSpecLoc, std::string(),
+            laterDefinitions(classTmpl->specializations(), spec));
         return failure();
       }
     }
@@ -2913,41 +2968,14 @@ LogicalResult CImporter::importTopLevelDecl(const clang::Decl *decl) {
         // visited and would read `unreached-by-import` with no root. Ledger
         // each one against the sibling that aborted the walk, so the report
         // can attribute through it.
-        std::string failedSym = graphItemSymbol(spec);
-        if (rejectionLedger && !recoveryStubOnly && !failedSym.empty()) {
-          Location failLoc =
-              specCaptured.empty() ? specLoc : specCaptured.front().loc;
-          std::string failReason = specCaptured.empty()
-                                       ? std::string("unsupported declaration")
-                                       : specCaptured.front().message;
-          rejectionLedger->record(emitrust::RejectedItem{
-              failedSym, failLoc, failReason,
-              emitrust::classifyBlocker(failReason, failLoc),
-              /*stubbed=*/false, /*ownerSymbol=*/"",
-              cascadeSourceForReason(failReason)});
-          bool after = false;
-          for (const clang::FunctionDecl *later : tmpl->specializations()) {
-            if (later == spec) {
-              after = true;
-              continue;
-            }
-            if (!after || !later->isThisDeclarationADefinition())
-              continue;
-            std::string laterSym = graphItemSymbol(later);
-            if (laterSym.empty())
-              continue;
-            Location laterLoc = translateLoc(later->getLocation());
-            std::string message =
-                (llvm::Twine("unsupported: specialization was not reached: "
-                             "sibling specialization '") +
-                 failedSym + "' of the same template was rejected first")
-                    .str();
-            rejectionLedger->record(emitrust::RejectedItem{
-                laterSym, laterLoc, message,
-                emitrust::classifyBlocker(message, laterLoc),
-                /*stubbed=*/false, /*ownerSymbol=*/"", failedSym});
-          }
-        }
+        Location failLoc =
+            specCaptured.empty() ? specLoc : specCaptured.front().loc;
+        std::string failReason = specCaptured.empty()
+                                     ? std::string("unsupported declaration")
+                                     : specCaptured.front().message;
+        ledgerSpecializationFailure(
+            spec, /*ledgerFailedRow=*/true, failLoc, failReason,
+            laterDefinitions(tmpl->specializations(), spec));
         return failure();
       }
     }

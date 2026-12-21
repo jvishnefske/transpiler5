@@ -25,6 +25,29 @@
 
 using namespace mlir;
 
+/// The rejection wording for a bit-field that cannot join a packed run, or
+/// null when it can: zero-width and anonymous bit-fields are padding-only.
+static const char *bitFieldRunRejection(const clang::FieldDecl *bitField) {
+  if (bitField->isZeroLengthBitField())
+    return "unsupported: zero-width bit-field member";
+  if (bitField->isUnnamedBitField() || bitField->getName().empty())
+    return "unsupported: anonymous bit-field member";
+  return nullptr;
+}
+
+/// The first non-implicit, non-deleted destructor of a C++ union, or null.
+static const clang::CXXMethodDecl *
+findUnionDestructor(const clang::RecordDecl *definition) {
+  const auto *cxxUnion = llvm::dyn_cast<clang::CXXRecordDecl>(definition);
+  if (!cxxUnion)
+    return nullptr;
+  for (const clang::CXXMethodDecl *method : cxxUnion->methods())
+    if (!method->isImplicit() && !method->isDeleted() &&
+        llvm::isa<clang::CXXDestructorDecl>(method))
+      return method;
+  return nullptr;
+}
+
 bool CImporter::ordinaryNameTaken(llvm::StringRef name) const {
   if (ordinaryTuNames.contains(name))
     return true;
@@ -37,11 +60,12 @@ void CImporter::collectStaticLocalNames(const clang::Stmt *stmt,
   if (!stmt)
     return;
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-    for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        if (var->isStaticLocal())
-          ordinaryTuNames.insert(globalRustName(
-              (llvm::Twine(funcName) + "_" + var->getName()).str()));
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+      if (var && var->isStaticLocal())
+        ordinaryTuNames.insert(globalRustName(
+            (llvm::Twine(funcName) + "_" + var->getName()).str()));
+    }
   for (const clang::Stmt *child : stmt->children())
     collectStaticLocalNames(child, funcName);
 }
@@ -59,6 +83,25 @@ void CImporter::collectOrdinaryNames(const clang::TranslationUnitDecl *unit) {
 }
 
 void CImporter::collectOrdinaryNamesFrom(const clang::DeclContext *context) {
+  auto claimSpecializations = [&](const clang::FunctionTemplateDecl *tmpl) {
+    for (const clang::FunctionDecl *spec : tmpl->specializations()) {
+      if (!spec->isThisDeclarationADefinition())
+        continue;
+      // W2.25: an OPERATOR template's specializations have no emitted
+      // symbol (operator templates stay FR-119 rejections) and no raw
+      // spelling to claim — `getName()` would assert on them.
+      if (!spec->getDeclName().isIdentifier())
+        continue;
+      std::string specName = mlirFuncName(spec);
+      ordinaryTuNames.insert(specName);
+      ordinaryRawTuNames.insert(spec->getName());
+      ordinaryTuNameOwners.try_emplace(specName, spec->getName().str());
+      ordinaryTuQualifiedOwners.try_emplace(specName,
+                                            spec->getQualifiedNameAsString());
+      if (spec->hasBody())
+        collectStaticLocalNames(spec->getBody(), specName);
+    }
+  };
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(decl))
       continue;
@@ -83,23 +126,7 @@ void CImporter::collectOrdinaryNamesFrom(const clang::DeclContext *context) {
     // The uninstantiated pattern is skipped here for exactly the reason it
     // is skipped there.
     if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations()) {
-        if (!spec->isThisDeclarationADefinition())
-          continue;
-        // W2.25: an OPERATOR template's specializations have no emitted
-        // symbol (operator templates stay FR-119 rejections) and no raw
-        // spelling to claim — `getName()` would assert on them.
-        if (!spec->getDeclName().isIdentifier())
-          continue;
-        std::string specName = mlirFuncName(spec);
-        ordinaryTuNames.insert(specName);
-        ordinaryRawTuNames.insert(spec->getName());
-        ordinaryTuNameOwners.try_emplace(specName, spec->getName().str());
-        ordinaryTuQualifiedOwners.try_emplace(specName,
-                                              spec->getQualifiedNameAsString());
-        if (spec->hasBody())
-          collectStaticLocalNames(spec->getBody(), specName);
-      }
+      claimSpecializations(tmpl);
       continue;
     }
     // FR-123: a friend function DEFINED INLINE in a class claims an
@@ -473,29 +500,24 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
     // "destroy the members in reverse declaration order" has nothing to
     // reproduce -- this is the residual shape the GENERIC `user-declared
     // destructor` wording (and the `cxx-destructor` tag) is retained for.
-    if (const auto *cxxUnion = llvm::dyn_cast<clang::CXXRecordDecl>(definition))
-      for (const clang::CXXMethodDecl *method : cxxUnion->methods()) {
-        if (method->isImplicit() || method->isDeleted())
-          continue;
-        if (llvm::isa<clang::CXXDestructorDecl>(method)) {
-          assignedStructNames.erase(definition);
-          localRecordNames.erase(definition);
-          return emitError(translateLoc(method->getLocation()))
-                 << "unsupported: user-declared destructor";
-        }
-        // FR-112 RETIRED the union-path OVERLOADED OPERATOR gate FR-117 had
-        // added here. That gate existed only to keep this path in step with
-        // the struct path's W2.2 member-shape gate (the union path never
-        // runs `collectRecordFields`); both are gone together, and an
-        // operator is now OMITTED by `importCXXMethods`' `isImportable`
-        // (non-identifier `DeclarationName`) with every use a located
-        // rejection at the call -- see cpp-contained-member.cpp. FR-41's
-        // coloring screen was removed in the same change, so the importer
-        // and the screen still agree, by ADMISSION now
-        // (test/Project/coloring-cpp-class-gates.cpp). A union cannot have
-        // a virtual member, so the struct path's kept virtual gate has
-        // nothing to mirror here.
-      }
+    if (const clang::CXXMethodDecl *dtor = findUnionDestructor(definition)) {
+      assignedStructNames.erase(definition);
+      localRecordNames.erase(definition);
+      return emitError(translateLoc(dtor->getLocation()))
+             << "unsupported: user-declared destructor";
+    }
+    // FR-112 RETIRED the union-path OVERLOADED OPERATOR gate FR-117 had
+    // added here. That gate existed only to keep this path in step with
+    // the struct path's W2.2 member-shape gate (the union path never
+    // runs `collectRecordFields`); both are gone together, and an
+    // operator is now OMITTED by `importCXXMethods`' `isImportable`
+    // (non-identifier `DeclarationName`) with every use a located
+    // rejection at the call -- see cpp-contained-member.cpp. FR-41's
+    // coloring screen was removed in the same change, so the importer
+    // and the screen still agree, by ADMISSION now
+    // (test/Project/coloring-cpp-class-gates.cpp). A union cannot have
+    // a virtual member, so the struct path's kept virtual gate has
+    // nothing to mirror here.
     if (failed(collectUnionSlot(definition, fieldNames, fieldTypes))) {
       assignedStructNames.erase(definition);
       localRecordNames.erase(definition);
@@ -589,10 +611,11 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
         os << arm->getName() << '@'
            << arm->getType().getCanonicalType().getAsString(policy) << '#'
            << astContext().getTypeSizeInChars(arm->getType()).getQuantity();
-        if (clang::RecordDecl *armRecord =
-                arm->getType().getCanonicalType()->getAsRecordDecl())
-          if (clang::RecordDecl *armDef = armRecord->getDefinition())
-            os << '/' << armDef->getODRHash();
+        clang::RecordDecl *armRecord =
+            arm->getType().getCanonicalType()->getAsRecordDecl();
+        if (clang::RecordDecl *armDef =
+                armRecord ? armRecord->getDefinition() : nullptr)
+          os << '/' << armDef->getODRHash();
         os << ';';
       }
     }
@@ -628,12 +651,12 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
     if (const auto *cxx = llvm::dyn_cast<clang::CXXRecordDecl>(definition))
       if (!llvm::isa<clang::ClassTemplateSpecializationDecl>(cxx) &&
           cxx->hasDefinition()) {
-        bool hasMemberSurface = cxx->hasUserDeclaredDestructor();
-        for (const clang::CXXMethodDecl *method : cxx->methods())
-          if (!method->isImplicit()) {
-            hasMemberSurface = true;
-            break;
-          }
+        bool hasMemberSurface =
+            cxx->hasUserDeclaredDestructor() ||
+            llvm::any_of(cxx->methods(),
+                         [](const clang::CXXMethodDecl *method) {
+                           return !method->isImplicit();
+                         });
         if (hasMemberSurface)
           os << "odr:" << cxx->getODRHash() << ';';
       }
@@ -855,61 +878,61 @@ CImporter::importRecordUncached(const clang::RecordDecl *definition) {
   // intercept them; std::pair's value construction is field-wise), so the
   // method walk — which would reject e.g. pair's defaulted copy ctor —
   // must not run on one.
-  if (const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(definition))
-    if (!cxxRecord->isInStdNamespace())
-      if (failed(importCXXMethods(cxxRecord))) {
-        // FR-118: THE record is the failing item, so it must leave no trace.
-        //
-        // W2.2's comments claimed "a rejected class never half-imports", but
-        // the code did not hold it: every gate `importCXXMethods` raises
-        // fires AFTER the struct_def above is in the module and after the
-        // name registries were claimed, and neither was undone. Measured on
-        // unpatched HEAD that is a SILENT MISCOMPILE, not dead weight: a
-        // plain POD in ANOTHER translation unit whose emitted name and field
-        // shape coincide with the rejected class merges onto the leftover
-        // struct_def and inherits its `emitrust.has_drop`, so the crate runs
-        // a destructor the C++ program never runs
-        // (test/EndToEnd/cpp-rejected-class-no-trace.cpp). Single-TU it also
-        // STARVED an importable sibling that wanted the same emitted name.
-        // It is the FR-42 contract stated at the top of ImportCRecovery.cpp
-        // ("a rejected item must leave NO trace in the module"), which
-        // `rollbackTo` deliberately does not cover for aggregates -- that
-        // exemption is right for a type pulled in ON DEMAND by another item,
-        // and wrong for exactly this case.
-        //
-        // Hoisting the gates ahead of the struct_def, which design.md's
-        // FR-118 entry proposed, is NOT sufficient and cannot be made
-        // sufficient: pass 2 of `importCXXMethods` imports an ARBITRARY
-        // method body and can fail on any unsupported construct in the
-        // language, reproducing the byte-identical divergence with no
-        // class-level predicate to hoist (pinned as `body-fail` in
-        // test/Import/Cpp/cpp-rejected-class-no-trace.cpp).
-        //
-        // `importedRecords` deliberately stays inserted: the caller
-        // (`importRecord`) adds this record to `rejectedRecords`, and that is
-        // what turns every later use into the located
-        // `struct 'X' was rejected` cascade rather than a silent re-import.
-        // Method funcs are erased BY NAME rather than by position so that a
-        // type or global this class's bodies pulled in on demand -- which is
-        // `rollbackTo`'s legitimately-exempt category -- is left alone.
-        // FR-112 factored the erase into `eraseImportedMethodFuncs`, which
-        // is also the per-iteration clean slate of the containment fixpoint
-        // inside `importCXXMethods` itself.
-        eraseImportedMethodFuncs(cxxRecord);
-        eraseTopLevelOp(structDef.getOperation());
-        importedRecordShapes.erase(structName);
-        emittedStructNames.erase(structName);
-        structDefRecords.erase(structName);
-        structNameOwnerTuTags.erase(structName);
-        assignedStructNames.erase(definition);
-        localRecordNames.erase(definition);
-        anonRecordNames.erase(definition);
-        if (auto anonShape = anonRecordShapeNames.find(shape);
-            anonShape != anonRecordShapeNames.end() &&
-            anonShape->second == structName)
-          anonRecordShapeNames.erase(anonShape);
-        return failure();
-      }
+  if (const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(definition);
+      cxxRecord && !cxxRecord->isInStdNamespace() &&
+      failed(importCXXMethods(cxxRecord))) {
+    // FR-118: THE record is the failing item, so it must leave no trace.
+    //
+    // W2.2's comments claimed "a rejected class never half-imports", but
+    // the code did not hold it: every gate `importCXXMethods` raises
+    // fires AFTER the struct_def above is in the module and after the
+    // name registries were claimed, and neither was undone. Measured on
+    // unpatched HEAD that is a SILENT MISCOMPILE, not dead weight: a
+    // plain POD in ANOTHER translation unit whose emitted name and field
+    // shape coincide with the rejected class merges onto the leftover
+    // struct_def and inherits its `emitrust.has_drop`, so the crate runs
+    // a destructor the C++ program never runs
+    // (test/EndToEnd/cpp-rejected-class-no-trace.cpp). Single-TU it also
+    // STARVED an importable sibling that wanted the same emitted name.
+    // It is the FR-42 contract stated at the top of ImportCRecovery.cpp
+    // ("a rejected item must leave NO trace in the module"), which
+    // `rollbackTo` deliberately does not cover for aggregates -- that
+    // exemption is right for a type pulled in ON DEMAND by another item,
+    // and wrong for exactly this case.
+    //
+    // Hoisting the gates ahead of the struct_def, which design.md's
+    // FR-118 entry proposed, is NOT sufficient and cannot be made
+    // sufficient: pass 2 of `importCXXMethods` imports an ARBITRARY
+    // method body and can fail on any unsupported construct in the
+    // language, reproducing the byte-identical divergence with no
+    // class-level predicate to hoist (pinned as `body-fail` in
+    // test/Import/Cpp/cpp-rejected-class-no-trace.cpp).
+    //
+    // `importedRecords` deliberately stays inserted: the caller
+    // (`importRecord`) adds this record to `rejectedRecords`, and that is
+    // what turns every later use into the located
+    // `struct 'X' was rejected` cascade rather than a silent re-import.
+    // Method funcs are erased BY NAME rather than by position so that a
+    // type or global this class's bodies pulled in on demand -- which is
+    // `rollbackTo`'s legitimately-exempt category -- is left alone.
+    // FR-112 factored the erase into `eraseImportedMethodFuncs`, which
+    // is also the per-iteration clean slate of the containment fixpoint
+    // inside `importCXXMethods` itself.
+    eraseImportedMethodFuncs(cxxRecord);
+    eraseTopLevelOp(structDef.getOperation());
+    importedRecordShapes.erase(structName);
+    emittedStructNames.erase(structName);
+    structDefRecords.erase(structName);
+    structNameOwnerTuTags.erase(structName);
+    assignedStructNames.erase(definition);
+    localRecordNames.erase(definition);
+    anonRecordNames.erase(definition);
+    if (auto anonShape = anonRecordShapeNames.find(shape);
+        anonShape != anonRecordShapeNames.end() &&
+        anonShape->second == structName)
+      anonRecordShapeNames.erase(anonShape);
+    return failure();
+  }
   return success();
 }
 
@@ -1011,30 +1034,30 @@ LogicalResult CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
     // shapes and are skipped.
     if (method->isImplicit() || method->isDeleted())
       continue;
-    if (const auto *ctor = llvm::dyn_cast<clang::CXXConstructorDecl>(method)) {
-      if (ctor->isMoveConstructor() || ctor->isDelegatingConstructor())
-        return emitError(translateLoc(ctor->getLocation()))
-               << "unsupported: copy/move/delegating constructor";
-      if (ctor->isCopyConstructor()) {
-        // A bodiless declaration (`T(const T&);` with no definition in
-        // this TU) keeps the historical class-level wording, exactly the
-        // W2.17 "destructor with no definition" posture: nothing could be
-        // imported for its call sites, and admitting the class would leave
-        // every copy point a dangling lookup.
-        if (!ctor->isUserProvided() || !ctor->isDefined() ||
-            ctor->getNumParams() != 1)
-          return emitError(translateLoc(ctor->getLocation()))
-                 << "unsupported: copy/move/delegating constructor";
-        const auto *reference = ctor->getParamDecl(0)
-                                    ->getType()
-                                    ->getAs<clang::LValueReferenceType>();
-        if (!reference || !reference->getPointeeType().isConstQualified() ||
-            reference->getPointeeType().isVolatileQualified())
-          return emitError(translateLoc(ctor->getLocation()))
-                 << "unsupported: copy constructor taking a non-const "
-                    "reference";
-      }
-    }
+    const auto *ctor = llvm::dyn_cast<clang::CXXConstructorDecl>(method);
+    if (!ctor)
+      continue;
+    if (ctor->isMoveConstructor() || ctor->isDelegatingConstructor())
+      return emitError(translateLoc(ctor->getLocation()))
+             << "unsupported: copy/move/delegating constructor";
+    if (!ctor->isCopyConstructor())
+      continue;
+    // A bodiless declaration (`T(const T&);` with no definition in
+    // this TU) keeps the historical class-level wording, exactly the
+    // W2.17 "destructor with no definition" posture: nothing could be
+    // imported for its call sites, and admitting the class would leave
+    // every copy point a dangling lookup.
+    if (!ctor->isUserProvided() || !ctor->isDefined() ||
+        ctor->getNumParams() != 1)
+      return emitError(translateLoc(ctor->getLocation()))
+             << "unsupported: copy/move/delegating constructor";
+    const auto *reference =
+        ctor->getParamDecl(0)->getType()->getAs<clang::LValueReferenceType>();
+    if (!reference || !reference->getPointeeType().isConstQualified() ||
+        reference->getPointeeType().isVolatileQualified())
+      return emitError(translateLoc(ctor->getLocation()))
+             << "unsupported: copy constructor taking a non-const "
+                "reference";
   }
   // FR-47, pass 1: register every method's SIGNATURE as an external stub
   // before any body imports. A C++ member function body is a
@@ -1105,83 +1128,92 @@ LogicalResult CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
       record->getDeclContext()->getRedeclContext()->isFileContext()
           ? recordRustName(record)
           : std::string();
+  enum class MethodStep { Skip, Failed, Omitted };
+  auto importMethod = [&](const clang::CXXMethodDecl *method,
+                          bool signatureOnly) -> MethodStep {
+    if (!isImportable(method) || omittedMethods.contains(method))
+      return MethodStep::Skip;
+    if (!isContainable(method)) {
+      // Constructor/destructor: errors flow to the caller unscoped, and
+      // a failure rejects the class (the FR-118 undo runs there).
+      if (failed(importFunction(method, signatureOnly)))
+        return MethodStep::Failed;
+      return MethodStep::Skip;
+    }
+    // Same capture shape as `importTopLevelDeclRecovering`, and for the
+    // same reason: the rejection is reported through the diagnostic
+    // engine at the point of detection, deep inside the import, and a
+    // scoped handler is the only way the verbatim text and location
+    // reach the omission warning and the ledger — and it is what keeps
+    // a CONTAINED rejection from printing as an error in strict mode.
+    struct CapturedDiagnostic {
+      Location loc;
+      DiagnosticSeverity severity;
+      std::string message;
+    };
+    SmallVector<CapturedDiagnostic> captured;
+    auto capture = [&captured](Diagnostic &diag) -> LogicalResult {
+      if (diag.getSeverity() != DiagnosticSeverity::Error)
+        return failure();
+      captured.push_back({diag.getLocation(), diag.getSeverity(), diag.str()});
+      for (Diagnostic &note : diag.getNotes())
+        captured.push_back(
+            {note.getLocation(), DiagnosticSeverity::Note, note.str()});
+      return success();
+    };
+    LogicalResult result = failure();
+    {
+      ScopedDiagnosticHandler handler(builder.getContext(), capture);
+      result = importFunction(method, signatureOnly);
+    }
+    if (succeeded(result)) {
+      // Never observed (an import that emitted an error and still
+      // reported success); swallowing it would be a silent change.
+      for (const CapturedDiagnostic &diag : captured)
+        emitError(diag.loc) << diag.message;
+      return MethodStep::Skip;
+    }
+    omittedMethods.insert(method);
+    Location loc = captured.empty() ? translateLoc(method->getLocation())
+                                    : captured.front().loc;
+    std::string reason = captured.empty()
+                             ? std::string("unsupported declaration")
+                             : captured.front().message;
+    // W2.25: a containable method may now be an admitted overloaded
+    // operator, whose `DeclarationName` has no identifier for
+    // `getName()` (it would assert); `getNameAsString()` prints the
+    // identical spelling for named methods and the honest
+    // `operator==` for operators.
+    InFlightDiagnostic warning = emitWarning(loc)
+                                 << reason << " (omitted: method '"
+                                 << method->getNameAsString() << "' of class '"
+                                 << className << "')";
+    for (const CapturedDiagnostic &diag : llvm::drop_begin(captured))
+      warning.attachNote(diag.loc) << diag.message;
+    // One ledger entry per omitted member, carrying the member's OWN
+    // per-construct diagnostic: this is what turns an opaque
+    // `method of an unimported class` cascade into rankable data
+    // (design.md FR-112's honest payoff).
+    if (rejectionLedger)
+      rejectionLedger->record(
+          emitrust::RejectedItem{method->getNameAsString(), loc, reason,
+                                 emitrust::classifyBlocker(reason, loc),
+                                 /*stubbed=*/false, ownerSymbol});
+    eraseImportedMethodFuncs(record);
+    return MethodStep::Omitted;
+  };
   bool omissionGrew = true;
   while (omissionGrew) {
     omissionGrew = false;
     for (bool signatureOnly : {true, false}) {
       for (const clang::CXXMethodDecl *method : record->methods()) {
-        if (!isImportable(method) || omittedMethods.contains(method))
-          continue;
-        if (!isContainable(method)) {
-          // Constructor/destructor: errors flow to the caller unscoped, and
-          // a failure rejects the class (the FR-118 undo runs there).
-          if (failed(importFunction(method, signatureOnly)))
-            return failure();
-          continue;
+        MethodStep step = importMethod(method, signatureOnly);
+        if (step == MethodStep::Failed)
+          return failure();
+        if (step == MethodStep::Omitted) {
+          omissionGrew = true;
+          break;
         }
-        // Same capture shape as `importTopLevelDeclRecovering`, and for the
-        // same reason: the rejection is reported through the diagnostic
-        // engine at the point of detection, deep inside the import, and a
-        // scoped handler is the only way the verbatim text and location
-        // reach the omission warning and the ledger — and it is what keeps
-        // a CONTAINED rejection from printing as an error in strict mode.
-        struct CapturedDiagnostic {
-          Location loc;
-          DiagnosticSeverity severity;
-          std::string message;
-        };
-        SmallVector<CapturedDiagnostic> captured;
-        auto capture = [&captured](Diagnostic &diag) -> LogicalResult {
-          if (diag.getSeverity() != DiagnosticSeverity::Error)
-            return failure();
-          captured.push_back(
-              {diag.getLocation(), diag.getSeverity(), diag.str()});
-          for (Diagnostic &note : diag.getNotes())
-            captured.push_back(
-                {note.getLocation(), DiagnosticSeverity::Note, note.str()});
-          return success();
-        };
-        LogicalResult result = failure();
-        {
-          ScopedDiagnosticHandler handler(builder.getContext(), capture);
-          result = importFunction(method, signatureOnly);
-        }
-        if (succeeded(result)) {
-          // Never observed (an import that emitted an error and still
-          // reported success); swallowing it would be a silent change.
-          for (const CapturedDiagnostic &diag : captured)
-            emitError(diag.loc) << diag.message;
-          continue;
-        }
-        omittedMethods.insert(method);
-        Location loc = captured.empty() ? translateLoc(method->getLocation())
-                                        : captured.front().loc;
-        std::string reason = captured.empty()
-                                 ? std::string("unsupported declaration")
-                                 : captured.front().message;
-        // W2.25: a containable method may now be an admitted overloaded
-        // operator, whose `DeclarationName` has no identifier for
-        // `getName()` (it would assert); `getNameAsString()` prints the
-        // identical spelling for named methods and the honest
-        // `operator==` for operators.
-        InFlightDiagnostic warning = emitWarning(loc)
-                                     << reason << " (omitted: method '"
-                                     << method->getNameAsString()
-                                     << "' of class '" << className << "')";
-        for (const CapturedDiagnostic &diag : llvm::drop_begin(captured))
-          warning.attachNote(diag.loc) << diag.message;
-        // One ledger entry per omitted member, carrying the member's OWN
-        // per-construct diagnostic: this is what turns an opaque
-        // `method of an unimported class` cascade into rankable data
-        // (design.md FR-112's honest payoff).
-        if (rejectionLedger)
-          rejectionLedger->record(
-              emitrust::RejectedItem{method->getNameAsString(), loc, reason,
-                                     emitrust::classifyBlocker(reason, loc),
-                                     /*stubbed=*/false, ownerSymbol});
-        eraseImportedMethodFuncs(record);
-        omissionGrew = true;
-        break;
       }
       if (omissionGrew)
         break;
@@ -1351,6 +1383,152 @@ peelDerivedToBaseCasts(const clang::Expr *expr,
   }
 }
 
+/// The W2.2 member-shape gate of `collectRecordFields`, hoisted out so the
+/// per-member checks nest flatly.
+// W2.2 (narrowed by FR-112): a user-declared destructor outside the
+// W2.17-admitted subset (no drop semantics modeled for it) or a
+// virtual method (no vtable/dynamic dispatch, and vptr STORAGE the
+// emitted struct cannot carry) is rejected at the member's own
+// declaration — checked here, before any field (or method) of the
+// class imports, so a rejected class never half-imports (no
+// struct_def, no methods). Compiler-synthesized
+// special members the class did not itself declare are skipped: they
+// carry none of these three shapes and never surface a diagnostic.
+// W2.8: a std-namespace record (std::pair, the one that imports
+// through this path) is exempt from the member-shape gate: its
+// methods (operator=, converting constructors) are NEVER imported —
+// every std member call is intercepted at the call site — so their
+// shapes cannot half-import anything. The base-class check above
+// stays in force for any base CARRYING data: a std record with such
+// a base would still silently drop inherited data (only the empty
+// std-namespace tag base is skipped, per the loop above).
+LogicalResult
+CImporter::checkCxxMemberShapes(const clang::CXXRecordDecl *cxxRecord) {
+  for (const clang::CXXMethodDecl *method : cxxRecord->methods()) {
+    if (method->isImplicit() || method->isDeleted())
+      continue;
+    Location methodLoc = translateLoc(method->getLocation());
+    // W2.17: a user-declared destructor is ADMITTED (it becomes
+    // `impl Drop for T`) for exactly the shape whose drop points were
+    // measured byte-identical against `clang++ -std=c++17`. The three
+    // class-level disqualifiers below stay LOUD; the use-site ones
+    // (members, arrays, globals, by-value, unmodeled scopes) are raised
+    // where the object is declared, in `emitLocalVar`/`importGlobalVar`/
+    // `importFunction`, since the class itself is fine there.
+    if (llvm::isa<clang::CXXDestructorDecl>(method)) {
+      // W2.26 admits a VIRTUAL destructor here: destruction of a value
+      // is static, and every site where the dynamism could be observed
+      // (new, upcast, virtual member call through a pointer) is an
+      // explicit AST node that is already a located rejection. W2.26's
+      // practical reach was the class whose SOLE virtual member is the
+      // destructor; since W2.19a removed the class-level `virtual
+      // method` gate below, virtual methods beside the destructor are
+      // admitted on the same value-only terms. The vptr the native
+      // layout carries is refused where it could be observed --
+      // `emitSizeofAlignof` screens polymorphic operands.
+      // A union's members are not independently alive, so "destroy the
+      // members in reverse order" has no meaning to reproduce; this is
+      // the residual shape the generic wording is retained for.
+      if (cxxRecord->isUnion())
+        return emitError(methodLoc) << "unsupported: user-declared destructor";
+      // An uncalled, undefined method is silently DROPPED from emission
+      // (measured), and nothing ever calls a destructor -- so a body-less
+      // one would emit no `impl Drop` at all and lose every side effect
+      // without a diagnostic. An out-of-line definition ELSEWHERE IN THIS
+      // TU is fine: `hasBody` finds it across redeclarations, and the
+      // FR-47 signature prepass leaves a stub the definition fills in.
+      if (!method->hasBody())
+        return emitError(methodLoc)
+               << "unsupported: destructor with no definition in this "
+                  "translation unit";
+      // The destructor's module symbol is `<Struct>_dtor`; a member
+      // function literally spelled `dtor` would land on the same symbol
+      // (the overload-suffix counter deliberately skips destructors).
+      if (llvm::any_of(cxxRecord->methods(),
+                       [](const clang::CXXMethodDecl *other) {
+                         return !other->isImplicit() && !other->isDeleted() &&
+                                !llvm::isa<clang::CXXDestructorDecl>(other) &&
+                                other->getDeclName().isIdentifier() &&
+                                other->getName() == "dtor";
+                       }))
+        return emitError(methodLoc)
+               << "unsupported: destructor collides with the member "
+                  "function 'dtor'";
+      continue;
+    }
+    // FR-185: the destructor hazard's constructor twin. A constructor's
+    // module symbol is `<Struct>_ctor` (it stopped being `<Struct>_new`
+    // when the `new` spelling was retired -- a Rust `new` must return
+    // `Self` and must not take a receiver, and the emitted initializer
+    // does neither), and unlike `new`, `ctor` is a legal C++ member
+    // function name. The overload-suffix counter deliberately refuses
+    // to fuse a constructor with an identifier-named sibling (different
+    // `DeclarationName` shapes are never one overload set), so the two
+    // compose ONE symbol; at equal signatures the FR-47 prepass
+    // reconciliation would merge them SILENTLY and every `ctor()` call
+    // would run the constructor body. Compared on the post-fold in-impl
+    // spelling -- which is `fnRustName` of the suffixed base, a literal
+    // suffix of the module symbol (FR-110) -- so an overload set that
+    // genuinely separates (`S_ctor_i` beside a bare `S_ctor`) is not
+    // rejected, and the idiomatic rename's own fold (`Ctor` -> `ctor`)
+    // is covered in the mode where it exists. Class-level like the
+    // destructor's clash and for the same reason: a constructor is
+    // invoked implicitly, so there is no call node an FR-112 omission
+    // could attach a use-site rejection to.
+    const auto *ctorDecl = llvm::dyn_cast<clang::CXXConstructorDecl>(method);
+    if (ctorDecl && !ctorDecl->isDefaulted()) {
+      std::string ctorSpelling =
+          fnRustName(cxxMethodSuffixedBaseName(ctorDecl));
+      auto methods = cxxRecord->methods();
+      auto clash =
+          llvm::find_if(methods, [&](const clang::CXXMethodDecl *other) {
+            if (other->isImplicit() || other->isDeleted() ||
+                other->isDefaulted() || !other->getDeclName().isIdentifier())
+              return false;
+            return fnRustName(cxxMethodSuffixedBaseName(other)) == ctorSpelling;
+          });
+      if (clash != methods.end())
+        return emitError(methodLoc)
+               << "unsupported: constructor collides with the member "
+                  "function '"
+               << (*clash)->getName() << "'";
+    }
+    // W2.19a: a virtual method no longer rejects the CLASS. On a VALUE
+    // the C++ static type IS the dynamic type, so `getMethodDecl()`'s
+    // statically named override is the exact method C++ dispatches to
+    // (byte-diffed against the devirtualized twin in the W2.19 spike);
+    // the virtual method imports as an ordinary method and value calls
+    // bind it directly. W2.19b widened the admitted set once more: a
+    // pointer whose region binds EXACTLY ONE local object carries a
+    // statically known dynamic type, so the polymorphic upcast BINDS
+    // (`peelPointerCast` admits polymorphic chains; the planner's
+    // JOIN/MULTIOBJ walls keep multi-object regions out) and a
+    // virtual call through such a pointer DEVIRTUALIZES to the bound
+    // object's final overrider. Every channel where the dynamic type
+    // is genuinely unknown stays a located rejection at the site:
+    // pointer parameters, implicit `this`, ctor bodies, nullable and
+    // multi-object regions, global objects, qualified calls, and the
+    // W2.21 Box payload all hit the fence in `emitCXXMemberCall`
+    // (the spike measured the silent miscompile that fence
+    // prevents), base references and
+    // new/delete keep their pre-existing rejections, and FR-112's
+    // sizeof concern (clang folds the vptr-carrying native layout for
+    // a struct the emitter renders without one) is screened at the
+    // fold by W2.26's `emitSizeofAlignof` polymorphic-operand check.
+    // A PURE virtual method needs no gate of its own: it has no body,
+    // so it rides the FR-47 stub channel (silently dropped when
+    // uncalled, FR-52-loud when referenced), and a pure-virtual VALUE
+    // cannot exist -- clang rejects abstract instantiation upstream.
+    // An overloaded operator is NOT rejected here since FR-112: it is
+    // OMITTED by `importCXXMethods` (non-identifier `DeclarationName`,
+    // same channel as FR-117's conversion functions), and every use --
+    // spelled, implicit-enclosing-`operator=`, or explicit member-call
+    // syntax -- is a located rejection at the call
+    // (cpp-contained-member-invalid.cpp).
+  }
+  return success();
+}
+
 LogicalResult
 CImporter::collectRecordFields(const clang::RecordDecl *record,
                                SmallVectorImpl<llvm::StringRef> &fieldNames,
@@ -1434,146 +1612,9 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
       fieldNames.push_back("base");
       fieldTypes.push_back(*baseType);
     }
-    // W2.2 (narrowed by FR-112): a user-declared destructor outside the
-    // W2.17-admitted subset (no drop semantics modeled for it) or a
-    // virtual method (no vtable/dynamic dispatch, and vptr STORAGE the
-    // emitted struct cannot carry) is rejected at the member's own
-    // declaration — checked here, before any field (or method) of the
-    // class imports, so a rejected class never half-imports (no
-    // struct_def, no methods). Compiler-synthesized
-    // special members the class did not itself declare are skipped: they
-    // carry none of these three shapes and never surface a diagnostic.
-    // W2.8: a std-namespace record (std::pair, the one that imports
-    // through this path) is exempt from the member-shape gate: its
-    // methods (operator=, converting constructors) are NEVER imported —
-    // every std member call is intercepted at the call site — so their
-    // shapes cannot half-import anything. The base-class check above
-    // stays in force for any base CARRYING data: a std record with such
-    // a base would still silently drop inherited data (only the empty
-    // std-namespace tag base is skipped, per the loop above).
-    if (!cxxRecord->isInStdNamespace()) {
-      for (const clang::CXXMethodDecl *method : cxxRecord->methods()) {
-        if (method->isImplicit() || method->isDeleted())
-          continue;
-        Location methodLoc = translateLoc(method->getLocation());
-        // W2.17: a user-declared destructor is ADMITTED (it becomes
-        // `impl Drop for T`) for exactly the shape whose drop points were
-        // measured byte-identical against `clang++ -std=c++17`. The three
-        // class-level disqualifiers below stay LOUD; the use-site ones
-        // (members, arrays, globals, by-value, unmodeled scopes) are raised
-        // where the object is declared, in `emitLocalVar`/`importGlobalVar`/
-        // `importFunction`, since the class itself is fine there.
-        if (llvm::isa<clang::CXXDestructorDecl>(method)) {
-          // W2.26 admits a VIRTUAL destructor here: destruction of a value
-          // is static, and every site where the dynamism could be observed
-          // (new, upcast, virtual member call through a pointer) is an
-          // explicit AST node that is already a located rejection. W2.26's
-          // practical reach was the class whose SOLE virtual member is the
-          // destructor; since W2.19a removed the class-level `virtual
-          // method` gate below, virtual methods beside the destructor are
-          // admitted on the same value-only terms. The vptr the native
-          // layout carries is refused where it could be observed --
-          // `emitSizeofAlignof` screens polymorphic operands.
-          // A union's members are not independently alive, so "destroy the
-          // members in reverse order" has no meaning to reproduce; this is
-          // the residual shape the generic wording is retained for.
-          if (cxxRecord->isUnion())
-            return emitError(methodLoc)
-                   << "unsupported: user-declared destructor";
-          // An uncalled, undefined method is silently DROPPED from emission
-          // (measured), and nothing ever calls a destructor -- so a body-less
-          // one would emit no `impl Drop` at all and lose every side effect
-          // without a diagnostic. An out-of-line definition ELSEWHERE IN THIS
-          // TU is fine: `hasBody` finds it across redeclarations, and the
-          // FR-47 signature prepass leaves a stub the definition fills in.
-          if (!method->hasBody())
-            return emitError(methodLoc)
-                   << "unsupported: destructor with no definition in this "
-                      "translation unit";
-          // The destructor's module symbol is `<Struct>_dtor`; a member
-          // function literally spelled `dtor` would land on the same symbol
-          // (the overload-suffix counter deliberately skips destructors).
-          for (const clang::CXXMethodDecl *other : cxxRecord->methods())
-            if (!other->isImplicit() && !other->isDeleted() &&
-                !llvm::isa<clang::CXXDestructorDecl>(other) &&
-                other->getDeclName().isIdentifier() &&
-                other->getName() == "dtor")
-              return emitError(methodLoc)
-                     << "unsupported: destructor collides with the member "
-                        "function 'dtor'";
-          continue;
-        }
-        // FR-185: the destructor hazard's constructor twin. A constructor's
-        // module symbol is `<Struct>_ctor` (it stopped being `<Struct>_new`
-        // when the `new` spelling was retired -- a Rust `new` must return
-        // `Self` and must not take a receiver, and the emitted initializer
-        // does neither), and unlike `new`, `ctor` is a legal C++ member
-        // function name. The overload-suffix counter deliberately refuses
-        // to fuse a constructor with an identifier-named sibling (different
-        // `DeclarationName` shapes are never one overload set), so the two
-        // compose ONE symbol; at equal signatures the FR-47 prepass
-        // reconciliation would merge them SILENTLY and every `ctor()` call
-        // would run the constructor body. Compared on the post-fold in-impl
-        // spelling -- which is `fnRustName` of the suffixed base, a literal
-        // suffix of the module symbol (FR-110) -- so an overload set that
-        // genuinely separates (`S_ctor_i` beside a bare `S_ctor`) is not
-        // rejected, and the idiomatic rename's own fold (`Ctor` -> `ctor`)
-        // is covered in the mode where it exists. Class-level like the
-        // destructor's clash and for the same reason: a constructor is
-        // invoked implicitly, so there is no call node an FR-112 omission
-        // could attach a use-site rejection to.
-        if (const auto *ctorDecl =
-                llvm::dyn_cast<clang::CXXConstructorDecl>(method)) {
-          if (!ctorDecl->isDefaulted()) {
-            std::string ctorSpelling =
-                fnRustName(cxxMethodSuffixedBaseName(ctorDecl));
-            for (const clang::CXXMethodDecl *other : cxxRecord->methods()) {
-              if (other->isImplicit() || other->isDeleted() ||
-                  other->isDefaulted() || !other->getDeclName().isIdentifier())
-                continue;
-              if (fnRustName(cxxMethodSuffixedBaseName(other)) != ctorSpelling)
-                continue;
-              return emitError(methodLoc)
-                     << "unsupported: constructor collides with the member "
-                        "function '"
-                     << other->getName() << "'";
-            }
-          }
-        }
-        // W2.19a: a virtual method no longer rejects the CLASS. On a VALUE
-        // the C++ static type IS the dynamic type, so `getMethodDecl()`'s
-        // statically named override is the exact method C++ dispatches to
-        // (byte-diffed against the devirtualized twin in the W2.19 spike);
-        // the virtual method imports as an ordinary method and value calls
-        // bind it directly. W2.19b widened the admitted set once more: a
-        // pointer whose region binds EXACTLY ONE local object carries a
-        // statically known dynamic type, so the polymorphic upcast BINDS
-        // (`peelPointerCast` admits polymorphic chains; the planner's
-        // JOIN/MULTIOBJ walls keep multi-object regions out) and a
-        // virtual call through such a pointer DEVIRTUALIZES to the bound
-        // object's final overrider. Every channel where the dynamic type
-        // is genuinely unknown stays a located rejection at the site:
-        // pointer parameters, implicit `this`, ctor bodies, nullable and
-        // multi-object regions, global objects, qualified calls, and the
-        // W2.21 Box payload all hit the fence in `emitCXXMemberCall`
-        // (the spike measured the silent miscompile that fence
-        // prevents), base references and
-        // new/delete keep their pre-existing rejections, and FR-112's
-        // sizeof concern (clang folds the vptr-carrying native layout for
-        // a struct the emitter renders without one) is screened at the
-        // fold by W2.26's `emitSizeofAlignof` polymorphic-operand check.
-        // A PURE virtual method needs no gate of its own: it has no body,
-        // so it rides the FR-47 stub channel (silently dropped when
-        // uncalled, FR-52-loud when referenced), and a pure-virtual VALUE
-        // cannot exist -- clang rejects abstract instantiation upstream.
-        // An overloaded operator is NOT rejected here since FR-112: it is
-        // OMITTED by `importCXXMethods` (non-identifier `DeclarationName`,
-        // same channel as FR-117's conversion functions), and every use --
-        // spelled, implicit-enclosing-`operator=`, or explicit member-call
-        // syntax -- is a located rejection at the call
-        // (cpp-contained-member-invalid.cpp).
-      }
-    }
+    if (!cxxRecord->isInStdNamespace() &&
+        failed(checkCxxMemberShapes(cxxRecord)))
+      return failure();
   }
   // Interns a synthesized or mangled member spelling in the arena so the
   // StringRef stored in the field list (and in `bitFieldAccessInfo`)
@@ -1626,13 +1667,9 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
         // A zero-width bit-field is a pure ABI padding directive; the
         // backing-run layout is deliberately NOT ABI-compatible, so
         // honoring it would promise a layout this model does not keep.
-        if (bitField->isZeroLengthBitField())
-          return emitError(bitFieldLoc)
-                 << "unsupported: zero-width bit-field member";
         // An anonymous bit-field is likewise padding-only.
-        if (bitField->isUnnamedBitField() || bitField->getName().empty())
-          return emitError(bitFieldLoc)
-                 << "unsupported: anonymous bit-field member";
+        if (const char *rejection = bitFieldRunRejection(bitField))
+          return emitError(bitFieldLoc) << rejection;
         totalBits += bitField->getBitWidthValue();
       }
       if (totalBits > 64)
@@ -1668,17 +1705,17 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
       // by the program text.
       const clang::RecordDecl *member =
           field->getType()->getAsRecordDecl()->getDefinition();
-      if (member->isStruct()) {
-        // Sema has already enforced that the injected spellings are
-        // unique in the parent's member namespace (a collision is a
-        // clang "member of anonymous struct redeclares" error), so the
-        // fields keep their own names. The run counter threads through so
-        // backing names stay unique across the whole flattened record.
-        if (failed(collectRecordFields(member, fieldNames, fieldTypes,
-                                       bitFieldRuns)))
-          return failure();
+      // Sema has already enforced that the injected spellings are
+      // unique in the parent's member namespace (a collision is a
+      // clang "member of anonymous struct redeclares" error), so the
+      // fields keep their own names. The run counter threads through so
+      // backing names stay unique across the whole flattened record.
+      const bool memberIsStruct = member->isStruct();
+      if (memberIsStruct && failed(collectRecordFields(
+                                member, fieldNames, fieldTypes, bitFieldRuns)))
+        return failure();
+      if (memberIsStruct)
         continue;
-      }
       // Anonymous union member: modeled without a union type exactly
       // when every arm flattens to a single leaf field and all leaves
       // map to one identical type. The arms then alias one storage slot
@@ -1726,11 +1763,11 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
       // destructor/copy-ctor member surface (`kHasDropAttrName`, `Copy`
       // derivation); FR-78's opaque model already scopes C++ out for the
       // same reason, so this matches it rather than widening it blind.
-      if (astContext().getLangOpts().CPlusPlus) {
-        if (failed(flatten()))
-          return failure();
+      const bool cxxMode = astContext().getLangOpts().CPlusPlus;
+      if (cxxMode && failed(flatten()))
+        return failure();
+      if (cxxMode)
         continue;
-      }
       // FR-167: the flatten is a TRIAL. A union that cannot flatten is not
       // thereby unrepresentable -- FR-78's opaque diversion and the
       // one-slot pun model both live behind `collectUnionSlot`, which is
@@ -1772,19 +1809,19 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
             [](Diagnostic &) -> LogicalResult { return success(); });
         unionType = mapType(field->getType(), unionLoc);
       }
-      if (succeeded(unionType)) {
-        llvm::StringRef blobName =
-            internName(("__u" + llvm::Twine(fieldNames.size())).str());
-        if (failed(appendField(blobName, *unionType, unionLoc, blobName)))
-          return failure();
-        anonymousUnionBlobNames[field] = blobName.str();
-        continue;
+      if (failed(unionType)) {
+        // Neither model: re-emit the TRIAL's diagnostics verbatim so the
+        // residual frontier keeps exactly the rejections it had before.
+        for (auto &trialDiag : trialDiags)
+          emitError(trialDiag.first) << trialDiag.second;
+        return failure();
       }
-      // Neither model: re-emit the TRIAL's diagnostics verbatim so the
-      // residual frontier keeps exactly the rejections it had before.
-      for (auto &trialDiag : trialDiags)
-        emitError(trialDiag.first) << trialDiag.second;
-      return failure();
+      llvm::StringRef blobName =
+          internName(("__u" + llvm::Twine(fieldNames.size())).str());
+      if (failed(appendField(blobName, *unionType, unionLoc, blobName)))
+        return failure();
+      anonymousUnionBlobNames[field] = blobName.str();
+      continue;
     }
     if (field->getName().empty())
       return emitError(fieldLoc) << "unsupported: unnamed struct member";
@@ -1801,12 +1838,11 @@ CImporter::collectRecordFields(const clang::RecordDecl *record,
     // exactly this field shape, and Clang's sizeof/offsetof folds are
     // unaffected (the Vec is a Rust-side owner, not C layout).
     if (field->getType()->isIncompleteArrayType()) {
-      if (famTailField(record) == field) {
-        if (failed(appendField(internName(mangleMemberName(field->getName())),
-                               famTailVecType(field), fieldLoc,
-                               field->getName())))
-          return failure();
-      }
+      if (famTailField(record) == field &&
+          failed(appendField(internName(mangleMemberName(field->getName())),
+                             famTailVecType(field), fieldLoc,
+                             field->getName())))
+        return failure();
       continue;
     }
     if (const clang::ConstantArrayType *zeroLength =

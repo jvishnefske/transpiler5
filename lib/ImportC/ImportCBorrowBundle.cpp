@@ -141,6 +141,18 @@ bool typeMentionsRecord(clang::QualType type, const clang::RecordDecl *record,
   return valueRecordOf(canonical) == record;
 }
 
+/// Whether the definition of a nested record (other than `record` itself)
+/// has a field whose type mentions `record`.
+bool nestedRecordMentionsRecord(const clang::RecordDecl *nested,
+                                const clang::RecordDecl *record) {
+  const clang::RecordDecl *definition = nested->getDefinition();
+  if (!definition || definition == record)
+    return false;
+  return llvm::any_of(definition->fields(), [&](const clang::FieldDecl *field) {
+    return typeMentionsRecord(field->getType(), record);
+  });
+}
+
 /// The variable a bare reference names, after peeling parentheses and the
 /// implicit lvalue-to-rvalue / no-op conversions clang wraps operands in.
 /// Anything else (arithmetic, a subscript, a cast that changes the type)
@@ -205,6 +217,10 @@ private:
   bool surveyDeclarations(clang::TranslationUnitDecl *unit);
   bool walkFunction(clang::FunctionDecl *definition);
   void walk(const clang::Stmt *stmt, bool topLevel);
+  void walkDeclStmt(const clang::DeclStmt *declStmt, bool topLevel);
+  bool walkBundleAssignment(const clang::BinaryOperator *binary, bool topLevel);
+  bool unaryEscapesBundleField(const clang::UnaryOperator *unary) const;
+  bool walkBundleProjection(const clang::MemberExpr *member);
   bool walkCall(const clang::CallExpr *call);
   bool checkSourcesUnmodified(const clang::Stmt *stmt);
 
@@ -213,6 +229,10 @@ private:
 
   // ---- rewrite ----------------------------------------------------------
   void rewriteSignatures();
+  void synthesizeParams(clang::FunctionDecl *definition,
+                        const clang::FunctionDecl *canonical);
+  void rewriteRedeclaration(clang::FunctionDecl *redecl,
+                            const clang::FunctionDecl *target);
   void rewriteBodies();
   clang::Stmt *rewriteStmt(clang::Stmt *stmt);
   clang::Stmt *rebuildCall(clang::CallExpr *call);
@@ -240,6 +260,9 @@ private:
   void collectOwnedVars(clang::FunctionDecl *definition,
                         clang::CompoundStmt *body);
   void fail() { ok = false; }
+  bool isSourceDecl(const clang::VarDecl *target) const {
+    return target && sourceDecls.count(target);
+  }
 
   clang::ASTContext &context;
   const clang::RecordDecl *record;
@@ -289,6 +312,26 @@ private:
   int currentTopIndex = -1;
 };
 
+/// Appends `_` to `name` until it is not yet in `taken`, then claims it.
+void uniquifyName(llvm::StringSet<> &taken, std::string &name) {
+  while (!taken.insert(name).second)
+    name += "_";
+}
+
+/// Every non-empty name declared by a `DeclStmt` anywhere under `stmt`.
+void collectDeclaredNames(const clang::Stmt *stmt, llvm::StringSet<> &taken) {
+  if (!stmt)
+    return;
+  if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *named = llvm::dyn_cast<clang::NamedDecl>(decl);
+      if (named && !named->getName().empty())
+        taken.insert(named->getName());
+    }
+  for (const clang::Stmt *child : stmt->children())
+    collectDeclaredNames(child, taken);
+}
+
 bool isScalarizableField(const clang::FieldDecl *field) {
   if (field->isBitField() || field->isAnonymousStructOrUnion() ||
       field->getName().empty())
@@ -325,11 +368,8 @@ bool BundleScalarizer::surveyDeclarations(clang::TranslationUnitDecl *unit) {
       continue;
     }
     if (const auto *nested = llvm::dyn_cast<clang::RecordDecl>(decl)) {
-      const clang::RecordDecl *definition = nested->getDefinition();
-      if (definition && definition != record)
-        for (const clang::FieldDecl *field : definition->fields())
-          if (typeMentionsRecord(field->getType(), record))
-            return false;
+      if (nestedRecordMentionsRecord(nested, record))
+        return false;
       continue;
     }
     auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
@@ -372,117 +412,25 @@ void BundleScalarizer::walk(const clang::Stmt *stmt, bool topLevel) {
     return;
 
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
-    for (const clang::Decl *decl : declStmt->decls()) {
-      if (const auto *nested = llvm::dyn_cast<clang::RecordDecl>(decl)) {
-        const clang::RecordDecl *definition = nested->getDefinition();
-        if (definition && definition != record)
-          for (const clang::FieldDecl *field : definition->fields())
-            if (typeMentionsRecord(field->getType(), record))
-              return fail();
-        continue;
-      }
-      const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
-      if (!var)
-        continue;
-      if (valueRecordOf(var->getType()) == record) {
-        // The instance: a plain uninitialized local declared at the top
-        // level of the function body, so its bindings dominate every use.
-        if (!var->hasLocalStorage() || var->hasInit() || !topLevel ||
-            !declStmt->isSingleDecl())
-          return fail();
-        InstanceFacts &facts = instances[var];
-        facts.var = var;
-        facts.declStmt = declStmt;
-        facts.declIndex = currentTopIndex;
-        facts.sources.assign(fields.size(), nullptr);
-        facts.bindStmts.assign(fields.size(), nullptr);
-        facts.bindIndex.assign(fields.size(), -1);
-        sawInstance = true;
-        continue;
-      }
-      if (typeMentionsRecord(var->getType(), record))
-        return fail();
-      walk(var->getInit(), false);
-    }
+    walkDeclStmt(declStmt, topLevel);
     return;
   }
 
-  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
-    if (binary->isAssignmentOp()) {
-      const clang::Expr *lhs = binary->getLHS()->IgnoreParens();
-      if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(lhs)) {
-        const auto *field =
-            llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-        if (isBundleField(field)) {
-          // A STORE through a `B *` PARAMETER. `p->m` is syntactically the
-          // admitted projection, but scalarizing it would turn a
-          // caller-VISIBLE store into a store to a by-value copy of the
-          // caller's argument: the write would be silently lost. Not a
-          // clause design.md's prose names; measured into the gate.
-          if (member->isArrow() || binary->getOpcode() != clang::BO_Assign)
-            return fail();
-          const clang::VarDecl *instance = bareVarRef(member->getBase());
-          auto it = instance ? instances.find(instance) : instances.end();
-          if (it == instances.end() || !topLevel)
-            return fail();
-          unsigned index = fieldIndex(field);
-          if (index >= fields.size() || it->second.sources[index])
-            return fail();
-          const clang::VarDecl *source = bareVarRef(binary->getRHS());
-          if (!source || !source->hasLocalStorage() ||
-              instances.count(source) ||
-              !context.hasSameUnqualifiedType(source->getType(),
-                                              field->getType()))
-            return fail();
-          it->second.sources[index] = source;
-          it->second.bindStmts[index] = stmt;
-          it->second.bindIndex[index] = currentTopIndex;
-          sourceDecls.insert(source);
-          return;
-        }
-      }
-    }
-  }
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+      binary && walkBundleAssignment(binary, topLevel))
+    return;
 
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
-    if (unary->isIncrementDecrementOp() ||
-        unary->getOpcode() == clang::UO_AddrOf) {
-      const clang::Expr *sub = unary->getSubExpr()->IgnoreParens();
-      if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(sub))
-        if (isBundleField(
-                llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl())))
-          return fail(); // `p->m++`, `&p->m`: outside the projection subset.
-    }
-  }
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt);
+      unary && unaryEscapesBundleField(unary))
+    return fail(); // `p->m++`, `&p->m`: outside the projection subset.
 
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    if (walkCall(call))
-      return;
-  }
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+      call && walkCall(call))
+    return;
 
-  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt)) {
-    const auto *field =
-        llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-    if (isBundleField(field)) {
-      // The one admitted projection: `p->m` READ on a `B *` parameter of
-      // the function being walked. `inst.m` reads are not admitted (the
-      // instance is erased, and nothing in the corpus reads one).
-      if (!member->isArrow())
-        return fail();
-      const clang::VarDecl *base = bareVarRef(member->getBase());
-      const auto *param = llvm::dyn_cast_or_null<clang::ParmVarDecl>(base);
-      auto it = param ? bundleParams.find(param) : bundleParams.end();
-      if (it == bundleParams.end() || it->second.fn != currentCanonical)
-        return fail();
-      unsigned index = fieldIndex(field);
-      if (index >= fields.size())
-        return fail();
-      SmallBitVector &demand = usedMembers[{it->second.fn, it->second.index}];
-      demand.resize(fields.size());
-      demand.set(index);
-      return;
-    }
-  }
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt);
+      member && walkBundleProjection(member))
+    return;
 
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
@@ -513,6 +461,129 @@ void BundleScalarizer::walk(const clang::Stmt *stmt, bool topLevel) {
 
   for (const clang::Stmt *child : stmt->children())
     walk(child, false);
+}
+
+void BundleScalarizer::walkDeclStmt(const clang::DeclStmt *declStmt,
+                                    bool topLevel) {
+  for (const clang::Decl *decl : declStmt->decls()) {
+    const auto *nested = llvm::dyn_cast<clang::RecordDecl>(decl);
+    if (nested) {
+      if (nestedRecordMentionsRecord(nested, record))
+        return fail();
+      continue;
+    }
+    const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+    if (!var)
+      continue;
+    bool isInstance = valueRecordOf(var->getType()) == record;
+    // The instance: a plain uninitialized local declared at the top
+    // level of the function body, so its bindings dominate every use.
+    if (isInstance && (!var->hasLocalStorage() || var->hasInit() || !topLevel ||
+                       !declStmt->isSingleDecl()))
+      return fail();
+    if (isInstance) {
+      InstanceFacts &facts = instances[var];
+      facts.var = var;
+      facts.declStmt = declStmt;
+      facts.declIndex = currentTopIndex;
+      facts.sources.assign(fields.size(), nullptr);
+      facts.bindStmts.assign(fields.size(), nullptr);
+      facts.bindIndex.assign(fields.size(), -1);
+      sawInstance = true;
+      continue;
+    }
+    if (typeMentionsRecord(var->getType(), record))
+      return fail();
+    walk(var->getInit(), false);
+  }
+}
+
+/// Returns whether `binary` was consumed here (a bundle-member binding).
+bool BundleScalarizer::walkBundleAssignment(const clang::BinaryOperator *binary,
+                                            bool topLevel) {
+  if (!binary->isAssignmentOp())
+    return false;
+  const clang::Expr *lhs = binary->getLHS()->IgnoreParens();
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(lhs);
+  if (!member)
+    return false;
+  const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+  if (!isBundleField(field))
+    return false;
+  // A STORE through a `B *` PARAMETER. `p->m` is syntactically the
+  // admitted projection, but scalarizing it would turn a
+  // caller-VISIBLE store into a store to a by-value copy of the
+  // caller's argument: the write would be silently lost. Not a
+  // clause design.md's prose names; measured into the gate.
+  if (member->isArrow() || binary->getOpcode() != clang::BO_Assign) {
+    fail();
+    return true;
+  }
+  const clang::VarDecl *instance = bareVarRef(member->getBase());
+  auto it = instance ? instances.find(instance) : instances.end();
+  if (it == instances.end() || !topLevel) {
+    fail();
+    return true;
+  }
+  unsigned index = fieldIndex(field);
+  if (index >= fields.size() || it->second.sources[index]) {
+    fail();
+    return true;
+  }
+  const clang::VarDecl *source = bareVarRef(binary->getRHS());
+  if (!source || !source->hasLocalStorage() || instances.count(source) ||
+      !context.hasSameUnqualifiedType(source->getType(), field->getType())) {
+    fail();
+    return true;
+  }
+  it->second.sources[index] = source;
+  it->second.bindStmts[index] = binary;
+  it->second.bindIndex[index] = currentTopIndex;
+  sourceDecls.insert(source);
+  return true;
+}
+
+/// Whether `unary` is an increment/decrement or address-of of a bundle
+/// member projection.
+bool BundleScalarizer::unaryEscapesBundleField(
+    const clang::UnaryOperator *unary) const {
+  if (!unary->isIncrementDecrementOp() &&
+      unary->getOpcode() != clang::UO_AddrOf)
+    return false;
+  const clang::Expr *sub = unary->getSubExpr()->IgnoreParens();
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(sub);
+  return member && isBundleField(llvm::dyn_cast<clang::FieldDecl>(
+                       member->getMemberDecl()));
+}
+
+/// Returns whether `member` was consumed here (the admitted `p->m` read).
+bool BundleScalarizer::walkBundleProjection(const clang::MemberExpr *member) {
+  const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+  if (!isBundleField(field))
+    return false;
+  // The one admitted projection: `p->m` READ on a `B *` parameter of
+  // the function being walked. `inst.m` reads are not admitted (the
+  // instance is erased, and nothing in the corpus reads one).
+  if (!member->isArrow()) {
+    fail();
+    return true;
+  }
+  const clang::VarDecl *base = bareVarRef(member->getBase());
+  const auto *param = llvm::dyn_cast_or_null<clang::ParmVarDecl>(base);
+  auto it = param ? bundleParams.find(param) : bundleParams.end();
+  if (it == bundleParams.end() || it->second.fn != currentCanonical) {
+    fail();
+    return true;
+  }
+  unsigned index = fieldIndex(field);
+  if (index >= fields.size()) {
+    fail();
+    return true;
+  }
+  SmallBitVector &demand = usedMembers[{it->second.fn, it->second.index}];
+  demand.resize(fields.size());
+  demand.set(index);
+  return true;
 }
 
 /// Returns whether `call` was fully consumed here (a call carrying bundle
@@ -568,17 +639,16 @@ bool BundleScalarizer::walkCall(const clang::CallExpr *call) {
 bool BundleScalarizer::checkSourcesUnmodified(const clang::Stmt *stmt) {
   if (!stmt)
     return true;
-  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
-    if (binary->isAssignmentOp())
-      if (const clang::VarDecl *target = bareVarRef(binary->getLHS()))
-        if (sourceDecls.count(target))
-          return false;
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
-    if (unary->isIncrementDecrementOp() ||
-        unary->getOpcode() == clang::UO_AddrOf)
-      if (const clang::VarDecl *target = bareVarRef(unary->getSubExpr()))
-        if (sourceDecls.count(target))
-          return false;
+  const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+  if (binary && binary->isAssignmentOp() &&
+      isSourceDecl(bareVarRef(binary->getLHS())))
+    return false;
+  const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt);
+  if (unary &&
+      (unary->isIncrementDecrementOp() ||
+       unary->getOpcode() == clang::UO_AddrOf) &&
+      isSourceDecl(bareVarRef(unary->getSubExpr())))
+    return false;
   return llvm::all_of(stmt->children(), [this](const clang::Stmt *child) {
     return checkSourcesUnmodified(child);
   });
@@ -656,6 +726,69 @@ clang::Expr *BundleScalarizer::makeRValueRef(clang::VarDecl *decl,
       /*BasePath=*/nullptr, clang::VK_PRValue, clang::FPOptionsOverride());
 }
 
+void BundleScalarizer::synthesizeParams(clang::FunctionDecl *definition,
+                                        const clang::FunctionDecl *canonical) {
+  // Every spelling already in the function, so a synthesized name can
+  // never capture a local (`oi_buf` beside a member named `buf`).
+  llvm::StringSet<> taken;
+  for (const clang::ParmVarDecl *param : definition->parameters())
+    if (!param->getName().empty())
+      taken.insert(param->getName());
+  collectDeclaredNames(definition->getBody(), taken);
+  for (auto [index, param] : llvm::enumerate(definition->parameters())) {
+    if (pointeeRecordOf(param->getType()) != record)
+      continue;
+    SmallBitVector &demand =
+        usedMembers[{canonical, static_cast<unsigned>(index)}];
+    demand.resize(fields.size());
+    llvm::SmallVector<clang::ParmVarDecl *, 4> slot(fields.size(), nullptr);
+    for (unsigned member = 0; member < fields.size(); ++member) {
+      if (!demand.test(member))
+        continue;
+      std::string base = param->getName().empty()
+                             ? ("bundle" + llvm::Twine(index)).str()
+                             : param->getName().str();
+      std::string name = base + "_" + fields[member]->getName().str();
+      uniquifyName(taken, name);
+      clang::QualType type = fields[member]->getType();
+      slot[member] = clang::ParmVarDecl::Create(
+          context, definition, param->getBeginLoc(), param->getLocation(),
+          &context.Idents.get(name), type,
+          context.getTrivialTypeSourceInfo(type), clang::SC_None,
+          /*DefArg=*/nullptr);
+    }
+    synthesized[{canonical, static_cast<unsigned>(index)}] = slot;
+  }
+}
+
+void BundleScalarizer::rewriteRedeclaration(clang::FunctionDecl *redecl,
+                                            const clang::FunctionDecl *target) {
+  llvm::SmallVector<clang::ParmVarDecl *, 8> params;
+  for (auto [index, param] : llvm::enumerate(redecl->parameters())) {
+    if (pointeeRecordOf(param->getType()) != record) {
+      params.push_back(param);
+      continue;
+    }
+    auto it = synthesized.find({target, static_cast<unsigned>(index)});
+    if (it != synthesized.end())
+      llvm::append_range(params, llvm::make_filter_range(
+                                     it->second, [](clang::ParmVarDecl *s) {
+                                       return s != nullptr;
+                                     }));
+  }
+  llvm::SmallVector<clang::QualType, 8> types;
+  for (clang::ParmVarDecl *param : params)
+    types.push_back(param->getType());
+  clang::FunctionProtoType::ExtProtoInfo info;
+  if (const auto *proto = redecl->getType()->getAs<clang::FunctionProtoType>())
+    info = proto->getExtProtoInfo();
+  redecl->setType(
+      context.getFunctionType(redecl->getReturnType(), types, info));
+  redecl->setParams(params);
+  for (auto [index, param] : llvm::enumerate(params))
+    param->setScopeInfo(0, static_cast<unsigned>(index));
+}
+
 void BundleScalarizer::rewriteSignatures() {
   // One synthesized parameter per demanded member, created once per
   // (canonical function, original parameter index) and SHARED by every
@@ -667,50 +800,7 @@ void BundleScalarizer::rewriteSignatures() {
     const clang::FunctionDecl *canonical = definition->getCanonicalDecl();
     if (!seen.insert(canonical).second)
       continue;
-    // Every spelling already in the function, so a synthesized name can
-    // never capture a local (`oi_buf` beside a member named `buf`).
-    llvm::StringSet<> taken;
-    for (const clang::ParmVarDecl *param : definition->parameters())
-      if (!param->getName().empty())
-        taken.insert(param->getName());
-    std::function<void(const clang::Stmt *)> collect =
-        [&](const clang::Stmt *stmt) {
-          if (!stmt)
-            return;
-          if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-            for (const clang::Decl *decl : declStmt->decls())
-              if (const auto *named = llvm::dyn_cast<clang::NamedDecl>(decl))
-                if (!named->getName().empty())
-                  taken.insert(named->getName());
-          for (const clang::Stmt *child : stmt->children())
-            collect(child);
-        };
-    collect(definition->getBody());
-    for (auto [index, param] : llvm::enumerate(definition->parameters())) {
-      if (pointeeRecordOf(param->getType()) != record)
-        continue;
-      SmallBitVector &demand =
-          usedMembers[{canonical, static_cast<unsigned>(index)}];
-      demand.resize(fields.size());
-      llvm::SmallVector<clang::ParmVarDecl *, 4> slot(fields.size(), nullptr);
-      for (unsigned member = 0; member < fields.size(); ++member) {
-        if (!demand.test(member))
-          continue;
-        std::string base = param->getName().empty()
-                               ? ("bundle" + llvm::Twine(index)).str()
-                               : param->getName().str();
-        std::string name = base + "_" + fields[member]->getName().str();
-        while (!taken.insert(name).second)
-          name += "_";
-        clang::QualType type = fields[member]->getType();
-        slot[member] = clang::ParmVarDecl::Create(
-            context, definition, param->getBeginLoc(), param->getLocation(),
-            &context.Idents.get(name), type,
-            context.getTrivialTypeSourceInfo(type), clang::SC_None,
-            /*DefArg=*/nullptr);
-      }
-      synthesized[{canonical, static_cast<unsigned>(index)}] = slot;
-    }
+    synthesizeParams(definition, canonical);
   }
 
   // Now rewrite every redeclaration's parameter list and type in place,
@@ -721,38 +811,11 @@ void BundleScalarizer::rewriteSignatures() {
   for (const auto &entry : synthesized)
     if (rewrittenSet.insert(entry.first.first).second)
       rewritten.push_back(entry.first.first);
-  for (const clang::FunctionDecl *target : rewritten) {
+  for (const clang::FunctionDecl *target : rewritten)
     for (clang::FunctionDecl *redecl :
-         const_cast<clang::FunctionDecl *>(target)->redecls()) {
-      if (!functionHasBundleParam(redecl))
-        continue;
-      llvm::SmallVector<clang::ParmVarDecl *, 8> params;
-      for (auto [index, param] : llvm::enumerate(redecl->parameters())) {
-        if (pointeeRecordOf(param->getType()) != record) {
-          params.push_back(param);
-          continue;
-        }
-        auto it = synthesized.find({target, static_cast<unsigned>(index)});
-        if (it == synthesized.end())
-          continue;
-        for (clang::ParmVarDecl *synth : it->second)
-          if (synth)
-            params.push_back(synth);
-      }
-      llvm::SmallVector<clang::QualType, 8> types;
-      for (clang::ParmVarDecl *param : params)
-        types.push_back(param->getType());
-      clang::FunctionProtoType::ExtProtoInfo info;
-      if (const auto *proto =
-              redecl->getType()->getAs<clang::FunctionProtoType>())
-        info = proto->getExtProtoInfo();
-      redecl->setType(
-          context.getFunctionType(redecl->getReturnType(), types, info));
-      redecl->setParams(params);
-      for (auto [index, param] : llvm::enumerate(params))
-        param->setScopeInfo(0, static_cast<unsigned>(index));
-    }
-  }
+         const_cast<clang::FunctionDecl *>(target)->redecls())
+      if (functionHasBundleParam(redecl))
+        rewriteRedeclaration(redecl, target);
 }
 
 clang::Expr *BundleScalarizer::expandedArgument(const clang::Expr *argument,
@@ -828,15 +891,14 @@ clang::Stmt *BundleScalarizer::rewriteStmt(clang::Stmt *stmt) {
       }
     }
   }
-  if (auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    const clang::FunctionDecl *callee = call->getDirectCallee();
-    if (callee) {
-      const clang::FunctionDecl *canonical = callee->getCanonicalDecl();
-      for (unsigned index = 0; index < call->getNumArgs(); ++index)
-        if (synthesized.count({canonical, index}))
-          return rebuildCall(call);
-    }
-  }
+  auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
+  if (!callee)
+    return stmt;
+  const clang::FunctionDecl *canonical = callee->getCanonicalDecl();
+  for (unsigned index = 0; index < call->getNumArgs(); ++index)
+    if (synthesized.count({canonical, index}))
+      return rebuildCall(call);
   return stmt;
 }
 
@@ -865,17 +927,11 @@ void BundleScalarizer::rewriteBodies() {
     // Erase the instance declarations and their member-binding stores; a
     // null statement keeps the body's shape without emitting anything.
     for (clang::Stmt *&child : body->body()) {
-      bool erase = false;
-      for (const auto &[var, facts] : instances) {
-        if (facts.declStmt == child) {
-          erase = true;
-          break;
-        }
-        if (llvm::is_contained(facts.bindStmts, child)) {
-          erase = true;
-          break;
-        }
-      }
+      bool erase = llvm::any_of(instances, [&](const auto &entry) {
+        const InstanceFacts &facts = entry.second;
+        return facts.declStmt == child ||
+               llvm::is_contained(facts.bindStmts, child);
+      });
       if (erase)
         child = new (context) clang::NullStmt(child->getBeginLoc());
     }
@@ -937,10 +993,11 @@ void scalarizeBorrowBundles(clang::ASTContext &context) {
     const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
     if (!fn)
       continue;
-    for (const clang::ParmVarDecl *param : fn->parameters())
-      if (const clang::RecordDecl *pointee = pointeeRecordOf(param->getType()))
-        if (seen.insert(pointee).second)
-          candidates.push_back(pointee);
+    for (const clang::ParmVarDecl *param : fn->parameters()) {
+      const clang::RecordDecl *pointee = pointeeRecordOf(param->getType());
+      if (pointee && seen.insert(pointee).second)
+        candidates.push_back(pointee);
+    }
   }
   for (const clang::RecordDecl *candidate : candidates)
     BundleScalarizer(context, candidate).run(unit);
