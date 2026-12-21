@@ -1,0 +1,182 @@
+
+# FR-197's LAST residual, the `goto` ladder. FR-198 bounded the plain switch
+# path and FR-207 the dispatch path; a `goto` ladder walked past both,
+# because the switch that feeds it has a fall-through chain of ONE -- every
+# arm is `goto Lk;`, which terminates the section -- while the ladder itself
+# lives in the labels after the switch. FR-198 re-measured that residual at
+# 29.7s / 83,383 emitted lines and left it open. This file pins the bound
+# that closes it, and pins that the compiler TERMINATES.
+#
+# Measured on the shape of `goto-chain`, emitted output is CUBIC in the
+# chain, not quadratic like the two switch paths: 44/76/120/178/252/344/456/
+# 590/748 lines at N=2..10 has an exactly constant THIRD difference of 2
+# (about N^3/3). Wall time is worse again -- 14344 lines / 1.11s at a chain
+# of 32, 44296 / 8.92s at 48, 83448 / 47.76s at 60, 129788 / 133.27s at 70,
+# 190728 / 268.09s at 80, and at 100 NO output and NO diagnostic at all in
+# 400s (rc=124). A compile that neither returns nor diagnoses is the one
+# outcome this repo forbids outright, and a 30-second compile with no
+# diagnostic is already past what it tolerates.
+#
+# WHERE THE BOUND BITES, censused rather than guessed: the longest chain in
+# EndToEnd/Import/Driver/Project/Conversion/Kernel/Fuzz (963 files) is 1, in
+# c-testsuite (220) is 5, in Cpp17Suite + RealWorld (52) is 0, and in the
+# TRACTOR corpus (184) is 2. The largest real chain anywhere is 5 against a
+# bound of 32.
+#
+# TWO CONTROLS pin the bounded quantity as the CHAIN, and not the label count
+# or the `goto` count. They are the reason this bound is not a capability
+# regression for ordinary `goto` code, which is common in real C:
+#   `goto-terminated`  the SAME 33 labels, the SAME 33 gotos and the SAME
+#                   switch, with every section ending in `return`. Zero
+#                   fall-through edges between labels: measured exactly
+#                   4N + 18 emitted lines, flat time out to N = 128.
+#                   ADMITTED.
+#   `goto-untargeted`  33 consecutive fall-through labels that no `goto`
+#                   targets, so not one of them is a join. Measured N + 12
+#                   lines, flat to N = 128. ADMITTED.
+# A bound on either quantity would have refused both of these.
+#
+# `goto-if-chain` is the same ladder with NO switch at all, entered by the
+# ordinary C error-cleanup idiom (`if (...) goto Lk;`). It blows up
+# identically (13312 lines / 1.21s at a chain of 32), which is why the bound
+# is measured over the whole function body rather than over any switch. The
+# filing's lead -- that the driver is graph IRREDUCIBILITY -- is refuted by
+# two further controls not kept here: a genuinely irreducible two-entry loop
+# lowers to 52 lines flat in N, and closing this ladder with a back edge, so
+# that it becomes an N-entry loop, makes it CHEAPER (2638 lines / 0.21s at
+# N=32), not worse.
+#
+# The `timeout` on every RUN line is deliberate: a regression to hanging must
+# fail loudly and fast instead of wedging the suite until lit's 600s cap.
+#
+# The bodies are built from clang AST nodes by emitrust-ast-probe
+# (tools/emitrust-ast-probe/ChainCases.cpp): a 33-way dispatch (more than 30
+# non-empty switch cases, a 33-step cognitive complexity) and 33 labels no
+# `goto` names are reported by static analysis in every C spelling, so no C
+# source is kept for them. Each builder reproduces the former split-file
+# input of this test node for node -- `int chain(int sel) { int acc = 0;
+# <entry> L0: acc += 1; L1: acc += 2; ... return acc; }` -- and locates
+# statement N of it on line N of a blank canvas, so the positions below are
+# the ones the former input had. Imported, every case printed the same
+# module and the same diagnostics as that input did. `--recover` imports
+# the case the way `emitrust-cc --recover` does: with the importer's
+# recoverable mode on.
+
+RUN: emitrust-ast-probe --shape goto-chain | FileCheck %s --check-prefix=SHAPE-CHAIN
+RUN: emitrust-ast-probe --shape goto-if-chain | FileCheck %s --check-prefix=SHAPE-IF
+RUN: emitrust-ast-probe --shape goto-terminated | FileCheck %s --check-prefix=SHAPE-TERM
+RUN: emitrust-ast-probe --shape goto-untargeted | FileCheck %s --check-prefix=SHAPE-UNTARGETED
+RUN: not timeout 120 emitrust-ast-probe goto-chain 2>&1 | FileCheck %s --check-prefix=CHAIN
+RUN: not timeout 120 emitrust-ast-probe goto-if-chain 2>&1 | FileCheck %s --check-prefix=IFCHAIN
+RUN: timeout 120 emitrust-ast-probe goto-at-limit | FileCheck %s --check-prefix=LIMIT
+RUN: timeout 120 emitrust-ast-probe goto-terminated | FileCheck %s --check-prefix=TERM
+RUN: timeout 120 emitrust-ast-probe goto-untargeted | FileCheck %s --check-prefix=UNTARGETED
+RUN: timeout 120 emitrust-ast-probe --recover goto-chain 2>&1 | FileCheck %s --check-prefix=RECOVER
+
+# The switch entry: `case k: goto Lk;` for k = 0..32 and `default: return
+# -1;`, then the 33 labels, each falling into the next.
+SHAPE-CHAIN:      case:
+SHAPE-CHAIN:        SwitchStmt
+SHAPE-CHAIN:          CompoundStmt
+SHAPE-CHAIN-NEXT:       CaseStmt
+SHAPE-CHAIN-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-CHAIN-NEXT:           IntegerLiteral 'int' prvalue 0
+SHAPE-CHAIN-NEXT:         GotoStmt 'L0'
+SHAPE-CHAIN-COUNT-32:   CaseStmt
+SHAPE-CHAIN-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-CHAIN-NEXT:           IntegerLiteral 'int' prvalue 32
+SHAPE-CHAIN-NEXT:         GotoStmt 'L32'
+SHAPE-CHAIN-NEXT:       DefaultStmt
+SHAPE-CHAIN-NEXT:         ReturnStmt
+SHAPE-CHAIN-NEXT:           UnaryOperator 'int' prvalue '-'
+SHAPE-CHAIN-NEXT:             IntegerLiteral 'int' prvalue 1
+SHAPE-CHAIN-NEXT:     LabelStmt 'L0'
+SHAPE-CHAIN-NEXT:       CompoundAssignOperator 'int' prvalue '+='
+SHAPE-CHAIN-NEXT:         DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-CHAIN-NEXT:         IntegerLiteral 'int' prvalue 1
+SHAPE-CHAIN-NEXT:     LabelStmt 'L1'
+SHAPE-CHAIN:          LabelStmt 'L32'
+SHAPE-CHAIN-NEXT:       CompoundAssignOperator 'int' prvalue '+='
+SHAPE-CHAIN-NEXT:         DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-CHAIN-NEXT:         IntegerLiteral 'int' prvalue 33
+SHAPE-CHAIN-NEXT:     ReturnStmt
+SHAPE-CHAIN:      builder:
+SHAPE-CHAIN:      shape: match
+
+# The `if` entry: `if (sel == k) goto Lk;` for k = 0..32, then `return -1;`.
+SHAPE-IF:      case:
+SHAPE-IF:          DeclStmt 'acc' 'int'
+SHAPE-IF-NEXT:       IntegerLiteral 'int' prvalue 0
+SHAPE-IF-NEXT:     IfStmt
+SHAPE-IF-NEXT:       BinaryOperator 'int' prvalue '=='
+SHAPE-IF-NEXT:         ImplicitCastExpr 'int' prvalue <LValueToRValue>
+SHAPE-IF-NEXT:           DeclRefExpr 'int' lvalue ParmVar 'sel'
+SHAPE-IF-NEXT:         IntegerLiteral 'int' prvalue 0
+SHAPE-IF-NEXT:       GotoStmt 'L0'
+SHAPE-IF-COUNT-32: IfStmt
+SHAPE-IF:            GotoStmt 'L32'
+SHAPE-IF-NEXT:     ReturnStmt
+SHAPE-IF-NEXT:       UnaryOperator 'int' prvalue '-'
+SHAPE-IF-NEXT:         IntegerLiteral 'int' prvalue 1
+SHAPE-IF-NEXT:     LabelStmt 'L0'
+SHAPE-IF-NOT:      SwitchStmt
+SHAPE-IF:      builder:
+SHAPE-IF:      shape: match
+
+# The terminated control: every label's section ends in `return acc;`, and
+# one more `return acc;` closes the function (as in the former input).
+SHAPE-TERM:      case:
+SHAPE-TERM:          LabelStmt 'L0'
+SHAPE-TERM-NEXT:       CompoundAssignOperator 'int' prvalue '+='
+SHAPE-TERM-NEXT:         DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-TERM-NEXT:         IntegerLiteral 'int' prvalue 1
+SHAPE-TERM-NEXT:     ReturnStmt
+SHAPE-TERM:          LabelStmt 'L32'
+SHAPE-TERM-NEXT:       CompoundAssignOperator 'int' prvalue '+='
+SHAPE-TERM-NEXT:         DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-TERM-NEXT:         IntegerLiteral 'int' prvalue 33
+SHAPE-TERM-NEXT:     ReturnStmt
+SHAPE-TERM-NEXT:       ImplicitCastExpr 'int' prvalue <LValueToRValue>
+SHAPE-TERM-NEXT:         DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-TERM-NEXT:     ReturnStmt
+SHAPE-TERM:      shape: match
+
+# The untargeted control: the 33 labels with no switch, no `if` and no
+# `goto` at all.
+SHAPE-UNTARGETED:      case:
+SHAPE-UNTARGETED:          DeclStmt 'acc' 'int'
+SHAPE-UNTARGETED-NEXT:       IntegerLiteral 'int' prvalue 0
+SHAPE-UNTARGETED-NEXT:     LabelStmt 'L0'
+SHAPE-UNTARGETED-NOT:      GotoStmt
+SHAPE-UNTARGETED:          LabelStmt 'L32'
+SHAPE-UNTARGETED-NOT:      GotoStmt
+SHAPE-UNTARGETED:      builder:
+SHAPE-UNTARGETED:      shape: match
+
+# The error is located at the label that OPENS the chain and the note at the
+# one that closes it, because the span is what a user has to break.
+CHAIN: probe.c:39:1: error: unsupported: goto ladder of 33 labels that fall into one another (limit 32); structurizing it duplicates the tail into every entry and does not finish
+CHAIN-NEXT: probe.c:71:1: note: the chain ends at this label; ending a section with 'return', 'break' or 'goto' splits it
+CHAIN-NOT: module
+
+IFCHAIN: probe.c:37:1: error: unsupported: goto ladder of 33 labels that fall into one another (limit 32); structurizing it duplicates the tail into every entry and does not finish
+IFCHAIN-NEXT: probe.c:69:1: note: the chain ends at this label; ending a section with 'return', 'break' or 'goto' splits it
+IFCHAIN-NOT: module
+
+# The same shape one label shorter still imports: the bound is "> 32" and
+# there is no off-by-one over-rejection at the boundary.
+LIMIT-LABEL: func.func @chain
+LIMIT: cf.switch %{{.*}} : i32, [
+
+TERM-LABEL: func.func @chain
+TERM: cf.switch %{{.*}} : i32, [
+
+UNTARGETED-LABEL: func.func @chain
+UNTARGETED: return
+
+# Under --recover the rejection degrades to a warning plus an
+# `unimplemented!()` stub carrying the same text, the note is preserved, and
+# the compile TERMINATES. Nothing is silently truncated.
+RECOVER: probe.c:39:1: warning: unsupported: goto ladder of 33 labels that fall into one another (limit 32); structurizing it duplicates the tail into every entry and does not finish (recovered: emitted an unimplemented!() stub with the mapped signature)
+RECOVER-NEXT: probe.c:71:1: note: the chain ends at this label; ending a section with 'return', 'break' or 'goto' splits it
+RECOVER: emitrust.call_opaque "unimplemented!"

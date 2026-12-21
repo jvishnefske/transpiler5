@@ -69,6 +69,7 @@ emitrust_clang = executable('emitrust-clang',
 # class, so it links the static ImportC library and is never installed.
 emitrust_ast_probe = executable('emitrust-ast-probe',
   'emitrust-ast-probe/emitrust-ast-probe.cpp',
+  'emitrust-ast-probe/ChainCases.cpp',
   include_directories: emitrust_inc,
   cpp_args: tool_link_args,
   link_with: [lib_importc],
