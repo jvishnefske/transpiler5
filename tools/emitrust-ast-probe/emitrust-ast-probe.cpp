@@ -40,6 +40,7 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "clang/Tooling/Tooling.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -178,6 +179,13 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
        << declRef->getDecl()->getName() << "'";
   if (const auto *literal = llvm::dyn_cast<clang::IntegerLiteral>(stmt))
     os << " " << literal->getValue().getZExtValue();
+  if (const auto *character = llvm::dyn_cast<clang::CharacterLiteral>(stmt))
+    os << " " << character->getValue();
+  if (const auto *string = llvm::dyn_cast<clang::StringLiteral>(stmt)) {
+    os << " \"";
+    llvm::printEscapedString(string->getString(), os);
+    os << "\"";
+  }
   if (const auto *thrown = llvm::dyn_cast<clang::CXXThrowExpr>(stmt);
       thrown && thrown->isThrownVariableInScope())
     os << " thrown-variable-in-scope";

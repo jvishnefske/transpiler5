@@ -2,6 +2,6 @@
 int main(void) {
   int x = 0;
   int y = 0;
-  scanf("%d", &x, &y);
+  scanf("%d %d", &x, &y);
   return x + y;
 }

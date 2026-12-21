@@ -1,7 +1,9 @@
 // RUN: split-file %s %t
 // RUN: not emitrust-import-c %t/star-width.c 2>&1 | FileCheck %s --check-prefix=STARW
 // RUN: not emitrust-import-c %t/star-precision.c 2>&1 | FileCheck %s --check-prefix=STARP
-// RUN: not emitrust-import-c %t/long-double.c 2>&1 | FileCheck %s --check-prefix=LONGDOUBLE
+// RUN: not emitrust-ast-probe printf-length-L %t/long-double.c 2>&1 | FileCheck %s --check-prefix=LONGDOUBLE
+// RUN: emitrust-ast-probe --twin printf-length-L %t/long-double.c | FileCheck %s --check-prefix=LONGDOUBLE-TWIN
+// RUN: emitrust-ast-probe --shape printf-length-L %t/long-double.c | FileCheck %s --check-prefix=LONGDOUBLE-SHAPE
 // RUN: not emitrust-import-c %t/size-on-float.c 2>&1 | FileCheck %s --check-prefix=SIZEFLOAT
 // RUN: not emitrust-import-c %t/pointer.c 2>&1 | FileCheck %s --check-prefix=POINTER
 // RUN: not emitrust-import-c %t/count.c 2>&1 | FileCheck %s --check-prefix=COUNT
@@ -42,14 +44,22 @@ int main(void) {
 // The 'L' (long double) length modifier is accepted on the floating
 // conversions since the CTS 00204 long-double-as-f64 policy (see
 // long-double-f64.c); on the integer conversions it is undefined in C99
-// and stays a located rejection.
+// and stays a located rejection. Static analysis reports `%Ld` in every
+// spelling, so long-double.c writes `%d` and emitrust-ast-probe's
+// `printf-length-L` case puts the `L` into the parsed format literal
+// (-SHAPE); --twin shows the plain `%d` is accepted.
 //--- long-double.c
 int printf(const char *fmt, ...);
 int main(void) {
-  printf("%Ld\n", 42);
+  printf("%d\n", 42);
   return 0;
 }
 // LONGDOUBLE: long-double.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: length modifier 'L' on printf '%d'
+// LONGDOUBLE-TWIN: func.func @c_main
+// LONGDOUBLE-SHAPE-LABEL: case:
+// LONGDOUBLE-SHAPE:         StringLiteral 'char[5]' lvalue "%Ld\0A"
+// LONGDOUBLE-SHAPE-LABEL: parsed:
+// LONGDOUBLE-SHAPE:         StringLiteral 'char[4]' lvalue "%d\0A"
 
 // The 'z'/'j'/'t' (size_t/intmax_t/ptrdiff_t) integer-conversion lengths are
 // now supported on the integer conversions (see printf.c), but on a floating
