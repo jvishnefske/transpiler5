@@ -43,7 +43,7 @@
 // but the emitted borrows are not (each runs to the end of the backing),
 // so the pair is refused rather than narrowed.
 // Input file Inputs/malloc-region-slice-arg-invalid/alias-offset.c.
-// OFFSET: alias-offset.c:7:10: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
+// OFFSET: alias-offset.c:7:11: error: unsupported: aliasing mutable pointer arguments (two arguments borrow the same heap allocation)
 
 // A COPIED pointer. `q = p` unites q into p's allocation region, so both
 // decompose against the SAME backing place — the key is the backing, not
