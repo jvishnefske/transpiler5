@@ -9,16 +9,17 @@
 // INCLUDING the C++ clamp of n to size() - p, every comparison operator
 // (std::string compares as unsigned bytes, Rust String byte-
 // lexicographically: identical under the subset's ASCII invariant),
-// std::to_string of every integer type including negatives, and printf
-// `%s` of `s.c_str()`. UB-free: every index and substr position is in
+// std::to_string of every integer type including negatives, and (FR-292,
+// C++23) std::println `{}` of `s.c_str()`. UB-free: every index and substr position is in
 // range. Distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_strings > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <string>
+#include <print>
 
 std::string repeat(const std::string& s, int n) {
     std::string out;
@@ -52,47 +53,47 @@ std::string caesar(const std::string& s, int shift) {
 }
 
 void cmp(const std::string& a, const std::string& b) {
-    std::printf("%s ? %s : %d %d %d %d %d %d\n", a.c_str(), b.c_str(), a == b, a != b, a < b, a <= b, a > b,
-                a >= b);
+    std::println("{} ? {} : {} {} {} {} {} {}", a.c_str(), b.c_str(), static_cast<int>(a == b), static_cast<int>(a != b), static_cast<int>(a < b), static_cast<int>(a <= b), static_cast<int>(a > b),
+                static_cast<int>(a >= b));
 }
 
 int main() {
     std::string empty;
     std::string hello = "hello";
     std::string world = "world";
-    std::printf("[%s] %zu %d\n", empty.c_str(), empty.size(), empty.empty());
+    std::println("[{}] {} {}", empty.c_str(), empty.size(), static_cast<int>(empty.empty()));
     std::string hw = hello + ", " + world;
-    std::printf("%s %zu\n", hw.c_str(), hw.length());
+    std::println("{} {}", hw.c_str(), hw.length());
     std::string tagged = "<" + world + ">";
-    std::printf("%s\n", tagged.c_str());
+    std::println("{}", tagged.c_str());
     hw += "!";
     hw += world;
     hw += '?';
     hw.push_back('#');
-    std::printf("%s %zu %d\n", hw.c_str(), hw.size(), hw.empty());
-    std::printf("%s|%s|%s|%s\n", hw.substr(0, 5).c_str(), hw.substr(7, 3).c_str(), hw.substr(13).c_str(),
+    std::println("{} {} {}", hw.c_str(), hw.size(), static_cast<int>(hw.empty()));
+    std::println("{}|{}|{}|{}", hw.substr(0, 5).c_str(), hw.substr(7, 3).c_str(), hw.substr(13).c_str(),
                 hw.substr(10, 400).c_str());
-    std::printf("%s|%s\n", hw.substr(hw.size()).c_str(), hw.substr(2, 0).c_str());
-    std::printf("%d %d %d\n", hw[0], hw[4], hw[hw.size() - 1]);
+    std::println("{}|{}", hw.substr(hw.size()).c_str(), hw.substr(2, 0).c_str());
+    std::println("{:d} {:d} {:d}", hw[0], hw[4], hw[hw.size() - 1]);
     cmp(hello, world);
     cmp(world, hello);
     cmp(hello, hello);
     cmp(hello, "help");
     cmp("hell", hello);
     cmp(empty, "a");
-    std::printf("%d %d\n", hello == "hello", world != "world");
+    std::println("{} {}", static_cast<int>(hello == "hello"), static_cast<int>(world != "world"));
     std::string nums = std::to_string(-42) + "/" + std::to_string(9000000000LL) + "/" +
                        std::to_string(4000000000U) + "/" + std::to_string(18446744073709551615ULL) + "/" +
                        std::to_string(hw.size());
-    std::printf("%s ds=%d\n", nums.c_str(), digit_sum(nums));
-    std::printf("%s|%s\n", repeat("ab", 3).c_str(), repeat(world, 0).c_str());
-    std::printf("%s %s\n", caesar("hello, world", 3).c_str(), caesar(hello, 13).c_str());
+    std::println("{} ds={}", nums.c_str(), digit_sum(nums));
+    std::println("{}|{}", repeat("ab", 3).c_str(), repeat(world, 0).c_str());
+    std::println("{} {}", caesar("hello, world", 3).c_str(), caesar(hello, 13).c_str());
     std::string acc = "x";
     for (int i = 0; i < 4; ++i) {
         acc = acc + std::to_string(i * i) + acc;
     }
-    std::printf("%s %zu\n", acc.c_str(), acc.size());
+    std::println("{} {}", acc.c_str(), acc.size());
     acc.clear();
-    std::printf("[%s] %d\n", acc.c_str(), acc.empty());
+    std::println("[{}] {}", acc.c_str(), static_cast<int>(acc.empty()));
     return 0;
 }
