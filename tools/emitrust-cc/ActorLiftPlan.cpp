@@ -576,12 +576,11 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
           builder.getNamedAttr("fields", builder.getArrayAttr(fields))};
       // FR-62 F2: a library unit's certified actor exports as an owner
       // handle — the pass synthesizes new() and keeps the fields private.
-      if (exportOwners) {
+      if (exportOwners)
         dict.push_back(builder.getNamedAttr("export", builder.getUnitAttr()));
-        if (entry.planActor >= 0)
-          result.exports.push_back(
-              {plan.actors[entry.planActor].name, entry.typeName});
-      }
+      if (exportOwners && entry.planActor >= 0)
+        result.exports.push_back(
+            {plan.actors[entry.planActor].name, entry.typeName});
       actorDicts.push_back(builder.getDictionaryAttr(dict));
     }
     module->setAttr(mlir::emitrust::kActorLiftActorsAttrName,
@@ -602,6 +601,10 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
     llvm::StringSet<> liftedTypeNames;
     for (const LiftEntry &entry : structEntries)
       liftedTypeNames.insert(entry.typeName);
+    auto isLiftedActor = [&](unsigned actorIndex) {
+      return !typeNameOfActor[actorIndex].empty() &&
+             liftedTypeNames.contains(typeNameOfActor[actorIndex]);
+    };
     for (const LiftEntry &entry : structEntries)
       for (const std::string &arm : entry.arms)
         funcOps[arm]->setAttr(mlir::emitrust::kActorArmAttrName,
@@ -610,10 +613,9 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       if (fn.role != ActorRole::Cross || !funcOps.count(fn.symbol))
         continue;
       llvm::SmallVector<mlir::Attribute> names;
-      for (unsigned actorIndex : fn.crossActors)
-        if (!typeNameOfActor[actorIndex].empty() &&
-            liftedTypeNames.contains(typeNameOfActor[actorIndex]))
-          names.push_back(builder.getStringAttr(typeNameOfActor[actorIndex]));
+      for (unsigned actorIndex :
+           llvm::make_filter_range(fn.crossActors, isLiftedActor))
+        names.push_back(builder.getStringAttr(typeNameOfActor[actorIndex]));
       if (!names.empty())
         funcOps[fn.symbol]->setAttr(mlir::emitrust::kActorCrossAttrName,
                                     builder.getArrayAttr(names));

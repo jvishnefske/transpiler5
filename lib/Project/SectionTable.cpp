@@ -55,6 +55,19 @@ llvm::SmallVector<std::string> mlir::emitrust::collectSectionTestEntries(
     unsigned &matchedObjects) {
   llvm::SmallVector<std::string> entries;
   llvm::StringSet<> seen;
+  auto addEntry = [&](const clang::FunctionDecl *fn, llvm::StringRef tuTag) {
+    // The SHARED naming, never a re-derivation: FR-53's idiomatic
+    // rename and FR-73's underscore fold both live here, and a
+    // hand-rolled `tuTag + spelling` was measured to produce
+    // `tu0_CamelCase` for a module that defines `tu0_camel_case`.
+    std::string symbol = cFunctionSymbolName(fn, tuTag);
+    // A non-identifier name outside the admitted operator table emits
+    // no symbol at all; nothing to wrap.
+    if (symbol.empty())
+      return;
+    if (seen.insert(symbol).second)
+      entries.push_back(symbol);
+  };
   for (auto [index, unit] : llvm::enumerate(units)) {
     if (!unit)
       continue;
@@ -74,19 +87,8 @@ llvm::SmallVector<std::string> mlir::emitrust::collectSectionTestEntries(
       ++matchedObjects;
       FunctionAddressCollector collector;
       collector.TraverseStmt(const_cast<clang::Expr *>(var->getInit()));
-      for (const clang::FunctionDecl *fn : collector.functions) {
-        // The SHARED naming, never a re-derivation: FR-53's idiomatic
-        // rename and FR-73's underscore fold both live here, and a
-        // hand-rolled `tuTag + spelling` was measured to produce
-        // `tu0_CamelCase` for a module that defines `tu0_camel_case`.
-        std::string symbol = cFunctionSymbolName(fn, tuTag);
-        // A non-identifier name outside the admitted operator table emits
-        // no symbol at all; nothing to wrap.
-        if (symbol.empty())
-          continue;
-        if (seen.insert(symbol).second)
-          entries.push_back(symbol);
-      }
+      for (const clang::FunctionDecl *fn : collector.functions)
+        addEntry(fn, tuTag);
     }
   }
   return entries;

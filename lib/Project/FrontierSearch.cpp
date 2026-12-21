@@ -614,14 +614,15 @@ SearchResult mlir::emitrust::frontierSearch(
     // Candidates. A successful probe teaches its rejections; a failed one is
     // attributed by blame. Both are ordered by the same rule.
     std::vector<Candidate> candidates;
-    if (probed.outcome.imported) {
-      for (const LearnedRejection &rejection : probed.outcome.rejections)
-        if (probed.state.admits(rejection.symbol))
-          candidates.push_back(
-              makeCandidate({rejection.symbol}, "learned", /*rank=*/1));
-    } else {
+    auto addLearned = [&](const LearnedRejection &rejection) {
+      if (probed.state.admits(rejection.symbol))
+        candidates.push_back(
+            makeCandidate({rejection.symbol}, "learned", /*rank=*/1));
+    };
+    if (probed.outcome.imported)
+      llvm::for_each(probed.outcome.rejections, addLearned);
+    else
       candidates = blameCandidates(graph, probed.state, probed.outcome);
-    }
     sortCandidates(candidates, distance);
 
     for (const Candidate &candidate : candidates) {

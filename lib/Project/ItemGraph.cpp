@@ -286,14 +286,13 @@ FailureOr<ItemGraph> mlir::emitrust::parseItemGraphText(llvm::StringRef text,
         return fail(line, "unknown edge kind");
       edge.kind = *kind;
       // `?` is CallsIndirect's fixed no-target token, and only its.
-      if (tokens[2] == "?") {
-        if (edge.kind != EdgeKind::CallsIndirect)
-          return fail(line, "target '?' is only valid for CallsIndirect");
-      } else {
-        if (edge.kind == EdgeKind::CallsIndirect)
-          return fail(line, "CallsIndirect takes the fixed target '?'");
+      const bool indirectTarget = tokens[2] == "?";
+      if (indirectTarget && edge.kind != EdgeKind::CallsIndirect)
+        return fail(line, "target '?' is only valid for CallsIndirect");
+      if (!indirectTarget && edge.kind == EdgeKind::CallsIndirect)
+        return fail(line, "CallsIndirect takes the fixed target '?'");
+      if (!indirectTarget)
         edge.to = tokens[2].str();
-      }
       graph.edges.push_back(std::move(edge));
       continue;
     }
@@ -616,16 +615,28 @@ void ItemGraphBuilder::collectStaticLocalNames(const clang::Stmt *stmt,
   if (!stmt)
     return;
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-    for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        if (var->isStaticLocal())
-          tuOrdinaryNames[tuIndex].insert(globalRustName(
-              (llvm::Twine(funcSymbol) + "_" + var->getName()).str()));
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+      if (var && var->isStaticLocal())
+        tuOrdinaryNames[tuIndex].insert(globalRustName(
+            (llvm::Twine(funcSymbol) + "_" + var->getName()).str()));
+    }
   for (const clang::Stmt *child : stmt->children())
     collectStaticLocalNames(child, funcSymbol);
 }
 
 void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
+  // Claims `fn`'s ordinary symbol (and its static locals'). A function
+  // template instantiation claims even an empty symbol; every other shape
+  // skips one.
+  auto claimFunction = [&](const clang::FunctionDecl *fn, bool skipEmpty) {
+    std::string symbol = cFunctionSymbolName(fn, tuTag);
+    if (skipEmpty && symbol.empty())
+      return;
+    if (fn->hasBody())
+      collectStaticLocalNames(fn->getBody(), symbol);
+    tuOrdinaryNames[tuIndex].insert(std::move(symbol));
+  };
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
@@ -642,14 +653,9 @@ void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
     // (the pattern is not), so they claim the ordinary names — mirroring
     // `CImporter::collectOrdinaryNamesFrom`.
     if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations()) {
-        if (!spec->isThisDeclarationADefinition())
-          continue;
-        std::string symbol = cFunctionSymbolName(spec, tuTag);
-        if (spec->hasBody())
-          collectStaticLocalNames(spec->getBody(), symbol);
-        tuOrdinaryNames[tuIndex].insert(std::move(symbol));
-      }
+      for (const clang::FunctionDecl *spec : tmpl->specializations())
+        if (spec->isThisDeclarationADefinition())
+          claimFunction(spec, /*skipEmpty=*/false);
       continue;
     }
     if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
@@ -664,12 +670,7 @@ void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
       if (llvm::isa<clang::CXXMethodDecl>(func) &&
           !func->getDeclName().isIdentifier())
         continue;
-      std::string symbol = cFunctionSymbolName(func, tuTag);
-      if (symbol.empty())
-        continue;
-      if (func->hasBody())
-        collectStaticLocalNames(func->getBody(), symbol);
-      tuOrdinaryNames[tuIndex].insert(std::move(symbol));
+      claimFunction(func, /*skipEmpty=*/true);
       continue;
     }
     // FR-123: a friend function defined inline in a class claims an
@@ -679,14 +680,8 @@ void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
     if (llvm::isa<clang::CXXRecordDecl>(decl)) {
       llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
       collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends) {
-        std::string symbol = cFunctionSymbolName(func, tuTag);
-        if (symbol.empty())
-          continue;
-        if (func->hasBody())
-          collectStaticLocalNames(func->getBody(), symbol);
-        tuOrdinaryNames[tuIndex].insert(std::move(symbol));
-      }
+      for (const clang::FunctionDecl *func : friends)
+        claimFunction(func, /*skipEmpty=*/true);
       continue;
     }
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
@@ -726,6 +721,44 @@ void ItemGraphBuilder::addNode(ItemNode node) {
 }
 
 void ItemGraphBuilder::collectItems(const clang::DeclContext *context) {
+  auto addFunctionInstantiation = [&](const clang::FunctionDecl *spec) {
+    if (!spec->isThisDeclarationADefinition())
+      return;
+    clang::PresumedLoc specLoc =
+        sourceManager->getPresumedLoc(spec->getLocation());
+    addNode({cFunctionSymbolName(spec, tuTag), ItemKind::Function,
+             /*isDefinition=*/true, linkageOf(spec), tuIndex,
+             specLoc.isValid() ? specLoc.getFilename() : "",
+             specLoc.isValid() ? specLoc.getLine() : 0,
+             specLoc.isValid() ? specLoc.getColumn() : 0});
+  };
+  auto addRecordInstantiation =
+      [&](const clang::ClassTemplateSpecializationDecl *spec) {
+        if (!spec->isThisDeclarationADefinition())
+          return;
+        std::string symbol = recordSymbolFor(spec);
+        if (symbol.empty())
+          return;
+        clang::PresumedLoc specLoc =
+            sourceManager->getPresumedLoc(spec->getLocation());
+        addNode({std::move(symbol), ItemKind::Record, /*isDefinition=*/true,
+                 ItemLinkage::External, tuIndex,
+                 specLoc.isValid() ? specLoc.getFilename() : "",
+                 specLoc.isValid() ? specLoc.getLine() : 0,
+                 specLoc.isValid() ? specLoc.getColumn() : 0});
+      };
+  auto addFriendFunction = [&](const clang::FunctionDecl *func) {
+    std::string symbol = cFunctionSymbolName(func, tuTag);
+    if (symbol.empty())
+      return;
+    clang::PresumedLoc friendLoc =
+        sourceManager->getPresumedLoc(func->getLocation());
+    addNode({std::move(symbol), ItemKind::Function,
+             /*isDefinition=*/true, linkageOf(func), tuIndex,
+             friendLoc.isValid() ? friendLoc.getFilename() : "",
+             friendLoc.isValid() ? friendLoc.getLine() : 0,
+             friendLoc.isValid() ? friendLoc.getColumn() : 0});
+  };
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
@@ -753,17 +786,8 @@ void ItemGraphBuilder::collectItems(const clang::DeclContext *context) {
     // under their (suffixed) names, and that denominator feeds
     // `--incremental`'s PORTING.md / emitrust-progress.json.
     if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations()) {
-        if (!spec->isThisDeclarationADefinition())
-          continue;
-        clang::PresumedLoc specLoc =
-            sourceManager->getPresumedLoc(spec->getLocation());
-        addNode({cFunctionSymbolName(spec, tuTag), ItemKind::Function,
-                 /*isDefinition=*/true, linkageOf(spec), tuIndex,
-                 specLoc.isValid() ? specLoc.getFilename() : "",
-                 specLoc.isValid() ? specLoc.getLine() : 0,
-                 specLoc.isValid() ? specLoc.getColumn() : 0});
-      }
+      for (const clang::FunctionDecl *spec : tmpl->specializations())
+        addFunctionInstantiation(spec);
       continue;
     }
 
@@ -778,20 +802,8 @@ void ItemGraphBuilder::collectItems(const clang::DeclContext *context) {
     if (const auto *classTmpl =
             llvm::dyn_cast<clang::ClassTemplateDecl>(decl)) {
       for (const clang::ClassTemplateSpecializationDecl *spec :
-           classTmpl->specializations()) {
-        if (!spec->isThisDeclarationADefinition())
-          continue;
-        std::string symbol = recordSymbolFor(spec);
-        if (symbol.empty())
-          continue;
-        clang::PresumedLoc specLoc =
-            sourceManager->getPresumedLoc(spec->getLocation());
-        addNode({std::move(symbol), ItemKind::Record, /*isDefinition=*/true,
-                 ItemLinkage::External, tuIndex,
-                 specLoc.isValid() ? specLoc.getFilename() : "",
-                 specLoc.isValid() ? specLoc.getLine() : 0,
-                 specLoc.isValid() ? specLoc.getColumn() : 0});
-      }
+           classTmpl->specializations())
+        addRecordInstantiation(spec);
       continue;
     }
 
@@ -835,18 +847,8 @@ void ItemGraphBuilder::collectItems(const clang::DeclContext *context) {
     if (llvm::isa<clang::CXXRecordDecl>(decl)) {
       llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
       collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends) {
-        std::string symbol = cFunctionSymbolName(func, tuTag);
-        if (symbol.empty())
-          continue;
-        clang::PresumedLoc friendLoc =
-            sourceManager->getPresumedLoc(func->getLocation());
-        addNode({std::move(symbol), ItemKind::Function,
-                 /*isDefinition=*/true, linkageOf(func), tuIndex,
-                 friendLoc.isValid() ? friendLoc.getFilename() : "",
-                 friendLoc.isValid() ? friendLoc.getLine() : 0,
-                 friendLoc.isValid() ? friendLoc.getColumn() : 0});
-      }
+      for (const clang::FunctionDecl *func : friends)
+        addFriendFunction(func);
     }
     if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
       // Only a complete definition is an item; a forward declaration emits
@@ -1364,6 +1366,23 @@ void ItemGraphBuilder::collectRecordDependencies(
 }
 
 void ItemGraphBuilder::collectDependencies(const clang::DeclContext *context) {
+  auto collectInstantiation = [&](const clang::FunctionDecl *spec) {
+    if (spec->isThisDeclarationADefinition())
+      collectFunctionDependencies(spec, cFunctionSymbolName(spec, tuTag));
+  };
+  auto collectRecordInstantiation =
+      [&](const clang::ClassTemplateSpecializationDecl *spec) {
+        if (!spec->isThisDeclarationADefinition())
+          return;
+        std::string symbol = recordSymbolFor(spec);
+        if (!symbol.empty())
+          collectRecordDependencies(spec, symbol);
+      };
+  auto collectFriend = [&](const clang::FunctionDecl *func) {
+    std::string symbol = cFunctionSymbolName(func, tuTag);
+    if (!symbol.empty())
+      collectFunctionDependencies(func, symbol);
+  };
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
@@ -1381,11 +1400,8 @@ void ItemGraphBuilder::collectDependencies(const clang::DeclContext *context) {
     // `add<double>` its body invokes, and the index would understate the
     // porting frontier.
     if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations()) {
-        if (!spec->isThisDeclarationADefinition())
-          continue;
-        collectFunctionDependencies(spec, cFunctionSymbolName(spec, tuTag));
-      }
+      for (const clang::FunctionDecl *spec : tmpl->specializations())
+        collectInstantiation(spec);
       continue;
     }
     if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
@@ -1401,13 +1417,8 @@ void ItemGraphBuilder::collectDependencies(const clang::DeclContext *context) {
     if (const auto *classTmpl =
             llvm::dyn_cast<clang::ClassTemplateDecl>(decl)) {
       for (const clang::ClassTemplateSpecializationDecl *spec :
-           classTmpl->specializations()) {
-        if (!spec->isThisDeclarationADefinition())
-          continue;
-        std::string symbol = recordSymbolFor(spec);
-        if (!symbol.empty())
-          collectRecordDependencies(spec, symbol);
-      }
+           classTmpl->specializations())
+        collectRecordInstantiation(spec);
       continue;
     }
     // FR-123: edges out of a hidden friend's own body and signature, the
@@ -1417,11 +1428,8 @@ void ItemGraphBuilder::collectDependencies(const clang::DeclContext *context) {
     if (llvm::isa<clang::CXXRecordDecl>(decl)) {
       llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
       collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends) {
-        std::string symbol = cFunctionSymbolName(func, tuTag);
-        if (!symbol.empty())
-          collectFunctionDependencies(func, symbol);
-      }
+      for (const clang::FunctionDecl *func : friends)
+        collectFriend(func);
     }
     if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
       const clang::RecordDecl *definition = record->getDefinition();

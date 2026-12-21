@@ -354,6 +354,13 @@ ActorPlan emitrustcc::planActors(
   // Calls-closures over defined functions, and the CallsIndirect poison.
   std::map<std::string, std::set<std::string, std::less<>>, std::less<>>
       closure;
+  auto pushNewCallees = [&](const auto &callees,
+                            std::set<std::string, std::less<>> &seen,
+                            llvm::SmallVector<std::string> &work) {
+    for (const std::string &callee : callees)
+      if (index.functions.count(callee) && seen.insert(callee).second)
+        work.push_back(callee);
+  };
   for (const std::string &fn : defined) {
     std::set<std::string, std::less<>> seen{fn};
     llvm::SmallVector<std::string> work{fn};
@@ -362,9 +369,7 @@ ActorPlan emitrustcc::planActors(
       auto it = index.calls.find(current);
       if (it == index.calls.end())
         continue;
-      for (const std::string &callee : it->second)
-        if (index.functions.count(callee) && seen.insert(callee).second)
-          work.push_back(callee);
+      pushNewCallees(it->second, seen, work);
     }
     closure.emplace(fn, std::move(seen));
   }
@@ -407,30 +412,54 @@ ActorPlan emitrustcc::planActors(
     llvm::SmallVector<std::string> stack;
     unsigned counter = 0;
     llvm::SmallVector<llvm::SmallVector<std::string>> components;
+    llvm::SmallVector<std::pair<std::string, unsigned>> work;
+    auto push = [&](const std::string &fn) {
+      order[fn] = low[fn] = counter++;
+      stack.push_back(fn);
+      onStack.insert(fn);
+      work.push_back({fn, 0});
+    };
+    auto definedSuccessors = [&](const std::string &fn) {
+      llvm::SmallVector<std::string> successors;
+      auto it = index.calls.find(fn);
+      if (it == index.calls.end())
+        return successors;
+      for (const std::string &callee : it->second)
+        if (definedSet.count(callee))
+          successors.push_back(callee);
+      return successors;
+    };
+    auto visitSuccessor = [&](const std::string &fn,
+                              const std::string &target) {
+      if (!order.count(target))
+        push(target);
+      else if (onStack.count(target))
+        low[fn] = std::min(low[fn], order[target]);
+    };
+    auto popComponent = [&](const std::string &finished) {
+      llvm::SmallVector<std::string> component;
+      while (true) {
+        std::string member = stack.pop_back_val();
+        onStack.erase(member);
+        component.push_back(member);
+        if (member == finished)
+          break;
+      }
+      if (component.size() >= 2) {
+        llvm::sort(component);
+        components.push_back(std::move(component));
+      }
+    };
     for (const std::string &root : defined) {
       if (order.count(root))
         continue;
-      llvm::SmallVector<std::pair<std::string, unsigned>> work;
-      auto push = [&](const std::string &fn) {
-        order[fn] = low[fn] = counter++;
-        stack.push_back(fn);
-        onStack.insert(fn);
-        work.push_back({fn, 0});
-      };
       push(root);
       while (!work.empty()) {
         auto &[fn, next] = work.back();
-        llvm::SmallVector<std::string> successors;
-        if (auto it = index.calls.find(fn); it != index.calls.end())
-          for (const std::string &callee : it->second)
-            if (definedSet.count(callee))
-              successors.push_back(callee);
+        llvm::SmallVector<std::string> successors = definedSuccessors(fn);
         if (next < successors.size()) {
           std::string target = successors[next++];
-          if (!order.count(target))
-            push(target);
-          else if (onStack.count(target))
-            low[fn] = std::min(low[fn], order[target]);
+          visitSuccessor(fn, target);
           continue;
         }
         std::string finished = fn;
@@ -438,20 +467,8 @@ ActorPlan emitrustcc::planActors(
         if (!work.empty())
           low[work.back().first] =
               std::min(low[work.back().first], low[finished]);
-        if (low[finished] == order[finished]) {
-          llvm::SmallVector<std::string> component;
-          while (true) {
-            std::string member = stack.pop_back_val();
-            onStack.erase(member);
-            component.push_back(member);
-            if (member == finished)
-              break;
-          }
-          if (component.size() >= 2) {
-            llvm::sort(component);
-            components.push_back(std::move(component));
-          }
-        }
+        if (low[finished] == order[finished])
+          popComponent(finished);
       }
     }
     llvm::sort(components);
