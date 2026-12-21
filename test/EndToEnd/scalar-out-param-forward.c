@@ -38,7 +38,8 @@
    only dereferences it (scalar reference) — one call, two classes. */
 static void push_byte(uint8_t *buf, size_t buf_size, size_t *output_size,
                       uint8_t byte) {
-  buf[(*output_size)++] = byte;
+  if (*output_size < buf_size)
+    buf[(*output_size)++] = byte;
 }
 
 /* Deref-only predicate on the forwarded cursor. */
