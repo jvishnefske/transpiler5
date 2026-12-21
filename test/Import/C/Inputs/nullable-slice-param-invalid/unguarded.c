@@ -11,5 +11,6 @@ int f(const uint8_t *p, unsigned int n) {
 int main(void) {
   uint8_t a[8];
   uint8_t b[8];
-  return f(a, 1u) + f(b, 2u) + f(0, 3u);
+  uint8_t c[8];
+  return f(a, 1u) + f(b, 2u) + f(c, 3u);
 }

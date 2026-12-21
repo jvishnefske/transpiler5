@@ -161,8 +161,8 @@ llvm::StringRef valueKindName(clang::ExprValueKind kind) {
 /// (marked when it is a block-scope, local extern, declaration).
 void printDeclared(const clang::Decl *decl, llvm::raw_ostream &os) {
   if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-    os << " '" << var->getName() << "' '" << var->getType().getAsString()
-       << "'";
+    os << " '" << var->getName() << "' '" << var->getType().getAsString() << "'"
+       << (var->isStaticLocal() ? " static" : "");
     return;
   }
   if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl))

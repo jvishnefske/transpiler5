@@ -5,7 +5,8 @@
 // RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/fputs-value.c 2>&1 | FileCheck %s --check-prefix=FPUTSVALUE
 // RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/locale-native.c 2>&1 | FileCheck %s --check-prefix=NATIVE
 // RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/locale-value.c 2>&1 | FileCheck %s --check-prefix=LOCALEVALUE
-// RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/abort-value.c 2>&1 | FileCheck %s --check-prefix=ABORTVALUE
+// RUN: not emitrust-ast-probe abort-value %S/Inputs/libc-shim-invalid/abort-value.c 2>&1 | FileCheck %s --check-prefix=ABORTVALUE
+// RUN: emitrust-ast-probe --shape abort-value %S/Inputs/libc-shim-invalid/abort-value.c | FileCheck %s --check-prefix=ABORTVALUE-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/strcspn-scalar.c 2>&1 | FileCheck %s --check-prefix=CSPNSCALAR
 // RUN: not emitrust-import-c %S/Inputs/libc-shim-invalid/sqrtl.c 2>&1 | FileCheck %s --check-prefix=SQRTL
 // RUN: emitrust-cc --emit=import --recover %S/Inputs/libc-shim-invalid/ledger.c -o - 2>&1 | FileCheck %s --check-prefix=LEDGER
@@ -87,7 +88,18 @@
 // abort returns void in every conforming declaration, so a value use can
 // only come from a redeclaration; it rejects rather than silently
 // dropping a call that terminates the process. That half did NOT move.
-// Input file Inputs/libc-shim-invalid/abort-value.c.
+// Input file Inputs/libc-shim-invalid/abort-value.c. Static analysis reports
+// a statement after a call that does not return in every spelling, so the
+// file returns 0 and the `abort-value` case makes it `return abort();`
+// against the file's own `int abort(void);`, exactly the AST of the spelling
+// this part pins (ABORTVALUE-SHAPE).
+// ABORTVALUE-SHAPE-LABEL: case:
+// ABORTVALUE-SHAPE: ReturnStmt
+// ABORTVALUE-SHAPE-NEXT: CallExpr 'int' prvalue
+// ABORTVALUE-SHAPE-NEXT: ImplicitCastExpr 'int (*)(void) __attribute__((noreturn))' prvalue <FunctionToPointerDecay>
+// ABORTVALUE-SHAPE-LABEL: parsed:
+// ABORTVALUE-SHAPE: ReturnStmt
+// ABORTVALUE-SHAPE-NEXT: IntegerLiteral 'int' prvalue 0
 // ABORTVALUE: abort-value.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: abort return value must be unused
 
 // strcspn keeps strcmp's region rule: its arguments must designate char

@@ -26,13 +26,16 @@
 //
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/ret-cursor.c 2>&1 | FileCheck %s --check-prefix=RETCURSOR
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/ret-param.c 2>&1 | FileCheck %s --check-prefix=RETPARAM
-// RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/ret-mixed.c 2>&1 | FileCheck %s --check-prefix=RETMIXED
+// RUN: not emitrust-ast-probe call-mixed-result %S/Inputs/flexible-array-nullable-return-invalid/ret-mixed.c 2>&1 | FileCheck %s --check-prefix=RETMIXED
+// RUN: emitrust-ast-probe --shape call-mixed-result %S/Inputs/flexible-array-nullable-return-invalid/ret-mixed.c | FileCheck %s --check-prefix=RETMIXED-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/test-late.c 2>&1 | FileCheck %s --check-prefix=TESTLATE
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/test-else.c 2>&1 | FileCheck %s --check-prefix=TESTELSE
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/test-ne.c 2>&1 | FileCheck %s --check-prefix=TESTNE
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/test-guard-uses.c 2>&1 | FileCheck %s --check-prefix=TESTUSES
-// RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/call-arg.c 2>&1 | FileCheck %s --check-prefix=CALLARG
-// RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/call-deref.c 2>&1 | FileCheck %s --check-prefix=CALLDEREF
+// RUN: not emitrust-ast-probe call-owned-result %S/Inputs/flexible-array-nullable-return-invalid/call-arg.c 2>&1 | FileCheck %s --check-prefix=CALLARG
+// RUN: emitrust-ast-probe --shape call-owned-result %S/Inputs/flexible-array-nullable-return-invalid/call-arg.c | FileCheck %s --check-prefix=CALLARG-SHAPE
+// RUN: not emitrust-ast-probe call-owned-result %S/Inputs/flexible-array-nullable-return-invalid/call-deref.c 2>&1 | FileCheck %s --check-prefix=CALLDEREF
+// RUN: emitrust-ast-probe --shape call-owned-result %S/Inputs/flexible-array-nullable-return-invalid/call-deref.c | FileCheck %s --check-prefix=CALLDEREF-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/call-rebind.c 2>&1 | FileCheck %s --check-prefix=CALLREBIND
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/call-global.c 2>&1 | FileCheck %s --check-prefix=CALLGLOBAL
 // RUN: not emitrust-import-c %S/Inputs/flexible-array-nullable-return-invalid/call-cond.c 2>&1 | FileCheck %s --check-prefix=CALLCOND
@@ -48,6 +51,14 @@
 // RETPARAM: error: unsupported: returned pointer value (only a returned function address has a representation; a cursor into a callee-local region would dangle)
 
 // Input file Inputs/flexible-array-nullable-return-invalid/ret-mixed.c.
+// Static analysis reports the never-freed result in every spelling, so the
+// file calls a declared-only lookup and the `call-mixed-result` case makes
+// the call mixed's (dropping the stand-in declaration), exactly the AST of
+// the spelling this part pins (RETMIXED-SHAPE).
+// RETMIXED-SHAPE-LABEL: case:
+// RETMIXED-SHAPE: DeclRefExpr 'bag *(unsigned short, bag *)' prvalue Function 'mixed'
+// RETMIXED-SHAPE-LABEL: parsed:
+// RETMIXED-SHAPE: DeclRefExpr 'bag *(unsigned short, bag *)' prvalue Function 'lookup'
 // RETMIXED: error: unsupported: returned pointer value (only a returned function address has a representation; a cursor into a callee-local region would dangle)
 
 // Input file Inputs/flexible-array-nullable-return-invalid/test-late.c.
@@ -63,9 +74,25 @@
 // TESTUSES: error: unsupported: null test of 'b' outside its binding guard (a nullable flexible-array-record allocator result is unwrapped at the guard immediately following the binding)
 
 // Input file Inputs/flexible-array-nullable-return-invalid/call-arg.c.
+// Static analysis reports the never-freed result in every spelling, so the
+// file calls a declared-only bag_lookup and the `call-owned-result` case
+// makes the call bag_alloc's (dropping the stand-in declaration), exactly
+// the AST of the spelling this part pins (CALLARG-SHAPE).
+// CALLARG-SHAPE-LABEL: case:
+// CALLARG-SHAPE: DeclRefExpr 'bag *(unsigned short)' prvalue Function 'bag_alloc'
+// CALLARG-SHAPE-LABEL: parsed:
+// CALLARG-SHAPE: DeclRefExpr 'bag *(unsigned short)' prvalue Function 'bag_lookup'
 // CALLARG: error: unsupported pointer expression: CallExpr
 
 // Input file Inputs/flexible-array-nullable-return-invalid/call-deref.c.
+// Static analysis reports the never-freed result in every spelling, so the
+// file calls a declared-only bag_lookup and the `call-owned-result` case
+// makes the call bag_alloc's (dropping the stand-in declaration), exactly
+// the AST of the spelling this part pins (CALLDEREF-SHAPE).
+// CALLDEREF-SHAPE-LABEL: case:
+// CALLDEREF-SHAPE: DeclRefExpr 'bag *(unsigned short)' prvalue Function 'bag_alloc'
+// CALLDEREF-SHAPE-LABEL: parsed:
+// CALLDEREF-SHAPE: DeclRefExpr 'bag *(unsigned short)' prvalue Function 'bag_lookup'
 // CALLDEREF: error: unsupported pointer expression: CallExpr
 
 // Input file Inputs/flexible-array-nullable-return-invalid/call-rebind.c.
