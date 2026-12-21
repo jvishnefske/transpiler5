@@ -47,7 +47,7 @@ int f(int n) {
     // NOTE-NEXT: normalize-guards.cpp:[[@LINE+3]]:28: note: normalized: comma-stmt
     // NOTE-NOT: note:
     // OFF-NEXT: normalize-guards.cpp:[[@LINE+1]]:5: error: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
-    for (int i = 0; i < n; i += 1, i += 1) {
+    for (int i = 0; i < n; ++i, i += 1) {
         for (int j = 0; j < 3; ++j) {
             if (j == 1) {
                 continue;

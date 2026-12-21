@@ -39,7 +39,7 @@ int main() {
     auto a = [n, k](int x) { return x * k + n; };
     auto b = [k, n](int x) { return x * k + n; };
     auto c = [n](int x) mutable { return x; };
-    auto d = [](int x) { };
+    auto d = []([[maybe_unused]] int x) { /* only its signature is dumped */ };
     int r = twice(a, 1) + b(2) + c(3);
     d(r);
     return 0;
