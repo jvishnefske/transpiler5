@@ -14,14 +14,15 @@
 // va_copy duplicates the consumption cursor into a second va_list
 // object; the cloned-cursor lifetime rules are out of scope.
 //--- va-copy.c
-void vc(int n, ...) {
-  __builtin_va_list ap, aq;
+int vc(int n, ...) {
+  __builtin_va_list ap;
+  __builtin_va_list aq;
   __builtin_va_start(ap, n);
   __builtin_va_copy(aq, ap);
   int v = __builtin_va_arg(aq, int);
-  n = v;
   __builtin_va_end(aq);
   __builtin_va_end(ap);
+  return n + v;
 }
 int main(void) {
   vc(1, 2);
@@ -49,12 +50,12 @@ int main(void) {
 // call sites non-enumerable (indirect calls could reach it), so the
 // address-of is rejected even when direct calls also exist.
 //--- addr-of.c
-void va(int n, ...) {
+int va(int n, ...) {
   __builtin_va_list ap;
   __builtin_va_start(ap, n);
   int v = __builtin_va_arg(ap, int);
-  n = v;
   __builtin_va_end(ap);
+  return n + v;
 }
 int main(void) {
   void *h = (void *)&va;

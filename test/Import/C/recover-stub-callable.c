@@ -16,7 +16,7 @@
 // n: i32)` and broken the very call site this test pins.
 
 void callee(int buf[4], int n) {
-  volatile int v = n; // C99-7: rejects the body, not the signature.
+  _Atomic int v = n; // _Atomic rejects the body, not the signature.
   buf[0] = v;
 }
 
@@ -36,7 +36,7 @@ int main(void) { return caller(); }
 // CHECK-SAME: i32)
 // CHECK-SAME: emitrust.method_of = "OwnerCallerLocal"
 // CHECK-NEXT: emitrust.call_opaque "unimplemented!"()
-// CHECK-SAME: unsupported: volatile-qualified type
+// CHECK-SAME: unsupported: _Atomic-qualified type
 // CHECK-NEXT: return
 // CHECK-NEXT: }
 
@@ -51,7 +51,7 @@ int main(void) { return caller(); }
 // RUST: local.callee(
 // RUST: impl OwnerCallerLocal {
 // RUST-NEXT: fn callee(&mut self, _v0: i64, _v1: i32) {
-// RUST-NEXT: unimplemented!("unsupported: volatile-qualified type");
+// RUST-NEXT: unimplemented!("unsupported: _Atomic-qualified type");
 
-// DIAG: warning: unsupported: volatile-qualified type (recovered: emitted an unimplemented!() stub with the mapped signature)
+// DIAG: warning: unsupported: _Atomic-qualified type (recovered: emitted an unimplemented!() stub with the mapped signature)
 // DIAG: stubbed 'callee' [other]

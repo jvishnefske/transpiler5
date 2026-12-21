@@ -75,7 +75,8 @@ int main(void) { int n = 5; twice(&n); return n; }
 //--- discrim.c
 static void push_byte(unsigned char *buf, unsigned long buf_size,
                       unsigned long *output_size, unsigned char byte) {
-  buf[(*output_size)++] = byte;
+  if (*output_size < buf_size)
+    buf[(*output_size)++] = byte;
 }
 static int can_take(unsigned long buf_size, unsigned long *output_size) {
   if (*output_size > buf_size)

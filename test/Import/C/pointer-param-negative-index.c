@@ -40,8 +40,7 @@ static int prev_deref(const int *p) { return *(p - 1); }
 
 int main(void) {
   int a[4];
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     a[i] = i;
   printf("%d %d\n", prev(&a[1]), prev_deref(&a[2]));
   return 0;

@@ -86,8 +86,7 @@ void two(struct Inner *x, struct Inner *y) {
 
 /* Mutable struct borrow + shared byte slice: the mixed-pair target. */
 void mixed(struct Inner *x, const unsigned char *k, unsigned int len) {
-  unsigned int i;
-  for (i = 0u; i < len; i++)
+  for (unsigned int i = 0u; i < len; i++)
     x->b += (unsigned int)k[i] * (i + 1u);
 }
 

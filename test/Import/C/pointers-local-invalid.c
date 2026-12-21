@@ -66,7 +66,8 @@ int main(void) {
 //--- ptr-to-ptr-to-ptr.c
 int main(void) {
   int ***ppp;
-  return 0;
+  ppp = 0;
+  return ppp == 0;
 }
 
 // A second-order pointer rebound across two distinct pointer variables
@@ -107,7 +108,7 @@ int main(void) {
 //--- ptr-to-ptr-null.c
 int main(void) {
   int **pp = 0;
-  return 0;
+  return pp == 0;
 }
 
 // A local pointer into a global aggregate is supported (CTS-P6) for
@@ -319,7 +320,7 @@ int main(void) {
 // MULTIARG: multi-arg.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: passing a pointer bound to multiple objects to a function
 
 //--- multi-arg.c
-int first(int *s) { return s[0]; }
+static int first(int *s) { return s[0]; }
 int main(void) {
   int a[2];
   int b[2];

@@ -1,16 +1,15 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/close-stdin.c 2>&1 | FileCheck %s --check-prefix=CLOSE
-// RUN: not emitrust-import-c %t/bind-stdin.c 2>&1 | FileCheck %s --check-prefix=BIND
-// RUN: not emitrust-import-c %t/getc-stdout.c 2>&1 | FileCheck %s --check-prefix=GETCOUT
-// RUN: not emitrust-import-c %t/gets-stderr.c 2>&1 | FileCheck %s --check-prefix=GETSERR
-// RUN: not emitrust-import-c %t/read-stdout.c 2>&1 | FileCheck %s --check-prefix=READOUT
-// RUN: not emitrust-import-c %t/write-stdin.c 2>&1 | FileCheck %s --check-prefix=WRITEIN
-// RUN: not emitrust-import-c %t/scanf-stdout.c 2>&1 | FileCheck %s --check-prefix=SCANOUT
-// RUN: not emitrust-import-c %t/seek-stdin.c 2>&1 | FileCheck %s --check-prefix=SEEK
-// RUN: not emitrust-import-c %t/rewind-stdin.c 2>&1 | FileCheck %s --check-prefix=REWIND
-// RUN: not emitrust-import-c %t/unget-stdin.c 2>&1 | FileCheck %s --check-prefix=UNGET
-// RUN: not emitrust-import-c %t/feof-stdin.c 2>&1 | FileCheck %s --check-prefix=FEOF
-// RUN: not emitrust-import-c %t/ferror-stdin.c 2>&1 | FileCheck %s --check-prefix=FERROR
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/close-stdin.c 2>&1 | FileCheck %s --check-prefix=CLOSE
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/bind-stdin.c 2>&1 | FileCheck %s --check-prefix=BIND
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/getc-stdout.c 2>&1 | FileCheck %s --check-prefix=GETCOUT
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/gets-stderr.c 2>&1 | FileCheck %s --check-prefix=GETSERR
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/read-stdout.c 2>&1 | FileCheck %s --check-prefix=READOUT
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/write-stdin.c 2>&1 | FileCheck %s --check-prefix=WRITEIN
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/scanf-stdout.c 2>&1 | FileCheck %s --check-prefix=SCANOUT
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/seek-stdin.c 2>&1 | FileCheck %s --check-prefix=SEEK
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/rewind-stdin.c 2>&1 | FileCheck %s --check-prefix=REWIND
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/unget-stdin.c 2>&1 | FileCheck %s --check-prefix=UNGET
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/feof-stdin.c 2>&1 | FileCheck %s --check-prefix=FEOF
+// RUN: not emitrust-import-c %S/Inputs/stdin-stream-invalid/ferror-stdin.c 2>&1 | FileCheck %s --check-prefix=FERROR
 
 // FR-183: `stdin` is modelled as a STATELESS `__EmitrustFile::Stdin` unit
 // variant, and the importer therefore materializes a FRESH TEMPORARY handle
@@ -37,97 +36,40 @@
 // this RED phase; the positioning and system-header wordings below are
 // PRE-EXISTING and are pinned here to prove FR-183 did not loosen them.
 
-//--- close-stdin.c
-#include <stdio.h>
-int main(void) {
-  fclose(stdin);
-  return 0;
-}
+// Input file Inputs/stdin-stream-invalid/close-stdin.c.
 // CLOSE: close-stdin.c:3:10: error: unsupported: 'stdin' as a FILE* stream here (only sequential reads of 'stdin' are supported)
 
-//--- bind-stdin.c
-#include <stdio.h>
-int main(void) {
-  FILE *f = stdin;
-  return fgetc(f);
-}
+// Input file Inputs/stdin-stream-invalid/bind-stdin.c.
 // A variable holding the handle is closable and aliasable, so the binding
 // itself is refused (by the pre-existing pointer machinery).
 // BIND: bind-stdin.c:3:13: error: unsupported: copying a global pointer variable
 
-//--- getc-stdout.c
-#include <stdio.h>
-int main(void) { return fgetc(stdout); }
+// Input file Inputs/stdin-stream-invalid/getc-stdout.c.
 // GETCOUT: getc-stdout.c:2:31: error: unsupported: 'stdout' as a FILE* stream here (only sequential reads of 'stdin' are supported)
 
-//--- gets-stderr.c
-#include <stdio.h>
-int main(void) {
-  char b[8];
-  if (fgets(b, 8, stderr) == NULL)
-    return 1;
-  return b[0];
-}
+// Input file Inputs/stdin-stream-invalid/gets-stderr.c.
 // GETSERR: gets-stderr.c:4:19: error: unsupported: 'stderr' as a FILE* stream here (only sequential reads of 'stdin' are supported)
 
-//--- read-stdout.c
-#include <stdio.h>
-int main(void) {
-  char b[8];
-  fread(b, 1, 8, stdout);
-  return b[0];
-}
+// Input file Inputs/stdin-stream-invalid/read-stdout.c.
 // READOUT: read-stdout.c:4:18: error: unsupported: 'stdout' as a FILE* stream here (only sequential reads of 'stdin' are supported)
 
-//--- write-stdin.c
-#include <stdio.h>
-int main(void) {
-  char b[8];
-  b[0] = 'x';
-  fwrite(b, 1, 1, stdin);
-  return 0;
-}
+// Input file Inputs/stdin-stream-invalid/write-stdin.c.
 // WRITEIN: write-stdin.c:5:19: error: unsupported: 'stdin' as a FILE* stream here (only sequential reads of 'stdin' are supported)
 
-//--- scanf-stdout.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  fscanf(stdout, "%d", &x);
-  return x;
-}
+// Input file Inputs/stdin-stream-invalid/scanf-stdout.c.
 // SCANOUT: scanf-stdout.c:4:10: error: unsupported: fscanf on a FILE* stream other than stdin
 
-//--- seek-stdin.c
-#include <stdio.h>
-int main(void) {
-  fseek(stdin, 0, 0);
-  return 0;
-}
+// Input file Inputs/stdin-stream-invalid/seek-stdin.c.
 // SEEK: seek-stdin.c:3:3: error: unsupported: file positioning 'fseek' (FILE* streams are sequential-only)
 
-//--- rewind-stdin.c
-#include <stdio.h>
-int main(void) {
-  rewind(stdin);
-  return 0;
-}
+// Input file Inputs/stdin-stream-invalid/rewind-stdin.c.
 // REWIND: rewind-stdin.c:3:3: error: unsupported: file positioning 'rewind' (FILE* streams are sequential-only)
 
-//--- unget-stdin.c
-#include <stdio.h>
-int main(void) {
-  ungetc('a', stdin);
-  return 0;
-}
+// Input file Inputs/stdin-stream-invalid/unget-stdin.c.
 // UNGET: unget-stdin.c:3:3: error: unsupported: call to 'ungetc' declared in a system header; not part of the supported C subset
 
-//--- feof-stdin.c
-#include <stdio.h>
-int main(void) { return feof(stdin); }
+// Input file Inputs/stdin-stream-invalid/feof-stdin.c.
 // FEOF: feof-stdin.c:2:25: error: unsupported: call to 'feof' declared in a system header; not part of the supported C subset
 
-//--- ferror-stdin.c
-#include <stdio.h>
-int main(void) { return ferror(stdin); }
+// Input file Inputs/stdin-stream-invalid/ferror-stdin.c.
 // FERROR: ferror-stdin.c:2:25: error: unsupported: call to 'ferror' declared in a system header; not part of the supported C subset

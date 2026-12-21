@@ -13,14 +13,15 @@ typedef struct {
 
 struct Nothing pass_through(struct Nothing n) { return n; }
 
-int use_empty(void) {
+int use_empty(struct Nothing *out, Unit *unit_out) {
   struct Nothing a;
   struct Nothing b;
   b = a;
-  b = pass_through(a);
+  *out = pass_through(b);
   Unit u;
   Unit v;
   v = u;
+  *unit_out = v;
   return 0;
 }
 
@@ -36,8 +37,8 @@ int use_empty(void) {
 // CHECK: emitrust.load
 // CHECK: return
 
-// Declaration, copy assignment, and a call all work on values of the
-// empty struct.
+// Declaration, copy assignment, a call, and stores through pointers all
+// work on values of the empty struct.
 // CHECK-LABEL: func.func @use_empty
 // CHECK: %[[A:.*]] = emitrust.variable named "a" : !emitrust.lvalue<!emitrust.struct<"Nothing">>
 // CHECK: %[[B:.*]] = emitrust.variable named "b" : !emitrust.lvalue<!emitrust.struct<"Nothing">>

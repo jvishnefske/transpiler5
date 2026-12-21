@@ -14,7 +14,7 @@
 //
 // The reproducer needs three things in one translation unit, in order: a
 // function whose lifted `for` body hoists a cursor and THEN fails (the
-// `volatile` local is the rejection), recovery erasing that body, and a LATER
+// `_Atomic` local is the rejection), recovery erasing that body, and a LATER
 // function that reads a pointer place of its own. Both halves are checked --
 // the first must become a stub, the second must still emit its own freshly
 // loaded cursor and use it inside its own region.
@@ -28,7 +28,7 @@
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
 
 // The pointer reads come FIRST so EIGHT cursor cells are already hoisted and
-// registered when the `volatile` local rejects the function. Eight, not one,
+// registered when the `_Atomic` local rejects the function. Eight, not one,
 // on purpose: the crash needs the allocator to hand one of the freed cell
 // `Operation`s straight back to a later function, and one stale entry is
 // allocator luck (the one-cell form of this file did NOT crash the broken
@@ -39,7 +39,7 @@ int reject_after_hoist(const int *a, const int *b, const int *c, const int *d,
   int s = 0;
   for (int i = 0; i < n; i++) {
     s += a[i] + b[i] + c[i] + d[i] + e[i] + f[i] + g[i] + h[i];
-    volatile int v = i;
+    _Atomic int v = i;
     s += v;
   }
   return s;
@@ -75,7 +75,7 @@ int later_reader3(const int *q, const int *r, const int *u, int n) {
 // survives.
 // CHECK-LABEL: func.func @reject_after_hoist(
 // CHECK-NEXT: emitrust.call_opaque "unimplemented!"()
-// CHECK-SAME: unsupported: volatile-qualified type
+// CHECK-SAME: unsupported: _Atomic-qualified type
 // CHECK-NEXT: return
 // CHECK-NEXT: }
 // CHECK-NOT: memref.alloca
@@ -99,7 +99,7 @@ int later_reader3(const int *q, const int *r, const int *u, int n) {
 // CHECK:        emitrust.for
 // CHECK:        return
 
-// DIAG: range-for-pointer-hoist-recover.c:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: volatile-qualified type (recovered: emitted an unimplemented!() stub with the mapped signature)
+// DIAG: range-for-pointer-hoist-recover.c:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: _Atomic-qualified type (recovered: emitted an unimplemented!() stub with the mapped signature)
 // DIAG-NOT: error:
 // DIAG: recovered 1 rejected top-level item:
-// DIAG: stubbed 'reject_after_hoist' [other] unsupported: volatile-qualified type
+// DIAG: stubbed 'reject_after_hoist' [other] unsupported: _Atomic-qualified type

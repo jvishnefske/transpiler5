@@ -16,8 +16,8 @@ void f1(int argc)
 {
   char test[argc];
   if(0)
-  label:
-    printf("boom!\n");
+    label:
+      printf("boom!\n");
   if(argc-- == 0)
     return;
   goto label;

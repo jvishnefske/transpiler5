@@ -19,7 +19,8 @@ int shadow_diff(void) {
   struct T outer;
   outer.x = 1;
   {
-    struct T { int y; } inner;
+    struct T { int y; };
+    struct T inner;
     inner.y = 2;
     return outer.x + inner.y;
   }
@@ -29,7 +30,8 @@ int shadow_diff(void) {
 // still a distinct C type per its own declaration, so it still gets its
 // own mangled struct_def.
 int shadow_same(void) {
-  struct T { int x; } local;
+  struct T { int x; };
+  struct T local;
   local.x = 3;
   return local.x;
 }
@@ -37,10 +39,12 @@ int shadow_same(void) {
 // Two shadowing declarations of the same tag in one function: the second
 // mangled name is deterministically `_<n>`-suffixed.
 int shadow_twice(void) {
-  struct T { int a; } first;
+  struct T { int a; };
+  struct T first;
   first.a = 4;
   {
-    struct T { int b; } second;
+    struct T { int b; };
+    struct T second;
     second.b = 5;
     return first.a + second.b;
   }

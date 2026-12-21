@@ -1,9 +1,8 @@
-// RUN: split-file %s %t
-// RUN: emitrust-import-c %t/subject.c | FileCheck %S/Inputs/main-argv-strtox.c.checks
-// RUN: emitrust-cc --emit=rust %t/subject.c -o - \
+// RUN: emitrust-import-c %S/Inputs/main-argv-strtox/subject.c | FileCheck %S/Inputs/main-argv-strtox.c.checks
+// RUN: emitrust-cc --emit=rust %S/Inputs/main-argv-strtox/subject.c -o - \
 // RUN:   | FileCheck %S/Inputs/main-argv-strtox.c.checks --check-prefix=RUST --implicit-check-not=unsafe
-// RUN: emitrust-import-c %t/rebind.c | FileCheck %S/Inputs/main-argv-strtox.c.checks --check-prefix=REBIND
-// RUN: emitrust-import-c %t/nullend.c | FileCheck %S/Inputs/main-argv-strtox.c.checks --check-prefix=NULLEND
+// RUN: emitrust-import-c %S/Inputs/main-argv-strtox/rebind.c | FileCheck %S/Inputs/main-argv-strtox.c.checks --check-prefix=REBIND
+// RUN: emitrust-import-c %S/Inputs/main-argv-strtox/nullend.c | FileCheck %S/Inputs/main-argv-strtox.c.checks --check-prefix=NULLEND
 
 // FR-234 rung 3: the SHAPE of `main`'s argv as the subject string of a
 // hosted conversion. The BEHAVIOURAL claim -- that the value, the cursor
@@ -40,61 +39,13 @@
 //     every use borrows a slice of one element; nothing is raw, nothing
 //     escapes, and the rubric scores `unsafe` at zero.
 
-//--- subject.c
-#include <stdio.h>
-#include <stdlib.h>
-
-int main(int argc, char **argv) {
-  char *end;
-  // The admitted signature still carries the argv table (C99-43 C3's seat);
-  // rung 3 only widened WHICH uses keep it.
-  // Two i64 cells for `end`: the argv argument selector and the byte
-  // cursor (point 2). They are distinct allocas.
-
-  // A NON-CONSTANT index (point 3), borrowed once and adapted into the
-  // ordinary char-region slice (point 1).
-  long v = strtol(argv[argc - 1], &end, 10);
-  // The SAME two helpers a local char array gets -- no argv-specific
-  // conversion exists (point 1).
-  // The endptr write stores BOTH halves of the answer: which argument was
-  // parsed, and how far into it the scan got (point 2).
-
-  // C's no-conversion predicate is the PAIR test, never the cursor alone.
-  if (end == argv[argc - 1])
-    return 1;
-  printf("%ld\n", v);
-  return 0;
-}
+// Input file Inputs/main-argv-strtox/subject.c.
 
 // The emitted crate takes the table by shared borrow and reslices one
 // element per use; nothing raw, nothing escaping (point 4). No `unsafe`
 // ANYWHERE -- carried by the `--implicit-check-not` on the RUN line.
 
-//--- rebind.c
-// ONE `end` REBOUND ACROSS TWO ARGUMENTS (the 006_static_alias shape).
-// This is why the selector is a cell rather than a static fact: the second
-// call overwrites it, and both `end == argv[k]` tests have to follow.
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  char *end;
-  int k = argc - 2;
-  long a = strtol(argv[k], &end, 10);
-  int first = end == argv[k];
-  long b = strtol(argv[k + 1], &end, 10);
-  int second = end == argv[k + 1];
-  printf("%ld %ld %d %d\n", a, b, first, second);
-  return 0;
-}
+// Input file Inputs/main-argv-strtox/rebind.c.
 // Two borrows, two scans, and the selector cell is stored twice.
 
-//--- nullend.c
-// A NULL endptr over an argv subject (rung 1's admission, form 6 of the
-// argv use survey) needs no cell at all: there is no second answer to
-// store, so only the value helper is emitted.
-#include <stdio.h>
-#include <stdlib.h>
-int main(int argc, char **argv) {
-  printf("%ld\n", strtol(argv[argc - 1], (char **)0, 10));
-  return 0;
-}
+// Input file Inputs/main-argv-strtox/nullend.c.

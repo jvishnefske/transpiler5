@@ -48,7 +48,8 @@ struct holder gh = { .n = 3, .k = 5 };
 // read of an element rejects (pointers-member-array-invalid.c's
 // GLOBALREAD arm pins the read of exactly this global). Pinned here as an
 // arm rather than left as an assumption.
-int ga = 1, gb = 2;
+int ga = 1;
+int gb = 2;
 struct bound { int *b[2]; int n; };
 struct bound gbnd = { { &ga, &gb }, 7 };
 // CHECK: emitrust.struct_def @bound ["b", "n"] [!emitrust.array<2xi64>, i32]

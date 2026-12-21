@@ -23,8 +23,7 @@ int C[4];
 // cell-slice involvement.
 int reader(void) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s = s + A[i];
   return s;
 }
@@ -36,8 +35,7 @@ int reader(void) {
 // index.
 int sum4(const int *a) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s = s + a[i];
   return s;
 }
@@ -88,9 +86,8 @@ void hanoi(int n, int *s, int *d, int *t) {
 // CHECK: call @hanoi(%{{.*}}, %[[T]], %[[D]], %[[S]])
 
 int main(void) {
-  int i;
   int r;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     A[i] = i + 1;
   // One global argument: a single global_cells region borrows A's
   // cell-slice for the duration of the call.
