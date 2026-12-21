@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.7: std::array<T, N>, end to end. Builds a Rust crate through the
 // full import + conversion + Rust-emission + `cargo build --release`
-// pipeline and diffs its stdout against a `clang++ -std=c++17` build of
+// pipeline and diffs its stdout against a `clang++ -std=c++23` build of
 // the identical source, byte for byte. Exercises: aggregate init through
 // the struct-wrapper peel, subscript READ and WRITE (every written value
 // differs from the value it overwrites, so a dropped store shows as a
@@ -9,7 +9,7 @@
 // %.2f-pinned output, and a runtime (non-constant) subscript index fed
 // from a parameter across two calls with distinct seeds.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_array > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

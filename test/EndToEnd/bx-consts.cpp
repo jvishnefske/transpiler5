@@ -17,7 +17,7 @@
 // values come from an LCG; UB-free (signed arithmetic stays in range, every
 // overflow is on unsigned values).
 // RUN: %emitrust-bx --normalize --project-root=%S --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_consts > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

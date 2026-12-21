@@ -131,10 +131,44 @@ std::optional<std::string> darwinLibcxxArg() {
 }
 #endif
 
+#ifndef __APPLE__
+/// FR-292: `-nostdinc++` plus `-isystem<dir>` for the libstdc++ headers the
+/// nix clang++ WRAPPER compiles against (the EndToEnd native leg), baked in
+/// at configure time as `EMITRUST_CLANG_LIBSTDCXX_DIRS` (':'-separated)
+/// for the reason `darwinLibcxxArg` gives: the in-process frontend never
+/// runs the wrapper. Without it the frontend's own GCC detection picks the
+/// HOST's libstdc++ (gcc 13 on an Ubuntu 24.04 host), so the importer and
+/// the native leg parsed different standard libraries, and a C++23 header
+/// such as `<print>` (libstdc++ 14+) was missing on one side only.
+/// `EMITRUST_LIBSTDCXX_DIRS` overrides at run time; empty means "leave the
+/// frontend's default".
+std::vector<std::string> linuxLibstdcxxArgs() {
+  std::string dirs;
+  if (const char *env = std::getenv("EMITRUST_LIBSTDCXX_DIRS"))
+    dirs = env;
+#ifdef EMITRUST_CLANG_LIBSTDCXX_DIRS
+  if (dirs.empty())
+    dirs = EMITRUST_CLANG_LIBSTDCXX_DIRS;
+#endif
+  std::vector<std::string> args;
+  llvm::SmallVector<llvm::StringRef, 4> parts;
+  llvm::StringRef(dirs).split(parts, ':', /*MaxSplit=*/-1,
+                              /*KeepEmpty=*/false);
+  if (parts.empty())
+    return args;
+  args.emplace_back("-nostdinc++");
+  for (llvm::StringRef dir : parts)
+    args.push_back("-isystem" + dir.str());
+  return args;
+}
+#endif
+
 /// Assembles the clang command line for one input, selecting the C or C++
 /// frontend from `isCxx` (W2.0 per-input language selection): plain C
 /// stays `-std=c11` (historical, unchanged); C++ opens with `-x c++
-/// -std=c++17`, entirely DROPPING `-std=c11` (clang hard-errors on
+/// -std=c++23` (FR-292: the corpus is C++23, so `std::print` and the other
+/// C++20/23 library forms parse), entirely DROPPING `-std=c11` (clang
+/// hard-errors on
 /// `-std=c11 -x c++`, which is exactly why this used to reject every
 /// `.cpp` input outright). Both add clang's builtin `-resource-dir`
 /// (needed for system headers such as `<stdint.h>`) taken from the
@@ -151,11 +185,16 @@ buildCommandLine(bool isCxx, llvm::ArrayRef<std::string> extraClangArgs) {
   // demotion applies to the C++ frontend for symmetry (the importer's own
   // classification is language-agnostic).
   std::vector<std::string> commandLine =
-      isCxx ? std::vector<std::string>{"-x", "c++", "-std=c++17",
+      isCxx ? std::vector<std::string>{"-x", "c++", "-std=c++23",
                                        "-Wno-error=int-conversion"}
             : std::vector<std::string>{"-std=c11", "-Wno-error=int-conversion"};
   if (std::optional<std::string> resourceDirArg = clangResourceDirArg())
     commandLine.push_back(*resourceDirArg);
+#ifndef __APPLE__
+  if (isCxx)
+    for (std::string &arg : linuxLibstdcxxArgs())
+      commandLine.push_back(std::move(arg));
+#endif
 #ifdef __APPLE__
   if (std::optional<std::string> sysrootArg = darwinSysrootArg())
     commandLine.push_back(*sysrootArg);
@@ -300,6 +339,11 @@ filterRecordedCommandLine(llvm::ArrayRef<std::string> recorded,
 
   if (std::optional<std::string> resourceDirArg = clangResourceDirArg())
     args.push_back(*resourceDirArg);
+#ifndef __APPLE__
+  if (isCxx)
+    for (std::string &arg : linuxLibstdcxxArgs())
+      args.push_back(std::move(arg));
+#endif
 #ifdef __APPLE__
   if (std::optional<std::string> sysrootArg = darwinSysrootArg())
     args.push_back(*sysrootArg);

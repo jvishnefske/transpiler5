@@ -6,7 +6,7 @@
 // the item walk never reached it, so there was no diagnostic and no item —
 // which means the only way to know the fix actually computes the right
 // values is to byte-diff the emitted crate's stdout against the
-// `clang++ -std=c++17` native. A compile-clean `cargo build` cannot see a
+// `clang++ -std=c++23` native. A compile-clean `cargo build` cannot see a
 // miscompile here; `diff` can.
 //
 // Every value derives from argc (1 with no argument, 2 with one), so
@@ -23,7 +23,7 @@
 // pre-existing aliasing fence, which is a fact about argument borrowing
 // and not about friends.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_operator_friend > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

@@ -31,7 +31,7 @@
 // pair if the fence were ever widened without one.
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.n1.out && %t.crate/target/release/late_init_moved_temp > %t.r1.out
 // RUN: diff %t.n1.out %t.r1.out
 // RUN: %t.native a b > %t.n3.out && %t.crate/target/release/late_init_moved_temp a b > %t.r3.out

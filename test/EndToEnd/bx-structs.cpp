@@ -13,7 +13,7 @@
 // original afterwards, and a MOVE (`std::move(s)` <=> `s`) leaves nothing to
 // observe. Unsigned members wrap. UB-free; distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_structs > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

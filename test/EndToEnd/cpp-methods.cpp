@@ -2,7 +2,7 @@
 // W2.2: genuine C++ non-virtual class methods, end to end. The real
 // oracle for the whole wave: builds a Rust crate through the full import
 // + conversion + Rust-emission + `cargo build --release` pipeline and
-// diffs its stdout against a `clang++ -std=c++17` build of the identical
+// diffs its stdout against a `clang++ -std=c++23` build of the identical
 // source, byte for byte. Exercises, across two classes and three
 // instances: a mutating method (`inc`), two const methods overloaded by
 // arity (`get()` / `get(int)`), a static method (`Counter::origin()`), a
@@ -14,7 +14,7 @@
 // paths would hide a wiring bug), and everything is reported through
 // printf so lit's diff covers the only externally observable behavior.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_methods > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

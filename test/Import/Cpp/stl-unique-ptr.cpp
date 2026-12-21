@@ -4,7 +4,7 @@
 // so no synthesized struct and no new dialect op are needed.
 //
 // BARE Box, not Option<Box>: both images were measured byte-identical
-// against clang++ -std=c++17 during the W2.21 spike, so the choice is
+// against clang++ -std=c++23 during the W2.21 spike, so the choice is
 // cost and not correctness, and Option<Box<T>> would force an unwrap at
 // every dereference an always-initialized program never needed. This
 // follows FR-99's precedent verbatim ("the local stays the bare struct");

@@ -189,7 +189,7 @@ def test_both_streams_match_natively_and_as_rust(tmp_path):
     prog, es = cli.load_cpp(str(src), "clang++")
     assert es == []
     native = tmp_path / "native"
-    run(["clang++", "-std=c++17", str(src), "-o", str(native)])
+    run(["clang++", "-std=c++23", str(src), "-o", str(native)])
     rs = tmp_path / "e.rs"
     rs.write_text(RSP.rs_print(prog))
     exe = tmp_path / "rs"

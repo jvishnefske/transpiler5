@@ -111,7 +111,7 @@ by the lit tier). Reject tests are indexed completely in section 3.
 | Lambdas | `auto f = [k, &acc](T a) mutable -> R { .. };` called by name or passed to a callable parameter (`template <typename F>`); no `[=]` / `[&]`, nesting, generic lambdas | RC30..RC33 | `cxx_import:CxxImporter.closure_decl`, `typecheck:_Checker.closure` | `test/BX/Roundtrip/closures.cpp` | `test/BX/Reject/closure-captures.cpp`, `test/BX/Reject/closure-alias.cpp` |
 | `<algorithm>` / `<numeric>` | `sort stable_sort reverse fill transform for_each find count count_if any_of all_of none_of accumulate max_element min_element max min` over whole vectors | RC34..RC37 | `cxx_import:CxxImporter.alg_stmt`, `cxx_import:CxxImporter.alg_value`, `typecheck:_Checker.alg_stmt` | `test/BX/Roundtrip/algorithms.cpp` | `test/BX/Reject/algorithms.cpp` |
 | Range `for` | `for (T x : v)`, `const T`, `const T&`, `T&`; the body never changes the vector | RC29 | `cxx_import:CxxImporter.range_for`, `typecheck:_Checker.foreach` | `test/BX/Roundtrip/vectors.cpp` | `test/BX/Reject/foreach-mutation.cpp` |
-| Output | `std::printf` with `%d %u %lld %llu %zu %s %c %f %.Nf`, `%%`; evaluation-order hazards refused | RC38, RC39 | `cxx_import:CxxImporter.printf`, `typecheck:calls_printing` | `test/BX/Roundtrip/printf.cpp` | `test/BX/Reject/print-order.cpp` |
+| Output | `std::printf` with `%d %u %lld %llu %zu %s %c %f %.Nf`, `%%`; C++23 `std::print` / `std::println` (FR-292) with `{}` / `{:d}`, a width, `<` / `>` / `0` on integers, `{:f}` / `{:.Nf}` on double, `{}` / `{:c}` on char, `{}` on a string; evaluation-order hazards refused | RC38, RC39 | `cxx_import:CxxImporter.printf`, `cxx_import:CxxImporter.std_print`, `typecheck:calls_printing` | `test/BX/Roundtrip/printf.cpp` | `test/BX/Reject/print-order.cpp`, `test/BX/Reject/std-print.cpp` |
 
 Every row is a statement about what is *refused outside it*, not only about what is
 accepted: the neighbour of each accepted form is a located `unsupported:` reason with its own
@@ -121,7 +121,7 @@ the ranking instrument").
 
 ### 3. Index of the reject tests
 
-`test/BX/Reject` holds 54 files. Each pins located refusals with `CHECK` lines (399 in all);
+`test/BX/Reject` holds 55 files. Each pins located refusals with `CHECK` lines (406 in all);
 a `.rs` file is the Rust side of the same fence. The index is complete: the doc-test fails
 if a file is added without a row here.
 
@@ -174,6 +174,7 @@ if a file is added without a row here.
 | `test/BX/Reject/rust-side.rs` | FR-250 | a typed-literal mismatch and an unsigned `+` |
 | `test/BX/Reject/self-index-write.cpp` | FR-251 | an element write whose index reads the same vector |
 | `test/BX/Reject/spellings-fr259.cpp` | FR-259 | neighbours of the typedef, `static` / `inline` and `auto` normal forms |
+| `test/BX/Reject/std-print.cpp` | FR-292 | C++23 `std::print` / `std::println` fields with no exact printf twin, a reordering arg-id, a stream other than `stderr` |
 | `test/BX/Reject/string-byte-write.cpp` | FR-251 | a write through `s[i]` |
 | `test/BX/Reject/struct-members.cpp` | FR-257 | class features outside the struct subset (each with its own wording) |
 | `test/BX/Reject/struct-names.cpp` | FR-257 | struct names with no 1:1 spelling |

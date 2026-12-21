@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.23: user copy constructors, end to end. THE oracle for the wave: the
 // emitted crate's stdout is diffed byte for byte against a
-// `clang++ -std=c++17` build of the identical source. A copy constructor
+// `clang++ -std=c++23` build of the identical source. A copy constructor
 // that COUNTS makes every copy directly observable, so this differential is
 // the only thing that can see a materialized copy C++17 elides (or an
 // elided copy C++ mandates) behind a compile-clean crate.
@@ -28,7 +28,7 @@
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_copy_ctor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

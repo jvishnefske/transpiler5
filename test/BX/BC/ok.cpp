@@ -1,5 +1,5 @@
 // FR-255: bc.hpp's POSITIVE program -- what the borrow discipline must ACCEPT,
-// compiled with -std=c++20 and run. Pins: two Owners of the same T are distinct
+// compiled with -std=c++23 and run. Pins: two Owners of the same T are distinct
 // types, so disjoint mutable borrows of them compose in one bc::with; shared +
 // shared of one Owner is fine; owners nest inside std::pair (composition of
 // existing types), and a reborrow of the inner owner inside the outer borrow
@@ -9,7 +9,7 @@
 // Owners mutably at once (the runtime-checked split the type-level check
 // refuses). Each accepted form has a rejected neighbour in reject.cpp, and
 // with_two's aliasing call aborts in with-two-abort.cpp.
-// RUN: clang++ -std=c++20 -I%bx_src/include %s -o %t
+// RUN: clang++ -std=c++23 -I%bx_src/include %s -o %t
 // RUN: %t | FileCheck %s
 // CHECK: 9 41 3 [1 2 3] [1 2 3]
 // CHECK-NEXT: 20 10 30

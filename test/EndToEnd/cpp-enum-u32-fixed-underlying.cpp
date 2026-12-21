@@ -19,7 +19,7 @@
 // `argc` picks the value so no constant fold can hide it.
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.n0.out && %t.crate/target/release/cpp_enum_u32_fixed_underlying > %t.r0.out
 // RUN: diff %t.n0.out %t.r0.out
 // RUN: %t.native a > %t.n1.out && %t.crate/target/release/cpp_enum_u32_fixed_underlying a > %t.r1.out

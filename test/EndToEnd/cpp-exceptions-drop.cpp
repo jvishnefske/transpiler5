@@ -15,7 +15,7 @@
 // precedent; both must be byte-identical, stderr empty on both sides.
 // Every value derives from argc; argv is unused.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/cpp_exceptions_drop > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out

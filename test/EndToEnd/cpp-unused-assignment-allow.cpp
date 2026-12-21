@@ -17,7 +17,7 @@
 // diff against the native is the correctness oracle, not `cargo build`.
 // Deterministic, no UB.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_unused_assignment_allow > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

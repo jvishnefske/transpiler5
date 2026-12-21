@@ -18,7 +18,7 @@
 // destructor-carrying single base (with or without a destructor of its
 // own, to any chain depth, empty droppy base included) and a class whose
 // SOLE virtual member is its destructor -- because those are the shapes
-// measured byte-identical against `clang++ -std=c++17`
+// measured byte-identical against `clang++ -std=c++23`
 // (inheritance-drop.cpp, cpp-inheritance-drop.cpp). Everything below
 // stays a located rejection, now raised through the TRANSITIVE drop
 // predicate: every W2.17 use-site gate keyed on `userDeclaredDestructor`,

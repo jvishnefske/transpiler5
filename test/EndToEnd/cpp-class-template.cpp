@@ -9,9 +9,9 @@
 // REFERENCE, so both parameter forms of an instantiated type are covered.
 // Every value derives from argc, so constant folding cannot pre-compute
 // the answers and hide a miscompile behind a compile-clean crate.
-// Byte-identical vs `clang++ -std=c++17`.
+// Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_class_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

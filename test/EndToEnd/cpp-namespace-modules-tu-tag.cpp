@@ -35,7 +35,7 @@
 // RUN:   -o %t.mod --crate-name nsmod_tu_on --build
 // RUN: emitrust-cc --emit=crate %t/a.cpp %t/b.cpp %t/main.cpp \
 // RUN:   -o %t.flat --crate-name nsmod_tu_off --build
-// RUN: clang++ -std=c++17 %t/a.cpp %t/b.cpp %t/main.cpp -o %t.native
+// RUN: clang++ -std=c++23 %t/a.cpp %t/b.cpp %t/main.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.mod/target/release/nsmod_tu_on > %t.mod.out
 // RUN: %t.flat/target/release/nsmod_tu_off > %t.flat.out

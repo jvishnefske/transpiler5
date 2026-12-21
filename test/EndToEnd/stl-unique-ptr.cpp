@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.21: std::unique_ptr -> Box<T> and std::make_unique -> Box::new, end
 // to end. THE oracle for the wave: the emitted crate's stdout is diffed
-// byte for byte against a `clang++ -std=c++17` build of the identical
+// byte for byte against a `clang++ -std=c++23` build of the identical
 // source. `cargo build` succeeding proves nothing here — every hazard
 // below is invisible to a compile-clean crate.
 //
@@ -57,7 +57,7 @@
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // a hard rejection here — argc only.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_unique_ptr > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

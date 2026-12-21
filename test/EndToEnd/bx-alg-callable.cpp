@@ -13,7 +13,7 @@
 // commutative (the left-to-right order is observable); a predicate that
 // prints (one algorithm per statement: FR-263). UB-free, inputs from an LCG.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_alg_callable > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

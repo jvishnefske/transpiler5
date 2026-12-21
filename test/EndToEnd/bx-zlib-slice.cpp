@@ -14,7 +14,7 @@
 // zero `unsafe`; the other clean functions the census counts (19 in all on the
 // zlib / bzip2 corpus) are NOT validated here (see FR-285).
 // RUN: %emitrust-bx --normalize --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_zlib_slice > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

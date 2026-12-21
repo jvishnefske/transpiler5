@@ -1,5 +1,5 @@
 // FR-255: everything bc.hpp must REJECT AT COMPILE TIME, one split unit per
-// case so each pins its own diagnostic (clang++ -std=c++20 -fsyntax-only; the
+// case so each pins its own diagnostic (clang++ -std=c++23 -fsyntax-only; the
 // same 12 cases were checked by hand to fail under g++ 15 too). The
 // discipline is aliasing XOR mutation decided on TYPES: a mutable and a shared
 // borrow of one Owner (alias), of two elements of a std::vector<Owner<int>>
@@ -14,18 +14,18 @@
 // (respelled: each written-out bc::Owner<X> is a NEW type -- the documented
 // usability cost, name it once with `using`).
 // RUN: split-file %s %t
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/alias.cpp 2>&1 | FileCheck --check-prefix=ALIAS %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/vec-alias.cpp 2>&1 | FileCheck --check-prefix=VECALIAS %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/capture.cpp 2>&1 | FileCheck --check-prefix=CAPTURE %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/local.cpp 2>&1 | FileCheck --check-prefix=LOCAL %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/escape.cpp 2>&1 | FileCheck --check-prefix=ESCAPE %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/escape-ref.cpp 2>&1 | FileCheck --check-prefix=ESCREF %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/copy.cpp 2>&1 | FileCheck --check-prefix=COPY %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/ptr.cpp 2>&1 | FileCheck --check-prefix=PTR %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/user-struct.cpp 2>&1 | FileCheck --check-prefix=USERSTRUCT %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/mut-through-ref.cpp 2>&1 | FileCheck --check-prefix=MUTREF %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/private.cpp 2>&1 | FileCheck --check-prefix=PRIVATE %s
-// RUN: not clang++ -std=c++20 -fsyntax-only -I%bx_src/include %t/respelled.cpp 2>&1 | FileCheck --check-prefix=RESPELLED %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/alias.cpp 2>&1 | FileCheck --check-prefix=ALIAS %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/vec-alias.cpp 2>&1 | FileCheck --check-prefix=VECALIAS %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/capture.cpp 2>&1 | FileCheck --check-prefix=CAPTURE %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/local.cpp 2>&1 | FileCheck --check-prefix=LOCAL %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/escape.cpp 2>&1 | FileCheck --check-prefix=ESCAPE %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/escape-ref.cpp 2>&1 | FileCheck --check-prefix=ESCREF %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/copy.cpp 2>&1 | FileCheck --check-prefix=COPY %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/ptr.cpp 2>&1 | FileCheck --check-prefix=PTR %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/user-struct.cpp 2>&1 | FileCheck --check-prefix=USERSTRUCT %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/mut-through-ref.cpp 2>&1 | FileCheck --check-prefix=MUTREF %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/private.cpp 2>&1 | FileCheck --check-prefix=PRIVATE %s
+// RUN: not clang++ -std=c++23 -fsyntax-only -I%bx_src/include %t/respelled.cpp 2>&1 | FileCheck --check-prefix=RESPELLED %s
 // ALIAS: aliasing XOR mutation
 // VECALIAS: aliasing XOR mutation
 // CAPTURE: the callback must be a captureless lambda

@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.11: std::optional<int>, end to end. Builds a Rust crate through the
 // full import + conversion + Rust-emission + `cargo build --release`
-// pipeline and diffs its stdout against a `clang++ -std=c++17` build of
+// pipeline and diffs its stdout against a `clang++ -std=c++23` build of
 // the identical source, byte for byte. Every seed derives from argc so
 // constant folding cannot hide a miscompile: the engaged optional
 // (`find_even(seed)`, seed always even) must report has_value()==1 and
@@ -12,7 +12,7 @@
 // A second run with one extra argument shifts every seed, so the two
 // legs must agree on two distinct input vectors.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_optional > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

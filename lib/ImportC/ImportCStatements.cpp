@@ -23,6 +23,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "CImporterInternal.h"
+#include "StdFormatString.h"
 
 // W2.17: `checkDropLocalScope` walks OUTWARD from a declaration through its
 // enclosing statements, which is the one place this importer needs clang's
@@ -8008,6 +8009,10 @@ LogicalResult CImporter::emitCallStmt(const clang::CallExpr *call) {
     // ordinary call to the imported definition.
     if (name == "printf" && !callee->getDefinition())
       return emitPrintf(call);
+    // FR-292: C++23 std::print / std::println (libstdc++'s inline
+    // templates; their definitions are the library's, never imported).
+    if ((name == "print" || name == "println") && callee->isInStdNamespace())
+      return emitStdPrint(call, /*newline=*/name == "println");
     if (name == "puts" && !callee->getDefinition())
       return emitPuts(call);
     auto emitFreeCall = [&](const clang::CallExpr *call) -> LogicalResult {
@@ -8192,6 +8197,171 @@ void CImporter::emitPrintMacro(Location loc, std::string rustFormat,
   builder.create<emitrust::CallOpaqueOp>(
       loc, TypeRange(), builder.getStringAttr(macro),
       builder.getArrayAttr(callArguments), operands);
+}
+
+namespace {
+
+/// FR-292: the std::format category of a `std::print` argument's type.
+emitrust::stdformat::ArgInfo classifyStdPrintArg(const clang::Expr *arg,
+                                                 const clang::ASTContext &ctx) {
+  using emitrust::stdformat::ArgKind;
+  clang::QualType type =
+      arg->getType().getNonReferenceType().getCanonicalType();
+  if (const auto *array = ctx.getAsArrayType(type)) {
+    const auto *element =
+        array->getElementType().getCanonicalType()->getAs<clang::BuiltinType>();
+    bool isChar =
+        element && (element->getKind() == clang::BuiltinType::Char_S ||
+                    element->getKind() == clang::BuiltinType::Char_U);
+    return {isChar ? ArgKind::CString : ArgKind::Other, 0};
+  }
+  if (const auto *pointer = type->getAs<clang::PointerType>()) {
+    const auto *pointee = pointer->getPointeeType()
+                              .getCanonicalType()
+                              ->getAs<clang::BuiltinType>();
+    bool isChar =
+        pointee && (pointee->getKind() == clang::BuiltinType::Char_S ||
+                    pointee->getKind() == clang::BuiltinType::Char_U);
+    return {isChar ? ArgKind::CString : ArgKind::Other, 0};
+  }
+  const auto *builtin = type->getAs<clang::BuiltinType>();
+  if (!builtin)
+    return {ArgKind::Other, 0};
+  auto bits = static_cast<unsigned>(ctx.getTypeSize(type));
+  switch (builtin->getKind()) {
+  case clang::BuiltinType::Char_S:
+  case clang::BuiltinType::Char_U:
+    return {ArgKind::Char, bits};
+  case clang::BuiltinType::SChar:
+  case clang::BuiltinType::Short:
+  case clang::BuiltinType::Int:
+  case clang::BuiltinType::Long:
+  case clang::BuiltinType::LongLong:
+    return {ArgKind::SignedInt, bits};
+  case clang::BuiltinType::UChar:
+  case clang::BuiltinType::UShort:
+  case clang::BuiltinType::UInt:
+  case clang::BuiltinType::ULong:
+  case clang::BuiltinType::ULongLong:
+    return {ArgKind::UnsignedInt, bits};
+  case clang::BuiltinType::Float:
+  case clang::BuiltinType::Double:
+    return {ArgKind::Float, bits};
+  default:
+    return {ArgKind::Other, 0};
+  }
+}
+
+/// FR-292: the string literal a `std::format_string` argument was built
+/// from (`ImplicitCastExpr` > `ConstantExpr` > `CXXConstructExpr` >
+/// `StringLiteral` in clang's AST), or null.
+const clang::StringLiteral *stdFormatStringLiteral(const clang::Expr *expr) {
+  while (expr) {
+    expr = expr->IgnoreImplicit();
+    if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(expr))
+      return literal;
+    const auto *construct = llvm::dyn_cast<clang::CXXConstructExpr>(expr);
+    if (!construct || construct->getNumArgs() != 1)
+      return nullptr;
+    expr = construct->getArg(0);
+  }
+  return nullptr;
+}
+
+/// Whether `order` consumes the arguments 0..count-1 once each, in order.
+bool isInOrderOnce(llvm::ArrayRef<unsigned> order, size_t count) {
+  if (order.size() != count)
+    return false;
+  for (size_t i = 0; i < count; ++i)
+    if (order[i] != i)
+      return false;
+  return true;
+}
+
+} // namespace
+
+const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) {
+  // A forwarding reference binds an rvalue argument to a temporary; the
+  // value printf would have received is the temporary's initializer. A
+  // glvalue argument is read by the ordinary rvalue lowering, and a `float`
+  // is widened where its conversion is lowered (translatePrintfFormat).
+  if (const auto *temporary =
+          llvm::dyn_cast<clang::MaterializeTemporaryExpr>(arg))
+    return temporary->getSubExpr();
+  return arg;
+}
+
+LogicalResult CImporter::emitStdPrint(const clang::CallExpr *call,
+                                      bool newline) {
+  Location loc = translateLoc(call->getBeginLoc());
+  llvm::StringRef name = newline ? "std::println" : "std::print";
+  unsigned formatIndex = 0;
+  bool toStderr = false;
+  if (call->getNumArgs() > 0 && call->getArg(0)->getType()->isPointerType()) {
+    const auto *stream = llvm::dyn_cast<clang::DeclRefExpr>(
+        call->getArg(0)->IgnoreParenImpCasts());
+    llvm::StringRef streamName =
+        stream && stream->getDecl()->getDeclName().isIdentifier()
+            ? canonicalStreamName(stream->getDecl()->getName())
+            : llvm::StringRef();
+    if (streamName != "stdout" && streamName != "stderr")
+      return emitError(translateLoc(call->getArg(0)->getBeginLoc()))
+             << "unsupported: " << name
+             << " to a FILE* stream other than the literal stdout or stderr";
+    toStderr = streamName == "stderr";
+    formatIndex = 1;
+  }
+  const clang::StringLiteral *literal =
+      call->getNumArgs() > formatIndex
+          ? stdFormatStringLiteral(call->getArg(formatIndex))
+          : nullptr;
+  if (!literal || !literal->isOrdinary())
+    return emitError(loc) << "unsupported: " << name
+                          << " format must be an ordinary string literal";
+
+  llvm::SmallVector<const clang::Expr *> callArgs;
+  llvm::SmallVector<emitrust::stdformat::ArgInfo> kinds;
+  for (unsigned k = formatIndex + 1, e = call->getNumArgs(); k < e; ++k) {
+    callArgs.push_back(call->getArg(k));
+    kinds.push_back(classifyStdPrintArg(call->getArg(k), astContext()));
+  }
+  emitrust::stdformat::Translation translation;
+  std::string reason;
+  if (!emitrust::stdformat::translate(literal->getString(), kinds, translation,
+                                      reason))
+    return emitError(translateLoc(literal->getBeginLoc()))
+           << "unsupported: " << name << ": " << reason;
+  // A manual arg-id may repeat, reorder or skip an argument. That is exact
+  // only when no argument has a side effect: printf's lowering then reads
+  // each value where its conversion stands, which no observer can tell from
+  // C++'s single evaluation up front.
+  if (!isInOrderOnce(translation.argOrder, callArgs.size()))
+    for (const clang::Expr *arg : callArgs)
+      if (arg->HasSideEffects(astContext()))
+        return emitError(translateLoc(arg->getBeginLoc()))
+               << "unsupported: " << name
+               << " argument with side effects under a std::format string "
+                  "that reorders, repeats or skips its arguments";
+  llvm::SmallVector<const clang::Expr *> printfArgs;
+  for (unsigned index : translation.argOrder)
+    printfArgs.push_back(stdPrintArgAsPrintfArg(callArgs[index]));
+  if (newline)
+    translation.printfFormat += '\n';
+
+  SmallVector<Value> operands;
+  // The raw-byte bypasses write through the buffered STDOUT helpers, so a
+  // stderr print keeps the Display funnels (the std::cerr precedent).
+  bool rawBypassed = false;
+  FailureOr<std::string> rustFormat =
+      translatePrintfFormat(loc, translation.printfFormat, printfArgs,
+                            /*firstArgNumber=*/formatIndex + 1, operands,
+                            /*allowRawBypass=*/!toStderr, &rawBypassed);
+  if (failed(rustFormat))
+    return failure();
+  if (rawBypassed && rustFormat->empty() && operands.empty())
+    return success();
+  emitPrintMacro(loc, *rustFormat, operands, toStderr);
+  return success();
 }
 
 LogicalResult CImporter::emitAliasedPrintf(const clang::CallExpr *call,
@@ -8619,13 +8789,25 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     Location loc, const clang::CallExpr *call,
     const clang::StringLiteral *literal, unsigned firstArgIndex,
     SmallVectorImpl<Value> &operands, bool allowRawBypass, bool *rawBypassed) {
+  llvm::ArrayRef<const clang::Expr *> callArgs(call->getArgs(),
+                                               call->getNumArgs());
+  return translatePrintfFormat(
+      loc, literal->getString(), callArgs.drop_front(firstArgIndex),
+      firstArgIndex, operands, allowRawBypass, rawBypassed);
+}
+
+FailureOr<std::string> CImporter::translatePrintfFormat(
+    Location loc, llvm::StringRef format,
+    llvm::ArrayRef<const clang::Expr *> args, unsigned firstArgNumber,
+    SmallVectorImpl<Value> &operands, bool allowRawBypass, bool *rawBypassed) {
   // Translate the C format string into a Rust format string. The literal's
   // bytes already have C escapes decoded (a "\n" is a real newline byte);
   // the StringAttr printer re-escapes them for the textual assembly.
-  llvm::StringRef format = literal->getString();
+  // FR-292: the format and its arguments arrive unbundled from any call, so
+  // `std::print` can feed the printf twin of its std::format string here.
   std::string rustFormat;
   rustFormat.reserve(format.size());
-  unsigned argIndex = firstArgIndex;
+  unsigned argIndex = 0;
   // FR-192: a `%s` argument is CONVERTED -- the pointee read -- when printf
   // reaches the directive, not when the argument is evaluated. C17 6.5.2.2p10
   // places a sequence point before the call, and the array-to-pointer decay
@@ -9040,10 +9222,10 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     int widthValue = width.empty() ? 0 : std::stoi(width);
     auto i32Type = builder.getIntegerType(32);
     auto stringType = emitrust::OpaqueType::get(builder.getContext(), "String");
-    if (argIndex >= call->getNumArgs())
+    if (argIndex >= args.size())
       return emitError(loc) << "unsupported: too few arguments to printf";
-    const clang::Expr *argExpr = call->getArg(argIndex);
-    unsigned argNumber = argIndex++;
+    const clang::Expr *argExpr = args[argIndex];
+    unsigned argNumber = firstArgNumber + argIndex++;
 
     // Does any argument AFTER this one have side effects? C evaluates every
     // argument, and completes every side effect, before printf writes a byte
@@ -9054,8 +9236,8 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     //   * FR-192: a `%s` READS ITS REGION at conversion time, which is after
     //     those effects run -- so its materialization is deferred past them.
     bool laterArgSideEffects = false;
-    for (unsigned k = argIndex, e = call->getNumArgs(); k < e; ++k)
-      if (call->getArg(k)->HasSideEffects(astContext())) {
+    for (unsigned k = argIndex, e = args.size(); k < e; ++k)
+      if (args[k]->HasSideEffects(astContext())) {
         laterArgSideEffects = true;
         break;
       }
@@ -9182,6 +9364,15 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
       return failure();
     Type argType = (*argument).getType();
 
+    // FR-292: a `std::print` float argument arrives unpromoted (printf's
+    // never does: the default argument promotions widen it); widening is
+    // exact, so the f64 algorithms below print the same digits.
+    if (isFloatConv && llvm::isa<Float32Type>(argType)) {
+      *argument =
+          builder.create<arith::ExtFOp>(loc, builder.getF64Type(), *argument)
+              .getResult();
+      argType = (*argument).getType();
+    }
     if (isFloatConv) {
       if (!llvm::isa<Float64Type>(argType))
         return emitError(loc) << "unsupported: printf argument " << argNumber
@@ -9368,7 +9559,7 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
     operands.push_back(formatted);
     rustFormat += "{}";
   }
-  if (argIndex != call->getNumArgs())
+  if (argIndex != args.size())
     return emitError(loc) << "unsupported: too many arguments to printf";
   // FR-192: every argument has now been lowered, so the deferred `%s` reads
   // happen here -- after the last side effect, before the caller's

@@ -2,14 +2,14 @@
 // W2.3: std::vector<T> recognition, end to end. The real oracle for the
 // vector half of the wave: builds a Rust crate through the full import +
 // conversion + Rust-emission + `cargo build --release` pipeline and diffs
-// its stdout against a `clang++ -std=c++17` build of the identical source,
+// its stdout against a `clang++ -std=c++23` build of the identical source,
 // byte for byte. Exercises: default construction, push_back, size(),
 // operator[], at(), empty(), clear(), across two independently-seeded
 // vectors (distinct values at every call site, so a transpiler wiring bug
 // — the wrong argument reaching the wrong parameter/receiver — would show
 // up as a mismatch rather than being hidden by a repeated literal).
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_vector > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

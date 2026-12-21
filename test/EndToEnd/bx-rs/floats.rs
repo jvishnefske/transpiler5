@@ -7,7 +7,7 @@
 // of a run-time vs folded 0/0 is unspecified (see bx-printf.cpp).
 // RUN: rustc -O --edition 2021 %s -o %t.rsbin
 // RUN: %emitrust-bx --emit=cpp %s -o %t.cpp
-// RUN: clang++ -std=c++17 %t.cpp -o %t.native
+// RUN: clang++ -std=c++23 %t.cpp -o %t.native
 // RUN: %t.rsbin > %t.rs.out
 // RUN: %t.native > %t.native.out
 // RUN: diff %t.rs.out %t.native.out

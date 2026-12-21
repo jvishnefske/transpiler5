@@ -7,9 +7,9 @@
 // own `if`; the desugar relies on decl-keyed locals emitting a Rust `let`
 // shadowing), an `if` with BOTH slots populated (init-statement followed
 // by a condition declaration), and a switch-with-init whose init variable
-// is read inside case bodies. Byte-identical vs `clang++ -std=c++17`.
+// is read inside case bodies. Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_init_statements > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

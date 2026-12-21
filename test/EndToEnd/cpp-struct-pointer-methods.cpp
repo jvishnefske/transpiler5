@@ -1,6 +1,6 @@
 // REQUIRES: cargo
 // FR-120 item 1: method calls through struct POINTERS -- `p->m()` and
-// `(*p).m()` -- byte-diffed against `clang++ -std=c++17`. The pointer is
+// `(*p).m()` -- byte-diffed against `clang++ -std=c++23`. The pointer is
 // fully ERASED: a region-tracked local receiver resolves to the bound
 // object's own place and a pointer PARAMETER receiver to a borrow deref,
 // so the emitted crate contains no pointer at all and only the byte-diff
@@ -34,7 +34,7 @@
 // Every value derives from argc, so constant folding cannot pre-compute
 // the answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_struct_pointer_methods > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

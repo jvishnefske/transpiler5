@@ -10,6 +10,7 @@ separate differential fuzzing of the C++ pipeline.)
 | `rs_parse_surface` | `rs_parse.rs_parse_surface` | only `ParseError`, located |
 | `rs_parse` | `rs_parse.rs_parse_all` (lex, parse, resolve, typecheck, normalize) | never raises; every error is `(Loc, str)`; an accepted program satisfies law 2: `print(parse(print(p))) == print(p)` |
 | `cxx_type` | `cxx_import.parse_cxx_type`, `_split_targs`, `_split_captures` | never raises; a parsed type re-parses from its `cxx_print.cxx_ty` spelling to itself; no split element holds a top-level comma |
+| `std_format` | `fmt.parse_std_format` (FR-292, the C++23 `std::print` format string) | only `FormatError`; fields carry an int arg-id and in-range parts; re-spelling the pieces (`StdField.spelling`, braces doubled) parses back to the same pieces |
 
 Seeds in `corpus/<target>/` are the `.rs` files under `test/` (named by
 path) and a few `gen.gen_program` programs; `lex` and `cxx_type` add

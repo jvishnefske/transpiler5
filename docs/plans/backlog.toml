@@ -1971,3 +1971,13 @@ title = "Explicit fall-through annotations (__attribute__((fallthrough)); in C, 
 summary = "An AttributedStmt with only FallThroughAttr over a NullStmt was refused as 'unsupported statement: AttributedStmt'; emitStmt now lowers it like the bare ';'. Switch analyses unchanged. Importer output byte-identical to the unannotated twin (C and C++), EndToEnd byte-diff vs clang, other statement attributes still refused. TRACTOR not measured (corpus not on the build machine); the change only admits previously refused input."
 blocked_by = []
 anchor = "FR-287 (opened and LANDED 2026-12-21, owner request \"fix the Sonar findings in the test corpus\";"
+
+[[items]]
+id = "FR-292"
+kind = "feature"
+status = "landed"
+size = "L"
+title = "The C++23 foundation: both C++ importers at -std=c++23 on the native leg's libstdc++, std::print / std::println byte-for-byte, std::to_underlying, every C++ oracle at -std=c++23"
+summary = "Owner decision 2026-12-21: port the corpus to C++23 instead of telling SonarCloud it is C++17 (1,239 C++20/23 findings, 1,059 cpp:S6494). Toolchain at the flake pin: clang 21.1.8 + libstdc++ 15.2.0 has <print>, format, ranges, to_underlying, span, <=>. FOUND: the in-process importer parsed the HOST libstdc++ (gcc 13, no <print>), not the native leg's; meson now bakes the wrapper's libstdc++ dirs in. FOUND: C++20 rewrites != and < into CXXRewrittenBinaryOperator (reversed candidates swap operands); emitrust-bx imports them in source order, Kernel unchanged. std::format strings are rewritten into their exact printf twin per argument TYPE and lowered by translatePrintfFormat; five rows differ from the naive letter mapping and are refused (shortest double, radix of a signed value, #x, # with a bare precision, {:c} of an int). emitrust-bx imports the Kernel-sized subset. Fuzz target std_format; ledger tag cxx-std-format. Corpus conversion, ranges, contains, defaulted comparisons and span are later batches. TRACTOR +0."
+blocked_by = []
+anchor = "FR-292 (opened and LANDED 2026-12-21, owner decision \"port the test corpus to C++23"

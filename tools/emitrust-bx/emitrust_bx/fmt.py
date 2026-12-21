@@ -521,6 +521,14 @@ def _decode_c_escape(s, i):
         while j < n and j < i + 3 and s[j] in "01234567":
             j += 1
         return chr(int(s[i:j], 8)), j
+    if e in "xo" and i + 1 < n and s[i + 1] == "{":
+        # C++23 delimited escapes (P2290): \x{hh..} and \o{oo..}
+        j = s.find("}", i + 2)
+        digits = s[i + 2 : j] if j > 0 else ""
+        alphabet = "0123456789abcdefABCDEF" if e == "x" else "01234567"
+        if not digits or digits.strip(alphabet):
+            raise FormatError("string escape '\\%s{'" % e)
+        return chr(int(digits, 16 if e == "x" else 8)), j + 1
     if e == "x":
         j = i + 1
         while j < n and s[j] in "0123456789abcdefABCDEF":
@@ -649,6 +657,183 @@ def parse_rust_format(text):
             raise FormatError("unmatched `}` in print! format")
         buf.append(c)
         i += 1
+    if buf:
+        out.append("".join(buf))
+    return out
+
+
+# ---------------------------------------------------------------- std::format
+#
+# FR-292: C++23 `std::print` / `std::println` import into the same Kernel
+# `Print` as printf.  `parse_std_format` splits a std::format string
+# ([format.string], C++23) into Text strings and StdField replacement fields;
+# cxx_import maps each field onto a Kernel Spec only where the printf twin is
+# exact for the argument's type (the same rules as the emitrust-cc lowering,
+# lib/ImportC/StdFormatString.cpp) and refuses the rest.
+
+STD_TYPES = "cdeEfFgGosxX"
+
+
+class StdField:
+    """One parsed replacement field: ``{arg_id:fill align sign # 0 width
+    .precision type}``.  Absent parts are None (``fill`` defaults to ' ',
+    the flags to False)."""
+
+    __slots__ = (
+        "arg_id",
+        "fill",
+        "align",
+        "sign",
+        "alt",
+        "zero",
+        "width",
+        "prec",
+        "type",
+    )
+
+    def __init__(self):
+        self.arg_id = None
+        self.fill = " "
+        self.align = None
+        self.sign = None
+        self.alt = False
+        self.zero = False
+        self.width = None
+        self.prec = None
+        self.type = None
+
+    def spelling(self):
+        """The canonical spelling of this field (the parser's inverse)."""
+        spec = ""
+        if self.align is not None:
+            spec += self.fill + self.align
+        spec += self.sign or ""
+        spec += "#" if self.alt else ""
+        spec += "0" if self.zero else ""
+        spec += "" if self.width is None else str(self.width)
+        spec += "" if self.prec is None else "." + str(self.prec)
+        spec += self.type or ""
+        head = "" if self.arg_id is None else str(self.arg_id)
+        return "{" + head + (":" + spec if spec else "") + "}"
+
+
+class _StdCursor:
+    def __init__(self, text):
+        self.text = text
+        self.i = 0
+
+    def peek(self, k=0):
+        j = self.i + k
+        return self.text[j] if j < len(self.text) else ""
+
+    def number(self):
+        j = self.i
+        while self.peek() and self.peek() in DIGITS:
+            self.i += 1
+        digits = self.text[j : self.i]
+        if not digits:
+            raise FormatError("std::format number expected")
+        if len(digits) > 9:
+            raise FormatError("std::format number too large")
+        return int(digits)
+
+
+def _std_fill_align(cur, f):
+    if cur.peek(1) in ("<", ">", "^") and cur.peek(1) and cur.peek() not in "{}":
+        f.fill, f.align = cur.peek(), cur.peek(1)
+        cur.i += 2
+    elif cur.peek() and cur.peek() in "<>^":
+        f.align = cur.peek()
+        cur.i += 1
+
+
+def _std_flags(cur, f):
+    if cur.peek() and cur.peek() in "+- ":
+        f.sign = cur.peek()
+        cur.i += 1
+    if cur.peek() == "#":
+        f.alt = True
+        cur.i += 1
+    if cur.peek() == "0":
+        f.zero = True
+        cur.i += 1
+
+
+def _std_width_prec(cur, f):
+    if cur.peek() == "{":
+        raise FormatError("std::format width taken from an argument")
+    if cur.peek() and cur.peek() in DIGITS:
+        f.width = cur.number()
+    if cur.peek() == ".":
+        cur.i += 1
+        if cur.peek() == "{":
+            raise FormatError("std::format precision taken from an argument")
+        f.prec = cur.number()
+
+
+def _std_field(cur):
+    """Parse one replacement field; the cursor is just past its `{`."""
+    f = StdField()
+    if cur.peek() and cur.peek() in DIGITS:
+        if cur.peek() == "0" and cur.peek(1) and cur.peek(1) in DIGITS:
+            raise FormatError("std::format arg-id with a leading zero")
+        f.arg_id = cur.number()
+    if cur.peek() == ":":
+        cur.i += 1
+        _std_fill_align(cur, f)
+        _std_flags(cur, f)
+        _std_width_prec(cur, f)
+        if cur.peek() == "L":
+            raise FormatError("std::format locale-specific form 'L'")
+        if cur.peek() and cur.peek() != "}":
+            if cur.peek() not in STD_TYPES:
+                raise FormatError("std::format presentation type '%s'" % cur.peek())
+            f.type = cur.peek()
+            cur.i += 1
+    if cur.peek() != "}":
+        raise FormatError("malformed std::format replacement field")
+    cur.i += 1
+    return f
+
+
+def parse_std_format(text):
+    """Split a std::format string into Text strings and StdField fields.
+
+    Automatic and manual numbering are resolved: every returned field has an
+    integer ``arg_id``.  Raises FormatError(reason) for a malformed string or
+    a form outside what any importer maps (nested width/precision, 'L', the
+    a A b B p P ? types)."""
+    cur = _StdCursor(text)
+    out = []
+    buf = []
+    nxt = 0
+    manual = None
+    while cur.i < len(text):
+        c = text[cur.i]
+        cur.i += 1
+        if c in "{}" and cur.peek() == c:
+            buf.append(c)
+            cur.i += 1
+            continue
+        if c == "}":
+            raise FormatError("unmatched '}' in std::format string")
+        if c != "{":
+            buf.append(c)
+            continue
+        f = _std_field(cur)
+        is_manual = f.arg_id is not None
+        if manual is not None and manual != is_manual:
+            raise FormatError(
+                "std::format string mixing automatic and manual argument numbering"
+            )
+        manual = is_manual
+        if not is_manual:
+            f.arg_id = nxt
+            nxt += 1
+        if buf:
+            out.append("".join(buf))
+            buf = []
+        out.append(f)
     if buf:
         out.append("".join(buf))
     return out

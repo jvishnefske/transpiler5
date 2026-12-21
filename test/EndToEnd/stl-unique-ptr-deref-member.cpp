@@ -49,7 +49,7 @@
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // a hard rejection here -- argc only.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_unique_ptr_deref_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

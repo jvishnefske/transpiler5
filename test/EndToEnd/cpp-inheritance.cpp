@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.18: single non-virtual inheritance -> the base as an ordinary FIRST
 // field, end to end. THE oracle for the wave: the emitted crate's stdout is
-// diffed byte for byte against a `clang++ -std=c++17` build of the identical
+// diffed byte for byte against a `clang++ -std=c++23` build of the identical
 // source. Rust has no inheritance at all, so every inherited access in this
 // file is a REWRITE (`get()` -> `self.base.base_get()`, `x` ->
 // `self.base.x`, `Base(a)` -> `self.base.base_ctor(a)`) -- exactly the class
@@ -24,7 +24,7 @@
 // Every value derives from argc, so no constant folding can pre-compute
 // the answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_inheritance > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

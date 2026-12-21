@@ -13,9 +13,9 @@
 // `s_new_rsrs` under its #![allow(dead_code)], and the Import-level test
 // (test/Import/Cpp/overload-suffix.cpp) pins its symbol and signature.
 // Every value derives from argc so constant folding cannot hide a
-// miscompile. Byte-identical vs `clang++ -std=c++17`.
+// miscompile. Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_ctor_overload > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

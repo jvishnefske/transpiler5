@@ -54,7 +54,7 @@
 //
 // The framing every rejection below inherits: std::unique_ptr<T> maps to
 // a BARE Box<T>, not Option<Box<T>>. Both images were measured
-// byte-identical against clang++ -std=c++17 during the W2.21 spike, so
+// byte-identical against clang++ -std=c++23 during the W2.21 spike, so
 // the choice is cost and not correctness -- Option<Box<T>> forces an
 // unwrap at every dereference an always-initialized program never
 // needed, and FR-99's precedent (design.md: "the local stays the bare

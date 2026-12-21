@@ -3666,7 +3666,12 @@ private:
   /// for the `==` spelling), without ever materializing an iterator.
   /// `findCall` is the matched `find` member call.
   FailureOr<Value> emitStlFindEndTest(const clang::CXXOperatorCallExpr *call,
-                                      const clang::CXXMemberCallExpr *findCall);
+                                      const clang::CXXMemberCallExpr *findCall,
+                                      bool negated = false);
+  /// FR-292: a C++20 `CXXRewrittenBinaryOperator` (`a != b` as `!(a == b)`,
+  /// `a < b` as `(a <=> b) < 0`) lowers as its semantic form.
+  FailureOr<Value>
+  emitRewrittenComparison(const clang::CXXRewrittenBinaryOperator *rewritten);
 
   /// W2.20: rejects a store through a `std::map::at()` place, whose Rust
   /// image is a SHARED reference. Called from the three write positions
@@ -5793,6 +5798,32 @@ private:
       const clang::StringLiteral *literal, unsigned firstArgIndex,
       SmallVectorImpl<Value> &operands, bool allowRawBypass = false,
       bool *rawBypassed = nullptr);
+  /// FR-292: the same translation over a format and an argument list that
+  /// need not come from one call (`std::print` feeds the printf twin of its
+  /// std::format string and its re-ordered arguments). `firstArgNumber` is
+  /// the call-argument number of `args[0]`, used only in diagnostics.
+  FailureOr<std::string> translatePrintfFormat(
+      Location loc, llvm::StringRef format,
+      llvm::ArrayRef<const clang::Expr *> args, unsigned firstArgNumber,
+      SmallVectorImpl<Value> &operands, bool allowRawBypass, bool *rawBypassed);
+
+  /// FR-292: lowers a statement-position C++23 `std::print` /
+  /// `std::println` call (to stdout, or to the literal `stdout` / `stderr`
+  /// stream) by rewriting its std::format string into the exact printf twin
+  /// (StdFormatString.h) and lowering that through `translatePrintfFormat`.
+  /// Every field without an exact printf twin is a located rejection.
+  LogicalResult emitStdPrint(const clang::CallExpr *call, bool newline);
+  /// FR-292: C++23 `std::to_underlying(e)`, defined as
+  /// `static_cast<std::underlying_type_t<E>>(e)`: the enum value cast to the
+  /// call's (underlying integer) type.
+  FailureOr<Value> emitStdToUnderlying(const clang::CallExpr *call);
+  /// The read of a scalar glvalue as its lvalue-to-rvalue conversion to
+  /// `valueType` performs it.
+  FailureOr<Value> emitScalarRead(const clang::Expr *sub,
+                                  clang::QualType valueType, Location loc);
+  /// FR-292: the `std::print` argument as the printf lowering consumes it
+  /// (a temporary's initializer in place of the temporary).
+  static const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg);
 
   /// Lowers a definition-less `sprintf(dest, fmt, ...)` call (CTS-P9,
   /// 00186). The format must be an ordinary string literal and translates
@@ -6660,6 +6691,12 @@ private:
   /// before this point), globals, arithmetic on pointers to arrays
   /// (rows), and every other pointer source are located rejections.
   FailureOr<PtrExprValue> emitPointerRValue(const clang::Expr *expr);
+  /// The read of a pointer GLVALUE as its lvalue-to-rvalue conversion
+  /// performs it (shared with FR-292's glvalue std::print arguments). Sets
+  /// `unmodeled`, with no diagnostic, when the glvalue is none of the
+  /// modeled shapes, so the caller raises its own located rejection.
+  FailureOr<PtrExprValue> emitPointerLValueRead(const clang::Expr *glvalue,
+                                                Location loc, bool &unmodeled);
 
   /// Returns whether `expr` is a C null pointer constant (`NULL`, `0`,
   /// `(void*)0` in a pointer context).
@@ -8643,6 +8680,15 @@ static inline const clang::Expr *stripTrivia(const clang::Expr *expr) {
     }
     if (const auto *cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(expr)) {
       expr = cleanups->getSubExpr();
+      continue;
+    }
+    // FR-292: C++23's simpler implicit move (P2266) wraps a returned local
+    // (`return x;`) in an xvalue no-op cast; for a scalar the value category
+    // changes nothing, so the reference underneath is the expression.
+    if (const auto *move = llvm::dyn_cast<clang::ImplicitCastExpr>(expr);
+        move && move->getCastKind() == clang::CK_NoOp && move->isXValue() &&
+        move->getType()->isScalarType()) {
+      expr = move->getSubExpr();
       continue;
     }
     return expr;

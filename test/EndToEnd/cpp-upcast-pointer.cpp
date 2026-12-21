@@ -1,6 +1,6 @@
 // REQUIRES: cargo
 // FR-120 item 3: UPCAST pointer bindings (`Base *p = &d;`), byte-diffed
-// against `clang++ -std=c++17`. Under W2.18's admission guard (single,
+// against `clang++ -std=c++23`. Under W2.18's admission guard (single,
 // public, non-virtual, non-polymorphic base chain) the hop path from the
 // bound derived record to any viewed base record is UNIQUE and
 // recomputable from the two types alone, so the pointer binds the WHOLE
@@ -33,7 +33,7 @@
 // Every value derives from argc and objects live at function scope, so
 // constant folding cannot hide a miscompile.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_upcast_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

@@ -22,9 +22,9 @@
 // namespace, an anonymous namespace, and an enum inside `extern "C" { }`
 // nested in a namespace (a LinkageSpecDecl is transparent and must
 // contribute nothing beyond the enclosing namespace's prefix). Byte-
-// identical vs `clang++ -std=c++17`.
+// identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_namespace_enums > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

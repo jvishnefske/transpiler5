@@ -2,7 +2,7 @@
 // W2.12: std::string_view over a string literal, end to end. Builds a
 // Rust crate through the full import + conversion + Rust-emission +
 // `cargo build --release` pipeline and diffs its stdout against a
-// `clang++ -std=c++17` build of the identical source, byte for byte.
+// `clang++ -std=c++23` build of the identical source, byte for byte.
 // Based on corpus 00905's shapes (size/remove_prefix/indexed char), with
 // the remove_prefix amount derived from argc so constant folding cannot
 // hide a miscompile in the cursor/len cell arithmetic: `full` must keep
@@ -12,7 +12,7 @@
 // shifts the prefix amount, so the two legs must agree on two distinct
 // input vectors.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_string_view > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

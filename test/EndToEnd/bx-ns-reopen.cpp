@@ -9,7 +9,7 @@
 // `int calc::offset(int)` definition, and a using-directive and namespace
 // alias that are spelling only. Distinct values per call site; UB-free.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_ns_reopen > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

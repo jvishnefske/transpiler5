@@ -209,6 +209,7 @@ _MSG_REJECTED_DECL = "use of a rejected declaration"
 _MSG_ARITY = "%s with %d arguments"
 _OP_INDEX = "operator[]"
 _OP_NE = "operator!="
+_OP_SPACESHIP = "operator<=>"
 _OP_CALL = "operator()"
 _OP_ASSIGN = "operator="
 
@@ -339,7 +340,7 @@ def run_clang(path, clang="clang++"):
     # `--` ends clang's options: the source is an input whatever its name.
     cmd = [
         clang,
-        "-std=c++17",
+        "-std=c++23",
         "-fsyntax-only",
         "-Xclang",
         "-ast-dump=json",
@@ -2151,6 +2152,9 @@ class CxxImporter:
                 return [self.printf(n)]
             if c == "fprintf":
                 return [self.printf(n, True)]
+            sp = self.std_print_callee(n)
+            if sp is not None:
+                return [self.std_print(n, sp)]  # FR-292
             st = self.alg_stmt(n)  # FR-253
             if st is not None:
                 return [st]
@@ -2698,6 +2702,175 @@ class CxxImporter:
             return K.Spec("f", e, "", None, prec), None
         return K.Spec("c", e), None
 
+    # ------------------------------------------------------ std::print
+    def std_print_callee(self, n):
+        """FR-292: 'print' / 'println' for a call to the C++23 library
+        `std::print` / `std::println` (a library template taking a
+        `std::format_string`), else None."""
+        c = n.get("inner", [None])[0]
+        c = self.strip(c)
+        while (
+            isinstance(c, dict)
+            and c.get("kind") == "ImplicitCastExpr"
+            and c.get("castKind") == "FunctionToPointerDecay"
+        ):
+            c = self.strip(c["inner"][0])
+        if not isinstance(c, dict) or c.get("kind") != "DeclRefExpr":
+            return None
+        rd = c.get("referencedDecl", {})
+        if rd.get("name") not in ("print", "println") or self.decl_main.get(
+            rd.get("id")
+        ):
+            return None
+        if "format_string<" not in (self.qual(rd.get("type")) or ""):
+            return None
+        return rd["name"]
+
+    def std_format_literal(self, a):
+        """The StringLiteral a `std::format_string` argument is built from."""
+        while isinstance(a, dict) and a.get("kind") in (
+            "ImplicitCastExpr",
+            "ConstantExpr",
+            "CXXConstructExpr",
+            "ExprWithCleanups",
+            "MaterializeTemporaryExpr",
+            "CXXBindTemporaryExpr",
+        ):
+            inner = a.get("inner") or [None]
+            a = inner[0]
+        if isinstance(a, dict) and a.get("kind") == "StringLiteral":
+            return a
+        return None
+
+    def std_print(self, n, name):
+        """FR-292: `std::print(..)` / `std::println(..)` <=> `print!(..)`, the
+        same Kernel Print as printf; each field maps onto a Spec only where
+        printf's conversion is exact for the argument type."""
+        L = self.loc(n)
+        args = n.get("inner", [])[1:]
+        err = False
+        if args and (self.qual(self.strip(args[0]).get("type")) or "").endswith("*"):
+            if not self.is_stderr(args[0]):
+                return self.rstmt(
+                    n, "std::%s to a FILE* stream other than stderr" % name
+                )
+            err = True
+            args = args[1:]
+        lit = self.std_format_literal(args[0]) if args else None
+        if lit is None:
+            return self.rstmt(n, "std::%s with a non-literal format" % name)
+        try:
+            text = fmt.c_unescape_literal(lit.get("value", ""))
+            if any(not (1 <= ord(c) <= 0x7F) for c in text):
+                raise fmt.FormatError(
+                    "std::format string with non-ASCII or NUL characters"
+                )
+            parts = fmt.parse_std_format(text + ("\n" if name == "println" else ""))
+        except fmt.FormatError as ex:
+            return self.rstmt(n, str(ex))
+        fields = [p for p in parts if not isinstance(p, str)]
+        if [f.arg_id for f in fields] != list(range(len(args) - 1)):
+            return self.rstmt(
+                n, "std::format string that reorders, repeats or skips its arguments"
+            )
+        segs = []
+        for p, a in zip(fields, args[1:]):
+            spec = self.std_spec(p, a)
+            if isinstance(spec, K.ResidualStmt):
+                return spec
+            segs.append(spec)
+        out = []
+        ai = iter(segs)
+        for p in parts:
+            out.append(K.Text(p) if isinstance(p, str) else next(ai))
+        return K.Print(tuple(out), L, err)
+
+    def std_spec(self, f, a):
+        """The Kernel Spec printing argument node ``a`` the way std::format
+        field ``f`` does, or a ResidualStmt naming why there is none."""
+        a = self.strip_tmp(a)
+        spelled = (self.qual(a.get("type")) or "").replace("const ", "")
+        if f.fill != " " or f.align == "^":
+            return self.rstmt(
+                a, "std::format fill or centre alignment in '%s'" % f.spelling()
+            )
+        if spelled in ("const char *", "char *") or spelled.startswith("char["):
+            return self.std_spec_str(f, a)
+        if spelled in ("std::string", "std::basic_string<char>", "string"):
+            return self.std_spec_str(f, a)
+        e = self.expr(a)
+        t = self.ty_of(e)
+        if spelled == "char":
+            return self.std_spec_char(f, a, e)
+        if t in K.SMALL_INT:
+            e, t = K.Cast(K.I32, e, getattr(e, "loc", None)), K.I32
+        if t in K.ARITH_INT:
+            return self.std_spec_int(f, a, e)
+        if t == K.F64 and f.type == "f":
+            return self.std_spec_float(f, a, e)
+        return self.rstmt(
+            a, "std::format field '%s' of type '%s'" % (f.spelling(), spelled or t)
+        )
+
+    def std_spec_int(self, f, a, e):
+        if f.type not in (None, "d") or f.sign or f.alt or f.prec is not None:
+            return self.rstmt(a, "std::format integer field '%s'" % f.spelling())
+        flag = ""
+        if f.align == "<":
+            flag = "-"
+        elif f.zero and f.align is None:
+            flag = "0"
+        if f.width is not None and not 1 <= f.width <= 99:
+            return self.rstmt(a, "std::format width in '%s'" % f.spelling())
+        return K.Spec("d", e, flag if f.width is not None else "", f.width, None)
+
+    def std_spec_char(self, f, a, e):
+        if f.type == "d":
+            return self.std_spec_int(f, a, K.Cast(K.I32, e, getattr(e, "loc", None)))
+        if (
+            f.type not in (None, "c")
+            or f.width is not None
+            or f.sign
+            or f.alt
+            or f.zero
+        ):
+            return self.rstmt(a, "std::format char field '%s'" % f.spelling())
+        return K.Spec("c", K.Cast(K.I32, e, getattr(e, "loc", None)))
+
+    def std_spec_float(self, f, a, e):
+        if f.width is not None or f.sign or f.alt or f.zero or f.align:
+            return self.rstmt(a, "std::format floating field '%s'" % f.spelling())
+        prec = 6 if f.prec is None else f.prec
+        if prec > 30:
+            return self.rstmt(a, "std::format precision in '%s'" % f.spelling())
+        return K.Spec("f", e, "", None, prec)
+
+    def std_spec_str(self, f, a):
+        if f.type not in (None, "s") or f.width is not None or f.prec is not None:
+            return self.rstmt(a, "std::format string field '%s'" % f.spelling())
+        sl = self.string_lit(a)
+        if sl is not None:
+            try:
+                sv = fmt.c_unescape_literal(sl.get("value", ""))
+            except fmt.FormatError as ex:
+                return self.rstmt(a, str(ex))
+            if any(not (1 <= ord(c) <= 0x7F) for c in sv):
+                return self.rstmt(
+                    a, "std::format string literal with non-ASCII or NUL characters"
+                )
+            return K.Spec("s", K.StrLit(sv, self.loc(sl)))
+        cs = self.c_str_base(a)
+        if cs is not None:
+            return K.Spec("s", self.borrowed(cs) if isinstance(cs, dict) else cs)
+        if a.get("valueCategory") == "lvalue" and "string" in (
+            self.qual(a.get("type")) or ""
+        ):
+            return K.Spec("s", self.borrowed(a))
+        return self.rstmt(
+            a,
+            "std::format string field of something other than a string literal or std::string",
+        )
+
     # -------------------------------------------------------------- exprs
     def truthy(self, e):
         t = self.ty_of(e)
@@ -2911,6 +3084,8 @@ class CxxImporter:
             return self.member_expr(n)
         if k == "CXXOperatorCallExpr":
             return self.operator_expr(n)
+        if k == "CXXRewrittenBinaryOperator":
+            return self.rewritten_operator(n)
         if k in (
             "CXXConstructExpr",
             "CXXTemporaryObjectExpr",
@@ -3776,10 +3951,61 @@ class CxxImporter:
         "operator>=": "ge",
     }
 
-    def operator_expr(self, n):
+    def rewritten_operator(self, n):
+        """FR-292: under C++20 clang spells `a != b` over a type with only an
+        `operator==` as `!(a == b)`, and `a < b` over a type with an
+        `operator<=>` as `(a <=> b) < 0` (or reversed, `0 < (b <=> a)`), inside
+        a CXXRewrittenBinaryOperator.  Each is imported as the comparison the
+        source wrote, exactly as C++17's direct `operator!=` / `operator<`
+        call was, so the Kernel (and every emitted byte) is unchanged.  A
+        REVERSED candidate (`"x" == s` calling `operator==(s, "x")`) carries
+        its operands swapped; they are put back in source order."""
+        sem = self.strip(n["inner"][0])
+        k = sem.get("kind")
+        if k == "UnaryOperator" and sem.get("opcode") == "!":
+            call = self.strip_tmp(sem["inner"][0])
+            if (
+                call.get("kind") == "CXXOperatorCallExpr"
+                and self.op_name(call) == "operator=="
+            ):
+                return self.operator_expr(call, _OP_NE, source_order=True)
+        relational = ("operator<", "operator<=", "operator>", "operator>=")
+        name, operands = None, []
+        if k == "BinaryOperator" and "operator" + sem.get("opcode", "") in relational:
+            name, operands = "operator" + sem["opcode"], sem["inner"][:2]
+        elif k == "CXXOperatorCallExpr" and self.op_name(sem) in relational:
+            # a library ordering type (std::strong_ordering) compares with 0
+            # through its own operator<
+            name, operands = self.op_name(sem), sem["inner"][1:3]
+        if name is not None and len(operands) == 2:
+            lhs, rhs = (self.strip_tmp(x) for x in operands)
+            for side in (lhs, rhs):
+                if self.op_name_or_none(side) == _OP_SPACESHIP:
+                    return self.operator_expr(side, name, source_order=True)
+        if k == "CXXOperatorCallExpr" and self.op_name(sem) == "operator==":
+            return self.operator_expr(sem, source_order=True)
+        return self.rexpr(n, "C++20 rewritten comparison operator")
+
+    def op_name_or_none(self, n):
+        if not isinstance(n, dict) or n.get("kind") != "CXXOperatorCallExpr":
+            return None
+        return self.op_name(n)
+
+    @staticmethod
+    def src_offset(n):
+        """The source offset a node begins at, or None."""
+        begin = n.get("range", {}).get("begin", {}) if isinstance(n, dict) else {}
+        begin = begin.get("spellingLoc", begin)
+        return begin.get("offset")
+
+    def operator_expr(self, n, name=None, source_order=False):
         L = self.loc(n)
-        name = self.op_name(n)
+        name = name or self.op_name(n)
         args = n.get("inner", [])[1:]
+        if source_order and len(args) == 2:
+            first, second = (self.src_offset(a) for a in args)
+            if first is not None and second is not None and first > second:
+                args = args[::-1]
         if name == _OP_CALL:
             return self.closure_call(n, args)
         if name in ("operator==", _OP_NE) and len(args) == 2:

@@ -14,9 +14,9 @@
 // `NsNsBox_i32`, which rustc's denied non_camel_case_types lint would
 // reject), at two argument types and through a nested namespace. Every
 // value derives from argc, so constant folding cannot hide a miscompile.
-// Byte-identical vs `clang++ -std=c++17`.
+// Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_namespace_class_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

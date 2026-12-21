@@ -2,7 +2,7 @@
 // W2.13: by-value-capture lambda via lambda lifting, end to end. Builds a
 // Rust crate through the full import + conversion + Rust-emission +
 // `cargo build --release` pipeline and diffs its stdout against a
-// `clang++ -std=c++17` build of the identical source, byte for byte.
+// `clang++ -std=c++23` build of the identical source, byte for byte.
 // Based on corpus 00903's shape (a captured local, two calls), plus the
 // semantics pin the lift MUST get right: a capture MUTATED between the
 // lambda's creation and its calls (capture-by-value freezes the value at
@@ -12,7 +12,7 @@
 // argument shifts the argc-derived capture, so the two legs must agree
 // on two distinct input vectors.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_lambda > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

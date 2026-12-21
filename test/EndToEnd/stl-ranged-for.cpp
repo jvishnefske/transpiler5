@@ -2,7 +2,7 @@
 // W2.10: ranged-for over vector and std::array, end to end. Builds a Rust
 // crate through the full import + conversion + Rust-emission + `cargo
 // build --release` pipeline and diffs its stdout against a `clang++
-// -std=c++17` build of the identical source, byte for byte. Exercises:
+// -std=c++23` build of the identical source, byte for byte. Exercises:
 // the by-value form over a vector (loop-variable writes must NOT leak
 // into the container — pinned by printing an element after a body that
 // reassigns its loop variable), the `&`-mutation form (element writes
@@ -11,7 +11,7 @@
 // and two independently-seeded vectors so a wiring bug cannot hide
 // behind a repeated literal.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_ranged_for > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

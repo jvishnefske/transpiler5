@@ -562,7 +562,7 @@ def _run_cxx(tmp_path, name, text):
     src.write_text(text)
     exe = tmp_path / name
     subprocess.run(
-        ["clang++", "-std=c++17", "-O1", str(src), "-o", str(exe)],
+        ["clang++", "-std=c++23", "-O1", str(src), "-o", str(exe)],
         check=True,
         capture_output=True,
     )

@@ -5,7 +5,7 @@
 // access. Byte-matches the clang++-native build; main returns 0 and reports
 // via printf.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_vector_struct > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

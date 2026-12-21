@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.19a: virtual methods on VALUES only -- static dispatch, end to end.
 // THE oracle for the wave: the emitted crate's stdout is diffed byte for
-// byte against a `clang++ -std=c++17` build of the identical source. The
+// byte against a `clang++ -std=c++23` build of the identical source. The
 // entire claim is that for a VALUE the C++ static type IS the dynamic
 // type, so binding every virtual call to the receiver's own type's
 // override -- as an ordinary `emitrust.method_call`, zero new ops, no
@@ -27,7 +27,7 @@
 // no constant folding can pre-compute the answers and hide a miscompile
 // behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_virtual_methods_values > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out

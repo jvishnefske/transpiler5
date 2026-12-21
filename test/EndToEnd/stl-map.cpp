@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.20: std::map -> BTreeMap and std::set -> BTreeSet, end to end. THE
 // oracle for the wave: the emitted crate's stdout is diffed byte for byte
-// against a `clang++ -std=c++17` build of the identical source.
+// against a `clang++ -std=c++23` build of the identical source.
 //
 // BTreeMap/BTreeSet, not HashMap/HashSet: std::map and std::set are
 // ORDERED and their iteration order is observable in stdout, so the
@@ -39,7 +39,7 @@
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // a hard rejection here — argc only.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_map > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
