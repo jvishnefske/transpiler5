@@ -286,7 +286,7 @@ void buildGotoLadder(ASTContext &ctx, const GotoLadder &spec) {
       arms.push_back(label);
     }
     SourceLocation defaultLoc = w.next(1);
-    arms.push_back(w.defaultLabel(w.returnNegative(1, 2), defaultLoc));
+    arms.push_back(w.defaultLabel(w.returnValue(-1, 2), defaultLoc));
     body.push_back(
         w.switchStmt(w.param(0), switchLoc, compound(ctx, arms, switchLoc)));
   } else if (spec.entry == Entry::Ifs) {
@@ -296,7 +296,7 @@ void buildGotoLadder(ASTContext &ctx, const GotoLadder &spec) {
           w.compare(w.param(0), clang::BO_EQ, static_cast<int>(k), loc),
           w.gotoStmt(labelName(k), loc), loc));
     }
-    body.push_back(w.returnNegative(1, 1));
+    body.push_back(w.returnValue(-1, 1));
   }
   for (unsigned k = 0; k < spec.labels; ++k) {
     SourceLocation loc = w.next(0);
@@ -327,7 +327,7 @@ void buildGotoTwin(ASTContext &ctx) {
   clang::CaseStmt *case2 = w.caseLabel(2, c2);
   case2->setSubStmt(w.gotoStmt("L1", c2));
   SourceLocation defaultLoc = w.next(1);
-  clang::Stmt *byDefault = w.defaultLabel(w.returnNegative(1, 2), defaultLoc);
+  clang::Stmt *byDefault = w.defaultLabel(w.returnValue(-1, 2), defaultLoc);
   clang::Stmt *sw =
       w.switchStmt(w.param(0), switchLoc,
                    compound(ctx, {case0, case2, byDefault}, switchLoc));
