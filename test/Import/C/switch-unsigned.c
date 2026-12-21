@@ -32,6 +32,8 @@ int on_ulonglong(unsigned long long v) {
   switch (v) {
   case 5ULL:
     return 2;
+  case 9ULL:
+    return 3;
   default:
     return 0;
   }
@@ -48,6 +50,8 @@ int narrow_promotes(unsigned char c) {
   switch (c) {
   case 7:
     return 1;
+  case 200:
+    return 2;
   default:
     return 0;
   }

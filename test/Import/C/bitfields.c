@@ -32,7 +32,7 @@ struct Packed {
 
 // One run of 4 + 3 = 7 bits -> ui8 backing.
 struct SignedRun {
-  int s : 4;
+  signed int s : 4;
   unsigned pad : 3;
 };
 
