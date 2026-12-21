@@ -72,7 +72,7 @@ int main(void) {
 
   /* Runtime rebind, backward walk, and a second pointer into the same
      global: equality and difference. */
-  int *q = &garr[5];
+  const int *q = &garr[5];
   q--;
   printf("q %d %d\n", *q, (int)(q - p));
   q = &garr[direct_sum() % 6];

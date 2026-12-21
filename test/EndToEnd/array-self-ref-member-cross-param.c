@@ -81,7 +81,7 @@ int main(void) {
   /* Before uniting: two disjoint groups. */
   int i;
   for (i = 0; i < 4; i++) {
-    struct node *r = find(&arr[i]);
+    const struct node *r = find(&arr[i]);
     printf("before i=%d root_rank=%d\n", i, r->rank);
   }
 
@@ -96,7 +96,7 @@ int main(void) {
   unite(&arr[0], &arr[2]);
 
   for (i = 0; i < 4; i++) {
-    struct node *r = find(&arr[i]);
+    const struct node *r = find(&arr[i]);
     printf("after i=%d root_rank=%d\n", i, r->rank);
   }
 

@@ -43,7 +43,7 @@ void link_node(struct node *p) {
 /* Owner method: the arrow READ of `self` also roots in the same class,
    validating the read side (branchless enum decode) independently of the
    write, at runtime this time. */
-int check_node(struct node *p) {
+int check_node(const struct node *p) {
   return p->self == p;
 }
 

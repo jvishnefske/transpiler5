@@ -24,7 +24,7 @@ int read_const(const int *p) { return *p; }
 
 int scale_by(const int factor) { return factor * SCALE; }
 
-int deref_restrict(int *restrict p) { return *p + 1; }
+int deref_restrict(const int *restrict p) { return *p + 1; }
 
 int sum_restrict(const int *restrict a, int n) {
   int s = 0;

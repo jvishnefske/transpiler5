@@ -54,10 +54,10 @@ int main(int argc, char **argv) {
   *p = 'H';
   printf("buf=%s\n", buf);
   /* call at a NONZERO cursor: relative-coordinate correctness */
-  char *q = lskip(p + 1);
+  const char *q = lskip(p + 1);
   printf("q=%c idx=%d\n", *q, (int)(q - buf));
   char dst[8];
-  char *r = cpy(dst, q, 4 + (argc - 1));
+  const char *r = cpy(dst, q, 4 + (argc - 1));
   printf("dst=%s r0=%c\n", dst, *r);
   return 0;
 }

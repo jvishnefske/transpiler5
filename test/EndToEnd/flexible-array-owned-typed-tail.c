@@ -49,7 +49,7 @@ struct hs_index *idx_alloc(unsigned short n) {
 
 void idx_free(struct hs_index *hsi) { free(hsi); }
 
-int idx_walk(struct hs_index *hsi, short start) {
+int idx_walk(const struct hs_index *hsi, short start) {
   int acc = 0;
   short pos = start;
   while (pos >= 0) {

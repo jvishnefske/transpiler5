@@ -18,7 +18,7 @@
 int printf(const char *, ...);
 
 /* Callee that walks its slice parameter. */
-int walk_sum(int *p, int n) {
+int walk_sum(const int *p, int n) {
   int s = 0;
   while (n > 0) {
     s = s + *p;

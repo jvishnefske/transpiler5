@@ -53,18 +53,18 @@ static int mix(const u8 *a, const u8 *b) {
 }
 
 /* Disjoint CONSTANT cursors into one parameter-rooted region. */
-static int const_cursors(u8 *p) { return mix(p, p + 4); }
+static int const_cursors(const u8 *p) { return mix(p, p + 4); }
 
 /* RUNTIME cursors: nothing static proves them disjoint, and they need not
    be — two shared borrows may overlap. */
-static int runtime_cursors(u8 *p, int i, int j) { return mix(p + i, p + j); }
+static int runtime_cursors(const u8 *p, int i, int j) { return mix(p + i, p + j); }
 
 /* The degenerate pair: the SAME pointer twice. Still two shared borrows. */
-static int same_pointer(u8 *p) { return mix(p, p); }
+static int same_pointer(const u8 *p) { return mix(p, p); }
 
 /* Overlapping-but-not-equal cursors, the shape a disjointness test would
    wrongly refuse. */
-static int overlapping_cursors(u8 *p) { return mix(p + 1, p + 2); }
+static int overlapping_cursors(const u8 *p) { return mix(p + 1, p + 2); }
 
 struct Box {
   u8 buf[16];

@@ -23,7 +23,7 @@ int main(void) {
   }
 
   /* Walking pointer summing the array. */
-  int *p = &arr[0];
+  const int *p = &arr[0];
   int sum = 0;
   for (int i = 0; i < 5; ++i) {
     sum = sum + *p;
@@ -32,8 +32,8 @@ int main(void) {
   printf("sum=%d\n", sum);
 
   /* Pointer difference arithmetic printed (ptrdiff_t is long). */
-  int *lo = &arr[1];
-  int *hi = &arr[4];
+  const int *lo = &arr[1];
+  const int *hi = &arr[4];
   long d = hi - lo;
   printf("d=%ld\n", d);
   printf("dd=%ld\n", &arr[3] - &arr[0]);
@@ -46,7 +46,7 @@ int main(void) {
   printf("x=%d\n", x);
 
   /* Pre/post increment interplay on a walking pointer. */
-  int *q = &arr[0];
+  const int *q = &arr[0];
   int a = *(q++);
   int b = *(++q);
   --q;
@@ -56,7 +56,7 @@ int main(void) {
   printf("a=%d b=%d c=%d e=%d\n", a, b, c, e);
 
   /* Same-object comparison drives a loop. */
-  int *r = &arr[4];
+  const int *r = &arr[4];
   int below = 0;
   while (q < r) {
     below = below + 1;

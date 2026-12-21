@@ -104,7 +104,7 @@ int SPX_mix8(int a, int b, int c, int d, int e, int f, int g, int h) {
 int plain_add(int a, int b) { return a - b; }
 
 /* The WRAPPER path (FR-182 class 1): a pointer to an ABI-faithful record. */
-int SPX_pair_sum(spx_pair *p) { return p->lo * 100 + p->hi; }
+int SPX_pair_sum(const spx_pair *p) { return p->lo * 100 + p->hi; }
 
 void SPX_pair_scale(spx_pair *p, int k) {
   p->lo = p->lo * k;

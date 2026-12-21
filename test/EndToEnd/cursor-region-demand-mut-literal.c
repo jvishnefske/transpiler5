@@ -25,7 +25,7 @@
 int printf(const char *, ...);
 
 // A NON-const `char *` parameter: unambiguously a mutable byte slice.
-static int peek2(char *s) { return (int)s[0] + (int)s[1]; }
+static int peek2(const char *s) { return (int)s[0] + (int)s[1]; }
 
 static int step2(char **p) {
   if (*p)

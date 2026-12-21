@@ -75,7 +75,7 @@ static int walk(int seed) {
       base[i] = seed * (i + 2);
   }
   {
-    int *p = base + 2;
+    const int *p = base + 2;
     int acc = *p;
     p++;
     acc += *p;

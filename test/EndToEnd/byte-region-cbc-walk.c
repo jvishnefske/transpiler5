@@ -46,7 +46,7 @@ static void Cipher(uint8_t *state, const uint8_t *RoundKey) {
 
 static void AES_CBC_encrypt_buffer(struct AES_ctx *ctx, uint8_t *buf,
                                    unsigned long length) {
-  uint8_t *Iv = ctx->Iv;
+  const uint8_t *Iv = ctx->Iv;
   for (unsigned long i = 0; i < length; i += 16) {
     XorWithIv(buf, Iv);
     Cipher(buf, ctx->RoundKey);

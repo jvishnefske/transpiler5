@@ -16,22 +16,22 @@
 
 int printf(const char *, ...);
 
-int sum(int a[], int n) {
+int sum(const int a[], int n) {
   int s = 0;
   for (int i = 0; i < n; i++)
     s = s + a[i];
   return s;
 }
 
-int first(int a[40]) {
+int first(const int a[40]) {
   return a[0];
 }
 
-int head4(int a[static 4]) {
+int head4(const int a[static 4]) {
   return a[0] + a[1] + a[2] + a[3];
 }
 
-int pick(int a[const], int i) {
+int pick(const int a[const], int i) {
   return a[i];
 }
 

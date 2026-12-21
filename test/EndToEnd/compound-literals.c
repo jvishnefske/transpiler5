@@ -33,7 +33,7 @@ struct T {
 
 static int sum(struct S s) { return s.a * 100 + s.b; }
 static struct S make(int k) { return (struct S){k, -k}; }
-static int first_two(int *p) { return p[0] * 10 + p[1]; }
+static int first_two(const int *p) { return p[0] * 10 + p[1]; }
 
 int main(void) {
   /* Initializer copy. */
@@ -85,7 +85,7 @@ int main(void) {
      passing a multi-base pointer onward stays rejected (CTS-P7), so the
      reads are direct. */
   for (int c = 0; c < 2; c++) {
-    int *rp = (int[]){1, 2};
+    const int *rp = (int[]){1, 2};
     if (c)
       rp = (int[]){30, 40};
     printf("rebind %d\n", rp[0] * 10 + rp[1]);
@@ -94,11 +94,11 @@ int main(void) {
   /* Nested literal as an aggregate element; designated partial literal. */
   struct T t = {(struct S){8, -9}, 10};
   printf("nested %d %d %d\n", t.inner.a, t.inner.b, t.c);
-  int *dp = (int[4]){[2] = 5};
+  const int *dp = (int[4]){[2] = 5};
   printf("designated %d %d %d %d\n", dp[0], dp[1], dp[2], dp[3]);
 
   /* String-filled char array literal (NUL fills the tail). */
-  char *cs = (char[]){"hi"};
+  const char *cs = (char[]){"hi"};
   printf("chars %c%c tail %d\n", cs[0], cs[1], cs[2]);
   return 0;
 }

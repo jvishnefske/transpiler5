@@ -17,7 +17,7 @@ int printf(const char *, ...);
 
 static int A[4];
 
-int sum4(int *a) {
+int sum4(const int *a) {
   int s = 0;
   for (int i = 0; i < 4; i++)
     s = s + a[i];

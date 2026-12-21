@@ -23,7 +23,7 @@ struct pair {
   int b;
 };
 
-int f1(struct pair v, struct pair *p, int n, ...) {
+int f1(struct pair v, const struct pair *p, int n, ...) {
   if (v.a != p->a)
     return 0;
   return p->b + n;

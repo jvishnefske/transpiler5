@@ -105,12 +105,12 @@ int tflac_validate(struct tflac *t, int n) {
 
 /* Reads every field back with a different weight, so any two fields swapping
    places changes the answer. */
-unsigned tflac_peek(struct tflac *t) {
+unsigned tflac_peek(const struct tflac *t) {
   return t->cur_blocksize * 3u + t->channel_mode * 5u +
          t->partition_order * 7u + t->samplerate;
 }
 
-float span_width(struct span *s) {
+float span_width(const struct span *s) {
   return (s->hi.x - s->lo.x) + (s->hi.y - s->lo.y);
 }
 

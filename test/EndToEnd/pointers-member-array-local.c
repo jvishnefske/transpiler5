@@ -55,7 +55,7 @@ static int typed_walk(struct T *s, int k) {
 }
 
 /* Window backing, arrow root: absolute byte cursor from offset 8. */
-static int window_walk(struct B *b, int k) {
+static int window_walk(const struct B *b, int k) {
   const u8 *p = b->iv;
   int acc;
   p += k;
@@ -76,7 +76,7 @@ static void window_write(struct B *b) {
 static int dot_roots(int seed) {
   struct T s;
   struct B b;
-  int *q;
+  const int *q;
   const u8 *w;
   int i;
   s.tag = seed;

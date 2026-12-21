@@ -72,7 +72,7 @@ int main(void) {
   link_node(&arr[3], &arr[2]);
 
   for (int i = 0; i < 4; i++) {
-    struct node *r = find(&arr[i]);
+    const struct node *r = find(&arr[i]);
     printf("i=%d root_rank=%d\n", i, r->rank);
   }
 
