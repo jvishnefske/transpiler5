@@ -334,12 +334,11 @@ int main(int argc, char **argv) {
     char q_text[WIDTH];
     char *q;
     long total = 0;
-    int steps = 0;
     for (j = 0; j < WIDTH; j++) {
       q_text[j] = walks[argc - 1][j];
     }
     q = q_text;
-    for (steps = 0; steps < 4; steps++) {
+    for (int steps = 0; steps < 4; steps++) {
       long v = strtol(q, &q, 0);
       total += v;
       printf("Q %d %ld %ld\n", steps, v, q - q_text);
