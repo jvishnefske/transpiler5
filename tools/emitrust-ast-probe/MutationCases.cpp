@@ -24,6 +24,7 @@
 #include "clang/AST/Stmt.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <initializer_list>
 #include <vector>
 
 namespace emitrust_probe {
@@ -400,6 +401,194 @@ void deadVlas(clang::ASTContext &ctx) {
   prependDeadVla(ctx, compoundFn, "scratch", product);
 }
 
+/// byte-view-array-invalid short-dest.c: `memcpy(raw, &x, sizeof(raw))`
+/// becomes `memcpy(raw, &x, sizeof(x))`, copying all 8 bytes of x into
+/// the 4-byte raw.
+void oversizedCopy(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "main");
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+    const clang::FunctionDecl *callee =
+        call ? call->getDirectCallee() : nullptr;
+    if (!callee || callee->getName() != "memcpy")
+      continue;
+    auto *size = llvm::cast<clang::UnaryExprOrTypeTraitExpr>(call->getArg(2));
+    clang::SourceLocation loc = size->getArgumentExpr()->getBeginLoc();
+    size->setArgument(new (ctx) clang::ParenExpr(
+        loc, loc, ref(ctx, findVar(fn, "x"), clang::VK_LValue, loc)));
+    return;
+  }
+  llvm::report_fatal_error("no memcpy in 'main'");
+}
+
+/// strchr-cursor-bind.c count_for: the loop condition `strchr(s, c)`
+/// becomes corpus 028's `s = strchr(s, c)` -- the assignment is the
+/// condition, its value the stored pointer.
+void assignInCondition(const ASTContext &ctx) {
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "count_for"))) {
+    auto *loop = llvm::dyn_cast<clang::ForStmt>(stmt);
+    if (!loop)
+      continue;
+    auto *cursor = llvm::cast<clang::VarDecl>(
+        llvm::cast<clang::DeclStmt>(loop->getInit())->getSingleDecl());
+    clang::Expr *call = loop->getCond();
+    clang::SourceLocation loc = call->getBeginLoc();
+    loop->setCond(clang::BinaryOperator::Create(
+        ctx, ref(ctx, cursor, clang::VK_LValue, loc),
+        implicitCast(ctx, cursor->getType(), clang::CK_NoOp, call),
+        clang::BO_Assign, cursor->getType(), clang::VK_PRValue,
+        clang::OK_Ordinary, loc, clang::FPOptionsOverride()));
+    return;
+  }
+  llvm::report_fatal_error("no for loop in 'count_for'");
+}
+
+/// fn-prototypes-local.c block-scope.c: the file-scope prototype
+/// `int f1(const char *);` moves into main as its first statement, a
+/// block-scope (local extern) declaration; the call and the later
+/// definition keep referring to that same declaration.
+void blockScopePrototype(const ASTContext &ctx) {
+  clang::TranslationUnitDecl *unit = ctx.getTranslationUnitDecl();
+  clang::FunctionDecl *prototype = nullptr;
+  for (clang::Decl *decl : unit->decls())
+    if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+        fn && fn->getName() == "f1" && !fn->doesThisDeclarationHaveABody()) {
+      prototype = fn;
+      break;
+    }
+  if (!prototype)
+    llvm::report_fatal_error("no prototype of 'f1'");
+  clang::FunctionDecl *main = findFunction(ctx, "main");
+  unit->removeDecl(prototype);
+  prototype->setLexicalDeclContext(main);
+  prototype->setLocalExternDecl();
+  auto *body = llvm::cast<clang::CompoundStmt>(main->getBody());
+  clang::SourceLocation loc = body->getLBracLoc();
+  std::vector<clang::Stmt *> stmts{
+      new (ctx) clang::DeclStmt(clang::DeclGroupRef(prototype), loc, loc)};
+  stmts.insert(stmts.end(), body->body_begin(), body->body_end());
+  main->setBody(compound(ctx, stmts, loc));
+}
+
+/// Any function declared in the unit under `name`, defined or not.
+clang::FunctionDecl *declaredFunction(const ASTContext &ctx,
+                                      llvm::StringRef name) {
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+    if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+        fn && fn->getName() == name)
+      return fn;
+  llvm::report_fatal_error(llvm::Twine("no declaration of '") + name + "'");
+}
+
+/// In `caller`, every call of `from` becomes a call of `to` (same type),
+/// and the declaration of `from` is dropped.
+void retargetCalls(const ASTContext &ctx, llvm::StringRef caller,
+                   llvm::StringRef from, llvm::StringRef to) {
+  clang::FunctionDecl *target = declaredFunction(ctx, to);
+  bool changed = false;
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, caller)))
+    if (auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt);
+        ref && ref->getDecl()->getName() == from) {
+      ref->setDecl(target);
+      changed = true;
+    }
+  if (!changed)
+    llvm::report_fatal_error(llvm::Twine("no call of '") + from + "'");
+  // The stand-in was only declared for the spelling; nothing refers to it
+  // now, so it leaves the unit.
+  ctx.getTranslationUnitDecl()->removeDecl(declaredFunction(ctx, from));
+}
+
+/// flexible-array-nullable-return-invalid call-arg.c / call-deref.c:
+/// `bag_lookup(n)` (declared only) in use becomes `bag_alloc(n)`, the
+/// owned, nullable allocation.
+void callOwnedResult(const ASTContext &ctx) {
+  retargetCalls(ctx, "use", "bag_lookup", "bag_alloc");
+}
+
+/// flexible-array-nullable-return-invalid ret-mixed.c: `lookup(n, 0)` in
+/// use becomes `mixed(n, 0)`.
+void callMixedResult(const ASTContext &ctx) {
+  retargetCalls(ctx, "use", "lookup", "mixed");
+}
+
+/// The named locals of `fn` lose their `static`: they become automatic
+/// objects of the function, as if declared without the specifier.
+void makeAutomatic(const ASTContext &ctx, llvm::StringRef fnName,
+                   std::initializer_list<llvm::StringRef> names) {
+  const clang::FunctionDecl *fn = findFunction(ctx, fnName);
+  for (llvm::StringRef name : names)
+    findVar(fn, name)->setStorageClass(clang::SC_None);
+}
+
+/// globals-pointer-invalid local-bind.c: `static int x;` in f becomes
+/// `int x;`, so `g = &x;` binds the global to a local object.
+void localBind(const ASTContext &ctx) { makeAutomatic(ctx, "f", {"x"}); }
+
+/// borrow-bundle-scalarize-invalid escape.c: b, d and k in main become
+/// automatic, so `g = &b;` binds the global to a local bundle.
+void bundleEscape(const ASTContext &ctx) {
+  makeAutomatic(ctx, "main", {"b", "d", "k"});
+}
+
+/// alloca-invalid escape.c: `return 0;` in f becomes `return p;`, the
+/// alloca'd cursor.
+void returnAllocaCursor(const ASTContext &ctx) {
+  const clang::FunctionDecl *fn = findFunction(ctx, "f");
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (auto *ret = llvm::dyn_cast<clang::ReturnStmt>(stmt)) {
+      ret->setRetValue(
+          readVar(ctx, findVar(fn, "p"), ret->getRetValue()->getBeginLoc()));
+      return;
+    }
+  llvm::report_fatal_error("no return in 'f'");
+}
+
+/// libc-shim-invalid abort-value.c: `return 0;` in main becomes
+/// `return abort();` against the file's `int abort(void);`.
+void abortValue(const ASTContext &ctx) {
+  // The file's own `int abort(void);` redeclares the implicit builtin; a
+  // call names the most recent declaration.
+  clang::FunctionDecl *abortFn =
+      declaredFunction(ctx, "abort")->getMostRecentDecl();
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main")))
+    if (auto *ret = llvm::dyn_cast<clang::ReturnStmt>(stmt)) {
+      clang::SourceLocation loc = ret->getRetValue()->getBeginLoc();
+      clang::Expr *callee =
+          implicitCast(ctx, ctx.getPointerType(abortFn->getType()),
+                       clang::CK_FunctionToPointerDecay,
+                       ref(ctx, abortFn, clang::VK_PRValue, loc));
+      ret->setRetValue(clang::CallExpr::Create(
+          ctx, callee, {}, abortFn->getReturnType(), clang::VK_PRValue, loc,
+          clang::FPOptionsOverride()));
+      return;
+    }
+  llvm::report_fatal_error("no return in 'main'");
+}
+
+/// nullable-slice-param-invalid unguarded.c: `f(c, 3u)` in main becomes
+/// `f(0, 3u)`, a null pointer constant for the slice parameter.
+void nullArgument(const ASTContext &ctx) {
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main")))
+    if (auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+        call && call->getNumArgs() == 2) {
+      const auto *arg =
+          llvm::dyn_cast<clang::ImplicitCastExpr>(call->getArg(0));
+      const auto *array =
+          arg ? llvm::dyn_cast<clang::ImplicitCastExpr>(arg->getSubExpr())
+              : nullptr;
+      const auto *name =
+          array ? llvm::dyn_cast<clang::DeclRefExpr>(array->getSubExpr())
+                : nullptr;
+      if (!name || name->getDecl()->getName() != "c")
+        continue;
+      call->setArg(0, implicitCast(ctx, arg->getType(), clang::CK_NullToPointer,
+                                   intLiteral(ctx, 0, arg->getBeginLoc())));
+      return;
+    }
+  llvm::report_fatal_error("no call with 'c' in 'main'");
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -436,6 +625,16 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"printf-length-L", false, nullptr, {}, false, printfLengthL},
       {"scanf-count-extra", false, nullptr, {}, false, scanfCountExtra},
       {"cast-away-const", false, nullptr, {}, false, castAwayConst},
+      {"oversized-copy", false, nullptr, {}, false, oversizedCopy},
+      {"assign-in-condition", false, nullptr, {}, false, assignInCondition},
+      {"block-scope-prototype", false, nullptr, {}, false, blockScopePrototype},
+      {"call-owned-result", false, nullptr, {}, false, callOwnedResult},
+      {"call-mixed-result", false, nullptr, {}, false, callMixedResult},
+      {"local-bind", false, nullptr, {}, false, localBind},
+      {"bundle-escape", false, nullptr, {}, false, bundleEscape},
+      {"return-alloca-cursor", false, nullptr, {}, false, returnAllocaCursor},
+      {"abort-value", false, nullptr, {}, false, abortValue},
+      {"null-argument", false, nullptr, {}, false, nullArgument},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());

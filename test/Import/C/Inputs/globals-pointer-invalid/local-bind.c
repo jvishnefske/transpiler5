@@ -1,7 +1,7 @@
 int *g;
 
 void f(void) {
-  int x;
+  static int x;
   g = &x;
 }
 

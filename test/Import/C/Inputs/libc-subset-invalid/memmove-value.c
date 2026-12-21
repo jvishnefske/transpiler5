@@ -4,5 +4,5 @@ int main(void) {
   char b[8];
   b[0] = 0;
   int r = memmove(a, b, 1);
-  return r;
+  return r != 0;
 }

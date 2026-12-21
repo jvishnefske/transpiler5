@@ -1,7 +1,8 @@
 // RUN: not emitrust-import-c %S/Inputs/alloca-invalid/vla-size.c 2>&1 | FileCheck %s --check-prefix=VLASIZE
 // RUN: not emitrust-import-c %S/Inputs/alloca-invalid/huge.c 2>&1 | FileCheck %s --check-prefix=HUGE
 // RUN: not emitrust-import-c %S/Inputs/alloca-invalid/zero.c 2>&1 | FileCheck %s --check-prefix=ZERO
-// RUN: not emitrust-import-c %S/Inputs/alloca-invalid/escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
+// RUN: not emitrust-ast-probe return-alloca-cursor %S/Inputs/alloca-invalid/escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
+// RUN: emitrust-ast-probe --shape return-alloca-cursor %S/Inputs/alloca-invalid/escape.c | FileCheck %s --check-prefix=ESCAPE-SHAPE
 // RUN: not emitrust-import-c %S/Inputs/alloca-invalid/aligned.c 2>&1 | FileCheck %s --check-prefix=ALIGNED
 // RUN: emitrust-cc --emit=import --recover %S/Inputs/alloca-invalid/ledger.c -o - 2>&1 | FileCheck %s --check-prefix=LEDGER
 
@@ -45,7 +46,17 @@
 // The backing is FUNCTION-SCOPE, which is `alloca`'s lifetime EXACTLY -- so
 // returning it is a dangling pointer in the C, and a rejection here rather
 // than a silently widened lifetime.
-// Input file Inputs/alloca-invalid/escape.c.
+// Input file Inputs/alloca-invalid/escape.c. Static analysis reports
+// returning alloca memory in every spelling, so the file returns 0 and the
+// `return-alloca-cursor` case makes it `return p;`, exactly the AST of the
+// spelling this part pins (ESCAPE-SHAPE).
+// ESCAPE-SHAPE-LABEL: case:
+// ESCAPE-SHAPE: ReturnStmt
+// ESCAPE-SHAPE-NEXT: ImplicitCastExpr 'int *' prvalue <LValueToRValue>
+// ESCAPE-SHAPE-NEXT: DeclRefExpr 'int *' lvalue Var 'p'
+// ESCAPE-SHAPE-LABEL: parsed:
+// ESCAPE-SHAPE: ReturnStmt
+// ESCAPE-SHAPE-NEXT: ImplicitCastExpr 'int *' prvalue <NullToPointer>
 // ESCAPE: escape.c:5:3: error: unsupported: returned pointer value (only a returned function address has a representation; a cursor into a callee-local region would dangle)
 
 // An OVER-ALIGNED stack allocation is not the same request: the synthesized

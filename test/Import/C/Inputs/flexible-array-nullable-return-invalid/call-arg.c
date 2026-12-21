@@ -2,7 +2,8 @@
 // local, so nothing claims it.
 #include <stdlib.h>
 typedef struct { unsigned short n; unsigned char buf[]; } bag;
-static bag *bag_alloc(unsigned short n) {
+bag *bag_lookup(unsigned short n);
+bag *bag_alloc(unsigned short n) {
   if (n == 0) return NULL;
   bag *b = malloc(sizeof(bag) + n);
   if (b == NULL) return NULL;
@@ -10,4 +11,4 @@ static bag *bag_alloc(unsigned short n) {
   return b;
 }
 static unsigned take(const bag *b) { return b->n; }
-unsigned use(unsigned short n) { return take(bag_alloc(n)); }
+unsigned use(unsigned short n) { return take(bag_lookup(n)); }
