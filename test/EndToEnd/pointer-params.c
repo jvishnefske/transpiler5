@@ -41,7 +41,7 @@ void bump(int *v) {
 }
 
 /* Reslice pass-through: a slice parameter fed to another slice callee. */
-int tail_sum(int *q, int n) {
+int tail_sum(const int *q, int n) {
   q++;
   return walk_sum(q, n - 1);
 }

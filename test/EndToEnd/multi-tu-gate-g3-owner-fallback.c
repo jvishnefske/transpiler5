@@ -35,7 +35,7 @@ int sum(const int *p, int n) {
   }
   return s;
 }
-int total(int *p, int n) {
+int total(const int *p, int n) {
   return sum(p, n);
 }
 

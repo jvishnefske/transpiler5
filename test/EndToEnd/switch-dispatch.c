@@ -129,14 +129,12 @@ int case_in_loop_break(int x) {
 }
 
 int main(void) {
-  int c;
-  int f;
   /* Duff's device: every entry residue and short data-dependent trip
      counts, including a full multiple of 8. */
-  for (c = 1; c <= 24; c++)
+  for (int c = 1; c <= 24; c++)
     printf("duff %d -> %d\n", c, duff_copy(c));
   /* All cases plus a no-match value on both sides, both if arms. */
-  for (f = 0; f <= 1; f++) {
+  for (int f = 0; f <= 1; f++) {
     printf("if %d %d -> %d\n", 0, f, case_in_if(0, f));
     printf("if %d %d -> %d\n", -1, f, case_in_if(-1, f));
     printf("if %d %d -> %d\n", 2, f, case_in_if(2, f));
@@ -146,9 +144,9 @@ int main(void) {
     printf("if %d %d -> %d\n", 3, f, case_in_if(3, f));
     printf("if %d %d -> %d\n", -7, f, case_in_if(-7, f));
   }
-  for (c = -1; c <= 4; c++)
+  for (int c = -1; c <= 4; c++)
     printf("nc %d -> %d\n", c, noncompound(c));
-  for (c = 0; c <= 3; c++)
+  for (int c = 0; c <= 3; c++)
     printf("dp %d -> %d\n", c, dead_prefix(c));
   printf("lb %d -> %d\n", 0, case_in_loop_break(0));
   printf("lb %d -> %d\n", 5, case_in_loop_break(5));
