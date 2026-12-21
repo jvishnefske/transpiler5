@@ -102,7 +102,7 @@ struct Movable {
 struct Delegating {
   int v;
   Delegating() : v(0) {}
-  Delegating(int n) : Delegating() { v = n; }
+  explicit Delegating(int n) : Delegating() { v = n; }
 };
 
 /// A DEFAULTED copy constructor is rejected too (the importer's gate runs on

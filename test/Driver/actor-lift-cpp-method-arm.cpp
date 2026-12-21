@@ -45,7 +45,7 @@ int solo_bump(int d) { solo = solo + d; return solo; }
 
 struct S {
   int v;
-  S(int x) : v(x) {}
+  explicit S(int x) : v(x) {}
   int step() { return bump(v); }
 };
 

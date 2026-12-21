@@ -32,7 +32,7 @@ int g = 7;
 
 struct S {
   int v;
-  S(int x) : v(x) {}
+  explicit S(int x) : v(x) {}
   int peek() { return g + v; }
 };
 

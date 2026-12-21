@@ -27,7 +27,7 @@ extern "C" int printf(const char *, ...);
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v; }
 };
 

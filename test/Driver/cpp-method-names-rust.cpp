@@ -26,7 +26,7 @@ extern "C" int printf(const char *, ...);
 
 class BoxI32 {
 public:
-  BoxI32(int v) : value(v) {}
+  explicit BoxI32(int v) : value(v) {}
   int get() const { return value; }
   void set(int v) { value = v; }
   static int origin() { return 0; }
@@ -38,7 +38,7 @@ private:
 
 struct Noisy {
   int id;
-  Noisy(int i) : id(i) { printf("ctor %d\n", id); }
+  explicit Noisy(int i) : id(i) { printf("ctor %d\n", id); }
   void drop() { printf("user drop %d\n", id); }
   int clone() const { return id; }
   ~Noisy() { printf("bye %d\n", id); }
