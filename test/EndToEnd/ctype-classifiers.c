@@ -104,16 +104,16 @@ int main(int argc, char **argv) {
   }
   // EOF is in the classifiers' C domain and every one of them answers
   // false; -1 seeded from argc so it is not a literal at the call.
-  printf("eof %x %x\n", classify(-(int)argc), contexts(-(int)argc));
+  printf("eof %x %x\n", classify(-argc), contexts(-argc));
   // A leading run of every C whitespace byte, including the vertical tab
   // that Rust's `is_ascii_whitespace` would drop.
-  buf[0] = (char)(9 + (int)argc - 1);
+  buf[0] = (char)(9 + argc - 1);
   buf[1] = (char)10;
   buf[2] = (char)11;
   buf[3] = (char)12;
   buf[4] = (char)13;
   buf[5] = (char)32;
-  buf[6] = (char)('x' + (int)argc - 1);
+  buf[6] = (char)('x' + argc - 1);
   buf[7] = (char)0;
   printf("lskip %d\n", lskip(buf));
   return 0;

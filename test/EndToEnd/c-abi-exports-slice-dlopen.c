@@ -62,7 +62,7 @@ unsigned hdr_bitrate(const unsigned char *h) {
        {0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224}},
   };
   return 2 *
-         halfrate[!!((h[1]) & 0x8)][(((h[1]) >> 1) & 3) - 1][((h[2]) >> 4)];
+         halfrate[!!(h[1] & 0x8)][((h[1] >> 1) & 3) - 1][h[2] >> 4];
 }
 
 /* A scalar AFTER the pointer: `k` must keep its own argument slot. */
