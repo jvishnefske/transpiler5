@@ -589,6 +589,75 @@ void nullArgument(const ASTContext &ctx) {
   llvm::report_fatal_error("no call with 'c' in 'main'");
 }
 
+/// Points `param`'s uses in its function at `const` bytes: the reference,
+/// its read, a dereference of that read and an increment all take the
+/// const-qualified pointee, as Sema types them for the const spelling.
+void constifyPointee(const ASTContext &ctx, const clang::FunctionDecl *fn,
+                     clang::ParmVarDecl *param) {
+  clang::QualType pointee = param->getType()->getPointeeType();
+  clang::QualType constPtr = ctx.getPointerType(pointee.withConst());
+  param->setType(constPtr);
+  param->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(constPtr));
+  auto isRef = [param](const clang::Expr *expr) {
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(expr);
+    return ref && ref->getDecl() == param;
+  };
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    if (auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt);
+        ref && ref->getDecl() == param)
+      ref->setType(constPtr);
+    if (auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt);
+        cast && cast->getCastKind() == clang::CK_LValueToRValue &&
+        isRef(cast->getSubExpr()))
+      cast->setType(constPtr);
+    auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt);
+    if (!unary)
+      continue;
+    if (unary->isIncrementDecrementOp() && isRef(unary->getSubExpr()))
+      unary->setType(constPtr);
+    const auto *read =
+        llvm::dyn_cast<clang::ImplicitCastExpr>(unary->getSubExpr());
+    if (unary->getOpcode() == clang::UO_Deref && read &&
+        isRef(read->getSubExpr()))
+      unary->setType(pointee.withConst());
+  }
+}
+
+/// pointers-return-param-cursor(-invalid).c lskip: `char *lskip(char *s)`
+/// ending in `return s;` becomes inih's `char *lskip(const char *s)` ending
+/// in `return (char *)s;`; the calls in main convert their `char *`
+/// arguments to the const parameter.
+void constParamCursor(const ASTContext &ctx) {
+  clang::FunctionDecl *lskip = findFunction(ctx, "lskip");
+  clang::ParmVarDecl *param = lskip->getParamDecl(0);
+  clang::QualType mutablePtr = param->getType();
+  constifyPointee(ctx, lskip, param);
+  for (clang::Stmt *stmt : statementsOf(lskip))
+    if (auto *ret = llvm::dyn_cast<clang::ReturnStmt>(stmt)) {
+      auto *read = llvm::cast<clang::ImplicitCastExpr>(ret->getRetValue());
+      read->setIsPartOfExplicitCast(true);
+      clang::SourceLocation loc = read->getBeginLoc();
+      ret->setRetValue(clang::CStyleCastExpr::Create(
+          ctx, mutablePtr, clang::VK_PRValue, clang::CK_NoOp, read,
+          /*BasePath=*/nullptr, clang::FPOptionsOverride(),
+          ctx.getTrivialTypeSourceInfo(mutablePtr, loc), loc, loc));
+    }
+  const auto *proto = lskip->getType()->castAs<clang::FunctionProtoType>();
+  clang::QualType fnType = ctx.getFunctionType(
+      proto->getReturnType(), {param->getType()}, proto->getExtProtoInfo());
+  lskip->setType(fnType);
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main"))) {
+    auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+    if (!call || call->getDirectCallee() != lskip)
+      continue;
+    auto *decay = llvm::cast<clang::ImplicitCastExpr>(call->getCallee());
+    decay->setType(ctx.getPointerType(fnType));
+    llvm::cast<clang::DeclRefExpr>(decay->getSubExpr())->setType(fnType);
+    call->setArg(0, implicitCast(ctx, param->getType(), clang::CK_NoOp,
+                                 call->getArg(0)));
+  }
+}
+
 /// byte-region-aggregates.c globals.c: `ce = { { 1 }, ...}` becomes
 /// `ce = { { (1) }, ...}`.
 void parenValuesGlobal(const ASTContext &ctx) {
@@ -635,6 +704,7 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"return-alloca-cursor", false, nullptr, {}, false, returnAllocaCursor},
       {"abort-value", false, nullptr, {}, false, abortValue},
       {"null-argument", false, nullptr, {}, false, nullArgument},
+      {"const-param-cursor", false, nullptr, {}, false, constParamCursor},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
