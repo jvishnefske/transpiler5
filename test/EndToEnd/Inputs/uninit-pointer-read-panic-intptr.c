@@ -5,14 +5,14 @@ void printIntPtrLine(const int *intNumber) {
 }
 
 void bad(void) {
-  int *data;
+  const int *data;
   printIntPtrLine(data);
 }
 
 void good(int seed) {
   int data;
   data = 4 + seed;
-  int *data_addr;
+  const int *data_addr;
   data_addr = &data;
   printIntPtrLine(data_addr);
 }
