@@ -236,6 +236,9 @@ int nested(int n) {
     outer = inner * 100;
     break;
   }
+  case 1:
+    outer = -2;
+    break;
   default:
     outer = -1;
     break;
