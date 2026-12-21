@@ -334,6 +334,12 @@ bool isInteger(ArgKind kind) {
   return kind == ArgKind::SignedInt || kind == ArgKind::UnsignedInt;
 }
 
+bool isCharArg(const ArgInfo &arg) { return arg.kind == ArgKind::Char; }
+
+bool isFloatArg(const ArgInfo &arg) { return arg.kind == ArgKind::Float; }
+
+bool isCStringArg(const ArgInfo &arg) { return arg.kind == ArgKind::CString; }
+
 bool mapField(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
               std::string &reason) {
   if (isInteger(arg.kind)) {
@@ -343,11 +349,11 @@ bool mapField(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
     }
     return mapInteger(spec, arg, out, reason);
   }
-  if (arg.kind == ArgKind::Char)
+  if (isCharArg(arg))
     return mapChar(spec, arg, out, reason);
-  if (arg.kind == ArgKind::Float)
+  if (isFloatArg(arg))
     return mapFloat(spec, out, reason);
-  if (arg.kind == ArgKind::CString)
+  if (isCStringArg(arg))
     return mapString(spec, out, reason);
   reason = "std::format argument of a type outside the supported set "
            "(integers, char, float, double, C strings)";

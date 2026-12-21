@@ -380,6 +380,16 @@ def rewrite_call(call, source):
     return edits
 
 
+def leading_comment_end(source):
+    """Offset of the first line that is neither a // comment nor blank."""
+    at = 0
+    for line in source.splitlines(keepends=True):
+        if line.strip() and not line.startswith("//"):
+            return at
+        at += len(line)
+    return 0
+
+
 def add_include(source):
     if re.search(r"^#include <print>", source, re.M):
         return source
@@ -390,8 +400,7 @@ def add_include(source):
         at = last.end()
     else:
         # after the leading comment block (the test's RUN lines and intent)
-        code = re.search(r"^(?!(?://|\s*$))", source, re.M)
-        at = code.start() if code else 0
+        at = leading_comment_end(source)
     return source[:at] + "#include <print>\n" + source[at:]
 
 
@@ -399,10 +408,16 @@ def convert(path):
     """The rewritten source of ``path`` (an already-checked path)."""
     with open(path, encoding="utf-8") as f:
         source = f.read()
-    edits, kept = [], 0
+    edits, kept, seen = [], 0, set()
     for call in main_file_calls(run_clang(path), path):
         if callee_name(call) not in ("printf", "fprintf"):
             continue
+        # a lambda's body is in the AST twice (the closure's operator() and
+        # the LambdaExpr itself): rewrite each call site once
+        where = call["range"]["begin"].get("offset")
+        if where in seen:
+            continue
+        seen.add(where)
         try:
             edits.extend(rewrite_call(call, source))
         except Kept as why:
