@@ -56,7 +56,7 @@ static void do_indexing(struct enc *hse) {
   struct hs_index *hsi = hse->search_index;
   int16_t last[256];
   memset(last, 0xFF, sizeof(last));
-  uint8_t *const data = hse->buffer;
+  const uint8_t *const data = hse->buffer;
   int16_t *const index = hsi->index;
   const uint16_t end = hse->input_size;
   for (uint16_t i = 0; i < end; i++) {
@@ -69,9 +69,9 @@ static void do_indexing(struct enc *hse) {
 
 /* Arm A reads: the find_longest_match chain walk through the same binding,
  * with the container's own buffer live in the same scope. */
-static int16_t chain_walk(struct enc *hse, uint16_t start) {
-  struct hs_index *hsi = hse->search_index;
-  int16_t *const index = hsi->index;
+static int16_t chain_walk(const struct enc *hse, uint16_t start) {
+  const struct hs_index *hsi = hse->search_index;
+  const int16_t *const index = hsi->index;
   int16_t pos = index[start];
   uint16_t steps = (uint16_t)hse->buffer[start];
   while (pos >= 0 && steps < 512) {
@@ -89,7 +89,7 @@ struct win {
   int16_t ring[16];
 };
 
-static uint16_t win_off(struct win *w) { return w->base; }
+static uint16_t win_off(const struct win *w) { return w->base; }
 
 static void win_mix(struct win *w) {
   int16_t *const ring = w->ring;

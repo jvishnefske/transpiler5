@@ -40,17 +40,17 @@ int main(void) {
 
   /* Caller binds a local directly from the call's result: the local's
      cursor is the call's i64 return value, not an address form. */
-  int *hi1 = bigger(&arr[0]);
+  const int *hi1 = bigger(&arr[0]);
   printf("hi1=%d\n", *hi1);
 
-  int *hi2 = bigger(&arr[2]);
+  const int *hi2 = bigger(&arr[2]);
   printf("hi2=%d\n", *hi2);
 
   /* Loop over several starting indices, calling the method and
      dereferencing the returned pointer through a freshly bound local each
      time. */
   for (int i = 0; i < 4; i++) {
-    int *cur = bigger(&arr[i]);
+    const int *cur = bigger(&arr[i]);
     printf("i=%d val=%d\n", i, *cur);
   }
 

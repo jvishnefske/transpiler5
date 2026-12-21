@@ -29,7 +29,7 @@ void fill(int *p, int n) {
 }
 
 /* Walking callee: the i64 index parameter is the walked cursor. */
-int sum(int *p, int n) {
+int sum(const int *p, int n) {
   int s = 0;
   while (n > 0) {
     s = s + *p;

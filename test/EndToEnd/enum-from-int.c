@@ -18,7 +18,7 @@ int printf(const char *, ...);
 enum Fred { A, B, C, D, E = 54, F = 73, G, H };
 enum Temp { Cold = -3, Warm = 1 };
 
-static unsigned int deref_uint(unsigned int *p) {
+static unsigned int deref_uint(const unsigned int *p) {
   return *p;
 }
 

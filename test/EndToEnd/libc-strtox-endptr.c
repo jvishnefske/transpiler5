@@ -199,7 +199,7 @@ static const char walks[1][WIDTH] = {" 12 -3 0x1f 7q9"};
 /* The endptr over a char* PARAMETER's region rather than a local array:
    `e` joins the PARAMETER's region, and `e - s` is a difference inside
    it. This is the shape a tokenizer helper actually has. */
-static long parse_one(char *s, long *consumed) {
+static long parse_one(const char *s, long *consumed) {
   char *e;
   long v = strtol(s, &e, 0);
   *consumed = (long)(e - s);
@@ -261,7 +261,7 @@ int main(int argc, char **argv) {
      something this file may quietly rely on. */
   {
     char wide[WIDTH];
-    char *p;
+    const char *p;
     char *wend;
     for (j = 0; j < WIDTH; j++) {
       wide[j] = offs[argc - 1][j];
@@ -302,7 +302,7 @@ int main(int argc, char **argv) {
      read-only backing instead of an array. */
   {
     char text[WIDTH];
-    char *p;
+    const char *p;
     char *w;
     long total = 0;
     int steps = 0;

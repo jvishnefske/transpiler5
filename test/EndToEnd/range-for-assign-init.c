@@ -116,7 +116,7 @@ int address_taken(int n) {
   int s = 0, i;
   for (i = 0; i < n; i++)
     s += i;
-  int *p = &i;
+  const int *p = &i;
   return s + *p;
 }
 

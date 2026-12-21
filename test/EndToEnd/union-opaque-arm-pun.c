@@ -38,13 +38,13 @@ struct Rec {
 struct Rec g_rec; /* zero-init global: staged-copy arm traffic below */
 
 void arm_write4(struct Rec *p, unsigned v) { p->u.ip4.a = v; }
-unsigned arm_read4(struct Rec *p) { return p->u.ip4.a; }
+unsigned arm_read4(const struct Rec *p) { return p->u.ip4.a; }
 void arm_write6_elem(struct Rec *p, unsigned k, unsigned v) {
   p->u.ip6.a[k] = v;
 }
-unsigned arm_read6_elem(struct Rec *p, unsigned k) { return p->u.ip6.a[k]; }
+unsigned arm_read6_elem(const struct Rec *p, unsigned k) { return p->u.ip6.a[k]; }
 void arm_write6_z(struct Rec *p, unsigned char b) { p->u.ip6.z = b; }
-unsigned arm_read6_z(struct Rec *p) { return p->u.ip6.z; }
+unsigned arm_read6_z(const struct Rec *p) { return p->u.ip6.z; }
 
 /* Dot-access pun on a local: write ip4, read back through ip6.a[0]. */
 unsigned local_pun(unsigned v) {

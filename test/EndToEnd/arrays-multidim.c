@@ -50,7 +50,7 @@ int main(void) {
   /* Row pointer and scalar pointer into a 2-D array (00130 shapes). */
   char arr[2][4];
   char (*p)[4];
-  char *q;
+  const char *q;
   for (int r = 0; r < 2; ++r)
     for (int c = 0; c < 4; ++c)
       arr[r][c] = (char)(r * 4 + c);

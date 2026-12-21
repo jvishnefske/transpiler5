@@ -61,10 +61,10 @@ static uint16_t find_longest_match(uint16_t start, uint16_t end,
   uint16_t match_maxlen = 0;
   uint16_t match_index = 0xFFFF;
   uint16_t len = 0;
-  uint8_t *const needlepoint = &buf[end];
+  const uint8_t *const needlepoint = &buf[end];
   int16_t pos = index_[end];
   while (pos - (int16_t)start >= 0) {
-    uint8_t *const pospoint = &buf[pos];
+    const uint8_t *const pospoint = &buf[pos];
     /* Dead on the `continue` path below, live on every other. */
     len = 0;
     if (pospoint[match_maxlen] != needlepoint[match_maxlen]) {
@@ -91,10 +91,10 @@ static uint16_t find_longest_match(uint16_t start, uint16_t end,
 static unsigned short f__ind(unsigned short start, unsigned short end,
                              unsigned short maxlen) {
   unsigned short m__ax = 0, m__idx = 0xFFFF, l__en = 0;
-  uint8_t *const n__p = &buf[end];
+  const uint8_t *const n__p = &buf[end];
   int16_t pos = index_[end];
   while (pos - (int16_t)start >= 0) {
-    uint8_t *const p__p = &buf[pos];
+    const uint8_t *const p__p = &buf[pos];
     l__en = 0;
     if (p__p[m__ax] != n__p[m__ax]) {
       pos = index_[pos];

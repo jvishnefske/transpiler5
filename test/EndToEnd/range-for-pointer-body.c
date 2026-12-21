@@ -63,7 +63,7 @@ static void fill_through(int *out, int n, int seed) {
    both polarities are live and the hoisted discriminant must survive. */
 static int sum_nullable(int n, int pick) {
   static int arr[8] = {2, 3, 5, 7, 11, 13, 17, 19};
-  int *p = 0;
+  const int *p = 0;
   if (pick)
     p = arr;
   int s = 0;

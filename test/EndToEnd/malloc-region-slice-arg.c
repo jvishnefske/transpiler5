@@ -65,14 +65,14 @@ static void copy(char *dst, const char *src, int n) {
 }
 
 /* A TYPED (non-byte) allocation on the same path. */
-static int total_ints(int *b, int n) {
+static int total_ints(const int *b, int n) {
   int total = 0;
   for (int i = 0; i < n; ++i)
     total += b[i];
   return total;
 }
 
-static void show(const char *tag, char *buf) {
+static void show(const char *tag, const char *buf) {
   printf("%s", tag);
   for (int i = 0; i < 16; ++i)
     printf(" %d", buf[i]);
@@ -117,7 +117,7 @@ static void run(int seed) {
   show("bumpq", p);
 
   /* The assignment spelling of the same binding, for comparison. */
-  char *z;
+  const char *z;
   z = p + off;
   printf("sumz %d\n", sum_from(z, n));
 

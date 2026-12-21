@@ -23,11 +23,11 @@ int main(void) {
 
   // Walk the literal, printing each byte and its value; the walk ends on
   // the terminating NUL that the region's backing must include.
-  for (char *b = p; *b != 0; b++)
+  for (const char *b = p; *b != 0; b++)
     printf("%c: %d\n", *b, *b);
 
   // Index arithmetic in both directions relative to a moved cursor.
-  char *mid = p + 3;
+  const char *mid = p + 3;
   printf("mid %c back %c fwd %c\n", *mid, mid[-2], mid[1]);
   printf("dist %d\n", (int)(mid - p));
 
@@ -44,7 +44,7 @@ int main(void) {
   printf("len %d %d %d\n", strlen(p), strlen(p + 2), strlen(s));
 
   // Copies share the region; the postfix walk leaves the copy on the NUL.
-  char *src = p;
+  const char *src = p;
   int n = 0;
   while (*src != 0) {
     src++;
@@ -56,7 +56,7 @@ int main(void) {
   // read-only region, writes through the array region).
   char dest[10];
   char *d = &dest[0];
-  char *from = p;
+  const char *from = p;
   while (*from != 0)
     *d++ = *from++;
   *d = 0;

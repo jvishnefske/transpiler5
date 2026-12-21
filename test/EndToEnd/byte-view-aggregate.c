@@ -61,7 +61,7 @@ typedef struct {
   unsigned short both;
 } packed_t;
 
-static void print_hex(unsigned char *p, int len) {
+static void print_hex(const unsigned char *p, int len) {
   for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");

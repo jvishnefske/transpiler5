@@ -22,7 +22,7 @@
 
 int printf(const char *, ...);
 
-static int peek2(char *s) { return (int)s[0]; }
+static int peek2(const char *s) { return (int)s[0]; }
 
 static int step2(char **p) {
   int v = -1;

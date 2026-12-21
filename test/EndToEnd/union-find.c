@@ -66,8 +66,8 @@ void uf_union(struct uf_node *node1, struct uf_node *node2) {
 }
 
 int connected(struct uf_node *a, struct uf_node *b) {
-  struct uf_node *root1 = uf_find(a);
-  struct uf_node *root2 = uf_find(b);
+  const struct uf_node *root1 = uf_find(a);
+  const struct uf_node *root2 = uf_find(b);
   return root1 == root2 ? 1 : 0;
 }
 

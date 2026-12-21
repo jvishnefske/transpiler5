@@ -21,7 +21,7 @@ int printf(const char *, ...);
 
 unsigned char ug[] = "hi";
 
-int first(char *s) {
+int first(const char *s) {
   return s[0];
 }
 
@@ -31,7 +31,7 @@ int main(void) {
     printf("%d ", e[i]);
   printf("\n");
 
-  char *p = "q\a\b\f\v\?\x42\102";
+  const char *p = "q\a\b\f\v\?\x42\102";
   while (*p) {
     printf("%d ", *p);
     p++;

@@ -52,7 +52,7 @@ struct Buf {
 
 static long grow(unsigned long n) { return (long)(n % 5) + 1; }
 
-static void sink(char *p) { printf("[%d]\n", (int)p[0]); }
+static void sink(const char *p) { printf("[%d]\n", (int)p[0]); }
 
 static void bump(char *p, int n) {
   for (int i = 0; i < n; i++)

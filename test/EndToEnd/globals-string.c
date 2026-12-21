@@ -53,7 +53,7 @@ int main(void) {
   printf("%c%c\n", t[0], t[1]);
   printf("%d %d\n", ops.get(), ops.tag);
   wchar_t w[] = L"h€猫z";
-  for (wchar_t *p = w; *p; p++)
+  for (const wchar_t *p = w; *p; p++)
     printf("%04X ", (unsigned)*p);
   printf("\n");
   return 0;
