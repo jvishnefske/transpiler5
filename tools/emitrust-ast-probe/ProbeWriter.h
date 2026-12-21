@@ -19,6 +19,7 @@
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/SmallVector.h"
 
+#include <utility>
 #include <vector>
 
 namespace emitrust_probe {
@@ -28,9 +29,9 @@ namespace emitrust_probe {
 /// is the order of the lines; the column records the nesting depth.
 class Writer {
 public:
-  Writer(clang::ASTContext &ctx, llvm::StringRef name,
+  Writer(clang::ASTContext &context, llvm::StringRef name,
          llvm::ArrayRef<llvm::StringRef> params, unsigned firstLine = 1)
-      : ctx(ctx), line(firstLine - 1) {
+      : ctx(context), line(firstLine - 1) {
     std::vector<clang::QualType> types(params.size(), ctx.IntTy);
     fn = makeFunction(ctx, name, ctx.IntTy, types, params, next(0));
   }
@@ -60,7 +61,7 @@ public:
         ctx, fn, loc, loc, &ctx.Idents.get(name), ctx.IntTy,
         ctx.getTrivialTypeSourceInfo(ctx.IntTy), clang::SC_None);
     var->setInit(intLiteral(ctx, value, loc));
-    return new (ctx) clang::DeclStmt(clang::DeclGroupRef(var), loc, loc);
+    return make<clang::DeclStmt>(clang::DeclGroupRef(var), loc, loc);
   }
 
   /// `<var> += <value>;` with a literal or an rvalue operand.
@@ -81,15 +82,15 @@ public:
     clang::SourceLocation loc = next(depth);
     const clang::Attr *attr = clang::FallThroughAttr::CreateImplicit(ctx);
     return clang::AttributedStmt::Create(ctx, loc, {attr},
-                                         new (ctx) clang::NullStmt(loc));
+                                         make<clang::NullStmt>(loc));
   }
 
   clang::Stmt *nullStmt(unsigned depth) {
-    return new (ctx) clang::NullStmt(next(depth));
+    return make<clang::NullStmt>(next(depth));
   }
 
   clang::Stmt *breakStmt(unsigned depth) {
-    return new (ctx) clang::BreakStmt(next(depth));
+    return make<clang::BreakStmt>(next(depth));
   }
 
   /// `return <var>;`
@@ -140,7 +141,7 @@ public:
 
   clang::DefaultStmt *defaultLabel(clang::Stmt *sub,
                                    clang::SourceLocation loc) {
-    auto *label = new (ctx) clang::DefaultStmt(loc, loc, sub);
+    auto *label = make<clang::DefaultStmt>(loc, loc, sub);
     cases.push_back(label);
     return label;
   }
@@ -170,7 +171,7 @@ public:
     clang::Expr *cond = clang::BinaryOperator::Create(
         ctx, decrement, intLiteral(ctx, 0, loc), clang::BO_GT, ctx.IntTy,
         clang::VK_PRValue, clang::OK_Ordinary, loc, clang::FPOptionsOverride());
-    return new (ctx) clang::DoStmt(body, cond, loc, loc, loc);
+    return make<clang::DoStmt>(body, cond, loc, loc, loc);
   }
 
   /// `<var> <op> <value>` as an `int` condition.
@@ -245,7 +246,7 @@ public:
         clang::TypedefDecl::Create(ctx, fn, loc, loc, &ctx.Idents.get(name),
                                    ctx.getTrivialTypeSourceInfo(ctx.IntTy));
     named = ctx.getTypedefType(decl);
-    return new (ctx) clang::DeclStmt(clang::DeclGroupRef(decl), loc, loc);
+    return make<clang::DeclStmt>(clang::DeclGroupRef(decl), loc, loc);
   }
 
   /// `(<type>)<value>` for a typedef of int: a NoOp cast, as in C.
@@ -274,14 +275,14 @@ public:
                          clang::SourceLocation loc) {
     clang::LabelDecl *decl = labelDecl(name);
     decl->setLocation(loc);
-    auto *stmt = new (ctx) clang::LabelStmt(loc, decl, sub);
+    auto *stmt = make<clang::LabelStmt>(loc, decl, sub);
     decl->setStmt(stmt);
     return stmt;
   }
 
   /// `goto <name>;`
   clang::Stmt *gotoStmt(llvm::StringRef name, clang::SourceLocation loc) {
-    return new (ctx) clang::GotoStmt(labelDecl(name), loc, loc);
+    return make<clang::GotoStmt>(labelDecl(name), loc, loc);
   }
 
   /// Closes the function: `body` becomes its definition.
@@ -292,10 +293,21 @@ public:
   /// The line the last statement took.
   unsigned lastLine() const { return line; }
 
-  clang::ASTContext &ctx;
-  clang::FunctionDecl *fn = nullptr;
+  clang::ASTContext &context() const { return ctx; }
 
 private:
+  /// Allocates a node in the ASTContext, as Sema does, and records it: every
+  /// node the writer makes stays reachable from the writer until the
+  /// function it belongs to is finished.
+  template <typename T, typename... Args> T *make(Args &&...args) {
+    T *node = new (ctx) T(std::forward<Args>(args)...);
+    made.push_back(node);
+    return node;
+  }
+
+  clang::ASTContext &ctx;
+  clang::FunctionDecl *fn = nullptr;
+  std::vector<clang::Stmt *> made;
   unsigned line;
   llvm::SmallVector<clang::SwitchCase *, 64> cases;
   llvm::SmallVector<clang::LabelDecl *, 64> labels;
