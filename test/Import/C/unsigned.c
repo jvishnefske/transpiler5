@@ -101,7 +101,7 @@ unsigned int literals(void) {
   // Unsigned literal forms become emitrust.constant of the unsigned type.
   unsigned int a = 42u;
   unsigned int b = 0xFFu;
-  unsigned long c = 4294967296ul;
+  unsigned long c = 4294967296UL;
   return a + b + (unsigned int)c;
 }
 

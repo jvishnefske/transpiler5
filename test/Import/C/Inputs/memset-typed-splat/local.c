@@ -25,6 +25,6 @@ int main(void) {
   memset(r, 0xAB, sizeof(r));
   /* u64 local, 0xFF: the EXACT all-ones bit pattern (u64::MAX). */
   memset(u, 0xFF, sizeof(u));
-  return (int)(a[0] & 1) + (int)(b[0] & 1u) + (q[0] & 1) +
+  return (a[0] & 1) + (int)(b[0] & 1u) + (q[0] & 1) +
          (int)(w[0] & 1u) + (int)(r[0] & 1) + (int)(u[0] & 1u);
 }

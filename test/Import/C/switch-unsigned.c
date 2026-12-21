@@ -30,7 +30,7 @@ int on_ulonglong(unsigned long long v) {
   // switch-unsigned64.c, which documents a cf.switch textual round-trip
   // caveat).
   switch (v) {
-  case 5ull:
+  case 5ULL:
     return 2;
   default:
     return 0;

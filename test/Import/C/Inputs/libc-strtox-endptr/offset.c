@@ -9,6 +9,6 @@ int main(void) {
   char *p = buf + 2;
   char *end;
   long v = strtol(p, &end, 10);
-  printf("%ld %ld\n", v, (long)(end - buf));
+  printf("%ld %ld\n", v, end - buf);
   return 0;
 }

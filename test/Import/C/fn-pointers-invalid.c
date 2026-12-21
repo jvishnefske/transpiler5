@@ -51,7 +51,7 @@ int main(void) {
 // (pinned in fnptr-noproto-infer-invalid.c's member case).
 int zero(void) { return 0; }
 int main(void) {
-  int (*np)() = zero;
+  int (*np)() = &zero;
   return np(1, 2);
 }
 

@@ -7,5 +7,5 @@ void f(struct S *s, int c) {
 int main(void) {
   struct S s;
   f(&s, 3);
-  return (int)(s.last[0] & 1);
+  return s.last[0] & 1;
 }

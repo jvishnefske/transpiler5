@@ -14,6 +14,6 @@ int main(void) {
   char other[8] = "7";
   char *end = other;
   long v = strtol(buf, &end, 10);
-  printf("%ld %ld\n", v, (long)(end - buf));
+  printf("%ld %ld\n", v, end - buf);
   return 0;
 }

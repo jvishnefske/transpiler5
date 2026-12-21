@@ -14,7 +14,7 @@
 // The 00144 int arms: a plain integer conditional with a long arm
 // truncated back into an int.
 int int_arm_widen(int i) {
-  i = i ? 0 : 0l;
+  i = i ? 0 : 0L;
   return i;
 }
 // CHECK-LABEL: func.func @int_arm_widen
