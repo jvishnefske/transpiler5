@@ -5,6 +5,7 @@ int h(const uint8_t *p, unsigned int n) {
   if (p != 0) {
     memcpy(buf, p, 4);
     p = buf;
+    n = n + p[0];
   }
   return (int)n;
 }

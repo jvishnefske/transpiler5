@@ -108,7 +108,7 @@ int whole(void) {
   r.after = 4;
   r.u = tmp;
   back = r.u;
-  back = pass(back);
+  r.u = pass(back);
   struct Rec s = r;
   return s.before + s.after;
 }
