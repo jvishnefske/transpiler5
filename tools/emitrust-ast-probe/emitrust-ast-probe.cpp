@@ -157,6 +157,19 @@ llvm::StringRef valueKindName(clang::ExprValueKind kind) {
   return "unknown";
 }
 
+/// What a DeclStmt declares: a variable's name and type, or a function's
+/// (marked when it is a block-scope, local extern, declaration).
+void printDeclared(const clang::Decl *decl, llvm::raw_ostream &os) {
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+    os << " '" << var->getName() << "' '" << var->getType().getAsString()
+       << "'";
+    return;
+  }
+  if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl))
+    os << " function '" << fn->getName() << "' '" << fn->getType().getAsString()
+       << "'" << (fn->isLocalExternDecl() ? " local-extern" : "");
+}
+
 /// Prints the facts the importer reads from a statement tree: node kinds,
 /// types, value kinds, cast kinds, referenced names and literal values.
 /// Locations and addresses are left out, so a built tree and a parsed tree
@@ -199,9 +212,7 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
     os << " '" << jump->getLabel()->getName() << "'";
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
     for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        os << " '" << var->getName() << "' '" << var->getType().getAsString()
-           << "'";
+      printDeclared(decl, os);
   os << "\n";
   for (const clang::Stmt *child : stmt->children())
     printShape(child, depth + 1, os);
@@ -228,7 +239,7 @@ std::string shapeOf(const ASTContext &ctx) {
   llvm::raw_string_ostream os(text);
   for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
     if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
-        fn && fn->hasBody())
+        fn && fn->doesThisDeclarationHaveABody())
       printFunctionShape(fn, os);
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
         var && var->hasInit()) {
