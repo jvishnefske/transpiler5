@@ -32,7 +32,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
 // RUN:   --crate-name=cabislice %s -o %t.crate --build
-// RUN: clang -std=c11 -DC_ABI_NATIVE_MAIN %s -o %t.native
+// RUN: clang -std=c11 %S/Inputs/c-abi-exports-slice-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-slice-dlopen-host.c \
 // RUN:   -o %t.host -ldl
 //
@@ -78,19 +78,6 @@ unsigned bump_read(const unsigned char *p) {
   return p[1];
 }
 
-// The native oracle's entry point, compiled only for the native leg. It runs
-// the SAME driver body the dlopen host runs, so the two outputs are comparable
-// by construction.
-#ifdef C_ABI_NATIVE_MAIN
-#include <stdio.h>
-#include "Inputs/c-abi-exports-slice-dlopen-driver.h"
-
-int main(int argc, char **argv) {
-  (void)argv;
-  run_driver(argc);
-  return 0;
-}
-#endif
 
 // TOML:      [lib]
 // TOML-NEXT: name = "cabislice"
