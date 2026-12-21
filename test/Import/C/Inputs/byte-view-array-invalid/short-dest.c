@@ -10,7 +10,7 @@ static void ph(const unsigned char *p, int n) {
 int main(void) {
   long long x = 7;
   unsigned char raw[4];
-  memcpy(raw, &x, sizeof(x));
+  memcpy(raw, &x, sizeof(raw));
   ph(raw, sizeof(raw));
   return 0;
 }
