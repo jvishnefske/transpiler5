@@ -196,6 +196,10 @@ LogicalResult CImporter::emitStmt(const clang::Stmt *stmt) {
   }
   if (llvm::isa<clang::NullStmt>(stmt))
     return success();
+  // FR-287: `__attribute__((fallthrough));` / `[[fallthrough]];` is the null
+  // statement it annotates; the fall-through itself is lowered by the switch.
+  if (isFallThroughAnnotation(stmt))
+    return success();
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
     for (const clang::Decl *decl : declStmt->decls()) {
       // W2.9: a structured binding (`auto [a, b] = src;`) has its own
