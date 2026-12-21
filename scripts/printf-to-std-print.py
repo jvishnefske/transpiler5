@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""printf-to-std-print: rewrite C++ printf call sites as C++23 std::print.
+
+FR-292.  Rewrites every `printf(..)`, `std::printf(..)` and
+`fprintf(stderr|stdout, ..)` call of a C++ source whose format is a string
+literal into `std::print` / `std::println` with a std::format string that
+prints the SAME BYTES, and leaves every other call alone, reported as
+`file:line: kept: <reason>`.  The rewrite is keyed on each argument's
+UNPROMOTED type, read from clang's AST, because std::format formats by type
+where printf formats by conversion letter:
+
+  * `%d %i %u %ld %lld %lu %llu %zu` of an argument of the matching
+    signedness and width become `{}`; a plain `char` printed with `%d` becomes
+    `{:d}` (std::format prints `char` as a character); a `bool` or a
+    mismatched signedness is wrapped in the `static_cast` printf's
+    conversion performs (`%u` of an `int` is `static_cast<unsigned>(x)`);
+  * `%x %X %o` print the bit pattern, so a signed argument is cast to its
+    unsigned twin (std::format would print sign and magnitude); `%#x` is
+    kept (std::format writes "0x0" for zero);
+  * `%c` of a `char` is `{}`, of an int `static_cast<char>(x)`;
+  * `%s` is `{}`, `%.Ns` `{:.N}`, a width right-aligns (`%8s` is `{:>8}`);
+  * `%f %e %g` keep their letters (`%f` is `{:f}`, `%.2f` `{:.2f}`);
+  * flags: `-` is `<`, `0`, `+`, ` ` and `#` keep their meaning;
+  * a trailing `\\n` becomes println; `%%` is `%`; `{` / `}` are doubled.
+
+Kept (reported): `*` widths, `%p %n %a`, long double, a 64-bit argument
+under a 32-bit conversion or the reverse, an argument of any other type,
+and any call inside a macro expansion.
+
+Usage:
+  scripts/printf-to-std-print.py [--write] FILE... [-- CLANG_ARGS...]
+
+Without --write it prints the rewritten source of each file to stdout.  It
+adds `#include <print>` after the last #include and drops a now-unused
+`extern "C" int printf(const char *, ...);` declaration.  Run it inside
+`nix develop` (clang++ -std=c++23 with the flake's libstdc++).
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+PRINTF_DECL = 'extern "C" int printf(const char *, ...);'
+SIGNED = {"signed char": 8, "short": 16, "int": 32, "long": 64, "long long": 64}
+UNSIGNED = {
+    "unsigned char": 8,
+    "unsigned short": 16,
+    "unsigned int": 32,
+    "unsigned long": 64,
+    "unsigned long long": 64,
+}
+UNSIGNED_TWIN = {32: "unsigned", 64: "unsigned long long"}
+DIRECTIVE = re.compile(
+    r"%(?P<flags>[-+ #0]*)(?P<width>\d+|\*)?(?:\.(?P<prec>\d*|\*))?"
+    r"(?P<length>hh|h|ll|l|z|j|t|L)?(?P<conv>[diouxXcsfFeEgGaApn%])"
+)
+SIMPLE_ESCAPES = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "\\": "\\",
+    '"': '"',
+    "'": "'",
+    "?": "?",
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "v": "\v",
+}
+
+
+class Kept(Exception):
+    """A call site the rewrite leaves alone; the message says why."""
+
+
+def run_clang(path, extra):
+    cmd = ["clang++", "-std=c++23", "-fsyntax-only", "-Xclang", "-ast-dump=json"]
+    cmd += extra + ["--", path]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        raise SystemExit(proc.stderr.decode("utf-8", "replace"))
+    return json.loads(proc.stdout)
+
+
+# ------------------------------------------------------------------ the AST
+
+
+def main_file_calls(tu, path):
+    """Pre-order walk yielding the CallExpr nodes clang places in ``path``.
+
+    clang's JSON prints a location's file only when it differs from the
+    previous one, so the current file is tracked in document order."""
+    state = {"file": None}
+
+    def note(loc):
+        if not isinstance(loc, dict):
+            return
+        for sub in ("spellingLoc", "expansionLoc"):
+            note(loc.get(sub))
+        if "file" in loc:
+            state["file"] = loc["file"]
+
+    stack = [tu]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        note(node.get("loc"))
+        rng = node.get("range", {})
+        note(rng.get("begin"))
+        in_main = state["file"] == path
+        note(rng.get("end"))
+        if in_main and node.get("kind") == "CallExpr":
+            yield node
+        stack.extend(reversed(node.get("inner", [])))
+
+
+def strip(node, kinds=("LValueToRValue", "NoOp", "ArrayToPointerDecay")):
+    while (
+        node.get("kind") in ("ImplicitCastExpr", "ParenExpr")
+        and node.get("castKind", "NoOp") in kinds
+    ):
+        node = node["inner"][0]
+    return node
+
+
+def callee_name(call):
+    ref = strip(call["inner"][0], ("FunctionToPointerDecay",))
+    if ref.get("kind") != "DeclRefExpr":
+        return None
+    return ref.get("referencedDecl", {}).get("name")
+
+
+def span(node):
+    """(begin offset, end offset) of a node's source text; Kept for a macro."""
+    rng = node.get("range", {})
+    begin, end = rng.get("begin", {}), rng.get("end", {})
+    for loc in (begin, end):
+        if "spellingLoc" in loc or "expansionLoc" in loc:
+            raise Kept("inside a macro expansion")
+    return begin["offset"], end["offset"] + end["tokLen"]
+
+
+def arg_kind(arg):
+    """(kind, bits) of a printf argument BEFORE the default promotions."""
+    node = strip(arg)
+    if node.get("kind") == "ImplicitCastExpr" and node.get("castKind") in (
+        "IntegralCast",
+        "FloatingCast",
+    ):
+        node = strip(node["inner"][0])
+    ty = node.get("type", {})
+    spelled = ty.get("desugaredQualType", ty.get("qualType", ""))
+    spelled = spelled.replace("const ", "").replace("volatile ", "").strip()
+    if spelled in SIGNED:
+        return "signed", SIGNED[spelled]
+    if spelled in UNSIGNED:
+        return "unsigned", UNSIGNED[spelled]
+    if spelled in ("char", "bool"):
+        return spelled, 8
+    if spelled in ("float", "double"):
+        return "float", 64
+    if re.fullmatch(r"char (\*|\[\d+\])", spelled):
+        return "string", 0
+    raise Kept("argument of type '%s'" % spelled)
+
+
+# --------------------------------------------------------- the conversions
+
+
+def align(flags, default_left):
+    if "-" in flags:
+        return "<"
+    return "" if not default_left else ">"
+
+
+def int_spec(m, kind, bits):
+    """(std::format spec, static_cast target or None) of an integer field."""
+    conv, length, flags = m["conv"], m["length"] or "", m["flags"]
+    want64 = length in ("l", "ll", "z", "j", "t")
+    if kind in ("signed", "unsigned") and (bits == 64) != want64:
+        raise Kept("a %d-bit argument under '%s'" % (bits, m.group(0)))
+    if length in ("h", "hh") or m["prec"] is not None:
+        raise Kept("'%s'" % m.group(0))
+    cast = None
+    if conv in "xXo":
+        if "#" in flags and conv != "o":
+            raise Kept("'%s' (std::format writes 0x for zero too)" % m.group(0))
+        if kind in ("signed", "char", "bool"):
+            cast = UNSIGNED_TWIN[64 if want64 else 32]
+    elif conv == "u" and kind != "unsigned":
+        cast = UNSIGNED_TWIN[64 if want64 else 32]
+    elif conv in "di" and (kind == "bool" or (kind == "unsigned" and bits == 32)):
+        cast = "long long" if want64 else "int"
+    if cast is None and kind == "char" and conv in "di":
+        conv = "d"
+    elif conv in "diu":
+        conv = ""
+    if kind == "unsigned" and cast is None and ("+" in flags or " " in flags):
+        raise Kept("sign flag on an unsigned value in '%s'" % m.group(0))
+    spec = align(flags, False) + sign_alt_zero(flags) + (m["width"] or "") + conv
+    return spec, cast
+
+
+def sign_alt_zero(flags):
+    out = ""
+    if "+" in flags:
+        out += "+"
+    elif " " in flags:
+        out += " "
+    if "#" in flags:
+        out += "#"
+    if "0" in flags and "-" not in flags:
+        out += "0"
+    return out
+
+
+def field(m, kind, bits):
+    """The replacement field text and the static_cast target (or None)."""
+    conv, flags, width = m["conv"], m["flags"], m["width"] or ""
+    if width == "*" or m["prec"] == "*" or conv in "aApn":
+        raise Kept("'%s'" % m.group(0))
+    prec = "" if m["prec"] is None else "." + (m["prec"] or "0")
+    if conv in "fFeEgG":
+        if kind != "float" or (m["length"] or "") not in ("", "l"):
+            raise Kept("'%s' of a non-double" % m.group(0))
+        return align(flags, False) + sign_alt_zero(flags) + width + prec + conv, None
+    if conv == "s":
+        if kind != "string" or flags.strip("-"):
+            raise Kept("'%s'" % m.group(0))
+        return (align(flags, True) if width else "") + width + prec, None
+    if conv == "c":
+        if flags.strip("-") or m["length"]:
+            raise Kept("'%s'" % m.group(0))
+        cast = None if kind == "char" else "char"
+        return (align(flags, True) if width else "") + width, cast
+    if kind == "float" or kind == "string":
+        raise Kept("'%s' of a %s" % (m.group(0), kind))
+    return int_spec(m, kind, bits)
+
+
+def cxx_literal(text):
+    out = []
+    for ch in text:
+        o = ord(ch)
+        if ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ch in '"\\':
+            out.append("\\" + ch)
+        elif 0x20 <= o <= 0x7E:
+            out.append(ch)
+        else:
+            out.append("\\x{%x}" % o)
+    return '"' + "".join(out) + '"'
+
+
+def decode_literal(spelling):
+    """The bytes a (possibly concatenated) ordinary C++ string literal holds."""
+    out = []
+    for piece in re.findall(r'"((?:[^"\\]|\\.)*)"', spelling):
+        i = 0
+        while i < len(piece):
+            if ord(piece[i]) > 0x7E:
+                raise Kept("non-ASCII text in the format")
+            if piece[i] != "\\":
+                out.append(piece[i])
+                i += 1
+                continue
+            i = decode_escape(piece, i + 1, out)
+    return "".join(out)
+
+
+def decode_escape(piece, i, out):
+    e = piece[i]
+    if e in SIMPLE_ESCAPES:
+        out.append(SIMPLE_ESCAPES[e])
+        return i + 1
+    delimited = re.match(r"([xo])\{([0-9a-fA-F]+)\}", piece[i:])
+    if delimited:
+        out.append(chr(int(delimited[2], 16 if delimited[1] == "x" else 8)))
+        return i + delimited.end()
+    m = re.match(r"x([0-9a-fA-F]+)|([0-7]{1,3})", piece[i:])
+    if not m:
+        raise Kept("escape '\\%s'" % e)
+    out.append(chr(int(m[1], 16) if m[1] else int(m[2], 8)))
+    return i + m.end()
+
+
+def std_format(text, args):
+    """The std::format string and per-argument casts for printf ``text``."""
+    pieces, casts, pos, k = [], [], 0, 0
+    for m in DIRECTIVE.finditer(text):
+        pieces.append(literal_text(text[pos : m.start()]))
+        pos = m.end()
+        if m["conv"] == "%":
+            pieces.append("%")
+            continue
+        if k >= len(args):
+            raise Kept("fewer arguments than conversions")
+        spec, cast = field(m, *arg_kind(args[k]))
+        pieces.append("{" + (":" + spec if spec else "") + "}")
+        casts.append(cast)
+        k += 1
+    if k != len(args):
+        raise Kept("more arguments than conversions")
+    pieces.append(literal_text(text[pos:]))
+    return "".join(pieces), casts
+
+
+def literal_text(text):
+    """Literal format text: braces doubled; a stray '%' is a conversion the
+    directive pattern did not recognize."""
+    if "%" in text:
+        raise Kept("an unrecognized conversion")
+    return text.replace("{", "{{").replace("}", "}}")
+
+
+def rewrite_call(call, source):
+    """The (begin, end, text) edits that turn ``call`` into std::print."""
+    name = callee_name(call)
+    args = call["inner"][1:]
+    stream = None
+    if name == "fprintf":
+        if not args or strip(args[0]).get("kind") != "DeclRefExpr":
+            raise Kept("fprintf to a stream other than stdout / stderr")
+        stream = strip(args[0]).get("referencedDecl", {}).get("name")
+        if stream not in ("stdout", "stderr"):
+            raise Kept("fprintf to a stream other than stdout / stderr")
+        args = args[1:]
+    literal = strip(args[0]) if args else {}
+    if literal.get("kind") != "StringLiteral":
+        raise Kept("a format that is not a string literal")
+    lit_begin, lit_end = span(literal)
+    text = decode_literal(source[lit_begin:lit_end])
+    fmt, casts = std_format(text, args[1:])
+    func = "std::print"
+    if fmt.endswith("\n"):
+        func, fmt = "std::println", fmt[:-1]
+    edits = [span(call["inner"][0]) + (func,), (lit_begin, lit_end, cxx_literal(fmt))]
+    for arg, cast in zip(args[1:], casts):
+        if cast is not None:
+            a_begin, a_end = span(arg)
+            edits.append((a_begin, a_begin, "static_cast<%s>(" % cast))
+            edits.append((a_end, a_end, ")"))
+    return edits
+
+
+def add_include(source):
+    if re.search(r"^#include <print>", source, re.M):
+        return source
+    last = None
+    for m in re.finditer(r"^#include .*\n", source, re.M):
+        last = m
+    if last:
+        at = last.end()
+    else:
+        # after the leading comment block (the test's RUN lines and intent)
+        code = re.search(r"^(?!//|\s*$)", source, re.M)
+        at = code.start() if code else 0
+    return source[:at] + "#include <print>\n" + source[at:]
+
+
+def convert(path, extra):
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    edits, kept = [], 0
+    for call in main_file_calls(run_clang(path, extra), path):
+        if callee_name(call) not in ("printf", "fprintf"):
+            continue
+        try:
+            edits.extend(rewrite_call(call, source))
+        except Kept as why:
+            kept += 1
+            line = source.count("\n", 0, call["range"]["begin"].get("offset", 0)) + 1
+            print("%s:%d: kept: %s" % (path, line, why), file=sys.stderr)
+    for begin, end, text in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+        source = source[:begin] + text + source[end:]
+    if edits:
+        source = add_include(source)
+        if kept == 0:
+            source = source.replace(PRINTF_DECL + "\n", "")
+    return source
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    extra = argv[argv.index("--") + 1 :] if "--" in argv else []
+    argv = argv[: argv.index("--")] if "--" in argv else argv
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--write", action="store_true", help="rewrite the files in place")
+    ap.add_argument("files", nargs="+")
+    ns = ap.parse_args(argv)
+    for path in ns.files:
+        out = convert(path, extra)
+        if ns.write:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(out)
+        else:
+            sys.stdout.write(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

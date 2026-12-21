@@ -18,12 +18,12 @@
 // (the scf.if/scf.index_switch merge shapes) get their own leg in
 // test/EndToEnd/cpp-enum-branchy.cpp.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_enum_scoped > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 enum class PT : unsigned char { A = 10, B = 45 };
 enum class Color { Red, Green, Blue = 7 };
@@ -73,49 +73,49 @@ public:
 int main(int argc, char **argv) {
   // C1 direct init: the most common scoped idiom.
   Color c = Color::Green;
-  printf("init %d\n", static_cast<int>(c));
+  std::println("init {}", static_cast<int>(c));
 
   // static_cast INTO the enum from an argc-derived value; == and !=,
   // including an enumerator compared against a cast.
   Color d = static_cast<Color>(argc);
-  if (d == Color::Green) printf("green\n");
-  if (d != Color::Red) printf("notred\n");
-  if (static_cast<Color>(argc) == Color::Green) printf("eq\n");
+  if (d == Color::Green) std::println("green");
+  if (d != Color::Red) std::println("notred");
+  if (static_cast<Color>(argc) == Color::Green) std::println("eq");
 
   // switch with scoped case labels, both an in-range and an out-of-range
   // (default-taking) selector.
   switch (d) {
-  case Color::Red: printf("r\n"); break;
-  case Color::Green: printf("g\n"); break;
-  default: printf("d\n"); break;
+  case Color::Red: std::println("r"); break;
+  case Color::Green: std::println("g"); break;
+  default: std::println("d"); break;
   }
   switch (static_cast<Color>(argc + 6)) {
-  case Color::Blue: printf("blue\n"); break;
-  case Color::Red: printf("red\n"); break;
-  default: printf("other\n"); break;
+  case Color::Blue: std::println("blue"); break;
+  case Color::Red: std::println("red"); break;
+  default: std::println("other"); break;
   }
 
   // Out-of-range through the u8 underlying type: C++ truncates 301 -> 45.
   PT p = static_cast<PT>(argc + 300);
-  printf("trunc %d\n", (int)p);
+  std::println("trunc {}", (int)p);
 
   // Enum field; comparison against an enumerator.
   Spec s = Spec();
   s.pt = static_cast<PT>(argc + 44);
   s.width = static_cast<int>(s.pt) + argc;
-  printf("spec %d %d\n", (int)(s.pt == PT::B), s.width);
+  std::println("spec {} {}", (int)(s.pt == PT::B), s.width);
 
   // Enum param/return plus an enumerator argument.
   Color r = pick(d, argc + 1);
-  printf("pick %d\n", static_cast<int>(r));
-  printf("arg %d\n", decode(Color::Blue));
+  std::println("pick {}", static_cast<int>(r));
+  std::println("arg {}", decode(Color::Blue));
 
   // The Spec/PT repro leg.
-  printf("probe %d\n", probe(argc));
+  std::println("probe {}", probe(argc));
 
   // C3 leg: the enum cast inside a method.
   Widget w;
   w.n = argc + 4;
-  printf("widget %d\n", w.shade());
+  std::println("widget {}", w.shade());
   return 0;
 }

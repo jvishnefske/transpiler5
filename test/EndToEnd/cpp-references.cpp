@@ -32,16 +32,15 @@
 // (two shared borrows) and must be accepted rather than swept up by the
 // aliasing rejection that covers the mutable case.
 //
-// The native leg is clang++ -std=c++17; printf is declared `extern "C"` so
-// the native build links libc's printf rather than mangling a C++-linkage
-// lookup for it, matching cpp-basics.cpp and cpp-method-chain.cpp.
+// The native leg is clang++ -std=c++23; the output is C++23 std::println
+// (FR-292), which lowers through the same print! macros printf did.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_references > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Point {
   int x;
@@ -150,34 +149,34 @@ int main(void) {
   int v = 41;
   bump(v);
   bump(v);
-  printf("v=%d twice=%d\n", v, twice(v));
+  std::println("v={} twice={}", v, twice(v));
 
   int lhs = 7;
   int rhs = 90;
   swap_ints(lhs, rhs);
-  printf("swapped=%d,%d\n", lhs, rhs);
+  std::println("swapped={},{}", lhs, rhs);
 
   // A PRVALUE bound to a `const T&`: C++ materializes a temporary that
   // lives for the full-expression. It has no underlying object to borrow,
   // so the value is staged into a fresh local first. Sound only because the
   // borrow is shared -- the temporary has no other name, and there is no
   // caller-visible write to lose.
-  printf("temp=%d lit=%d\n", twice(lhs + rhs), twice(21));
+  std::println("temp={} lit={}", twice(lhs + rhs), twice(21));
 
   // --- structs
   Point p;
   p.x = 3;
   p.y = -4;
-  printf("manh=%d\n", manhattan(p));
+  std::println("manh={}", manhattan(p));
 
   Point d;
   d.x = 2;
   d.y = 5;
   shift(p, d);
-  printf("shifted=(%d,%d)\n", p.x, p.y);
+  std::println("shifted=({},{})", p.x, p.y);
 
   shift_twice(p, d);
-  printf("shifted twice=(%d,%d) manh=%d\n", p.x, p.y, manhattan(p));
+  std::println("shifted twice=({},{}) manh={}", p.x, p.y, manhattan(p));
 
   // --- out-parameters, and references bound to struct MEMBERS rather than
   // --- to whole variables.
@@ -194,7 +193,7 @@ int main(void) {
   Point lo;
   Point hi;
   span(a, b, lo, hi);
-  printf("span=(%d,%d)-(%d,%d)\n", lo.x, lo.y, hi.x, hi.y);
+  std::println("span=({},{})-({},{})", lo.x, lo.y, hi.x, hi.y);
 
   // A reference bound to a struct MEMBER rather than to a whole variable:
   // one borrow, so the same-root check does not apply.
@@ -205,7 +204,7 @@ int main(void) {
   box.hi.y = 400;
   bump(box.lo.x);
   shift(box.hi, d);
-  printf("box=(%d,%d)-(%d,%d)\n", box.lo.x, box.lo.y, box.hi.x, box.hi.y);
+  std::println("box=({},{})-({},{})", box.lo.x, box.lo.y, box.hi.x, box.hi.y);
 
   // A reference bound to an ARRAY ELEMENT.
   int cells[4];
@@ -218,7 +217,7 @@ int main(void) {
   // borrows of `cells`.
   bump(cells[2]);
   bump(cells[2]);
-  printf("cells=%d,%d,%d,%d twice=%d\n", cells[0], cells[1], cells[2],
+  std::println("cells={},{},{},{} twice={}", cells[0], cells[1], cells[2],
          cells[3], twice(cells[1]));
 
   // --- methods
@@ -230,15 +229,15 @@ int main(void) {
   q.x = 10;
   q.y = 20;
   acc.add(q);
-  printf("acc sum=%d n=%d\n", acc.sum(), acc.n());
+  std::println("acc sum={} n={}", acc.sum(), acc.n());
 
   int drained = -1;
   acc.drain(drained);
-  printf("drained=%d after=%d\n", drained, acc.sum());
+  std::println("drained={} after={}", drained, acc.sum());
 
   Acc other;
   other.add(q);
   // `acc.cmp(acc)` borrows one object twice, both shared: sound, accepted.
-  printf("cmp=%d self=%d\n", acc.cmp(other), acc.cmp(acc));
+  std::println("cmp={} self={}", acc.cmp(other), acc.cmp(acc));
   return 0;
 }
