@@ -7,7 +7,7 @@
 // produce byte-identical stdout. --release is load-bearing: debug Rust
 // panics on integer overflow where C wraps; the values below stay small.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+// RUN: clang -std=c11 -Werror=implicit-fallthrough %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/switch_enum > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -21,7 +21,7 @@ int classify(enum Color c, int bonus) {
   switch ((int)c) {
   case 0:
     score = score + 1;
-    /* fallthrough */
+    __attribute__((fallthrough));
   case 5:
     score = score + 10;
     break;

@@ -10,7 +10,7 @@
 // the dispatch. Byte-identical stdout and exit codes against the
 // clang-built native binary are required.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+// RUN: clang -std=c11 -Werror=implicit-fallthrough %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/switch_dispatch > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -30,12 +30,19 @@ int duff_copy(int count) {
   n = (count + 7) / 8;
   switch (count % 8) {
   case 0: do { to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 7:      to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 6:      to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 5:      to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 4:      to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 3:      to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 2:      to[i] = from[i]; i = i + 1;
+  __attribute__((fallthrough));
   case 1:      to[i] = from[i]; i = i + 1;
           } while (--n > 0);
   }
@@ -49,9 +56,11 @@ int case_in_if(int x, int f) {
   switch (x) {
   case 0:
     if (f) {
+  __attribute__((fallthrough));
   case -1:
       r = r + 5;
     } else {
+  __attribute__((fallthrough));
   case 2:
       r = r + 6;
     }
@@ -106,6 +115,7 @@ int case_in_loop_break(int x) {
     for (k = 0; k < 10; k++) {
       if (k == 4)
         break; /* binds to the for, not the switch */
+  __attribute__((fallthrough));
   case 5:
       r = r + 1;
     }

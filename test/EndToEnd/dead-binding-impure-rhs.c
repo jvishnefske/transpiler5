@@ -19,7 +19,7 @@
 //      stdout equality alone would only sample.
 // Native output is `5 10`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+// RUN: clang -std=c11 -Werror=implicit-fallthrough %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/dead_binding_impure_rhs > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -42,12 +42,19 @@ int duff_call(int count) {
   int last = 0;
   switch (count % 8) {
   case 0: do { last = bump(i); i++;
+  __attribute__((fallthrough));
   case 7:      last = bump(i); i++;
+  __attribute__((fallthrough));
   case 6:      last = bump(i); i++;
+  __attribute__((fallthrough));
   case 5:      last = bump(i); i++;
+  __attribute__((fallthrough));
   case 4:      last = bump(i); i++;
+  __attribute__((fallthrough));
   case 3:      last = bump(i); i++;
+  __attribute__((fallthrough));
   case 2:      last = bump(i); i++;
+  __attribute__((fallthrough));
   case 1:      last = bump(i); i++;
         } while (--n > 0);
   }
