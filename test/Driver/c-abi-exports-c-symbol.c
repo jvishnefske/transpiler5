@@ -69,8 +69,7 @@ int Visible(int x) { return Helper(x); }
 // A library crate's `main`: `c_main` in every mode, and NOT `main`.
 int main(void) { return SPX_add(1, 2) + Visible(3) + (int)Base[0]; }
 
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
-// RUN:   %t/names.c -o %t.cabi 2>%t.cabi.err
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/names.c -o %t.cabi 2>%t.cabi.err
 // RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=NAMES
 
 // The C spelling is the exported string; the item keeps the rename.
@@ -120,8 +119,7 @@ int SPX_bump(int by) { counter = counter + by; return counter; }
 int peek(void) { return counter; }
 unsigned short SPX_lookup(int i) { return Base[i & 7]; }
 
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
-// RUN:   %t/actor.c -o %t.actor 2>/dev/null
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>/dev/null
 // RUN: cat %t.actor/src/lib.rs | FileCheck %s --check-prefix=ACTOR
 
 // ACTOR:      #[export_name = "SPX_bump"]
@@ -148,8 +146,7 @@ int spx_alpha(int x) { return x + 100; }
 
 // RUN: env EMITRUST_REAL_CC=clang emitrust-clang -c %t/fold-a.c -o %t.a.o
 // RUN: env EMITRUST_REAL_CC=clang emitrust-clang -c %t/fold-b.c -o %t.b.o
-// RUN: not emitrust-cc --link %t.a.o %t.b.o --emit=crate --crate-type=lib \
-// RUN:   --c-abi-exports --crate-name=foldlink -o %t.fold 2>%t.fold.err
+// RUN: not emitrust-cc --link %t.a.o %t.b.o --emit=crate --crate-type=lib --c-abi-exports --crate-name=foldlink -o %t.fold 2>%t.fold.err
 // RUN: FileCheck %s --check-prefix=FOLD --input-file=%t.fold.err
 // FOLD: fold-b.c:{{[0-9]+}}:{{[0-9]+}}: error: duplicate definition of 'spx_alpha' at link
 
@@ -165,8 +162,7 @@ int SPX_shard_user(int y) { return SPX_shard(y) + 1; }
 
 // RUN: env EMITRUST_REAL_CC=clang emitrust-clang -c %t/shard-a.c -o %t.sa.o
 // RUN: env EMITRUST_REAL_CC=clang emitrust-clang -c %t/shard-b.c -o %t.sb.o
-// RUN: emitrust-cc --link %t.sa.o %t.sb.o --emit=crate --crate-type=lib \
-// RUN:   --c-abi-exports --crate-name=shardlink -o %t.shard 2>/dev/null
+// RUN: emitrust-cc --link %t.sa.o %t.sb.o --emit=crate --crate-type=lib --c-abi-exports --crate-name=shardlink -o %t.shard 2>/dev/null
 // RUN: cat %t.shard/src/lib.rs | FileCheck %s --check-prefix=SHARD
 // SHARD:      #[export_name = "SPX_shard"]
 // SHARD-NEXT: pub extern "C" fn spx_shard(

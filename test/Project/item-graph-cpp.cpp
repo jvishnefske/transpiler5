@@ -32,7 +32,7 @@ int bump() { return hidden_count + 1; }
 } // namespace
 
 extern "C" {
-int plain_c(Circle *c) { return c->radius; }
+int plain_c(const Circle *c) { return c->radius; }
 }
 
 int main(void) {

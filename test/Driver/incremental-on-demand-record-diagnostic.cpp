@@ -32,7 +32,7 @@ template <typename T> struct Box {
   Box(Box &&o) : v(o.v) {}
 };
 int use_box() {
-  Box<int> *b = nullptr;
+  const Box<int> *b = nullptr;
   return b ? b->v : 0;
 }
 
@@ -47,7 +47,7 @@ struct Outer {
   Inner field;
 };
 int use_outer() {
-  Outer *o = nullptr;
+  const Outer *o = nullptr;
   return o ? o->field.v : 0;
 }
 

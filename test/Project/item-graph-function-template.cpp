@@ -20,7 +20,7 @@
 // NOT `add_i32`), which is the whole point of monomorphizing.
 // RUN: emitrust-cc --emit=item-graph %s -o - | FileCheck %s
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 T add(T a, T b) {
@@ -38,7 +38,7 @@ T scale(T a, int n) {
 int main() {
   int si = scale(4, 3);
   double sd = scale(0.5, 3);
-  printf("%d %.2f\n", si, sd);
+  std::println("{} {:.2f}", si, sd);
   return 0;
 }
 

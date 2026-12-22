@@ -50,8 +50,7 @@
 //    which is a pure module-scope APPEND) and the default crate root comes
 //    back byte for byte.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s \
-// RUN:   -o %t.cabi 2>%t.cabi.err
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s -o %t.cabi 2>%t.cabi.err
 // RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
 //
 // Nothing is refused in this file, so the flagged run is silent.
@@ -83,11 +82,7 @@
 // RUN: not grep 'extern "C"' %t.plain/src/lib.rs
 //
 // ...and the flagged root differs from it in NOTHING but the four additions.
-// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs \
-// RUN:   | grep -v '^#\[repr(C)\]$' \
-// RUN:   | grep -v '^const _: () = assert!' \
-// RUN:   | grep -v no_mangle \
-// RUN:   | sed 's/^pub extern "C" fn /pub fn /' > %t.cabi.stripped
+// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs | grep -v '^#\[repr(C)\]$' | grep -v '^const _: () = assert!' | grep -v no_mangle | sed 's/^pub extern "C" fn /pub fn /' > %t.cabi.stripped
 // RUN: diff %t.plain/src/lib.rs %t.cabi.stripped
 
 // A faithful two-float record: both members are scalars mapped to same-width
@@ -131,7 +126,7 @@ unsigned flac_peek(const struct tflac *t) {
 // TRANSITIVITY: exporting `span_width` reaches `struct span`, whose layout
 // depends on `lm_vec2`'s, so BOTH are `#[repr(C)]`.
 struct span { lm_vec2 lo; lm_vec2 hi; };
-float span_width(struct span *s) { return s->hi.x - s->lo.x; }
+float span_width(const struct span *s) { return s->hi.x - s->lo.x; }
 
 // CABI:      #[repr(C)]
 // CABI-NEXT: #[derive(Clone, Copy, Default)]

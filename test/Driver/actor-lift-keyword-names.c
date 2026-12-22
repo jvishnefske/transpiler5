@@ -27,8 +27,7 @@
 // --implicit-check-not=thread_local proves both lowerings actually fired
 // (a demotion back to the thread-local form would hide the mangle rather
 // than exercise it).
-// RUN: emitrust-cc --emit=rust %s -o - \
-// RUN:   | FileCheck %s --implicit-check-not=thread_local
+// RUN: emitrust-cc --emit=rust %s -o - | FileCheck %s --implicit-check-not=thread_local
 
 int printf(const char *, ...);
 

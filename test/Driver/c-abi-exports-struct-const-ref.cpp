@@ -12,8 +12,7 @@
 // MEMBER stays refused (its receiver is synthesized and its symbol is not a
 // name C ever had), which c-abi-exports-actor-cxx.cpp pins.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s \
-// RUN:   -o %t.cabi 2>%t.cabi.err
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s -o %t.cabi 2>%t.cabi.err
 // RUN: not grep . %t.cabi.err
 // RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
 //
@@ -24,9 +23,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib %s -o %t.plain 2>%t.plain.err
 // RUN: not grep . %t.plain.err
-// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs \
-// RUN:   | grep -v '^#\[repr(C)\]$' \
-// RUN:   | grep -v '^const _: () = assert!' > %t.cabi.stripped
+// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs | grep -v '^#\[repr(C)\]$' | grep -v '^const _: () = assert!' > %t.cabi.stripped
 // RUN: diff %t.plain/src/lib.rs %t.cabi.stripped
 
 struct P {

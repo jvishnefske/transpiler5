@@ -22,18 +22,16 @@ struct Box {
 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 struct Pt {
   int x;
 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
-int read_global(Box *b) { return b->v; }
+int read_global(const Box *b) { return b->v; }
 
 namespace ns {
-int read_ns(Box *b) { return b->v; }
+int read_ns(const Box *b) { return b->v; }
 } // namespace ns
 
 int main(void) {
@@ -48,11 +46,11 @@ int main(void) {
 
 // Two record nodes for two records, keyed by the prefixed emitted name.
 // CHECK:      node Box kind=record def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:15:8
-// CHECK-NEXT: node NsANsBPt kind=record def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:27:8
+// CHECK-NEXT: node NsANsBPt kind=record def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:26:8
 // CHECK-NEXT: node NsNsBox kind=record def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:20:8
-// CHECK-NEXT: node c_main kind=function def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:39:5
-// CHECK-NEXT: node ns_ns_read_ns kind=function def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:36:5
-// CHECK-NEXT: node read_global kind=function def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:33:5
+// CHECK-NEXT: node c_main kind=function def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:37:5
+// CHECK-NEXT: node ns_ns_read_ns kind=function def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:34:5
+// CHECK-NEXT: node read_global kind=function def=1 linkage=extern tu=0 loc={{.*}}item-graph-namespace-record.cpp:31:5
 
 // Every edge lands on the namespace-correct node: `read_global` takes the
 // global `Box`, `ns::read_ns` takes `ns::Box`, and `main` bodies all three.

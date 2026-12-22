@@ -2,45 +2,43 @@
 // See lexer.hpp for the shape rationale.
 #include "lexer.hpp"
 
-static int classify(char c) {
+static TokenKind classify(char c) {
   if (c >= '0' && c <= '9')
-    return TOK_NUMBER;
+    return TokenKind::TOK_NUMBER;
   if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
-    return TOK_WORD;
+    return TokenKind::TOK_WORD;
   if (c == ' ' || c == '\t' || c == '\n')
-    return TOK_NONE;
-  return TOK_PUNCT;
+    return TokenKind::TOK_NONE;
+  return TokenKind::TOK_PUNCT;
 }
 
-Lexer::Lexer()
-    : state_(TOK_NONE), run_(0), words_(0), numbers_(0), punct_(0),
-      longest_(0) {}
+Lexer::Lexer() = default;
 
 void Lexer::feed(char c) {
-  int kind = classify(c);
-  if (kind == state_ && kind != TOK_PUNCT && kind != TOK_NONE) {
+  TokenKind kind = classify(c);
+  if (kind == state_ && kind != TokenKind::TOK_PUNCT && kind != TokenKind::TOK_NONE) {
     run_ = run_ + 1;
     return;
   }
   finish();
   state_ = kind;
   run_ = 1;
-  if (kind == TOK_PUNCT) {
+  if (kind == TokenKind::TOK_PUNCT) {
     punct_ = punct_ + 1;
-    state_ = TOK_NONE;
+    state_ = TokenKind::TOK_NONE;
     run_ = 0;
   }
 }
 
 void Lexer::finish() {
-  if (state_ == TOK_WORD) {
+  if (state_ == TokenKind::TOK_WORD) {
     words_ = words_ + 1;
     if (run_ > longest_)
       longest_ = run_;
-  } else if (state_ == TOK_NUMBER) {
+  } else if (state_ == TokenKind::TOK_NUMBER) {
     numbers_ = numbers_ + 1;
   }
-  state_ = TOK_NONE;
+  state_ = TokenKind::TOK_NONE;
   run_ = 0;
 }
 

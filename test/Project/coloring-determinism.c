@@ -22,10 +22,8 @@
 // The two RUN lines below are the same project with the units swapped; the
 // third asserts the outputs are byte-identical, which is the strongest form of
 // the claim.
-// RUN: emitrust-cc --emit=coloring %s %S/Inputs/coloring-determinism-other.c \
-// RUN:   -I %S/Inputs -o %t.forward
-// RUN: emitrust-cc --emit=coloring %S/Inputs/coloring-determinism-other.c %s \
-// RUN:   -I %S/Inputs -o %t.reverse
+// RUN: emitrust-cc --emit=coloring %s %S/Inputs/coloring-determinism-other.c -I %S/Inputs -o %t.forward
+// RUN: emitrust-cc --emit=coloring %S/Inputs/coloring-determinism-other.c %s -I %S/Inputs -o %t.reverse
 // RUN: diff %t.forward %t.reverse
 // RUN: FileCheck %s < %t.forward
 

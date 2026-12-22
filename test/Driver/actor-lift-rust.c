@@ -8,8 +8,7 @@
 // main-only global becomes a named local carrying its C initializer, and
 // no `thread_local!` block survives anywhere in the crate root
 // (--implicit-check-not).
-// RUN: emitrust-cc --actor-lift --emit=rust %s -o - \
-// RUN:   | FileCheck %s --implicit-check-not=thread_local
+// RUN: emitrust-cc --actor-lift --emit=rust %s -o - | FileCheck %s --implicit-check-not=thread_local
 
 int printf(const char *, ...);
 

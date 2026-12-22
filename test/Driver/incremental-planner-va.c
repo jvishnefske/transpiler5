@@ -36,7 +36,8 @@
 // caller `use_pick` loses the callee and is stubbed rather than left calling a
 // clone that does not exist.
 static int pick(int n, ...) {
-  va_list ap, copy;
+  va_list ap;
+  va_list copy;
   va_start(ap, n);
   // WARN: :[[#@LINE+1]]:3: warning: unsupported: va_copy (recovered: item dropped)
   va_copy(copy, ap);

@@ -22,14 +22,14 @@ int counter;
 
 static int depth(int n) { return n <= 0 ? 0 : depth(n - 1) + 1; }
 
-int measure(struct Branch *b) {
+int measure(const struct Branch *b) {
   struct Leaf local;
   local.value = b->leaf.value + (int)b->level;
   counter += local.value;
   return depth(local.value);
 }
 
-int (*hook)(struct Branch *) = measure;
+int (*hook)(const struct Branch *) = measure;
 
 struct Branch origin;
 

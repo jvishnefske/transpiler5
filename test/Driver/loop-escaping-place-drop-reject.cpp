@@ -26,7 +26,10 @@
 struct R {
   int id;
   explicit R(int i) : id(i) { std::println("ctor {}", id); }
-  ~R() { std::println("dtor {}", id); }
+  R(const R &) = delete;
+  R &operator=(const R &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~R() { say_bye(id); }
 };
 
 int f(int n) {

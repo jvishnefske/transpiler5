@@ -38,7 +38,7 @@ int subscript_read(int i) { return grid[i]; }
 
 int *elem_address(void) { return &table[1]; }
 
-int consume(int *p) { return p[0]; }
+int consume(const int *p) { return p[0]; }
 
 int pass_arg(void) { return consume(table); }
 

@@ -13,7 +13,10 @@
 struct Tracer {
   int id;
   explicit Tracer(int i) : id(i) { std::println("ctor {}", id); }
-  ~Tracer() { std::println("dtor {}", id); }
+  Tracer(const Tracer &) = delete;
+  Tracer &operator=(const Tracer &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~Tracer() { say_bye(id); }
 };
 
 int main() {

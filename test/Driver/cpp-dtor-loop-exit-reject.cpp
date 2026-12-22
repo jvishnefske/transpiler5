@@ -33,7 +33,10 @@
 struct T {
   int id;
   explicit T(int i) : id(i) {}
-  ~T() { std::println("dtor {}", id); }
+  T(const T &) = delete;
+  T &operator=(const T &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~T() { say_bye(id); }
 };
 
 // Repro 1: the `break`. The `printf` block only ever leaves the loop.
@@ -97,6 +100,8 @@ int switchCaseReturnShape(int n) {
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
       std::println("case one");
       return i;
+    case 2:
+      return 2;
     default:
       break;
     }
@@ -118,6 +123,7 @@ int caseSubStmtReturnShape(int n) {
     case 0:
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
       std::println("zero {}", i);
+      [[fallthrough]];
     case 1:
       return 1;
     default:
@@ -180,7 +186,10 @@ int counter = 0;
 struct G {
   int id;
   explicit G(int i) : id(i) {}
-  ~G() { std::println("gdtor {} {}", id, counter); }
+  G(const G &) = delete;
+  G &operator=(const G &) = delete;
+  static void say_bye(int v, int w) noexcept { std::println("gdtor {} {}", v, w); }
+  ~G() { say_bye(id, counter); }
 };
 int globalStoreShape(int n) {
   for (int i = 0; i < n; ++i) {
@@ -226,7 +235,10 @@ int tick = 0;
 struct K {
   int id;
   explicit K(int i) : id(i) {}
-  ~K() { std::println("kdtor {} {}", id, tick); }
+  K(const K &) = delete;
+  K &operator=(const K &) = delete;
+  static void say_bye(int v, int w) noexcept { std::println("kdtor {} {}", v, w); }
+  ~K() { say_bye(id, tick); }
 };
 int forIncrementStoreShape(int n) {
   for (int i = 0; i < n; ++i, tick++) {

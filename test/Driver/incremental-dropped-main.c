@@ -19,8 +19,7 @@
 // RUN: ls %t.crate/src | FileCheck %s --check-prefix=LAYOUT
 // RUN: FileCheck %s --check-prefix=WARN --input-file=%t.err
 // RUN: FileCheck %s --check-prefix=PORTING --input-file=%t.crate/PORTING.md
-// RUN: FileCheck %s --check-prefix=JSON \
-// RUN:   --input-file=%t.crate/emitrust-progress.json
+// RUN: FileCheck %s --check-prefix=JSON --input-file=%t.crate/emitrust-progress.json
 //
 // The surviving library API really is exported, and the file-static really is
 // not: dropping `main` must not change the visibility rule.
@@ -28,8 +27,7 @@
 //
 // Without recovery the compile still fails at the unsupported construct, as
 // it always did -- FR-51 changes the crate SHAPE, not what imports.
-// RUN: not emitrust-cc --emit=crate %s -o %t.strict 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=STRICT
+// RUN: not emitrust-cc --emit=crate %s -o %t.strict 2>&1 | FileCheck %s --check-prefix=STRICT
 
 int printf(const char *, ...);
 

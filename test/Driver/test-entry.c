@@ -65,7 +65,8 @@ int exit_code(void) { return 0; }
 void returns_nothing(void) { /* intentionally empty: only the function itself is under test */ }
 
 int stubbed(void) {
-  char a[4] = "ab", b[4] = "ab";
+  char a[4] = "ab";
+  char b[4] = "ab";
   return strcasecmp(a, b);
 }
 

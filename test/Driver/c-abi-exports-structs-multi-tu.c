@@ -20,9 +20,7 @@
 // `struct inner` decl is the merged one and `struct wrap` is the record whose
 // member needs the memo.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
-// RUN:   %S/Inputs/c-abi-exports-structs-multi-tu-lib.c %s -o %t.cabi \
-// RUN:   2>%t.cabi.err
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %S/Inputs/c-abi-exports-structs-multi-tu-lib.c %s -o %t.cabi 2>%t.cabi.err
 // RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
 //
 // Not one refusal: the driver's per-file progress lines are all that reaches
@@ -44,7 +42,7 @@ struct wrap {
   int k;
 };
 
-int wrap_sum(struct wrap *w) { return w->in.a + w->in.b + w->k; }
+int wrap_sum(const struct wrap *w) { return w->in.a + w->in.b + w->k; }
 
 // CABI:      #[repr(C)]
 // CABI-NEXT: #[derive(Clone, Copy, Default)]

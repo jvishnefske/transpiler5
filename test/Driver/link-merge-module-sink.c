@@ -169,15 +169,15 @@ int main(int argc, char **argv) {
 struct Rec {
   int a;
 };
-int consume_ptr(struct Rec *r);
-int consume_ptr(struct Rec *r) { return r->a; }
+int consume_ptr(const struct Rec *r);
+int consume_ptr(const struct Rec *r) { return r->a; }
 
 //--- ptr-b.c
 struct Rec {
   int a;
   int b;
 };
-int consume_ptr(struct Rec *r);
+int consume_ptr(const struct Rec *r);
 int ptr_b(int s) {
   struct Rec r;
   r.a = s;

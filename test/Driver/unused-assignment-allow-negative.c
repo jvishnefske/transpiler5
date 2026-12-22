@@ -42,16 +42,15 @@ int default_then_override(int c) {
 
 int store_then_break_then_read(int n) {
   int v = 0;
-  int i;
-  for (i = 0; i < n; i++) {
+  for (int i = 0; i < n; i++) {
     if (i == 3) { v = i * 10; break; }
   }
   return v;
 }
 
 int loop_carry(int n) {
-  int prev = 0, sum = 0, i;
-  for (i = 0; i < n; i++) {
+  int prev = 0, sum = 0;
+  for (int i = 0; i < n; i++) {
     sum += prev;
     prev = i;
   }
@@ -59,8 +58,8 @@ int loop_carry(int n) {
 }
 
 int cond_read_after_loop(int n) {
-  int t = 0, i;
-  for (i = 0; i < n; i++) {
+  int t = 0;
+  for (int i = 0; i < n; i++) {
     t = i;
     if (i & 1) continue;
     printf("t=%d\n", t);

@@ -28,17 +28,14 @@
 // `--emit=rust` alone cannot see a denied lint.
 //
 // RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=RENAME
-// RUN: emitrust-cc --emit=rust --preserve-c-names --namespace-modules %s \
-// RUN:   | FileCheck %s --check-prefix=VERBATIM
+// RUN: emitrust-cc --emit=rust --preserve-c-names --namespace-modules %s | FileCheck %s --check-prefix=VERBATIM
 // RUN: emitrust-cc --emit=crate --build --namespace-modules %s -o %t.crate
 
 #include <print>
 
-namespace Game {
-namespace Input {
+namespace Game::Input {
 int Poll(int v) { return v + 1; }
-} // namespace Input
-} // namespace Game
+} // namespace Game::Input
 
 namespace a__b {
 int f(int v) { return v * 2; }

@@ -2,16 +2,16 @@
 // See shape.hpp for the shape rationale.
 #include "shape.hpp"
 
-Shape::~Shape() {}
+Shape::~Shape() = default;
 
 Rect::Rect(int w, int h) : w_(w), h_(h) {}
-Rect::~Rect() {}
+Rect::~Rect() = default;
 int Rect::area_x100() const { return w_ * h_ * 100; }
 int Rect::perimeter_x100() const { return (w_ + h_) * 2 * 100; }
 const char *Rect::tag() const { return "rect"; }
 
 Circle::Circle(int r) : r_(r) {}
-Circle::~Circle() {}
+Circle::~Circle() = default;
 int Circle::area_x100() const { return r_ * r_ * 314; }
 int Circle::perimeter_x100() const { return 2 * r_ * 314; }
 const char *Circle::tag() const { return "circle"; }
@@ -28,7 +28,7 @@ static int isqrt(int v) {
 }
 
 RightTriangle::RightTriangle(int a, int b) : a_(a), b_(b) {}
-RightTriangle::~RightTriangle() {}
+RightTriangle::~RightTriangle() = default;
 int RightTriangle::area_x100() const { return a_ * b_ * 50; }
 int RightTriangle::perimeter_x100() const {
   int hyp = isqrt(a_ * a_ + b_ * b_);

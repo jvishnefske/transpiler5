@@ -73,16 +73,16 @@ struct Node {
     } leaf;
   } u;
 };
-int use_a(struct Node *n);
-int use_b(struct Node *n);
+int use_a(const struct Node *n);
+int use_b(const struct Node *n);
 
 //--- a.c
 #include "h.h"
-int use_a(struct Node *n) { return n->type + 1; }
+int use_a(const struct Node *n) { return n->type + 1; }
 
 //--- b.c
 #include "h.h"
-int use_b(struct Node *n) { return n->type + 2; }
+int use_b(const struct Node *n) { return n->type + 2; }
 
 //--- main.c
 #include "h.h"

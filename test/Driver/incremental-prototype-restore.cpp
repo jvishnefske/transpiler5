@@ -27,8 +27,8 @@
 // --- Shape A: prototype, a call bound to it, then the failing definition.
 int f(int);
 int callf(int x) { return f(x); }
-// WARN: :[[#@LINE+1]]:34: warning: unsupported builtin type 'unsigned __int128' (recovered: emitted an unimplemented!() stub with the mapped signature)
-int f(int x) { unsigned __int128 big = (unsigned __int128)x; return (int)(big >> 64) + x; }
+// WARN: :[[#@LINE+1]]:21: warning: unsupported builtin type 'unsigned __int128' (recovered: emitted an unimplemented!() stub with the mapped signature)
+int f(int x) { auto big = (unsigned __int128)x; return (int)(big >> 64) + x; }
 int g(int x) { return callf(x) + 1; }
 
 // --- Shape B: in-class declaration (pass-1 stub in the class's own item),
@@ -37,8 +37,8 @@ struct S {
   int v;
   int get() const;
 };
-// WARN: :[[#@LINE+1]]:40: warning: unsupported builtin type 'unsigned __int128' (recovered: emitted an unimplemented!() stub with the mapped signature)
-int S::get() const { unsigned __int128 x = (unsigned __int128)v; return (int)(x >> 64) + v; }
+// WARN: :[[#@LINE+1]]:27: warning: unsupported builtin type 'unsigned __int128' (recovered: emitted an unimplemented!() stub with the mapped signature)
+int S::get() const { auto x = (unsigned __int128)v; return (int)(x >> 64) + v; }
 int use_it(S s) { return s.get(); }
 
 // Both retries land in the ledger as stubs -- nothing is crate-fatal.

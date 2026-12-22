@@ -68,13 +68,9 @@ namespace {
 int hidden(int v) { return v - 1; }
 } // namespace
 
-namespace outer {
-namespace mid {
-namespace deep {
+namespace outer::mid::deep {
 int five(int v) { return v + 5; }
-} // namespace deep
-} // namespace mid
-} // namespace outer
+} // namespace outer::mid::deep
 
 int main(int argc, char **argv) {
   int seed = argc;

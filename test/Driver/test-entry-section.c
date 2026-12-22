@@ -157,7 +157,7 @@ static void t_other(void) { /* intentionally empty: only the function itself is 
 
 TABLE static const TestFunc e_alpha = {t_alpha, "t_alpha"};
 TABLE static const TestFunc e_beta = {t_beta, "t_beta"};
-TABLE static const UnionFunc e_union = {(union EntryFn) & (t_union), "t_union"};
+TABLE static const UnionFunc e_union = {(union EntryFn)&t_union, "t_union"};
 TABLE static const TestFunc e_arr[2] = {{t_arr_one, "one"}, {t_arr_two, "two"}};
 TABLE static const TestFunc e_dup1 = {t_dup, "dup"};
 TABLE static const TestFunc e_dup2 = {t_dup, "dup again"};

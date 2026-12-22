@@ -126,8 +126,7 @@ int with_call(const unsigned char *p) { return helper(0) + p[2]; }
 // WARN-DAG: c-abi-exports-slice-bound-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'sum_bytes': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
 int sum_bytes(const unsigned char *p, int n) {
   int s = 0;
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     s += p[i];
   return s;
 }
@@ -151,4 +150,4 @@ struct pt { int x; int y; };
 // 7. A slice beside a struct pointer: two references, and the cap is
 //    structural rather than analytical.
 // WARN-DAG: c-abi-exports-slice-bound-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'both': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int both(const unsigned char *p, struct pt *q) { return p[0] + q->x; }
+int both(const unsigned char *p, const struct pt *q) { return p[0] + q->x; }

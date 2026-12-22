@@ -20,7 +20,7 @@ public:
 
 private:
   int bins_[8];
-  int total_;
+  int total_ = 0;
 };
 
 #endif

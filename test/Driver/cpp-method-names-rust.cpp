@@ -41,7 +41,10 @@ struct Noisy {
   explicit Noisy(int i) : id(i) { std::println("ctor {}", id); }
   void drop() { std::println("user drop {}", id); }
   int clone() const { return id; }
-  ~Noisy() { std::println("bye {}", id); }
+  Noisy(const Noisy &) = delete;
+  Noisy &operator=(const Noisy &) = delete;
+  static void say_bye(int v) noexcept { std::println("bye {}", v); }
+  ~Noisy() { say_bye(id); }
 };
 
 int main(int argc, char **argv) {

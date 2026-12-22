@@ -29,9 +29,9 @@ struct Chain {
 int total;
 static int scratch;
 
-int measure(struct Branch *b);
+int measure(const struct Branch *b);
 
-int measure(struct Branch *b) {
+int measure(const struct Branch *b) {
   struct Leaf local;
   local.value = (int)sizeof(struct Chain);
   total += local.value;
@@ -39,7 +39,7 @@ int measure(struct Branch *b) {
   return (int)b->level;
 }
 
-int (*hook)(struct Branch *) = measure;
+int (*hook)(const struct Branch *) = measure;
 
 struct Branch origin;
 
