@@ -11,8 +11,7 @@
 // `impl` instead would not suppress the lint on the method's body, and the
 // FR-53 crate deny would still fail the build.
 //
-// The native leg is clang++ (the source is C++); `printf` is declared
-// `extern "C"` so the native build links libc's printf. All seeds derive
+// The native leg is clang++ (the source is C++). All seeds derive
 // from argc so constant folding cannot pre-compute the scan; the stdout
 // diff against the native is the correctness oracle, not `cargo build`.
 // Deterministic, no UB.

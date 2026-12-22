@@ -82,7 +82,7 @@ int main(int argc, char **) {
 
   // Leg B: depth 3, throw taken at the bottom (argc - 1 == 0 for the
   // standard run); the pending ok assignment must NOT happen, so ok keeps
-  // leg A's value in the printf below.
+  // leg A's value in the print below.
   try {
     ok = level3(argc - 1);
   } catch (int e) {

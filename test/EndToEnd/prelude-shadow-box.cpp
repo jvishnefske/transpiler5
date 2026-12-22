@@ -17,7 +17,7 @@
 // call callees would break the user's own static method -- the diff catches
 // that, a build alone would not.
 //
-// DROP TIMING is the reason a printf destructor is here: a Box drops its
+// DROP TIMING is the reason a printing destructor is here: a Box drops its
 // payload, so the C++ destructor and the Rust `Drop` must fire at the same
 // program point. The boxes sit in a loop body and at function scope with
 // output after the last use. Every value derives from argc.

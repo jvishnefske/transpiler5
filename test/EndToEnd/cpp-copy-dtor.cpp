@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.23: copy constructor x destructor INTERLEAVING, end to end. The
 // counting table (cpp-copy-ctor.cpp) proves copy COUNTS; this leg proves
-// copy/dtor ORDER -- a class that printf()s in its ctor, copy ctor, AND
+// copy/dtor ORDER -- a class that prints in its ctor, copy ctor, AND
 // dtor makes the full construction/destruction interleaving observable, so
 // the byte-diff sees reverse-declaration drop order AROUND return copies
 // and memberwise assignment, not just the copy tally.

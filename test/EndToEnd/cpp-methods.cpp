@@ -12,7 +12,7 @@
 // two different call sites. All values are data-dependent (no compile-
 // time-foldable literal duplicated between the native and transpiled
 // paths would hide a wiring bug), and everything is reported through
-// printf so lit's diff covers the only externally observable behavior.
+// std::println so lit's diff covers the only externally observable behavior.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out

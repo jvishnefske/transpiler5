@@ -23,7 +23,7 @@
 //   * a namespaced record WITH METHODS (`geo::Vec`), whose `impl` has no
 //     module form and stays at the crate root as `impl crate::geo::Vec`, plus
 //     a namespaced record with a DESTRUCTOR (`geo::Trace`), whose `Drop` impl
-//     takes the same treatment -- the printf in the destructor makes drop
+//     takes the same treatment -- the print in the destructor makes drop
 //     presence and drop TIMING observable, which a byte-diff over a
 //     destructor-free program cannot see;
 //   * a namespaced mutable GLOBAL (`geo::calls`) read and written by three

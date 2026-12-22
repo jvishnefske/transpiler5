@@ -14,7 +14,7 @@
 // test/Import/Cpp/stl-unique-ptr-invalid.cpp.
 //
 // What each line is here to catch:
-//  - DROP TIMING, the whole reason a printf destructor is in this file. A
+//  - DROP TIMING, the whole reason a printing destructor is in this file. A
 //    Box drops its payload, so the C++ destructor and the Rust `Drop`
 //    must fire at the same program point. The boxes sit in a LOOP body
 //    (one ctor/dtor pair per iteration, interleaved with the body's own

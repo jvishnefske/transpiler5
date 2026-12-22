@@ -4,11 +4,10 @@
 // the IR level end to end through a built Rust binary: a namespace
 // (flattened symbol), a nested namespace, extern "C" linkage, bool, and a
 // plain data-only struct/class with access specifiers. main returns 0 and
-// reports everything via printf, so lit's per-command exit-code checking
-// covers both runs and diff covers the observable behavior. The native
-// leg is built with clang++ (not clang), since the source is compiled as
-// C++; printf is declared `extern "C"` so the native C++ build links
-// against libc's printf instead of mangling a C++-linkage lookup for it.
+// reports everything via std::println, so lit's per-command exit-code
+// checking covers both runs and diff covers the observable behavior. The
+// native leg is built with clang++ (not clang), since the source is
+// compiled as C++.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
@@ -22,7 +21,7 @@ int area(int w, int h) {
   return w * h;
 }
 
-int base_offset = 100;
+const int base_offset = 100;
 
 namespace detail {
 int adjust(int x) {

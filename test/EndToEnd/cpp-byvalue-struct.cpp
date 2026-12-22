@@ -6,7 +6,7 @@
 // and load it whole). The parameter case also pins pass-by-value COPY
 // semantics: the callee's mutation of `p` must not be visible to the caller's
 // `q`. Byte-matches the clang++-native build; main returns 0 and reports via
-// printf.
+// std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
