@@ -1,5 +1,5 @@
 // trap: state -- a written global. Scylla emits `static mut` (R-GLOBAL-MUT).
-#include <cstdio>
+#include <print>
 
 int counter = 0;
 
@@ -10,6 +10,6 @@ void bump() {
 int main() {
     bump();
     bump();
-    std::printf("%d\n", counter);
+    std::println("{}", counter);
     return 0;
 }

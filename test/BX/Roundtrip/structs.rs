@@ -69,7 +69,7 @@
 // CHECK-NEXT:      all[0usize].size = crate::shapes::Size { w: 1, h: 1 };
 // CHECK-NEXT:      print!("{} {}\n", all[0usize].area(), a.title);
 // CHECK-NEXT:  }
-// CPP:         #include <cstdio>
+// CPP:         #include <print>
 // CPP-NEXT:    #include <string>
 // CPP-NEXT:    #include <utility>
 // CPP-NEXT:    #include <vector>
@@ -124,11 +124,11 @@
 // CPP-NEXT:        a.tag(std::string("x"));
 // CPP-NEXT:        ++a.size.h;
 // CPP-NEXT:        if (big(::shapes::Frame(std::string("c"), 9)) && ::shapes::util::wider(b, a)) {
-// CPP-NEXT:            std::printf("%d %d %zu\n", a.area(), b.area(), a.tags.size());
+// CPP-NEXT:            std::println("{} {} {}", a.area(), b.area(), a.tags.size());
 // CPP-NEXT:        }
 // CPP-NEXT:        std::vector<::shapes::Frame> all = {a, b};
 // CPP-NEXT:        all[static_cast<std::size_t>(0)].size = ::shapes::Size{1, 1};
-// CPP-NEXT:        std::printf("%d %s\n", all[static_cast<std::size_t>(0)].area(), a.title.c_str());
+// CPP-NEXT:        std::println("{} {}", all[static_cast<std::size_t>(0)].area(), a.title);
 // CPP-NEXT:        return 0;
 // CPP-NEXT:    }
 mod shapes {

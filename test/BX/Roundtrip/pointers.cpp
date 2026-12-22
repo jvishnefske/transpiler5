@@ -123,7 +123,7 @@
 // CHECK-NEXT:         s.push(b as char);
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <string>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
@@ -212,7 +212,7 @@
 // CPP-NEXT:     v->push_back(n);
 // CPP-NEXT:     (*v)[static_cast<std::size_t>(0)] = 3;
 // CPP-NEXT:     s->push_back('!');
-// CPP-NEXT:     std::printf("%s %zu\n", s->c_str(), s->size());
+// CPP-NEXT:     std::println("{} {}", *s, s->size());
 // CPP-NEXT: }
 // CPP-EMPTY:
 // CPP-NEXT: int main() {
@@ -230,7 +230,7 @@
 // CPP-NEXT:     skip(v.data() + 1, 1U, 2);
 // CPP-NEXT:     std::string s = "hi";
 // CPP-NEXT:     grow(&v, &s);
-// CPP-NEXT:     std::printf("%d %d %d %zu %u\n", total(ps.data(), ps.size()), total(ps.data() + 1, static_cast<std::size_t>(1)), b.x, pos, walk(buf.data() + 1, static_cast<std::size_t>(1)));
+// CPP-NEXT:     std::println("{} {} {} {} {}", total(ps.data(), ps.size()), total(ps.data() + 1, static_cast<std::size_t>(1)), b.x, pos, walk(buf.data() + 1, static_cast<std::size_t>(1)));
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 #include <cstddef>

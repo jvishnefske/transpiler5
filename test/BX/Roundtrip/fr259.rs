@@ -43,7 +43,7 @@
 // CHECK-NEXT:     let pick: i32 = if total > 10i64 { v[0usize] } else { v[2usize] };
 // CHECK-NEXT:     print!("{} {} {} {} {}\n", total, a, c, pick, if pick > 0 { widen((-12345i32) as i16, 65000u16) } else { 0 });
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
 // CPP-NEXT: long long clamp(const long long x, const long long lo, const long long hi) {
@@ -73,7 +73,7 @@
 // CPP-NEXT:     v[i++] = 11;
 // CPP-NEXT:     v[++i] = 13;
 // CPP-NEXT:     const int pick = total > 10LL ? v[static_cast<std::size_t>(0)] : v[static_cast<std::size_t>(2)];
-// CPP-NEXT:     std::printf("%lld %u %u %d %d\n", total, a, c, pick, pick > 0 ? widen(static_cast<short>(-12345), static_cast<unsigned short>(65000)) : 0);
+// CPP-NEXT:     std::println("{} {} {} {} {}", total, a, c, pick, pick > 0 ? widen(static_cast<short>(-12345), static_cast<unsigned short>(65000)) : 0);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 fn clamp(x: i64, lo: i64, hi: i64) -> i64 {

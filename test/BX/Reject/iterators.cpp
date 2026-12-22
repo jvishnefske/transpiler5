@@ -8,7 +8,7 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}4{{$}}
-#include <cstdio>
+#include <print>
 #include <vector>
 
 int main() {
@@ -22,7 +22,7 @@ int main() {
     for (int x : v) {
         first += x;
     }
-    // CHECK-NEXT: iterators.cpp:[[@LINE+1]]:42: error: unsupported: overloaded operator call
-    std::printf("%d %ld %d\n", first, n, *it);
+    // CHECK-NEXT: iterators.cpp:[[@LINE+1]]:40: error: unsupported: overloaded operator call
+    std::println("{} {} {}", first, n, *it);
     return 0;
 }

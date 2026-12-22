@@ -29,7 +29,7 @@ fn main() {
     print!("{} {} {} {} {}\n", h, mix64(42u64), n, neg, k);
 }
 
-// CHECK: #include <cstdio>
+// CHECK: #include <print>
 // CHECK-EMPTY:
 // CHECK-NEXT: unsigned fnv1a(unsigned h, const unsigned char b) {
 // CHECK-NEXT:     h ^= static_cast<unsigned>(b);
@@ -53,6 +53,6 @@ fn main() {
 // CHECK-NEXT:     const unsigned neg = -5U;
 // CHECK-NEXT:     long long k = 0LL;
 // CHECK-NEXT:     ++k;
-// CHECK-NEXT:     std::printf("%u %llu %zu %u %lld\n", h, mix64(42ULL), n, neg, k);
+// CHECK-NEXT:     std::println("{} {} {} {} {}", h, mix64(42ULL), n, neg, k);
 // CHECK-NEXT:     return 0;
 // CHECK-NEXT: }

@@ -108,7 +108,7 @@ def test_rust_side_parses_eprint_and_eprintln():
     assert 'print!("c\\n");' in out
     assert "eprintln" not in out
     assert RP.rs_parse(out) == prog
-    assert 'std::fprintf(stderr, "a %d\\n", 1);' in CP.cxx_print(prog)
+    assert 'std::println(stderr, "a {}", 1);' in CP.cxx_print(prog)
 
 
 def test_eprint_checks_its_format_like_print():

@@ -23,7 +23,7 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}17{{$}}
-#include <cstdio>
+#include <print>
 #include <string>
 #include <utility>
 #include <vector>
@@ -116,8 +116,8 @@ int unsequenced(int seed) {
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:26: error: unsupported: closure 'cnt', which modifies state, is called twice in one statement without a sequence point between the calls (C++ leaves the order unspecified)
     int r = cnt() * 10 + cnt();
     bool ok = cnt() > 3 && cnt() > 4;
-    // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:35: error: unsupported: closure 'cnt', which modifies state, is called twice in one statement without a sequence point between the calls (C++ leaves the order unspecified)
-    std::printf("%d %d\n", cnt(), cnt());
+    // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:34: error: unsupported: closure 'cnt', which modifies state, is called twice in one statement without a sequence point between the calls (C++ leaves the order unspecified)
+    std::println("{} {}", cnt(), cnt());
     return r + (ok ? 1 : 0);
 }
 

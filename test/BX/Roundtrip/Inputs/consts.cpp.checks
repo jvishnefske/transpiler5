@@ -36,7 +36,7 @@ CHECK:          let add = |mut x: i32| -> i32 {
 CHECK-NEXT:         return x + kA;
 CHECK:          print!("{} {} {} {} {}\n", kFixed, kLen, kBig as i32, bx::fmt_f(kScale, 3), crate::codec::kShift);
 CHECK-NOT:  allow(non_upper_case_globals)
-CPP:      #include <cstdio>
+CPP:      #include <print>
 CPP-EMPTY:
 CPP-NEXT: const int kA = 7;
 CPP-NEXT: const int kB = kA * 3;

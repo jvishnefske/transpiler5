@@ -21,6 +21,6 @@
 # OUT: global_mutable.cpp: outside the subset (3 located reasons)
 # OUTERR: global_mutable.cpp:4:1: error: unsupported: global variable
 # OUTERR: global_mutable.cpp:7:5: error: unsupported: compound assignment to something other than a local variable
-# OUTERR: global_mutable.cpp:13:25: error: unsupported: global variable
+# OUTERR: global_mutable.cpp:13:24: error: unsupported: global variable
 # CLANG: compare_chain.cpp: not C++ that clang accepts
 # MODE: error: --check-subset only answers in/out

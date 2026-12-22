@@ -93,7 +93,7 @@
 // CPP-NEXT:     unsigned long long total = std::accumulate(w.begin(), w.end(), 0ULL);
 // CPP-NEXT:     long long r = ::stats::summary(v, 5);
 // CPP-NEXT:     bool seen = (std::find(v.begin(), v.end(), 16) != v.end()) && (std::find(w.begin(), w.end(), 3ULL) == w.end());
-// CPP-NEXT:     std::printf("%lld %llu %d %llu %d\n", r, total, static_cast<int>(seen), w[static_cast<std::size_t>(0)], v[static_cast<std::size_t>(0)]);
+// CPP-NEXT:     std::println("{} {} {} {} {}", r, total, static_cast<int>(seen), w[static_cast<std::size_t>(0)], v[static_cast<std::size_t>(0)]);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 mod stats {

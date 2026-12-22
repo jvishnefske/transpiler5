@@ -1,5 +1,5 @@
 // trap: conversions -- `while (n-- > 0)` on an unsigned leaves n at UINT_MAX.
-#include <cstdio>
+#include <print>
 
 int main() {
     unsigned n = 3;
@@ -7,6 +7,6 @@ int main() {
     while (n-- > 0) {
         steps += 1;
     }
-    std::printf("%d %u\n", steps, n);
+    std::println("{} {}", steps, n);
     return 0;
 }

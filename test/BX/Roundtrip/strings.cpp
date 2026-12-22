@@ -39,7 +39,7 @@
 // CHECK-NEXT:     e = b.clone() + "!";
 // CHECK-NEXT:     e.clear();
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <string>
 // CPP-EMPTY:
 // CPP-NEXT: std::string greet(const std::string& name, int n) {
@@ -62,8 +62,8 @@
 // CPP-NEXT:     bool lt = a < b;
 // CPP-NEXT:     bool eq = a == "abc";
 // CPP-NEXT:     std::size_t n = c.size() + c.size() + std::to_string(-5LL).size();
-// CPP-NEXT:     std::printf("%s %s %d %d %d %zu %d\n", greet(c, 7).c_str(), sub.c_str(), static_cast<int>(ch), static_cast<int>(lt), static_cast<int>(eq), n, static_cast<int>(e.empty()));
-// CPP-NEXT:     std::printf("%s %s\n", tail.c_str(), (a + b).c_str());
+// CPP-NEXT:     std::println("{} {} {} {} {} {} {}", greet(c, 7).c_str(), sub, static_cast<int>(ch), static_cast<int>(lt), static_cast<int>(eq), n, static_cast<int>(e.empty()));
+// CPP-NEXT:     std::println("{} {}", tail, (a + b).c_str());
 // CPP-NEXT:     e = a;
 // CPP-NEXT:     e = b + "!";
 // CPP-NEXT:     e.clear();

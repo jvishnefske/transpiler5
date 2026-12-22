@@ -1,7 +1,7 @@
 // trap: shifts -- a negative shift count is undefined in C++ and panics in
 // Rust with overflow checks on, so the count is guarded into [0, 32) (the
 // defined form).
-#include <cstdio>
+#include <print>
 
 int shr(int a, int s) {
     if (s < 0 || s >= 32) {
@@ -11,6 +11,6 @@ int shr(int a, int s) {
 }
 
 int main() {
-    std::printf("%d\n", shr(16, -1));
+    std::println("{}", shr(16, -1));
     return 0;
 }
