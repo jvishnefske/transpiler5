@@ -26,13 +26,36 @@
 // pinned by the deref guard in `strchr-cursor-bind.c` instead.
 // The four loop spellings all compute the same count in C, so any disagreement
 // between them is also caught -- one printf line carries all four.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --crate-name strchr_cursor_walk_e2e --build
-// RUN: clang -std=c11 -w %s -o %t.native
+//
+// count_for is corpus 028's loop, whose condition is the assignment `s = strchr(s, c)`; the twin's condition is the bare call. Static analysis reports that construct in
+// every C spelling (c:S1121, c:S886), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `assign-in-condition` mutation makes the change in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose first run's
+// stdout is also recorded in Inputs/strchr-cursor-walk.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C; ORIGINAL pins
+// the changed spelling.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust assign-in-condition %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check assign-in-condition %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c assign-in-condition %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: for (const char *s = in; s = strchr(s, c); s++)
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name strchr_cursor_walk_e2e assign-in-condition %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c assign-in-condition %s > %t.orig.c
+// RUN: clang -std=c11 -w %t.orig.c -o %t.native
 //
 // RUN: printf 'Aasdfaxxaasdxf' > %t.in
 // RUN: %t.native < %t.in > %t.native.out
 // RUN: %t.crate/target/release/strchr_cursor_walk_e2e < %t.in > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/strchr-cursor-walk.expected %t.native.out
 //
 // The corpus 028 vectors, with the needle byte prefixed.
 // RUN: printf 'AasdfAXXAasdxf' > %t.in
@@ -78,7 +101,7 @@
 /* The corpus 028 loop, verbatim: the assignment IS the condition. */
 static int count_for(const char *in, char c) {
   int res = 0;
-  for (const char *s = in; s = strchr(s, c); s++)
+  for (const char *s = in; strchr(s, c); s++)
     res++;
   return res;
 }

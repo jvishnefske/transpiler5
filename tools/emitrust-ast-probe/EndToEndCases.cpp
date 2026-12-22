@@ -377,6 +377,62 @@ void mutableForwardedCursor(const ASTContext &ctx) {
   dropPointeeConst(ctx, "can_take", "output_size");
 }
 
+//===----------------------------------------------------------------------===//
+// Expression shapes
+//===----------------------------------------------------------------------===//
+
+/// The twin's `int <name> = <init>;` in `fn`, read exactly once, is folded
+/// into that read as `(<init>)` and its declaration removed. With a pure
+/// initializer read once this is the same program, written as one nested
+/// expression.
+void inlineLocal(const ASTContext &ctx, llvm::StringRef fnName,
+                 llvm::StringRef name) {
+  clang::FunctionDecl *fn = findFunction(ctx, fnName);
+  clang::VarDecl *var = findVar(fn, name);
+  clang::Expr *init = var->getInit();
+  unsigned reads = 0;
+  for (clang::Stmt *stmt : statementsOf(fn))
+    for (clang::Stmt *&child : stmt->children()) {
+      auto *read = llvm::dyn_cast_or_null<clang::Expr>(child);
+      if (!read || !readsVar(read, var))
+        continue;
+      child = new (ctx) clang::ParenExpr({}, {}, init);
+      ++reads;
+    }
+  if (reads != 1)
+    llvm::report_fatal_error(llvm::Twine("'") + name + "' is not read once");
+  eraseDeclaration(ctx, fn, var);
+}
+
+/// value-exprs.c nested_ternary: the twin's two helper locals fold back
+/// into `v < 0 ? -1 : (v == 0 ? 0 : (v > 100 ? 2 : 1))`.
+void nestedTernary(const ASTContext &ctx) {
+  inlineLocal(ctx, "nested_ternary", "zero");
+  inlineLocal(ctx, "nested_ternary", "big");
+}
+
+/// compound-literals.c main: `(int[]){11, -12}[0]` becomes
+/// `*(int[]){11, -12}` -- the dereference of the decayed literal, the same
+/// first element, read through the other spelling.
+void derefLiteral(const ASTContext &ctx) {
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main")))
+    for (clang::Stmt *&child : stmt->children()) {
+      auto *subscript =
+          llvm::dyn_cast_or_null<clang::ArraySubscriptExpr>(child);
+      if (!subscript || !llvm::isa<clang::IntegerLiteral>(subscript->getIdx()))
+        continue;
+      auto *decay = llvm::cast<clang::ImplicitCastExpr>(subscript->getBase());
+      if (!llvm::isa<clang::CompoundLiteralExpr>(decay->getSubExpr()))
+        continue;
+      child = clang::UnaryOperator::Create(
+          ctx, decay, clang::UO_Deref, subscript->getType(), clang::VK_LValue,
+          clang::OK_Ordinary, {}, /*CanOverflow=*/false,
+          clang::FPOptionsOverride());
+      return;
+    }
+  llvm::report_fatal_error("no constant subscript of a compound literal");
+}
+
 void uninitInBad(const ASTContext &ctx) { dropDataInitializer(ctx, "bad"); }
 
 void uninitInMain(const ASTContext &ctx) { dropDataInitializer(ctx, "main"); }
@@ -404,6 +460,8 @@ void appendEndToEndCases(std::vector<Case> &cases) {
        false,
        mutableBundlePredicate},
       {"mutable-peek2", false, nullptr, {}, false, mutablePeek2},
+      {"nested-ternary", false, nullptr, {}, false, nestedTernary},
+      {"deref-literal", false, nullptr, {}, false, derefLiteral},
       {"mutable-sink", false, nullptr, {}, false, mutableSink},
       {"mutable-forwarded-cursor",
        false,

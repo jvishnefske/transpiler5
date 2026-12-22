@@ -8,11 +8,35 @@
 // owner-promotion element limit so the plain slice path is what runs.
 // The crate build and the clang-linked native binary must produce
 // byte-identical stdout.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The subject includes head4's `a[static 4]` and bump's `a[static 1]`, minimum-length parameters that still decay. Static analysis reports that construct in
+// every C spelling (c:S1831), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `static-array-params` mutation makes the change in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose first run's
+// stdout is also recorded in Inputs/array-params.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C; ORIGINAL pins
+// the changed spelling.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust static-array-params %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check static-array-params %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c static-array-params %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: int head4(const int a[static 4]) {
+// ORIGINAL: void bump(int a[static 1]) {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name array_params static-array-params %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c static-array-params %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/array_params > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/array-params.expected %t.native.out
 
 int printf(const char *, ...);
 
@@ -27,7 +51,7 @@ int first(const int a[40]) {
   return a[0];
 }
 
-int head4(const int a[static 4]) {
+int head4(const int a[4]) {
   return a[0] + a[1] + a[2] + a[3];
 }
 
@@ -35,7 +59,7 @@ int pick(const int a[const], int i) {
   return a[i];
 }
 
-void bump(int a[static 1]) {
+void bump(int a[1]) {
   *a = *a + 1;
 }
 

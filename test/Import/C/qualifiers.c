@@ -48,15 +48,16 @@ int scale_by(const int factor) { return factor * 2; }
 // mut_ref shape. Static analysis reports `restrict` in every spelling, so
 // this file spells the two parameters below without it and
 // emitrust-ast-probe's `restrict-params` case adds it in the parsed AST
-// (`const int *restrict p`, `const int *restrict a`, references included,
+// (`const int *restrict p`, `const int *restrict a`, references and the
+// two function types included,
 // exactly as Sema types them): the RUN lines above show that import
 // prints the very module the unqualified spelling does. The --shape dump
 // prints clang's default type spelling, `__restrict`.
 // RESTRICT-LABEL: case:
-// RESTRICT:       function 'deref_restrict' 'int (const int *)'
+// RESTRICT:       function 'deref_restrict' 'int (const int *__restrict)'
 // RESTRICT-NEXT:    param 'p' 'const int *__restrict'
 // RESTRICT:             DeclRefExpr 'const int *__restrict' lvalue ParmVar 'p'
-// RESTRICT:       function 'sum_restrict' 'int (const int *, int)'
+// RESTRICT:       function 'sum_restrict' 'int (const int *__restrict, int)'
 // RESTRICT-NEXT:    param 'a' 'const int *__restrict'
 // RESTRICT-LABEL: parsed:
 // RESTRICT:       function 'deref_restrict' 'int (const int *)'

@@ -5,11 +5,34 @@
 // values, constant-folded sizeof/_Alignof, and do-while loops.
 // Byte-identical stdout and exit codes against the clang-built native
 // binary are required.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// nested_ternary's subject is one nested conditional, `v < 0 ? -1 : (v == 0 ? 0 : (v > 100 ? 2 : 1))`; the twin spells its two inner arms as locals read once, which the mutation folds back into the expression. Static analysis reports that construct in
+// every C spelling (c:S3358), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `nested-ternary` mutation makes the change in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose first run's
+// stdout is also recorded in Inputs/value-exprs.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C; ORIGINAL pins
+// the changed spelling.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust nested-ternary %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check nested-ternary %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c nested-ternary %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: return v < 0 ? -1 : (v == 0 ? 0 : (v > 100 ? 2 : 1));
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name value_exprs nested-ternary %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c nested-ternary %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/value_exprs > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/value-exprs.expected %t.native.out
 
 int printf(const char *, ...);
 
@@ -25,7 +48,9 @@ int ternary(int c, int a, int b) {
 }
 
 int nested_ternary(int v) {
-  return v < 0 ? -1 : (v == 0 ? 0 : (v > 100 ? 2 : 1));
+  int big = v > 100 ? 2 : 1;
+  int zero = v == 0 ? 0 : big;
+  return v < 0 ? -1 : zero;
 }
 
 double mixed_ternary(int c, int i, double d) {

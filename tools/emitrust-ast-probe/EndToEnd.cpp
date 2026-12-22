@@ -56,6 +56,7 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -131,18 +132,34 @@ void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
 
 mlir::LogicalResult writeFile(llvm::StringRef path, llvm::StringRef content);
 
-/// `--emit=check`: the changed unit, printed as C and parsed again by clang
-/// the way emitrust-cc parses C, must have the same shape node for node
-/// (kinds, types, value and cast kinds, names, literals) as the tree the case
-/// built. This is the builders' check against Sema for a whole program,
-/// without the program existing as a file.
+/// Parses `path` as emitrust-cc parses an input; null after a message.
+std::unique_ptr<clang::ASTUnit> parseLikeDriver(const std::string &path) {
+  std::vector<std::unique_ptr<clang::ASTUnit>> asts;
+  std::vector<std::string> sources;
+  std::string databaseError;
+  mlir::emitrust::ProjectParseError firstClangError;
+  int status = mlir::emitrust::buildProjectASTs({path}, /*extraClangArgs=*/{},
+                                                /*compdb=*/"", asts, sources,
+                                                databaseError, firstClangError);
+  if (status != 0 || asts.size() != 1 || !asts.front() ||
+      asts.front()->getDiagnostics().hasErrorOccurred()) {
+    llvm::errs() << "error: cannot parse '" << path << "'\n";
+    return nullptr;
+  }
+  return std::move(asts.front());
+}
+
+/// `--emit=check`: every function the case changed, printed back as C with
+/// the rest of the unit and parsed again by clang the way emitrust-cc parses
+/// the input, must have the same shape node for node (kinds, types, value
+/// and cast kinds, names, literals) as the tree the case built. A function
+/// the case left as the twin parsed it is clang's own tree already. This is
+/// the builders' check against Sema, without the original program existing
+/// as a file.
 int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
   std::string text;
   llvm::raw_string_ostream os(text);
   printUnitAsC(ctx, input, os);
-  // Parsed the way emitrust-cc parses the input: buildProjectASTs on a
-  // file with the input's extension (so the same language, -std and
-  // system-header arguments).
   llvm::SmallString<128> path;
   if (llvm::sys::fs::createTemporaryFile(
           "emitrust-probe-reparse",
@@ -151,29 +168,28 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
     llvm::errs() << "error: cannot write the changed unit for the reparse\n";
     return 1;
   }
-  std::vector<std::unique_ptr<clang::ASTUnit>> asts;
-  std::vector<std::string> sources;
-  std::string databaseError;
-  mlir::emitrust::ProjectParseError firstClangError;
-  int status = mlir::emitrust::buildProjectASTs(
-      {std::string(path)}, /*extraClangArgs=*/{}, /*compdb=*/"", asts, sources,
-      databaseError, firstClangError);
+  std::unique_ptr<clang::ASTUnit> reparsed = parseLikeDriver(std::string(path));
   llvm::sys::fs::remove(path);
-  if (status != 0 || asts.size() != 1 || !asts.front() ||
-      asts.front()->getDiagnostics().hasErrorOccurred()) {
-    llvm::errs() << "error: the changed unit does not parse again\n";
+  std::unique_ptr<clang::ASTUnit> twin = parseLikeDriver(input.str());
+  if (!reparsed || !twin)
     return 1;
+  std::map<std::string, std::string> before, after;
+  for (auto &[name, shape] : functionShapes(twin->getASTContext()))
+    before[name] = shape;
+  for (auto &[name, shape] : functionShapes(reparsed->getASTContext()))
+    after[name] = shape;
+  bool same = true;
+  for (const auto &[name, shape] : functionShapes(ctx)) {
+    if (before[name] == shape)
+      continue;
+    llvm::outs() << "changed: " << name << "\n";
+    if (after[name] != shape) {
+      llvm::outs() << "case:\n" << shape << "reparsed:\n" << after[name];
+      same = false;
+    }
   }
-  const clang::ASTUnit *reparsed = asts.front().get();
-  std::string built = unitShape(ctx);
-  std::string parsed = unitShape(reparsed->getASTContext());
-  llvm::outs() << "case:\n" << built;
-  if (built != parsed) {
-    llvm::outs() << "reparsed:\n" << parsed << "shape: differs\n";
-    return 1;
-  }
-  llvm::outs() << "shape: match\n";
-  return 0;
+  llvm::outs() << (same ? "shape: match\n" : "shape: differs\n");
+  return same ? 0 : 1;
 }
 
 /// The default actor lift, as emitrust-cc runs it on the source path: the
