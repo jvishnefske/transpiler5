@@ -33,7 +33,7 @@
 // RUN: %t.crate/target/release/cpp_copy_ctor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int copies = 0;
 
@@ -60,25 +60,25 @@ Tracer through(Tracer t) { return t; }
 int main(int argc, char **argv) {
   Tracer a(argc + 40);
   Tracer b = a;
-  printf("init v=%d copies=%d\n", b.v, copies);
+  std::println("init v={} copies={}", b.v, copies);
   copies = 0;
   int r1 = take(a);
-  printf("byval r=%d copies=%d\n", r1, copies);
+  std::println("byval r={} copies={}", r1, copies);
   copies = 0;
   int r2 = take(Tracer(argc + 40));
-  printf("prvarg r=%d copies=%d\n", r2, copies);
+  std::println("prvarg r={} copies={}", r2, copies);
   copies = 0;
   Tracer f = factory(argc + 40);
-  printf("factory v=%d copies=%d\n", f.v, copies);
+  std::println("factory v={} copies={}", f.v, copies);
   copies = 0;
   Tracer t2 = two_ret(argc, argc + 40);
-  printf("tworet v=%d copies=%d\n", t2.v, copies);
+  std::println("tworet v={} copies={}", t2.v, copies);
   copies = 0;
   Tracer th = through(a);
-  printf("through v=%d copies=%d\n", th.v, copies);
+  std::println("through v={} copies={}", th.v, copies);
   copies = 0;
   Tracer m(argc);
   m = a;
-  printf("assign v=%d copies=%d\n", m.v, copies);
+  std::println("assign v={} copies={}", m.v, copies);
   return 0;
 }

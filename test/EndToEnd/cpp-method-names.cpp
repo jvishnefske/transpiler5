@@ -17,7 +17,7 @@
 // RUN: %t.crate/target/release/cpp_method_names > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class BoxI32 {
 public:
@@ -33,10 +33,10 @@ private:
 
 struct Noisy {
   int id;
-  Noisy(int i) : id(i) { printf("ctor %d\n", id); }
-  void drop() { printf("user drop %d\n", id); }
+  Noisy(int i) : id(i) { std::println("ctor {}", id); }
+  void drop() { std::println("user drop {}", id); }
   int clone() const { return id + 7; }
-  ~Noisy() { printf("bye %d\n", id); }
+  ~Noisy() { std::println("bye {}", id); }
 };
 
 int main(int argc, char **argv) {
@@ -48,14 +48,14 @@ int main(int argc, char **argv) {
   BoxI32 b3(argc + 3);
   int diff = (bi == b3) ? 1 : 0;
   int o = BoxI32::origin();
-  printf("box %d %d %d %d\n", v, same, diff, o);
+  std::println("box {} {} {} {}", v, same, diff, o);
   Noisy n(argc);
   n.drop();
   n.drop();
   int c = n.clone();
-  printf("cloned %d\n", c);
+  std::println("cloned {}", c);
   Noisy m(argc + 10);
   m.drop();
-  printf("done %d\n", v + c);
+  std::println("done {}", v + c);
   return 0;
 }

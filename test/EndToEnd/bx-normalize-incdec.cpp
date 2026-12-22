@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 int next(int x) {
     return (x * 1103 + 12345) % 30011;
@@ -105,9 +106,9 @@ void ThroughLocal(int* d, std::size_t* p, int n) {
 
 void Show(const int* d, std::size_t* p, int n) {
     for (int i = 0; i < n; ++i) {
-        std::printf("%d ", d[(*p)++]);
+        std::print("{} ", d[(*p)++]);
     }
-    std::printf("\n");
+    std::println("");
 }
 
 int Checksum(const std::vector<int>& v) {
@@ -131,16 +132,16 @@ int main() {
         std::size_t off = static_cast<std::size_t>(r);
         Pack(bytes.data(), &off, vals);
         Base128(bytes.data() + 40, static_cast<unsigned>(x) * 977U, 4);
-        std::printf("pack %d %d %d\n", static_cast<int>(off), SumBytes(bytes.data(), 64), bytes[41]);
+        std::println("pack {} {} {}", static_cast<int>(off), SumBytes(bytes.data(), 64), bytes[41]);
         std::vector<int> ints(96, 2);
         std::size_t p = static_cast<std::size_t>(r % 3);
         Marks(ints.data(), &p, n);
         Strided(ints.data(), &p, n + 5);
         ThroughLocal(ints.data(), &p, n);
-        std::printf("ints %d %d walk %d\n", static_cast<int>(p), Checksum(ints), Walk(ints.data() + 2, n));
+        std::println("ints {} {} walk {}", static_cast<int>(p), Checksum(ints), Walk(ints.data() + 2, n));
         std::size_t back = static_cast<std::size_t>(n + 30);
         const int bw = Backwards(ints.data(), &back, n);
-        std::printf("back %d %d\n", bw, static_cast<int>(back));
+        std::println("back {} {}", bw, static_cast<int>(back));
         std::size_t s = static_cast<std::size_t>(r);
         Show(ints.data(), &s, 4);
     }

@@ -21,7 +21,7 @@
 // RUN: %t.crate/target/release/cpp_namespace_class_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct Box {
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
   Box<double> gd(0.5 * seed);
   ns::Box<double> nd(0.5 * seed);
   a::b::Box<int> deep(seed * 3);
-  printf("%d %d %.4f %.4f %d\n", g.get(), n.get(), gd.get(), nd.get(),
+  std::println("{} {} {:.4f} {:.4f} {}", g.get(), n.get(), gd.get(), nd.get(),
          deep.get());
   return 0;
 }

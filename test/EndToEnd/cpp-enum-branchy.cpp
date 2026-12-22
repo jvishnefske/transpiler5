@@ -17,7 +17,7 @@
 // RUN: %t.crate/target/release/cpp_enum_branchy > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 enum class Align { NONE, LEFT, RIGHT, CENTER };
 enum Mode { OFF = 0, ON = 3, AUTO_M = 5 };
@@ -40,10 +40,10 @@ static Mode parse_mode(int n) {
 }
 
 int main(int argc, char **argv) {
-  printf("a %d\n", (int)parse_align((char)('<' + argc - 1)));
-  printf("a2 %d\n", (int)parse_align((char)('^' + argc - 1)));
-  printf("a3 %d\n", (int)parse_align((char)('x' + argc)));
-  printf("m %d %d %d\n", (int)parse_mode(argc), (int)parse_mode(argc + 3),
+  std::println("a {}", (int)parse_align((char)('<' + argc - 1)));
+  std::println("a2 {}", (int)parse_align((char)('^' + argc - 1)));
+  std::println("a3 {}", (int)parse_align((char)('x' + argc)));
+  std::println("m {} {} {}", (int)parse_mode(argc), (int)parse_mode(argc + 3),
          (int)parse_mode(argc - 1));
   return 0;
 }

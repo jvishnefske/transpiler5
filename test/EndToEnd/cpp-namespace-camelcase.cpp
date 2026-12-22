@@ -24,7 +24,7 @@
 // RUN: %t.crate/target/release/cpp_namespace_camelcase > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace Game {
 
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
   Game::high = Game::score(seed) + PreGameSetup::init(seed);
   Game::Box b;
   b.v = seed * 5;
-  printf("%d %d %d %d\n", Game::readBack(), b.get(),
+  std::println("{} {} {} {}", Game::readBack(), b.get(),
          Game::Input::poll(seed + 6), Game::high);
   return 0;
 }

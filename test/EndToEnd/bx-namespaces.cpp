@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 int scale(int x) {
     return x + 1;
@@ -78,11 +79,11 @@ int total(const std::vector<int>& v) {
 }  // namespace units
 
 int main() {
-    std::printf("%d %d %d\n", scale(4), shapes::scale(5), shapes::solid::scale(6));
-    std::printf("%d %d\n", shapes::area(7, 3), units::area(7, 3));
-    std::printf("%d %d\n", shapes::solid::volume(2, 3, 4), shapes::solid::volume(9, 8, 7));
-    std::printf("%lld %lld\n", shapes::solid::deep::cube(11), ::shapes::solid::deep::cube(-12));
+    std::println("{} {} {}", scale(4), shapes::scale(5), shapes::solid::scale(6));
+    std::println("{} {}", shapes::area(7, 3), units::area(7, 3));
+    std::println("{} {}", shapes::solid::volume(2, 3, 4), shapes::solid::volume(9, 8, 7));
+    std::println("{} {}", shapes::solid::deep::cube(11), ::shapes::solid::deep::cube(-12));
     std::vector<int> v = {1, 5, 9};
-    std::printf("%d %s\n", units::total(v), units::label(std::string("pts"), units::total(v) + 13).c_str());
+    std::println("{} {}", units::total(v), units::label(std::string("pts"), units::total(v) + 13).c_str());
     return 0;
 }

@@ -14,6 +14,7 @@
 // RUN: diff %t.native.out %t.rust.out
 // RUN: not grep -q unsafe %t.crate/src/main.rs
 #include <cstdio>
+#include <print>
 
 unsigned chain(unsigned a) {
     unsigned x = a, y = 0, z = 0;
@@ -56,10 +57,10 @@ unsigned reads_the_counter(unsigned n) {
 }
 
 int main() {
-    std::printf("%u %u %u\n", chain(3), chain(40), chain(0));
-    std::printf("%u %u %u\n", two_vars(20), two_vars(31), two_vars(2));
-    std::printf("%u %u %u\n", bi_reverse(13u, 4), bi_reverse(1u, 1), bi_reverse(4095u, 12));
-    std::printf("%u %u\n", branches(6), branches(7));
-    std::printf("%u %u\n", reads_the_counter(5), reads_the_counter(900));
+    std::println("{} {} {}", chain(3), chain(40), chain(0));
+    std::println("{} {} {}", two_vars(20), two_vars(31), two_vars(2));
+    std::println("{} {} {}", bi_reverse(13u, 4), bi_reverse(1u, 1), bi_reverse(4095u, 12));
+    std::println("{} {}", branches(6), branches(7));
+    std::println("{} {}", reads_the_counter(5), reads_the_counter(900));
     return 0;
 }

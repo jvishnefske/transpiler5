@@ -13,6 +13,7 @@
 // RUN: %t.crate/target/release/bx_control > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 bool is_odd(int n);
 
@@ -65,7 +66,7 @@ int grade(int score) {
 
 void report(int lo, int hi) {
     if (lo > hi) {
-        std::printf("empty\n");
+        std::println("empty");
         return;
     }
     int sum = 0;
@@ -78,14 +79,14 @@ void report(int lo, int hi) {
         }
         sum += i;
     }
-    std::printf("report %d %d %d\n", lo, hi, sum);
+    std::println("report {} {} {}", lo, hi, sum);
 }
 
 int main() {
-    std::printf("parity %d %d %d\n", is_even(10), is_odd(7), is_even(13));
-    std::printf("gcd %lld %lld\n", gcd(1071, 462), gcd(17179869184LL, 393216));
-    std::printf("collatz %d %d\n", collatz_steps(27), collatz_steps(97));
-    std::printf("grade %d %d %d %d %d\n", grade(95), grade(85), grade(72), grade(61), grade(12));
+    std::println("parity {} {} {}", static_cast<int>(is_even(10)), static_cast<int>(is_odd(7)), static_cast<int>(is_even(13)));
+    std::println("gcd {} {}", gcd(1071, 462), gcd(17179869184LL, 393216));
+    std::println("collatz {} {}", collatz_steps(27), collatz_steps(97));
+    std::println("grade {} {} {} {} {}", grade(95), grade(85), grade(72), grade(61), grade(12));
     report(3, 17);
     report(25, 60);
     report(9, 2);
@@ -98,6 +99,6 @@ int main() {
             }
         }
     }
-    std::printf("pairs %d\n", pairs);
+    std::println("pairs {}", pairs);
     return 0;
 }

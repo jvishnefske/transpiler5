@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 std::vector<int> killer() {
     std::vector<int> v = {109, 1, 89, 3, 123, 5, 87, 7, 107, 9, 85, 11, 117, 13, 83, 15, 105, 17,
@@ -65,11 +66,11 @@ void killers() {
         return a / 2 < b / 2;
     };
     std::sort(v.begin(), v.end(), halves);
-    std::printf("killer/2: %lld %llu\n", calls, trace);
+    std::println("killer/2: {} {}", calls, trace);
     for (int i = 0; i < 128; ++i) {
-        std::printf(" %d", v[i]);
+        std::print(" {}", v[i]);
         if (i % 32 == 31) {
-            std::printf("\n");
+            std::println("");
         }
     }
     std::vector<int> w = killer();
@@ -79,7 +80,7 @@ void killers() {
         return a < b;
     };
     std::sort(w.begin(), w.end(), lt);
-    std::printf("killer: %lld %d %d %llu\n", plain, w[0], w[127], digest(w));
+    std::println("killer: {} {} {} {}", plain, w[0], w[127], digest(w));
 }
 
 void abs_order(int seed) {
@@ -88,11 +89,11 @@ void abs_order(int seed) {
         return (a < 0 ? -a : a) < (b < 0 ? -b : b);
     };
     std::sort(v.begin(), v.end(), by_abs);
-    std::printf("abs %d: %llu", seed, digest(v));
+    std::print("abs {}: {}", seed, digest(v));
     for (int i = 0; i < 25; ++i) {
-        std::printf(" %d", v[i * 12]);
+        std::print(" {}", v[i * 12]);
     }
-    std::printf("\n");
+    std::println("");
 }
 
 void sizes() {
@@ -112,7 +113,7 @@ void sizes() {
         return a > b;
     };
     std::sort(d.begin(), d.end(), desc);
-    std::printf("sizes: %llu %lld %d %d %d\n", all, total, d[0], d[28], d[56]);
+    std::println("sizes: {} {} {} {} {}", all, total, d[0], d[28], d[56]);
 }
 
 int main() {

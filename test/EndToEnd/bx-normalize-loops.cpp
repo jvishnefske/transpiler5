@@ -20,6 +20,7 @@
 // RUN: diff %t.native.out %t.rust.out
 // RUN: not grep -q unsafe %t.crate/src/main.rs
 #include <cstdio>
+#include <print>
 
 int next(int x) {
     return (x * 1103 + 12345) % 30011;
@@ -191,13 +192,13 @@ int main() {
     for (int r = 0; r < 6; ++r) {
         x = next(x);
         int n = x % 41;
-        std::printf("strided %d %d %d\n", n, strided(n, 2), strided(n, 5));
-        std::printf("descending %d stepless %d doubling %d\n", descending(n), stepless(n), doubling(n * 13));
-        std::printf("varint %u %u counter %d\n", varint_len(static_cast<unsigned>(x) * 977U),
+        std::println("strided {} {} {}", n, strided(n, 2), strided(n, 5));
+        std::println("descending {} stepless {} doubling {}", descending(n), stepless(n), doubling(n * 13));
+        std::println("varint {} {} counter {}", varint_len(static_cast<unsigned>(x) * 977U),
                     varint_len(static_cast<unsigned>(n)), unsigned_counter(static_cast<unsigned>(x)));
-        std::printf("two %d expr %d first %d early %d\n", two_vars(n), expression_init(n), first_over(n, 60),
+        std::println("two {} expr {} first {} early {}", two_vars(n), expression_init(n), first_over(n, 60),
                     early_break(n));
-        std::printf("nested %d step %d cond %d digits %d %d do %d\n", nested(n), step_capture(n), cond_capture(n),
+        std::println("nested {} step {} cond {} digits {} {} do {}", nested(n), step_capture(n), cond_capture(n),
                     digits(x), digits(0), do_break(n));
     }
     return 0;

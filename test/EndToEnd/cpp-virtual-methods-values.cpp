@@ -32,7 +32,7 @@
 // RUN: %t.crate/target/release/cpp_virtual_methods_values > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int seed;
@@ -73,15 +73,15 @@ int main(int argc, char **) {
   Leaf l;
   l.seed = argc + 1;
   l.extra = argc + 4;
-  printf("%d %d %d\n", b.calc(), b.fixed(), b.plain());
-  printf("%d %d %d\n", m.calc(), m.fixed(), m.plain());
-  printf("%d %d %d\n", l.calc(), l.fixed(), l.plain());
-  printf("%d\n", l.Base::calc());
+  std::println("{} {} {}", b.calc(), b.fixed(), b.plain());
+  std::println("{} {} {}", m.calc(), m.fixed(), m.plain());
+  std::println("{} {} {}", l.calc(), l.fixed(), l.plain());
+  std::println("{}", l.Base::calc());
 
   C2 c;
   c.x = argc;
   c.y = argc + 1;
   c.z = argc + 2;
-  printf("%d %d\n", c.w(), c.z);
+  std::println("{} {}", c.w(), c.z);
   return 0;
 }

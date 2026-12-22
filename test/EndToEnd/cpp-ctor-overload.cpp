@@ -20,7 +20,7 @@
 // RUN: %t.crate/target/release/cpp_ctor_overload > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class S {
 public:
@@ -34,7 +34,7 @@ public:
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
   S t(seed * 1.5, seed * 2.5);
-  printf("%g %g\n", t.a, t.b); /* 1.5 2.5 */
-  printf("%g\n", t.span());    /* 1 */
+  std::println("{:g} {:g}", t.a, t.b); /* 1.5 2.5 */
+  std::println("{:g}", t.span());    /* 1 */
   return 0;
 }

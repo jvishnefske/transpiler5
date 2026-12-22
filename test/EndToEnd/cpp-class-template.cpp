@@ -16,7 +16,7 @@
 // RUN: %t.crate/target/release/cpp_class_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct Box {
@@ -49,9 +49,9 @@ int main(int argc, char **argv) {
   Pair2<int, double> p(seed + 4, 2.5 * seed);
   Pair2<double, int> q(0.5 * seed, seed + 9);
   Box<int> other(seed + 11);
-  printf("%d %ld %.4f %.4f %d %d %.4f %.4f %d\n", bi.get(), bl.get(), bd.get(),
+  std::println("{} {} {:.4f} {:.4f} {} {} {:.4f} {:.4f} {}", bi.get(), bl.get(), bd.get(),
          (double)bf.get(), (int)bc.get(), p.first(), p.second(), q.first(),
          q.second());
-  printf("%d\n", sum_boxes(bi, other));
+  std::println("{}", sum_boxes(bi, other));
   return 0;
 }

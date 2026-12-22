@@ -10,8 +10,8 @@
 // RUN: %t.crate/target/release/stl_vector_struct > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 #include <vector>
+#include <print>
 
 struct P {
   int x;
@@ -31,6 +31,6 @@ int main() {
   int s = 0;
   for (unsigned i = 0; i < v.size(); i++)
     s += v[i].x + v[i].y;
-  printf("%d %zu\n", s, v.size());
+  std::println("{} {}", s, v.size());
   return 0;
 }

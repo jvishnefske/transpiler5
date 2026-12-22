@@ -13,6 +13,7 @@
 // RUN: %t.crate/target/release/bx_ns_anon > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 namespace {
 
@@ -82,8 +83,8 @@ int main() {
     for (int i = 0; i < 5; ++i) {
         h = mix(h, static_cast<unsigned int>(i * 3 + 1));
     }
-    std::printf("%u\n", h);
-    std::printf("%d %d %d %d\n", evens::even(10), evens::even(7), odds::odd(9), odds::odd(4));
-    std::printf("%d %d %d\n", parity::halvings(1000), parity::check::both(77), parity::check::both(6));
+    std::println("{}", h);
+    std::println("{} {} {} {}", static_cast<int>(evens::even(10)), static_cast<int>(evens::even(7)), static_cast<int>(odds::odd(9)), static_cast<int>(odds::odd(4)));
+    std::println("{} {} {}", parity::halvings(1000), parity::check::both(77), parity::check::both(6));
     return 0;
 }

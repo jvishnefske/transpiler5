@@ -32,6 +32,7 @@
 // CHECK: for {{_?i}} in 0i32..4i32
 
 #include <cstdio>
+#include <print>
 
 int main() {
   int n = 3;
@@ -41,6 +42,6 @@ int main() {
       s += n + k + i;
     return s;
   };
-  std::printf("%d\n", g(2));
+  std::println("{}", g(2));
   return 0;
 }

@@ -14,7 +14,7 @@
 // RUN: %t.crate/target/release/cpp_init_statements > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int f(int v) { return v - 1; }
 
@@ -43,6 +43,6 @@ int main() {
     s = 90 + r;
     break;
   }
-  printf("%d %d %d %d\n", a, s, both_slots(4), both_slots(0));
+  std::println("{} {} {} {}", a, s, both_slots(4), both_slots(0));
   return 0;
 }

@@ -15,7 +15,7 @@
 // RUN: %t.crate/target/release/cpp_basics > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace shapes {
 int area(int w, int h) {
@@ -67,9 +67,9 @@ int main(void) {
   total = total + shapes::detail::adjust(total);
   total = total + c_linked_add(pr.a, pr.b);
 
-  printf("area+offset+adjust+sum=%d\n", total);
-  printf("is_even(4)=%d\n", is_even(4));
-  printf("is_even(5)=%d\n", is_even(5));
-  printf("point=%d,%d pair=%d,%d\n", p.x, p.y, pr.a, pr.b);
+  std::println("area+offset+adjust+sum={}", total);
+  std::println("is_even(4)={}", static_cast<int>(is_even(4)));
+  std::println("is_even(5)={}", static_cast<int>(is_even(5)));
+  std::println("point={},{} pair={},{}", p.x, p.y, pr.a, pr.b);
   return 0;
 }

@@ -20,6 +20,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 std::vector<int> with_tail(std::vector<int> v, int tail) {
     v.push_back(tail);
@@ -37,11 +38,11 @@ int first_plus_size(std::vector<int> v) {
 }
 
 void show(const std::vector<int>& v) {
-    std::printf("[");
+    std::print("[");
     for (int x : v) {
-        std::printf(" %d", x);
+        std::print(" {}", x);
     }
-    std::printf(" ]\n");
+    std::println(" ]");
 }
 
 int main() {
@@ -56,7 +57,7 @@ int main() {
     show(grown);
     std::vector<int> moved_in = with_tail(std::move(copy), -7);
     show(moved_in);
-    std::printf("fps=%d %d\n", first_plus_size(base), first_plus_size(grown));
+    std::println("fps={} {}", first_plus_size(base), first_plus_size(grown));
     std::vector<int> target = {50, 60};
     target = grown;
     grown[1] = -1;
@@ -67,16 +68,16 @@ int main() {
     std::string s = "hey";
     std::string t = shouted(s);
     std::string u = shouted(std::move(t));
-    std::printf("%s %s\n", s.c_str(), u.c_str());
+    std::println("{} {}", s.c_str(), u.c_str());
     std::vector<std::string> names;
     names.push_back(s);
     s += "-changed";
     names.push_back(std::move(u));
     names.push_back(s + "+");
-    std::printf("%s|%s|%s|%s\n", names[0].c_str(), names[1].c_str(), names[2].c_str(), s.c_str());
+    std::println("{}|{}|{}|{}", names[0].c_str(), names[1].c_str(), names[2].c_str(), s.c_str());
     std::vector<std::string> fill(3, s);
     fill[1] += "X";
-    std::printf("%s %s %s\n", fill[0].c_str(), fill[1].c_str(), fill[2].c_str());
+    std::println("{} {} {}", fill[0].c_str(), fill[1].c_str(), fill[2].c_str());
     std::vector<std::vector<int>> rows;
     for (int r = 0; r < 3; ++r) {
         std::vector<int> row(static_cast<std::size_t>(r + 1), r * 10);

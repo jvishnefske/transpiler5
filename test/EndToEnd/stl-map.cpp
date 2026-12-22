@@ -44,10 +44,10 @@
 // RUN: %t.crate/target/release/stl_map > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <map>
 #include <set>
+#include <print>
 
 int map_surface(int seed) {
   std::map<int, int> m;
@@ -69,16 +69,16 @@ int map_surface(int seed) {
   int keysum = 0;
   int valsum = 0;
   for (auto [k, v] : m) {
-    printf("kv %d=%d\n", k, v);
+    std::println("kv {}={}", k, v);
     keysum = keysum * 10 + k;
     valsum += v;
   }
   int was_empty = (int)m.empty();
   m.clear();
   int now_empty = (int)m.empty();
-  printf("r=%d miss=%d size=%d c2=%d c77=%d at2=%d\n", r, miss, size, c2, c77,
+  std::println("r={} miss={} size={} c2={} c77={} at2={}", r, miss, size, c2, c77,
          at2);
-  printf("e99=%d e77=%d f4=%d f77=%d keysum=%d valsum=%d we=%d ne=%d n=%d\n",
+  std::println("e99={} e77={} f4={} f77={} keysum={} valsum={} we={} ne={} n={}",
          e99, e77, f4, f77, keysum, valsum, was_empty, now_empty,
          (int)m.size());
   return r + miss + size + at2 + keysum + valsum;
@@ -96,16 +96,16 @@ int set_surface(int seed) {
   int has7 = (int)s.count(7 * seed);
   int order = 0;
   for (int x : s) {
-    printf("s %d\n", x);
+    std::println("s {}", x);
     order = order * 100 + x;
   }
   int erased = (int)s.erase(2 * seed);
   int again = (int)s.erase(2 * seed);
   int empty = (int)s.empty();
-  printf("n=%d has2=%d has7=%d order=%d erased=%d again=%d empty=%d left=%d\n",
+  std::println("n={} has2={} has7={} order={} erased={} again={} empty={} left={}",
          n, has2, has7, order, erased, again, empty, (int)s.size());
   s.clear();
-  printf("cleared=%d\n", (int)s.size());
+  std::println("cleared={}", (int)s.size());
   return n + order + erased;
 }
 
@@ -120,7 +120,7 @@ int sequencing(int seed) {
   seq[2] += (int)seq.size();
   int second = seq[2];
   int total = (int)seq.size();
-  printf("first=%d second=%d total=%d\n", first, second, total);
+  std::println("first={} second={} total={}", first, second, total);
   return first + second + total;
 }
 
@@ -130,6 +130,6 @@ int main(int argc, char **) {
   int c = set_surface(argc);
   int d = set_surface(argc + 2);
   int e = sequencing(argc);
-  printf("%d %d %d %d %d\n", a, b, c, d, e);
+  std::println("{} {} {} {} {}", a, b, c, d, e);
   return 0;
 }

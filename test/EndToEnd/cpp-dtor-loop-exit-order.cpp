@@ -29,81 +29,81 @@
 // RUN: %t.crate/target/release/cpp_dtor_loop_exit_order > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // A side-effecting loop condition: it keeps the always-exiting loop below
 // from folding away, so the shape is measured and not optimised out.
 static int probe(int i) {
-  printf("cond %d\n", i);
+  std::println("cond {}", i);
   return i;
 }
 
 struct T {
   int id;
-  T(int i) : id(i) { printf("ctor %d\n", id); }
-  ~T() { printf("dtor %d\n", id); }
+  T(int i) : id(i) { std::println("ctor {}", id); }
+  ~T() { std::println("dtor {}", id); }
 };
 
 // `continue` stays INSIDE the cycle -- its block reaches the latch -- so the
 // side effect ahead of it is not relocated and the per-iteration drop still
 // follows it.
 static void continueShape(int n) {
-  printf("-- continue\n");
+  std::println("-- continue");
   for (int i = 0; i < n; ++i) {
     T a(i);
     if (i == 1) {
-      printf("before continue %d\n", i);
+      std::println("before continue {}", i);
       continue;
     }
-    printf("tail %d\n", i);
+    std::println("tail {}", i);
   }
-  printf("after continue\n");
+  std::println("after continue");
 }
 
 // A `break` with NOTHING observable on the exit path: the relocation is real
 // but carries no side effect across the drop, so the trace is identical.
 static void cleanBreakShape(int n) {
-  printf("-- clean break\n");
+  std::println("-- clean break");
   for (int i = 0; i < n; ++i) {
     T a(i);
-    printf("body %d\n", i);
+    std::println("body {}", i);
     if (i == 1)
       break;
   }
-  printf("after clean break\n");
+  std::println("after clean break");
 }
 
 // The side effect sits BEFORE the branch decision, so its block still reaches
 // the latch and stays in the loop -- ahead of the drop, as C++ requires.
 static void effectBeforeDecisionShape(int n) {
-  printf("-- effect before decision\n");
+  std::println("-- effect before decision");
   for (int i = 0; i < n; ++i) {
     T a(i);
-    printf("g %d\n", i);
+    std::println("g {}", i);
     if (i == 1)
       break;
-    printf("h %d\n", i);
+    std::println("h {}", i);
   }
-  printf("after effect before decision\n");
+  std::println("after effect before decision");
 }
 
 // A `break` inside a `switch` targets the SWITCH, not the loop, so nothing
 // leaves the cycle: the case body is not relocated.
 static void switchBreakShape(int n) {
-  printf("-- switch break\n");
+  std::println("-- switch break");
   for (int i = 0; i < n; ++i) {
     T a(i);
     switch (i) {
     case 1:
-      printf("case one\n");
+      std::println("case one");
       break;
     default:
-      printf("case other %d\n", i);
+      std::println("case other {}", i);
       break;
     }
-    printf("tail %d\n", i);
+    std::println("tail {}", i);
   }
-  printf("after switch break\n");
+  std::println("after switch break");
 }
 
 // A `switch` case that RETURNS does leave the loop -- but nothing observable
@@ -112,14 +112,14 @@ static void switchBreakShape(int n) {
 // `case 1: printf(..); return i;`, and it pins that the label-unwrapping fix
 // did not turn every switch-with-a-return into a rejection.
 static int switchCaseReturnShape(int n) {
-  printf("-- switch case return\n");
+  std::println("-- switch case return");
   for (int i = 0; i < n; ++i) {
     T a(i);
     switch (i) {
     case 1:
       return i + 5;
     default:
-      printf("other %d\n", i);
+      std::println("other {}", i);
       break;
     }
   }
@@ -132,19 +132,19 @@ static int switchCaseReturnShape(int n) {
 // flag spelling that emulates one is the rejected shape, pinned in the
 // Driver test.)
 static void nestedInnerBreakShape(int n) {
-  printf("-- nested inner break\n");
+  std::println("-- nested inner break");
   for (int i = 0; i < n; ++i) {
     T o(100 + i);
     for (int j = 0; j < n + 2; ++j) {
-      printf("inner %d %d\n", i, j);
+      std::println("inner {} {}", i, j);
       if (j == 1) {
-        printf("inner exit %d\n", i);
+        std::println("inner exit {}", i);
         break;
       }
     }
-    printf("outer tail %d\n", i);
+    std::println("outer tail {}", i);
   }
-  printf("after nested inner break\n");
+  std::println("after nested inner break");
 }
 
 // TWO destructors whose RELATIVE order is observable: one declared BEFORE the
@@ -152,15 +152,15 @@ static void nestedInnerBreakShape(int n) {
 // one at the end of the function body, after everything the loop printed --
 // including the code the lift relocated past the loop.
 static void outerAndInnerLocalShape(int n) {
-  printf("-- outer and inner local\n");
+  std::println("-- outer and inner local");
   T outer(900);
   for (int i = 0; i < n; ++i) {
     T a(i);
-    printf("body %d\n", i);
+    std::println("body {}", i);
     if (i == 1)
       break;
   }
-  printf("after outer and inner local\n");
+  std::println("after outer and inner local");
 }
 
 // A plain `while` CONDITION with a side effect is the accepted twin of the
@@ -169,14 +169,14 @@ static void outerAndInnerLocalShape(int n) {
 // do-while spelling -- where the condition runs after the body, at the latch
 // -- moves the effect across the drop.
 static void whileConditionShape(int n) {
-  printf("-- while condition\n");
+  std::println("-- while condition");
   int i = 0;
   while (probe(i) < n) {
     T a(i);
-    printf("body %d\n", i);
+    std::println("body {}", i);
     ++i;
   }
-  printf("after while condition\n");
+  std::println("after while condition");
 }
 
 // A loop body that ALWAYS leaves the loop has no back edge, so there is no
@@ -187,10 +187,10 @@ static void whileConditionShape(int n) {
 // local, an exit through `return`) is the same, and the emitted Rust is
 // unchanged. The side-effecting condition keeps the shape from folding away.
 static int unconditionalReturnShape(int n) {
-  printf("-- unconditional return\n");
+  std::println("-- unconditional return");
   if (int i = 0; probe(i) < n) {
     T a(i);
-    printf("only %d\n", i);
+    std::println("only {}", i);
     return i + 7;
   }
   return -1;
@@ -202,11 +202,11 @@ int main(int argc, char **) {
   cleanBreakShape(n);
   effectBeforeDecisionShape(n);
   switchBreakShape(n);
-  printf("sr=%d\n", switchCaseReturnShape(n));
+  std::println("sr={}", switchCaseReturnShape(n));
   nestedInnerBreakShape(argc);
   outerAndInnerLocalShape(n);
   whileConditionShape(argc + 1);
-  printf("r=%d\n", unconditionalReturnShape(argc + 40));
-  printf("done\n");
+  std::println("r={}", unconditionalReturnShape(argc + 40));
+  std::println("done");
   return 0;
 }

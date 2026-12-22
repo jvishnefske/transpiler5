@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 std::vector<long long> squares(int n, long long bias) {
     std::vector<long long> out;
@@ -44,14 +45,14 @@ int checksum(const std::vector<int>& v) {
 }
 
 void show(const std::vector<int>& v) {
-    std::printf("[");
+    std::print("[");
     for (std::size_t i = 0; i < v.size(); ++i) {
         if (i > 0) {
-            std::printf(" ");
+            std::print(" ");
         }
-        std::printf("%d", v[i]);
+        std::print("{}", v[i]);
     }
-    std::printf("] n=%zu empty=%d\n", v.size(), v.empty());
+    std::println("] n={} empty={}", v.size(), static_cast<int>(v.empty()));
 }
 
 int main() {
@@ -71,7 +72,7 @@ int main() {
     ++a[1];
     a[3] *= -4;
     show(a);
-    std::printf("front=%d back=%d checksum=%d\n", a.front(), a.back(), checksum(a));
+    std::println("front={} back={} checksum={}", a.front(), a.back(), checksum(a));
     b.resize(6, -8);
     show(b);
     b.resize(2, 77);
@@ -80,12 +81,12 @@ int main() {
     show(b);
     std::vector<long long> s1 = squares(5, 3);
     std::vector<long long> s2 = squares(5, -2);
-    std::printf("dot=%lld last=%lld\n", dot(s1, s2), s2.back());
+    std::println("dot={} last={}", dot(s1, s2), s2.back());
     std::vector<int> d = {5, -3, 12, 7};
     std::vector<int> e = {5, -3, 12};
-    std::printf("eq=%d ne=%d eq2=%d\n", a == d, d != e, d == a);
+    std::println("eq={} ne={} eq2={}", static_cast<int>(a == d), static_cast<int>(d != e), static_cast<int>(d == a));
     e.push_back(7);
-    std::printf("eq3=%d\n", d == e);
+    std::println("eq3={}", static_cast<int>(d == e));
     std::vector<std::vector<int>> grid = {{1, 2, 3}, {4}, {}};
     grid[2].push_back(9);
     const int six = grid[0][2] * 6;
@@ -97,7 +98,7 @@ int main() {
     std::vector<std::string> words = {"alpha", "be"};
     words.push_back("gamma");
     words[1] += "ta";
-    std::printf("%zu %s %s %s %zu\n", words.size(), words[0].c_str(), words[1].c_str(), words.back().c_str(),
+    std::println("{} {} {} {} {}", words.size(), words[0].c_str(), words[1].c_str(), words.back().c_str(),
                 words[2].size());
     std::vector<unsigned char> bytes(4, 250);
     bytes[1] = 3;
@@ -105,6 +106,6 @@ int main() {
     for (std::size_t i = 0; i < bytes.size(); ++i) {
         total += bytes[i];
     }
-    std::printf("bytes total=%u\n", total);
+    std::println("bytes total={}", total);
     return 0;
 }

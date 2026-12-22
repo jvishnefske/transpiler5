@@ -22,6 +22,7 @@
 #include <iterator>
 #include <numeric>
 #include <vector>
+#include <print>
 
 std::vector<int> make(int n, int seed) {
     std::vector<int> v;
@@ -50,7 +51,7 @@ void predicates(int seed) {
     bool any = std::any_of(v.begin(), v.end(), neg);
     bool all = std::all_of(v.begin(), v.end(), neg);
     bool none = std::none_of(v.begin(), v.end(), big);
-    std::printf("pred: %lld %lld %d %d %d %d %d\n", n, m, any, all, seen, none, lim);
+    std::println("pred: {} {} {} {} {} {} {}", n, m, static_cast<int>(any), static_cast<int>(all), seen, static_cast<int>(none), lim);
 }
 
 void folds(int seed) {
@@ -73,7 +74,7 @@ void folds(int seed) {
         return acc / 2.0 + x;
     };
     double hd = std::accumulate(d.begin(), d.end(), static_cast<double>(seed), halve);
-    std::printf("fold: %lld %d %d %.4f\n", h, best, steps, hd);
+    std::println("fold: {} {} {} {:.4f}", h, best, steps, hd);
 }
 
 void effects(int seed) {
@@ -87,10 +88,10 @@ void effects(int seed) {
     std::for_each(v.begin(), v.end(), add);
     std::for_each(v.begin(), v.end(), add);
     auto shout = [](int a) {
-        std::printf("<%d>", a);
+        std::print("<{}>", a);
     };
     std::for_each(v.begin(), v.end(), shout);
-    std::printf("\neach: %lld %d\n", total, calls);
+    std::println("\neach: {} {}", total, calls);
 }
 
 void transforms(int seed) {
@@ -111,15 +112,15 @@ void transforms(int seed) {
         return a * 100 + order;
     };
     std::transform(v.begin(), v.end(), v.begin(), stamp);
-    std::printf("transform:");
+    std::print("transform:");
     for (int x : v) {
-        std::printf(" %d", x);
+        std::print(" {}", x);
     }
-    std::printf(" |");
+    std::print(" |");
     for (long long x : sq) {
-        std::printf(" %lld", x);
+        std::print(" {}", x);
     }
-    std::printf(" | %d %zu\n", order, sq.size());
+    std::println(" | {} {}", order, sq.size());
 }
 
 int main() {

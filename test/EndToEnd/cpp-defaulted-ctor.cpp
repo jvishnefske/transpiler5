@@ -16,7 +16,7 @@
 // RUN: %t.crate/target/release/cpp_defaulted_ctor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct C {
   int x;
@@ -28,6 +28,6 @@ int main() {
   C a(7);
   a.x += 5;
   C b(-3);
-  printf("%d %d %d\n", a.x, b.x, a.x + b.x);
+  std::println("{} {} {}", a.x, b.x, a.x + b.x);
   return 0;
 }

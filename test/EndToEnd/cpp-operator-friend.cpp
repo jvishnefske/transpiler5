@@ -31,7 +31,7 @@
 // RUN: %t.crate/target/release/cpp_operator_friend seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct V {
   int x;
@@ -70,6 +70,6 @@ int main(int argc, char **) {
   V d = (u * argc) + v;
   int eq = (u == v) ? 11 : 12;
   int eq2 = (c == d) ? 13 : 14;
-  printf("%d %d %d %d %d %d\n", c.x, c.y, d.x, d.y, eq, eq2);
+  std::println("{} {} {} {} {} {}", c.x, c.y, d.x, d.y, eq, eq2);
   return 0;
 }

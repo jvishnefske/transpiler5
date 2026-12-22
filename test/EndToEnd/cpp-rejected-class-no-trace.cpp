@@ -36,7 +36,7 @@
 // RUN: %t.crate/target/release/cpp_rejected_class > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct c {
   int v;
@@ -49,21 +49,21 @@ struct d {
 static int use_c(int n) {
   struct c q;
   q.v = n;
-  printf("c %d\n", q.v);
+  std::println("c {}", q.v);
   return q.v;
 }
 
 static int use_d(int n) {
   struct d q;
   q.w = n * 2;
-  printf("d %d\n", q.w);
+  std::println("d {}", q.w);
   return q.w;
 }
 
 int main(int argc, char **argv) {
   int a = use_c(argc);
   int b = use_d(argc);
-  printf("sum %d\n", a + b);
+  std::println("sum {}", a + b);
   return 0;
 }
 

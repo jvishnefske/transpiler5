@@ -11,7 +11,7 @@
 // RUN: %t.crate/target/release/cpp_default_arg > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int add(int a, int b = 10) {
   return a + b;
@@ -30,8 +30,8 @@ int clamp(int v, int lo = 0, int hi = 100) {
 }
 
 int main() {
-  printf("%d %d\n", add(5), add(5, 2));
-  printf("%d %d\n", scale(4), scale(4, 10));
-  printf("%d %d %d\n", clamp(-7), clamp(250), clamp(42, 10, 50));
+  std::println("{} {}", add(5), add(5, 2));
+  std::println("{} {}", scale(4), scale(4, 10));
+  std::println("{} {} {}", clamp(-7), clamp(250), clamp(42, 10, 50));
   return 0;
 }

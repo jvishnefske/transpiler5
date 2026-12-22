@@ -9,8 +9,8 @@
 // RUN: %t.crate/target/release/stl_vector_double > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 #include <vector>
+#include <print>
 
 int main() {
   std::vector<double> v;
@@ -20,6 +20,6 @@ int main() {
   double s = 0;
   for (unsigned i = 0; i < v.size(); i++)
     s += v[i];
-  printf("%.2f %zu\n", s, v.size());
+  std::println("{:.2f} {}", s, v.size());
   return 0;
 }

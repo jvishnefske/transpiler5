@@ -30,9 +30,9 @@
 // RUN: %t.crate/target/release/prelude_shadow_box one two > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
 
 #include <memory>
+#include <print>
 
 // The colliding type. `box` -> `Box` under toUpperCamelCase.
 struct box {
@@ -49,13 +49,13 @@ struct my_box {
 struct Node {
   int id;
   int tag;
-  Node(int i, int t) : id(i), tag(t) { printf("ctor %d/%d\n", id, tag); }
+  Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
   void bump(int d) {
     id += d;
-    printf("bump -> %d\n", id);
+    std::println("bump -> {}", id);
   }
   int get() const { return id; }
-  ~Node() { printf("dtor %d\n", id); }
+  ~Node() { std::println("dtor {}", id); }
 };
 
 int main(int argc, char **argv) {
@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
   my_box mb;
   mb.d = b.w + b.h;
   int area = b.area();
-  printf("w=%d h=%d area=%d d=%d\n", b.w, b.h, area, mb.d);
+  std::println("w={} h={} area={} d={}", b.w, b.h, area, mb.d);
 
   // The box's fields feed the payload seeds through plain locals (a member
   // expression is not an admitted make_unique argument shape).
@@ -78,16 +78,16 @@ int main(int argc, char **argv) {
   std::unique_ptr<Node> p = std::make_unique<Node>(w, h);
   p->bump(argc);
   p->id = p->get() + area;
-  printf("p.id=%d p.tag=%d get=%d\n", p->id, p->tag, p->get());
+  std::println("p.id={} p.tag={} get={}", p->id, p->tag, p->get());
 
   // Loop-body boxes: one ctor/dtor pair per iteration, interleaved with the
   // body's own output.
   for (int i = 0; i < argc + 1; ++i) {
     std::unique_ptr<Node> q = std::make_unique<Node>(i + w, i);
     q->bump(i * 2 + 1);
-    printf("iter %d -> %d\n", i, q->get());
+    std::println("iter {} -> {}", i, q->get());
   }
 
-  printf("after loop w=%d\n", b.w);
+  std::println("after loop w={}", b.w);
   return 0;
 }

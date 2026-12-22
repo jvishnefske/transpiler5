@@ -16,6 +16,7 @@
 // RUN: %t.crate/target/release/bx_promotions > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 bool lt_mixed(int a, unsigned b) {
     return a < b;
@@ -51,16 +52,16 @@ int bools(bool p, int q) {
 }
 
 int main() {
-    std::printf("lt %d %d %d\n", lt_mixed(1, 4000000000u), lt_mixed(3, 4u), lt_mixed(7, 2u));
-    std::printf("uc %d %d\n", add_uc(200, 100), add_uc(1, 2));
-    std::printf("wide %llu %llu\n", mix_wide(-5, 3ull), mix_wide(9, 18446744073709551000ull));
-    std::printf("cc %d %d %d\n", char_compound('a', 100), char_compound(-100, -40), char_compound(120, 5));
-    std::printf("id %d %d\n", int_times_double(7, 2.5), int_times_double(-3, 1.1));
-    std::printf("bools %d %d %d\n", bools(true, 0), bools(false, 42), bools(true, -1));
+    std::println("lt {} {} {}", static_cast<int>(lt_mixed(1, 4000000000u)), static_cast<int>(lt_mixed(3, 4u)), static_cast<int>(lt_mixed(7, 2u)));
+    std::println("uc {} {}", add_uc(200, 100), add_uc(1, 2));
+    std::println("wide {} {}", mix_wide(-5, 3ull), mix_wide(9, 18446744073709551000ull));
+    std::println("cc {} {} {}", char_compound('a', 100), char_compound(-100, -40), char_compound(120, 5));
+    std::println("id {} {}", int_times_double(7, 2.5), int_times_double(-3, 1.1));
+    std::println("bools {} {} {}", bools(true, 0), bools(false, 42), bools(true, -1));
     unsigned char uc = 255;
     ++uc;
     unsigned short_wrap = 65535u;
     short_wrap += 1u;
-    std::printf("tail %d %u %d\n", uc, short_wrap, 1 < 3000000000u);
+    std::println("tail {} {} {}", uc, short_wrap, static_cast<int>(1 < 3000000000u));
     return 0;
 }

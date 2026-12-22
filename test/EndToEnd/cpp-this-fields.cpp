@@ -18,7 +18,7 @@
 // RUN: %t.crate/target/release/cpp_this_fields > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class Box {
 public:
@@ -53,6 +53,6 @@ int main(void) {
   int m2 = d.mid();
   int st2 = d.state();
 
-  printf("s1=%d m1=%d st1=%d s2=%d m2=%d st2=%d\n", s1, m1, st1, s2, m2, st2);
+  std::println("s1={} m1={} st1={} s2={} m2={} st2={}", s1, m1, st1, s2, m2, st2);
   return 0;
 }

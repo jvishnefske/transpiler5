@@ -14,6 +14,7 @@
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <vector>
+#include <print>
 
 int first_over(const std::vector<int>& v, int limit) {
     auto find = [&v](int lim) -> int {
@@ -27,7 +28,7 @@ int first_over(const std::vector<int>& v, int limit) {
     int a = find(limit);
     int b = find(limit * 2);
     int c = find(1000);
-    std::printf("first_over: %d %d %d\n", a, b, c);
+    std::println("first_over: {} {} {}", a, b, c);
     return a + b + c;
 }
 
@@ -49,7 +50,7 @@ int lazy(int seed) {
     bool both = probe(9) && probe(10);
     bool skip = probe(11) && probe(12);
     int pick = probe(seed) ? 100 : 200;
-    std::printf("lazy: hits=%d both=%d skip=%d pick=%d calls=%d\n", hits, both ? 1 : 0, skip ? 1 : 0, pick, calls);
+    std::println("lazy: hits={} both={} skip={} pick={} calls={}", hits, both ? 1 : 0, skip ? 1 : 0, pick, calls);
     return calls;
 }
 
@@ -62,7 +63,7 @@ unsigned hashes(unsigned seed) {
     for (int k = 0; k < 5; ++k) {
         mix(static_cast<unsigned>(k) * 2654435761U);
     }
-    std::printf("hashes: %u\n", h);
+    std::println("hashes: {}", h);
     return h;
 }
 
@@ -78,7 +79,7 @@ int serial(int start) {
     int b = take();
     int c = peek();
     int d = peek();
-    std::printf("serial: %d %d %d %d start=%d\n", a, b, c, d, next_id);
+    std::println("serial: {} {} {} {} start={}", a, b, c, d, next_id);
     return a + b + c + d;
 }
 
@@ -114,6 +115,6 @@ int main() {
     unsigned h = hashes(17U);
     int s = serial(40);
     int c = geo::clamp_all(v, 2, 20);
-    std::printf("main: %d %d %u %d %d [%d %d %d %d %d]\n", f, l, h, s, c, v[0], v[1], v[2], v[3], v[4]);
+    std::println("main: {} {} {} {} {} [{} {} {} {} {}]", f, l, h, s, c, v[0], v[1], v[2], v[3], v[4]);
     return 0;
 }

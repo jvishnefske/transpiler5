@@ -17,7 +17,7 @@
 // RUN: %t.crate/target/release/cpp_operator_member seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct S {
   int a;
@@ -47,6 +47,6 @@ int main(int argc, char **) {
   int v6 = x(argc, 9);
   int v7 = x.operator==(x) ? 5 : 6;
   S n = -x;
-  printf("%d %d %d %d %d %d %d %d\n", v1, v2, v3, v4, v5, v6, v7, n.a);
+  std::println("{} {} {} {} {} {} {} {}", v1, v2, v3, v4, v5, v6, v7, n.a);
   return 0;
 }

@@ -29,7 +29,7 @@
 // RUN: %t.native a b c > %t.n3.out && %t.crate/target/release/cpp_enum_u32_fixed_underlying a b c > %t.r3.out
 // RUN: diff %t.n3.out %t.r3.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 enum class Big : unsigned int { V0 = 1, VMID = 2147483648u, VMAX = 4294967295u };
 enum Un : unsigned int { U0 = 1, UMID = 2147483648u, UMAX = 4294967295u };
@@ -43,14 +43,14 @@ int main(int argc, char **argv) {
   Un u = static_cast<Un>(s);
   Sg g = static_cast<Sg>(static_cast<int>(s));
 
-  printf("b: %u %lu %d\n", static_cast<unsigned>(b),
+  std::println("b: {} {} {}", static_cast<unsigned>(b),
          static_cast<unsigned long>(b), static_cast<int>(b));
-  printf("k: %u %lu\n", static_cast<unsigned>(Big::VMAX),
+  std::println("k: {} {}", static_cast<unsigned>(Big::VMAX),
          static_cast<unsigned long>(Big::VMAX));
-  printf("u: %u %lu %d\n", (unsigned)u, (unsigned long)u, (int)u);
-  printf("uk: %u %lu\n", (unsigned)UMAX, (unsigned long)UMAX);
-  printf("g: %d %ld %u\n", static_cast<int>(g), static_cast<long>(g),
+  std::println("u: {} {} {}", (unsigned)u, (unsigned long)u, (int)u);
+  std::println("uk: {} {}", (unsigned)UMAX, (unsigned long)UMAX);
+  std::println("g: {} {} {}", static_cast<int>(g), static_cast<long>(g),
          static_cast<unsigned>(Sg::SMAX));
-  printf("c: %d %d %d\n", b == Big::VMAX, u > UMID, g == Sg::SMAX);
+  std::println("c: {} {} {}", static_cast<int>(b == Big::VMAX), static_cast<int>(u > UMID), static_cast<int>(g == Sg::SMAX));
   return 0;
 }

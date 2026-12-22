@@ -33,34 +33,34 @@
 // RUN: %t.crate/target/release/cpp_inheritance_drop > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct B {
   int x;
-  B(int v) : x(v) { printf("ctor B %d\n", x); }
+  B(int v) : x(v) { std::println("ctor B {}", x); }
   int get() const { return x; }
-  ~B() { printf("~B %d\n", x); }
+  ~B() { std::println("~B {}", x); }
 };
 
 // One level, merely inheriting: no ~D, so only the base's drop runs.
 struct D : B {
   int y;
-  D(int a, int b) : B(a), y(b) { printf("ctor D %d\n", y); }
+  D(int a, int b) : B(a), y(b) { std::println("ctor D {}", y); }
   int sum() const { return get() + y; }
 };
 
 // Derived WITH its own destructor: body first, then the base field.
 struct E : B {
   int z;
-  E(int a, int b) : B(a), z(b) { printf("ctor E %d\n", z); }
-  ~E() { printf("~E %d\n", z); }
+  E(int a, int b) : B(a), z(b) { std::println("ctor E {}", z); }
+  ~E() { std::println("~E {}", z); }
 };
 
 // Three levels, the ONLY destructor at the root.
 struct A {
   int a;
-  A(int v) : a(v) { printf("ctor A %d\n", a); }
-  ~A() { printf("~A %d\n", a); }
+  A(int v) : a(v) { std::println("ctor A {}", a); }
+  ~A() { std::println("~A {}", a); }
 };
 struct Mid : A {
   int m;
@@ -75,7 +75,7 @@ struct Leaf : Mid {
 struct MidD : A {
   int m;
   MidD(int v, int w) : A(v), m(w) {}
-  ~MidD() { printf("~M %d\n", m); }
+  ~MidD() { std::println("~M {}", m); }
 };
 struct LeafM : MidD {
   int l;
@@ -84,53 +84,53 @@ struct LeafM : MidD {
 
 // The empty droppy base, materialized.
 struct Shape {
-  ~Shape() { printf("~Shape\n"); }
+  ~Shape() { std::println("~Shape"); }
 };
 struct Circle : Shape {
   int r;
-  Circle(int v) : r(v) { printf("ctor Circle %d\n", r); }
+  Circle(int v) : r(v) { std::println("ctor Circle {}", r); }
 };
 
 // Sole-virtual-destructor class as a value.
 struct V {
   int id;
-  V(int i) : id(i) { printf("ctor V %d\n", id); }
-  virtual ~V() { printf("~V %d\n", id); }
+  V(int i) : id(i) { std::println("ctor V {}", id); }
+  virtual ~V() { std::println("~V {}", id); }
 };
 
 static int one_level(int n) {
   D d(n, n + 1);
-  printf("body D %d\n", d.sum());
+  std::println("body D {}", d.sum());
   return d.y;
 }
 
 static int own_dtor(int n) {
   E e(n + 2, n + 3);
-  printf("body E %d\n", e.z);
+  std::println("body E {}", e.z);
   return e.z;
 }
 
 static int three_level(int n) {
   Leaf l(n + 4, n + 5, n + 6);
-  printf("body Leaf %d\n", l.l);
+  std::println("body Leaf {}", l.l);
   return l.l;
 }
 
 static int mixed(int n) {
   LeafM t(n + 7, n + 8, n + 9);
-  printf("body LeafM %d\n", t.l);
+  std::println("body LeafM {}", t.l);
   return t.l;
 }
 
 static int empty_base(int n) {
   Circle c(n + 10);
-  printf("body Circle %d\n", c.r);
+  std::println("body Circle {}", c.r);
   return c.r;
 }
 
 static int virt(int n) {
   V v(n + 11);
-  printf("body V %d\n", v.id);
+  std::println("body V {}", v.id);
   return v.id;
 }
 
@@ -139,7 +139,7 @@ static int virt(int n) {
 static int interleaved(int n) {
   D d(n + 12, n + 13);
   E e(n + 14, n + 15);
-  printf("body interleaved %d\n", d.y + e.z);
+  std::println("body interleaved {}", d.y + e.z);
   return d.y + e.z;
 }
 
@@ -151,6 +151,6 @@ int main(int argc, char **argv) {
   s += empty_base(argc);
   s += virt(argc);
   s += interleaved(argc);
-  printf("sum %d\n", s);
+  std::println("sum {}", s);
   return 0;
 }

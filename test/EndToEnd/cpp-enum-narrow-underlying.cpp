@@ -14,19 +14,19 @@
 // RUN: %t.crate/target/release/cpp_enum_narrow_underlying > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 enum PT : unsigned char { A = 10, B = 45 };
 enum SB : signed char { SA = 1, SBB = 2 };
 
 int main(int argc, char **argv) {
   PT p = static_cast<PT>(argc + 300); // 301 truncates to 45 via u8
-  printf("u8 %d\n", (int)p);
+  std::println("u8 {}", (int)p);
   PT q = static_cast<PT>(argc + 9); // in range: 10 == A
-  printf("u8in %d %d\n", (int)q, (int)(q == A));
+  std::println("u8in {} {}", (int)q, (int)(q == A));
   SB s = static_cast<SB>(argc + 200); // 201 wraps to -55 via i8
-  printf("i8 %d\n", (int)s);
+  std::println("i8 {}", (int)s);
   SB t = static_cast<SB>(1 - argc - 130); // -130 wraps to 126 via i8
-  printf("i8b %d\n", (int)t);
+  std::println("i8b {}", (int)t);
   return 0;
 }

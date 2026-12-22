@@ -17,9 +17,9 @@
 // RUN: %t.crate/target/release/stl_string > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <string>
+#include <print>
 
 int use_string_a(void) {
   std::string s = "hello";
@@ -30,7 +30,7 @@ int use_string_a(void) {
   int n = t.size();
   int e = t.empty();
   int e2 = s.empty();
-  printf("%s (%d %d %d)\n", t.c_str(), n, e, e2);
+  std::println("{} ({} {} {})", t.c_str(), n, e, e2);
   return n;
 }
 
@@ -43,13 +43,13 @@ int use_string_b(void) {
   int n = t.size();
   int e = t.empty();
   int e2 = s.empty();
-  printf("%s (%d %d %d)\n", t.c_str(), n, e, e2);
+  std::println("{} ({} {} {})", t.c_str(), n, e, e2);
   return n;
 }
 
 int main(void) {
   int a = use_string_a();
   int b = use_string_b();
-  printf("%d %d\n", a, b);
+  std::println("{} {}", a, b);
   return 0;
 }

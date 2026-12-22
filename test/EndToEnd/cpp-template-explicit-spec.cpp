@@ -16,7 +16,7 @@
 // RUN: %t.crate/target/release/cpp_template_explicit_spec > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 int code(T v) {
@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
   Tag<int> ti(seed + 2);
   Tag<char> tc((char)(seed + 3));
   Tag<long> tl((long)seed + 4);
-  printf("%d %d %d %d %d %d\n", code(seed), code((char)(seed + 60)),
+  std::println("{} {} {} {} {} {}", code(seed), code((char)(seed + 60)),
          code((long)seed + 7), ti.id(), tc.id(), tl.id());
   return 0;
 }

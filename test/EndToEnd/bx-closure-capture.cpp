@@ -15,6 +15,7 @@
 // RUN: %t.crate/target/release/bx_closure_capture > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 int copy_then_modify(int seed) {
     int k = seed;
@@ -25,7 +26,7 @@ int copy_then_modify(int seed) {
     int first = snap(1);
     k = k * 3;
     int second = snap(2);
-    std::printf("copy: k=%d first=%d second=%d\n", k, first, second);
+    std::println("copy: k={} first={} second={}", k, first, second);
     return first + second + k;
 }
 
@@ -37,7 +38,7 @@ int ref_counter(int start) {
     hit(3);
     hit(40);
     hit(500);
-    std::printf("ref: hits=%d\n", hits);
+    std::println("ref: hits={}", hits);
     return hits;
 }
 
@@ -50,7 +51,7 @@ int ref_step(int start) {
     int a = step();
     int b = step();
     int c = step();
-    std::printf("step: %d %d %d k=%d\n", a, b, c, k);
+    std::println("step: {} {} {} k={}", a, b, c, k);
     return k;
 }
 
@@ -64,7 +65,7 @@ int private_state(int seed) {
     int b = next();
     n = 1000;
     int c = next();
-    std::printf("state: %d %d %d n=%d\n", a, b, c, n);
+    std::println("state: {} {} {} n={}", a, b, c, n);
     return a + b + c;
 }
 
@@ -77,7 +78,7 @@ long long widen(int x) {
     auto shout = [c](int up) -> char {
         return static_cast<char>(c - up);
     };
-    std::printf("widen: %lld %c %c\n", r, shout(32), shout(1));
+    std::println("widen: {} {} {}", r, shout(32), shout(1));
     return r;
 }
 
@@ -92,7 +93,7 @@ int loop_captures(int n) {
         };
         add(sq(i + 100));
     }
-    std::printf("loop: total=%d\n", total);
+    std::println("loop: total={}", total);
     return total;
 }
 
@@ -104,7 +105,7 @@ bool parity(unsigned x) {
     auto wrap = [](unsigned v) -> unsigned {
         return v - 3U;
     };
-    std::printf("parity: %d %d %u\n", odd(x) ? 1 : 0, odd(x + 1U) ? 1 : 0, wrap(1U));
+    std::println("parity: {} {} {}", odd(x) ? 1 : 0, odd(x + 1U) ? 1 : 0, wrap(1U));
     return odd(x);
 }
 
@@ -114,7 +115,7 @@ double area(double w, double h) {
         return w * h * scale;
     };
     double t = tri();
-    std::printf("area: %.3f\n", t);
+    std::println("area: {:.3f}", t);
     return t;
 }
 
@@ -127,6 +128,6 @@ int main() {
     int f = loop_captures(5);
     bool g = parity(41U);
     double h = area(3.5, 4.0);
-    std::printf("main: %d %d %d %d %lld %d %d %.2f\n", a, b, c, d, e, f, g ? 1 : 0, h);
+    std::println("main: {} {} {} {} {} {} {} {:.2f}", a, b, c, d, e, f, g ? 1 : 0, h);
     return 0;
 }
