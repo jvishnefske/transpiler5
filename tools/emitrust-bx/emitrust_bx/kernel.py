@@ -983,7 +983,19 @@ class PushByte:
 # Range-for modes: 'copy' `for (T x : v)` <=> `for x in v.iter().copied()`
 # (`.cloned()` for non-Copy T), 'ref' `for (const T& x : v)` <=>
 # `for x in v.iter()`, 'mut' `for (T& x : v)` <=> `for x in v.iter_mut()`.
+# FR-295: over a std::string only 'copy', `for (char c : s)` <=>
+# `for c in bx::bytes(&s)`: each byte as C++'s (signed) char.
 FOREACH_MODES = ("copy", "ref", "mut")
+
+
+def foreach_elem(t):
+    """The element type a range-for over a value of type ``t`` declares: a
+    vector's element, a std::string's char (i8, FR-295); None otherwise."""
+    if isinstance(t, VecT):
+        return t.elem
+    if t == STRING:
+        return I8
+    return None
 
 
 @dataclass(frozen=True)

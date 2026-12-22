@@ -2001,3 +2001,13 @@ title = "C++23 corpus spellings import as their twins: std::println of a scalar 
 summary = "Sonar-driven C++23 port of test/Import/Cpp and test/Cpp17Suite. FOUND: a std::print argument that is a scalar glvalue other than a variable (a[i], p->x, *p) carries no CK_LValueToRValue and was refused (Cpp17Suite 00401/00402 regressed); translatePrintfFormat reads it as the CK_LValueToRValue cast printf's argument has. FOUND: trivial ~T() = default was refused as a body-less destructor; it is the implicit one. FOUND: defaulted operator=(const T&) was refused as an omitted operator; it lowers memberwise like the implicit one. Refuted: contains() needed nothing. Still missing: = default copy ctor (pinned rejection), inheriting ctors, <=>, span. Sonar: std::println in a destructor is cpp:S1048 (BUG); a noexcept printing helper is clean. TRACTOR +0."
 blocked_by = []
 anchor = "FR-293 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
+
+[[items]]
+id = "FR-295"
+kind = "feature"
+status = "landed"
+size = "S"
+title = "emitrust-bx: range-based for over a std::string by char copy (for (char c : s) <=> for c in bx::bytes(&s))"
+summary = "Sonar (cpp:S5566) asks for a range-for where an index loop only reads s[i]; bx refused a range-for over a std::string (FR-294 recorded it missing). Now a char COPY is a Kernel ForEach over the string place (element i8, kernel:foreach_elem), Rust `for [mut] c in bx::bytes(&s)` (fixed helper: each byte as i8, exact under the String ASCII invariant), C++ `for ([const] char c : s)`; the body may not modify the string. A char& / const char& loop variable and bx::bytes(&mut s) stay located refusals (no safe borrow of a String byte as i8). Tests: test_fr295.py, test_fr251 row, RC29 rule example, EndToEnd/bx-strings.cpp. TRACTOR +0."
+blocked_by = []
+anchor = "FR-295 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","

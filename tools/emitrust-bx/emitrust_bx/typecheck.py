@@ -4364,8 +4364,17 @@ class _Checker:
         ty = self.place_ty(s.iterable, scope)
         if ty is None:
             return
-        if not isinstance(ty, K.VecT):
+        elem = K.foreach_elem(ty)
+        if elem is None:
             self.err(s.loc, "unsupported: range-based for over a %s" % ty)
+            return
+        if ty == K.STRING and s.mode != "copy":
+            # FR-295: no safe borrow of a String's byte as a C++ char
+            self.err(
+                s.loc,
+                "unsupported: range-based for over a std::string by reference "
+                "(only a char copy, `for (char c : s)`)",
+            )
             return
         self.wf(s.iterable, scope, "borrow")
         if s.mode == "mut":
@@ -4381,9 +4390,9 @@ class _Checker:
             )
         self._foreach_alias(s, base_var(s.iterable))
         if s.mode == "copy":
-            vt, vm = ty.elem, s.mutable
+            vt, vm = elem, s.mutable
         else:
-            vt, vm = K.RefT(ty.elem, s.mode == "mut"), False
+            vt, vm = K.RefT(elem, s.mode == "mut"), False
         inner = scope.child()
         inner.declare(s.var, vt, vm)
         self.block(s.body, inner, True, same_scope=True)
@@ -4831,7 +4840,7 @@ class _Normalizer:
         if isinstance(s, K.ForEach):
             it = self.expr(s.iterable, scope)
             t = self.ty(it, scope)
-            el = t.elem if isinstance(t, K.VecT) else None
+            el = K.foreach_elem(t)
             inner = scope.child()
             if s.mode == "copy":
                 inner.declare(s.var, el, s.mutable)

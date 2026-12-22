@@ -1483,7 +1483,7 @@ int main() {
 37
 ```
 
-#### RC29 `for` over a vector
+#### RC29 `for` over a vector or a string
 
 | Rust | C++ |
 |---|---|
@@ -1491,13 +1491,14 @@ int main() {
 | `for x in v.iter_mut() { .. }` (`x: &mut T`) | `for (T& x : v) { .. }` |
 | `for x in v.iter().copied() { .. }`, `for mut x in ..` | `for (const T x : v) { .. }`, `for (T x : v) { .. }` |
 | `for x in v.iter().cloned() { .. }` (non-`Copy` `T`) | `for (const T x : v) { .. }` |
+| `for c in bx::bytes(&s) { .. }`, `for mut c in ..` (`c: i8`) | `for (const char c : s) { .. }`, `for (char c : s) { .. }` |
 
 | | |
 |---|---|
-| Conditions | The iterable is a vector place. The body does not modify the vector it iterates (C++: iterator invalidation; Rust: a borrow conflict). An iterator is accepted nowhere else: no `map`, `filter`, `sum`, `collect`, no `for x in v` by value. |
-| Carried by | The no-mutation rule is a Kernel check (`typecheck:_Checker.foreach`); C++ compiles the violation and has undefined behaviour. |
-| Code | `rs_parse:_Parser.for_`, `rs_parse:_Parser.iter_method`, `kernel:ForEach`, `typecheck:_Checker.foreach`, `cxx_print:_Printer.stmt` |
-| Tests | `test/EndToEnd/bx-rs/vectors.rs`, `test/BX/Reject/foreach-mutation.cpp`, `test/BX/Reject/iterators.cpp` |
+| Conditions | The iterable is a vector place or a string place. The body does not modify the vector or string it iterates (C++: iterator invalidation; Rust: a borrow conflict). A string is walked only by char COPY (FR-295): a `char&` / `const char&` loop variable has no safe Rust image and is refused. An iterator is accepted nowhere else: no `map`, `filter`, `sum`, `collect`, no `for x in v` by value. |
+| Carried by | The no-mutation rule is a Kernel check (`typecheck:_Checker.foreach`); C++ compiles the violation and has undefined behaviour. `bx::bytes` hands out each byte `as i8`, C++'s signed char, exact under the String ASCII invariant (RC11). |
+| Code | `rs_parse:_Parser.for_`, `rs_parse:_Parser.iter_method`, `kernel:ForEach`, `kernel:foreach_elem`, `typecheck:_Checker.foreach`, `cxx_print:_Printer.stmt`, `fmt:bx_module` |
+| Tests | `test/EndToEnd/bx-rs/vectors.rs`, `test/EndToEnd/bx-strings.cpp`, `test/BX/Reject/foreach-mutation.cpp`, `test/BX/Reject/iterators.cpp`, `tools/emitrust-bx/tests/test_fr295.py` |
 
 <!-- bx-rule: RC29 -->
 ```rust
@@ -1521,8 +1522,17 @@ fn main() {
     for n in names.iter().cloned() {
         print!("{}", n);
     }
+    let w: String = String::from("AB");
+    for c in bx::bytes(&w) {
+        s += c as i32;
+    }
+    for mut c in bx::bytes(&w) {
+        c = ((c as i32) + 32i32) as i8;
+        print!("{}", c as i32);
+    }
     print!(" {}\n", s);
 }
+
 ```
 ```cpp
 #include <cstdio>
@@ -1549,12 +1559,20 @@ int main() {
     for (const std::string n : names) {
         std::printf("%s", n.c_str());
     }
+    const std::string w = "AB";
+    for (const char c : w) {
+        s += static_cast<int>(c);
+    }
+    for (char c : w) {
+        c = static_cast<char>(static_cast<int>(c) + 32);
+        std::printf("%d", static_cast<int>(c));
+    }
     std::printf(" %d\n", s);
     return 0;
 }
 ```
 ```text
-ab 63
+ab9798 194
 ```
 
 ### Closures

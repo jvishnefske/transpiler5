@@ -709,10 +709,11 @@ class _Printer:
 
     def _s_for_each(self, s, scope, d):
         t = self.ty(s.iterable, scope)
-        el = self.tyname(t.elem)
+        elem = K.foreach_elem(t)  # FR-295: a std::string's char
+        el = self.tyname(elem)
         if s.mode == "copy":
             decl = "%s%s %s" % ("" if s.mutable else _CONST_PREFIX, el, s.var)
-            vt, vm = t.elem, s.mutable
+            vt, vm = elem, s.mutable
         else:
             decl = "%s%s& %s" % (
                 _CONST_PREFIX if s.mode == "ref" else "",

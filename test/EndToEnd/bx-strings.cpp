@@ -5,7 +5,9 @@
 // lhs chains: `a.clone() + &b + "c"`; a literal lhs: `String::from("x") +
 // &a`), `+=` of a string, a literal and a char (<=> push_str /
 // bx::push_byte), push_back(c), size()/length()/empty(), read-only `s[i]`
-// (char is SIGNED: `s.as_bytes()[i] as i8`), substr(p, n) and substr(p)
+// (char is SIGNED: `s.as_bytes()[i] as i8`), FR-295's range-for over a
+// string by char copy (`for (char c : s)` <=> `for c in bx::bytes(&s)`,
+// const and mutable), substr(p, n) and substr(p)
 // INCLUDING the C++ clamp of n to size() - p, every comparison operator
 // (std::string compares as unsigned bytes, Rust String byte-
 // lexicographically: identical under the subset's ASCII invariant),
@@ -31,8 +33,7 @@ std::string repeat(const std::string& s, int n) {
 
 int digit_sum(const std::string& s) {
     int sum = 0;
-    for (std::size_t i = 0; i < s.size(); ++i) {
-        char c = s[i];
+    for (const char c : s) {
         if (c >= '0' && c <= '9') {
             sum += c - '0';
         }
@@ -42,8 +43,7 @@ int digit_sum(const std::string& s) {
 
 std::string caesar(const std::string& s, int shift) {
     std::string out;
-    for (std::size_t i = 0; i < s.length(); ++i) {
-        char c = s[i];
+    for (char c : s) {
         if (c >= 'a' && c <= 'z') {
             c = static_cast<char>('a' + (c - 'a' + shift) % 26);
         }
