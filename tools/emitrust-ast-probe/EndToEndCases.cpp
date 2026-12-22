@@ -131,6 +131,89 @@ void gotoLadders(ASTContext &ctx) {
   writeLadder(ctx, {"untargeted", "U", 33, 2, 1, false, false, true});
 }
 
+//===----------------------------------------------------------------------===//
+// dispatch-path switch chains (switch-dispatch-chain.c)
+//===----------------------------------------------------------------------===//
+
+/// `-<value>` for a positive literal, as Sema builds a negative constant.
+clang::Expr *negative(const ASTContext &ctx, int value) {
+  return clang::UnaryOperator::Create(
+      ctx, intLiteral(ctx, value), clang::UO_Minus, ctx.IntTy,
+      clang::VK_PRValue, clang::OK_Ordinary, {}, /*CanOverflow=*/true,
+      clang::FPOptionsOverride());
+}
+
+/// Section k of a chain: `case k: acc += value(k);` then `break;`, a
+/// fall-through annotation (not after the last section), or nothing.
+/// Returns the label first, then the statements that follow it.
+std::vector<clang::Stmt *> chainSection(Writer &w, clang::VarDecl *acc,
+                                        unsigned k, unsigned sections,
+                                        unsigned step, unsigned period,
+                                        bool breaks) {
+  int value = static_cast<int>((k * step) % period) + 1;
+  clang::CaseStmt *label = w.caseLabel(static_cast<int>(k), {});
+  label->setSubStmt(w.addAssign(acc, intLiteral(w.context(), value), {}));
+  std::vector<clang::Stmt *> section{label};
+  if (breaks)
+    section.push_back(w.breakStmt(2));
+  else if (k + 1 != sections)
+    section.push_back(w.fallthrough(2));
+  return section;
+}
+
+/// `int acc = 0; switch (x) { { <sections> } } return acc;`: every label one
+/// bare compound down, so the switch takes the dispatch lowering.
+void writeNestedChain(ASTContext &ctx, llvm::StringRef function,
+                      unsigned sections, unsigned step, unsigned period,
+                      bool breaks) {
+  Writer w(ctx, findFunction(ctx, function));
+  clang::VarDecl *acc = nullptr;
+  clang::Stmt *accDecl = w.local("acc", 0, 1, acc);
+  std::vector<clang::Stmt *> labelled;
+  for (unsigned k = 0; k < sections; ++k) {
+    std::vector<clang::Stmt *> section =
+        chainSection(w, acc, k, sections, step, period, breaks);
+    labelled.insert(labelled.end(), section.begin(), section.end());
+  }
+  clang::Stmt *body = compound(ctx, {compound(ctx, labelled)});
+  clang::Stmt *sw = w.switchStmt(w.param(0), {}, body);
+  w.finish({accDecl, sw, w.returnVar(acc, 1)});
+}
+
+/// Duff's device: `int acc = 0; switch (x) { case 0: do { acc += 1; case 1:
+/// ... } while (--n > 0); break; default: acc = -7; } return acc;`.
+void writeDuffChain(ASTContext &ctx, llvm::StringRef function,
+                    unsigned sections, unsigned step, unsigned period) {
+  Writer w(ctx, findFunction(ctx, function));
+  clang::VarDecl *acc = nullptr;
+  clang::Stmt *accDecl = w.local("acc", 0, 1, acc);
+  std::vector<clang::Stmt *> loopBody;
+  for (unsigned k = 0; k < sections; ++k) {
+    std::vector<clang::Stmt *> section =
+        chainSection(w, acc, k, sections, step, period, /*breaks=*/false);
+    loopBody.insert(loopBody.end(), section.begin(), section.end());
+  }
+  // `case 0:` labels the loop; its own statement opens the loop body.
+  auto *head = llvm::cast<clang::CaseStmt>(loopBody.front());
+  loopBody.front() = head->getSubStmt();
+  head->setSubStmt(
+      w.doWhileDecrement(compound(ctx, loopBody), w.param(1), {}));
+  clang::Stmt *byDefault =
+      w.defaultLabel(w.assign(acc, negative(ctx, 7), {}), {});
+  clang::Stmt *sw = w.switchStmt(
+      w.param(0), {}, compound(ctx, {head, w.breakStmt(2), byDefault}));
+  w.finish({accDecl, sw, w.returnVar(acc, 1)});
+}
+
+/// switch-dispatch-chain.c: the 32-section nested chain (the bound's
+/// boundary), Duff's device over 16 sections, and 64 nested sections that
+/// each break (no chain at all).
+void dispatchChains(ASTContext &ctx) {
+  writeNestedChain(ctx, "nested_ladder", 32, 7, 13, /*breaks=*/false);
+  writeDuffChain(ctx, "duff_ladder", 16, 5, 11);
+  writeNestedChain(ctx, "wide_break", 64, 3, 17, /*breaks=*/true);
+}
+
 void uninitInBad(const ASTContext &ctx) { dropDataInitializer(ctx, "bad"); }
 
 void uninitInMain(const ASTContext &ctx) { dropDataInitializer(ctx, "main"); }
@@ -142,6 +225,7 @@ void appendEndToEndCases(std::vector<Case> &cases) {
       {"uninit-pointer-read-bad", false, nullptr, {}, false, uninitInBad},
       {"uninit-pointer-read-main", false, nullptr, {}, false, uninitInMain},
       {"goto-ladders", false, nullptr, {}, false, nullptr, gotoLadders},
+      {"dispatch-chains", false, nullptr, {}, false, nullptr, dispatchChains},
   };
   cases.insert(cases.end(), endToEnd.begin(), endToEnd.end());
 }
