@@ -3846,11 +3846,11 @@ CImporter::emitPointerLValueRead(const clang::Expr *glvalue, Location loc,
   // channel needs one, and emitting an `emitrust.argv_arg` for every
   // `end == argv[i]` test would leave a dead borrow in the output.
   if (const clang::Expr *argvIndexExpr = matchArgvWholeSubscript(glvalue)) {
-    FailureOr<Value> index = emitRValue(argvIndexExpr);
-    if (failed(index))
+    FailureOr<Value> argIndex = emitRValue(argvIndexExpr);
+    if (failed(argIndex))
       return failure();
     PtrExprValue value{nullptr, createIntConstant(loc, cursorType, 0)};
-    value.argvIndex = castToIntType(loc, *index, cursorType);
+    value.argvIndex = castToIntType(loc, *argIndex, cursorType);
     return value;
   }
   // A read of a pointer local: its base is static, its cursor is the

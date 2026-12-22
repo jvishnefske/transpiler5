@@ -511,6 +511,18 @@ _SIMPLE_C_ESCAPES = {
 }
 
 
+def _decode_delimited_escape(s, i):
+    """C++23 delimited escapes (P2290): ``\\x{hh..}`` and ``\\o{oo..}``;
+    ``s[i]`` is the ``x`` or ``o`` and ``s[i + 1]`` the ``{``."""
+    e = s[i]
+    j = s.find("}", i + 2)
+    digits = s[i + 2 : j] if j > 0 else ""
+    alphabet = "0123456789abcdefABCDEF" if e == "x" else "01234567"
+    if not digits or digits.strip(alphabet):
+        raise FormatError("string escape '\\%s{'" % e)
+    return chr(int(digits, 16 if e == "x" else 8)), j + 1
+
+
 def _decode_c_escape(s, i):
     n = len(s)
     e = s[i]
@@ -522,13 +534,7 @@ def _decode_c_escape(s, i):
             j += 1
         return chr(int(s[i:j], 8)), j
     if e in "xo" and i + 1 < n and s[i + 1] == "{":
-        # C++23 delimited escapes (P2290): \x{hh..} and \o{oo..}
-        j = s.find("}", i + 2)
-        digits = s[i + 2 : j] if j > 0 else ""
-        alphabet = "0123456789abcdefABCDEF" if e == "x" else "01234567"
-        if not digits or digits.strip(alphabet):
-            raise FormatError("string escape '\\%s{'" % e)
-        return chr(int(digits, 16 if e == "x" else 8)), j + 1
+        return _decode_delimited_escape(s, i)
     if e == "x":
         j = i + 1
         while j < n and s[j] in "0123456789abcdefABCDEF":
