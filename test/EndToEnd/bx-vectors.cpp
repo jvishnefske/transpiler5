@@ -91,12 +91,12 @@ int main() {
     grid[2].push_back(9);
     const int six = grid[0][2] * 6;
     grid[1].push_back(six);
-    grid.push_back(std::vector<int>(2, 11));
+    grid.emplace_back(2, 11);
     for (const std::vector<int>& row : grid) {
         show(row);
     }
     std::vector<std::string> words = {"alpha", "be"};
-    words.push_back("gamma");
+    words.emplace_back("gamma");
     words[1] += "ta";
     std::println("{} {} {} {} {}", words.size(), words[0].c_str(), words[1].c_str(), words.back().c_str(),
                 words[2].size());
