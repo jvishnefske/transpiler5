@@ -4,4 +4,4 @@
    built. */
 #include "c-abi-exports-structs-multi-tu-shared.h"
 
-int inner_sum(struct inner *i) { return i->a + i->b; }
+int inner_sum(const struct inner *i) { return i->a + i->b; }

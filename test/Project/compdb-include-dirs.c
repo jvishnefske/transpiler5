@@ -1,4 +1,4 @@
-// RUN: split-file %s %t
+// RUN: rm -rf %t && mkdir -p %t && cp -R %S/Inputs/compdb-include-dirs/. %t
 // RUN: sed -e "s|@DIR@|%t|g" %t/compile_commands.json.in > %t/compile_commands.json
 // RUN: emitrust-cc --emit=import --compdb %t -o - | FileCheck %s
 // RUN: emitrust-cc --emit=import --compdb %t %t/a.c -o - | FileCheck %s
@@ -20,27 +20,8 @@
 // no hand-passed -I must fail to find the header, which is what makes the
 // first two runs' success meaningful.
 
-//--- compile_commands.json.in
-[
-  {
-    "directory": "@DIR@",
-    "file": "@DIR@/a.c",
-    "command": "cc -Iinc -c a.c -o a.o"
-  }
-]
-
-//--- inc/helper.h
-#ifndef HELPER_H
-#define HELPER_H
-static int scale(int x) { return x * 3; }
-#endif
-
-//--- a.c
-#include "helper.h"
-
-int main(void) { return scale(2); }
-
+// The checks that sat inside the parts (each part keeps its copy too, so its
+// line numbers are unchanged):
 // CHECK: func.func @c_main
 // CHECK: call @{{(tu0_)?}}scale
-
 // NODB: error: 'helper.h' file not found

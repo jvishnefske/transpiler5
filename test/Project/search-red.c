@@ -27,7 +27,7 @@ struct Atom {
 
 // Red by SigType poison: a stub for it would have to spell `struct Atom` in
 // its own parameter list, so it is not even stub-replaceable.
-int uses_atom(struct Atom *a) { return 1; }
+int uses_atom(const struct Atom *a) { return a ? 1 : 0; }
 
 // Red in turn, because its callee is Red AND unstubbable (FR-41's
 // `reason=red-callee`). Nothing is wrong with this function itself.

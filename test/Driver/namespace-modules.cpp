@@ -43,7 +43,7 @@
 // RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=MOD
 // RUN: emitrust-import-c %s | FileCheck %s --check-prefix=IMPORTC
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace geo {
 struct Vec {
@@ -68,20 +68,16 @@ namespace {
 int hidden(int v) { return v - 1; }
 } // namespace
 
-namespace outer {
-namespace mid {
-namespace deep {
+namespace outer::mid::deep {
 int five(int v) { return v + 5; }
-} // namespace deep
-} // namespace mid
-} // namespace outer
+} // namespace outer::mid::deep
 
 int main(int argc, char **argv) {
   int seed = argc;
   geo::Vec v;
   v.x = seed * 3;
   v.y = seed * 4;
-  printf("%d %d %d %d %d %d %d\n", v.len2(), geo::twice(seed),
+  std::println("{} {} {} {} {} {} {}", v.len2(), geo::twice(seed),
          geo::inner::thrice(seed), geo::quad(seed), flat(seed), hidden(seed),
          outer::mid::deep::five(seed));
   return 0;

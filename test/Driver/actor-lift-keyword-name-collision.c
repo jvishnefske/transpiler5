@@ -15,7 +15,7 @@
 // it is pinned here so a future re-spelling cannot quietly turn it into
 // one shared cell.
 //
-// RUN: emitrust-cc --emit=rust %s -o - 2>%t.err | FileCheck %s
+// RUN: emitrust-cc --emit=rust %s -o - 2>%t.err | FileCheck %S/Inputs/actor-lift-keyword-name-collision.c.checks
 // RUN: FileCheck --check-prefix=WARN %s < %t.err
 
 int printf(const char *, ...);
@@ -35,10 +35,3 @@ int main(int argc, char **argv) {
 }
 
 // WARN: warning: actor plan: demoted PUB: two owned globals map to the same field name
-
-// No actor struct is synthesized; both cells stay thread-local and stay
-// DISTINCT.
-// CHECK-NOT: struct PubActor
-// CHECK: static PUB: std::cell::Cell<i32> = const { std::cell::Cell::new(5) };
-// CHECK: static PUB_: std::cell::Cell<i32> = const { std::cell::Cell::new(7) };
-// CHECK-NOT: struct PubActor

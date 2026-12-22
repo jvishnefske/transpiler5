@@ -64,7 +64,7 @@ static int never_called(int x) { return x + 1; }
 
 int main(void) {
   bump(3);
-  printf("%d %d\n", g_total, (int)CODE_OK);
+  printf("%d %d\n", g_total, CODE_OK);
   return 0;
 }
 

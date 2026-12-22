@@ -64,36 +64,30 @@
 // three-way `findShardPayload` contract).
 
 // ARITY
-// RUN: not emitrust-cc --link %t/def-arith.o %t/use-arity.o --crate-type=lib --emit=rust -o %t/arity.rs 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=ARITY
+// RUN: not emitrust-cc --link %t/def-arith.o %t/use-arity.o --crate-type=lib --emit=rust -o %t/arity.rs 2>&1 | FileCheck %s --check-prefix=ARITY
 // ARITY: use-arity.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 'note' is declared as '(!emitrust.mut_ref<i8>, i32, i32) -> ()' but the defining translation unit defines it as '(!emitrust.mut_ref<!emitrust.slice<i8>>, i32) -> ()'
 // ARITY: def-arith.c:{{[0-9]+}}:{{[0-9]+}}: note: defined here
 
 // RESULT
-// RUN: not emitrust-cc --link %t/def-arith.o %t/use-result.o --crate-type=lib --emit=rust -o %t/result.rs 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=RESULT
+// RUN: not emitrust-cc --link %t/def-arith.o %t/use-result.o --crate-type=lib --emit=rust -o %t/result.rs 2>&1 | FileCheck %s --check-prefix=RESULT
 // RESULT: use-result.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 'note' is declared as '(!emitrust.mut_ref<i8>, i32) -> i32' but the defining translation unit defines it as '(!emitrust.mut_ref<!emitrust.slice<i8>>, i32) -> ()'
 // RESULT: def-arith.c:{{[0-9]+}}:{{[0-9]+}}: note: defined here
 
 // SCALAR -- located at the C CALL SITE, naming the argument.
-// RUN: not emitrust-cc --link %t/def-arith.o %t/use-scalar.o --crate-type=lib --emit=rust -o %t/scalar.rs 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=SCALAR
+// RUN: not emitrust-cc --link %t/def-arith.o %t/use-scalar.o --crate-type=lib --emit=rust -o %t/scalar.rs 2>&1 | FileCheck %s --check-prefix=SCALAR
 // SCALAR: use-scalar.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: argument 1 of the call to 'note' is a scalar reference but the defining translation unit classifies that parameter as a slice
 // SCALAR: def-arith.c:{{[0-9]+}}:{{[0-9]+}}: note: 'note' is defined here as '(!emitrust.mut_ref<!emitrust.slice<i8>>, i32) -> ()'
 
 // MEMBER
-// RUN: not emitrust-cc --link %t/def-arith.o %t/use-member.o --crate-type=lib --emit=rust -o %t/member.rs 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=MEMBER
+// RUN: not emitrust-cc --link %t/def-arith.o %t/use-member.o --crate-type=lib --emit=rust -o %t/member.rs 2>&1 | FileCheck %s --check-prefix=MEMBER
 // MEMBER: use-member.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: argument 1 of the call to 'note' is a scalar reference but the defining translation unit classifies that parameter as a slice
 
 // FNPTR
-// RUN: not emitrust-cc --link %t/def-struct.o %t/use-fnptr.o --crate-type=lib --emit=rust -o %t/fnptr.rs 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=FNPTR
+// RUN: not emitrust-cc --link %t/def-struct.o %t/use-fnptr.o --crate-type=lib --emit=rust -o %t/fnptr.rs 2>&1 | FileCheck %s --check-prefix=FNPTR
 // FNPTR: use-fnptr.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: 'snote' is used as a value here but the defining translation unit classifies its parameter 1 as a slice, so this use carries a function-pointer type the definition does not have
 
 // ARGS
-// RUN: not emitrust-cc --link %t/def-arith.o %t/args-shard.mlir --crate-type=lib --emit=rust -o %t/args.rs 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=ARGS
+// RUN: not emitrust-cc --link %t/def-arith.o %t/args-shard.mlir --crate-type=lib --emit=rust -o %t/args.rs 2>&1 | FileCheck %s --check-prefix=ARGS
 // ARGS: error: unsupported: the call to 'note' remaps its arguments positionally, so it cannot be adapted to the defining translation unit's slice parameter model
 
 // SHARED -- the positive: the refined call gets a `slice_of`, and the

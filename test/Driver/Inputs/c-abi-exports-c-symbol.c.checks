@@ -1,0 +1,35 @@
+Checks for ../c-abi-exports-c-symbol.c, kept here so that the FileCheck patterns are not read as
+source code.
+
+The C spelling is the exported string; the item keeps the rename.
+NAMES:      #[export_name = "SPX_add"]
+NAMES-NEXT: pub extern "C" fn spx_add(a: i32, b: i32) -> i32 {
+NAMES:      #[export_name = "spxWiden"]
+NAMES-NEXT: pub extern "C" fn spx_widen(x: i32) -> i32 {
+
+The control and the keyword mangle both keep `#[no_mangle]`.
+NAMES:      #[no_mangle]
+NAMES-NEXT: pub extern "C" fn plain_add(a: i32, b: i32) -> i32 {
+NAMES:      #[no_mangle]
+NAMES-NEXT: pub extern "C" fn match_(x: i32) -> i32 {
+
+The `static` helper is a private item with no C ABI at all; the exported
+caller takes its own C spelling.
+NAMES:      fn tu0_helper(x: i32) -> i32 {
+NAMES:      #[export_name = "Visible"]
+NAMES-NEXT: pub extern "C" fn visible(x: i32) -> i32 {
+
+`main` stays `c_main`, deliberately.
+NAMES:      #[no_mangle]
+NAMES-NEXT: pub extern "C" fn c_main() -> i32 {
+
+ACTOR:      #[export_name = "SPX_bump"]
+ACTOR-NEXT: pub extern "C" fn spx_bump(by: i32) -> i32 {
+ACTOR-NEXT:     __EMITRUST_ACTOR_TU0COUNTERACTOR.with(|__emitrust_actor| __emitrust_actor.borrow_mut().spx_bump(by))
+ACTOR-NEXT: }
+ACTOR-NEXT: #[no_mangle]
+ACTOR-NEXT: pub extern "C" fn peek() -> i32 {
+ACTOR-NEXT:     __EMITRUST_ACTOR_TU0COUNTERACTOR.with(|__emitrust_actor| __emitrust_actor.borrow_mut().peek())
+ACTOR-NEXT: }
+ACTOR-NEXT: #[export_name = "SPX_lookup"]
+ACTOR-NEXT: pub extern "C" fn spx_lookup(i: i32) -> u16 {

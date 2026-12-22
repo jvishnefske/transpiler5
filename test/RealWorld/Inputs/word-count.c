@@ -4,7 +4,8 @@
 
 int main(void) {
   const char *s = "the quick brown fox jumps over the lazy dog";
-  int words = 0, in_word = 0;
+  int words = 0;
+  int in_word = 0;
   for (int i = 0; s[i]; i++) {
     if (s[i] == ' ') {
       in_word = 0;

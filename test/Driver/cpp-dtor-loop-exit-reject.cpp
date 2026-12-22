@@ -28,12 +28,15 @@
 // RUN: not emitrust-cc --emit=rust %s -o - 2>&1 | FileCheck --check-prefix=PLAIN %s
 // RUN: emitrust-cc --emit=rust --recover %s -o /dev/null 2>&1 | FileCheck %s
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct T {
   int id;
   explicit T(int i) : id(i) {}
-  ~T() { printf("dtor %d\n", id); }
+  T(const T &) = delete;
+  T &operator=(const T &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~T() { say_bye(id); }
 };
 
 // Repro 1: the `break`. The `printf` block only ever leaves the loop.
@@ -42,11 +45,11 @@ int breakShape(int n) {
     // PLAIN: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+2]]:{{[0-9]+}}: error: unsupported: object of a class with a destructor in a loop whose exit path has side effects
     // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: unsupported: object of a class with a destructor in a loop whose exit path has side effects
     T a(i);
-    printf("body %d\n", i);
+    std::println("body {}", i);
     if (i == 1) {
       // PLAIN: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+2]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++, but it is on a path that only leaves the loop, so it is emitted after the loop -- past the drop
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++, but it is on a path that only leaves the loop, so it is emitted after the loop -- past the drop
-      printf("before break\n");
+      std::println("before break");
       break;
     }
   }
@@ -60,7 +63,7 @@ int returnShape(int n) {
     T a(i);
     if (i == 1) {
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
-      printf("before return\n");
+      std::println("before return");
       return i;
     }
   }
@@ -70,7 +73,7 @@ int returnShape(int n) {
 // The return's OPERAND counts: C++ evaluates it and THEN destroys the local,
 // while the emitted code carries it out with the rest of the exit path.
 int side(int x) {
-  printf("side %d\n", x);
+  std::println("side {}", x);
   return x;
 }
 int returnOperandShape(int n) {
@@ -95,8 +98,10 @@ int switchCaseReturnShape(int n) {
     switch (i) {
     case 1:
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
-      printf("case one\n");
+      std::println("case one");
       return i;
+    case 2:
+      return 2;
     default:
       break;
     }
@@ -117,7 +122,8 @@ int caseSubStmtReturnShape(int n) {
     switch (i) {
     case 0:
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
-      printf("zero %d\n", i);
+      std::println("zero {}", i);
+      [[fallthrough]];
     case 1:
       return 1;
     default:
@@ -138,7 +144,7 @@ int nestedShape(int n) {
     for (int j = 0; j < n; ++j) {
       T b(10 * i + j);
       if (j == 1) {
-        printf("inner exit %d %d\n", i, j);
+        std::println("inner exit {} {}", i, j);
         stop = 1;
         break;
       }
@@ -148,7 +154,7 @@ int nestedShape(int n) {
       // stays inside the outer cycle, so it is the flag test that carries
       // `o`'s drop across a relocation.
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
-      printf("outer exit %d\n", i);
+      std::println("outer exit {}", i);
       break;
     }
   }
@@ -165,7 +171,7 @@ int outerAndInnerShape(int n) {
     T a(i);
     if (i == 1) {
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
-      printf("before break\n");
+      std::println("before break");
       break;
     }
   }
@@ -180,7 +186,10 @@ int counter = 0;
 struct G {
   int id;
   explicit G(int i) : id(i) {}
-  ~G() { printf("gdtor %d %d\n", id, counter); }
+  G(const G &) = delete;
+  G &operator=(const G &) = delete;
+  static void say_bye(int v, int w) noexcept { std::println("gdtor {} {}", v, w); }
+  ~G() { say_bye(id, counter); }
 };
 int globalStoreShape(int n) {
   for (int i = 0; i < n; ++i) {
@@ -205,7 +214,7 @@ int globalStoreShape(int n) {
 // condition runs at the top of the iteration, after the previous drop -- and
 // stays accepted, byte-diffed in the EndToEnd twin.
 int side2(int x) {
-  printf("cond %d\n", x);
+  std::println("cond {}", x);
   return x;
 }
 int doWhileConditionShape(int n) {
@@ -213,7 +222,7 @@ int doWhileConditionShape(int n) {
   do {
     // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: unsupported: object of a class with a destructor in a do-while loop whose condition has side effects
     T a(i);
-    printf("body %d\n", i);
+    std::println("body {}", i);
     ++i;
   } while (side2(i) < n);
   return i;
@@ -226,13 +235,16 @@ int tick = 0;
 struct K {
   int id;
   explicit K(int i) : id(i) {}
-  ~K() { printf("kdtor %d %d\n", id, tick); }
+  K(const K &) = delete;
+  K &operator=(const K &) = delete;
+  static void say_bye(int v, int w) noexcept { std::println("kdtor {} {}", v, w); }
+  ~K() { say_bye(id, tick); }
 };
 int forIncrementStoreShape(int n) {
   for (int i = 0; i < n; ++i, tick++) {
     // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: unsupported: object of a class with a destructor in a loop whose increment has side effects
     K a(i);
-    printf("body %d\n", i);
+    std::println("body {}", i);
   }
   return tick;
 }
@@ -245,7 +257,7 @@ int gotoShape(int n) {
     // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: unsupported: object of a class with a destructor outside a function, loop, or branch body
     T a(i);
     if (i == 1) {
-      printf("before goto\n");
+      std::println("before goto");
       goto done;
     }
   }

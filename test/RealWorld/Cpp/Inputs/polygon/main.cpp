@@ -7,10 +7,10 @@
 // wave explicitly left OUT (references, vector-typed parameters, range-for,
 // struct element type), so this project is the corpus's standing demand for
 // the next container wave.
-#include <cstdio>
 #include <vector>
 
 #include "geom.hpp"
+#include <print>
 
 int main(void) {
   std::vector<Point> poly;
@@ -46,8 +46,8 @@ int main(void) {
   probe_hi.y = hi2.y;
   int inner = count_strictly_inside(poly, probe_lo, probe_hi);
 
-  printf("n=%d area2=%lld perim=%lld\n", (int)poly.size(), area2, perim);
-  printf("bbox=(%d,%d)-(%d,%d) shifted=(%d,%d)-(%d,%d) inner=%d\n", lo.x, lo.y,
+  std::println("n={} area2={} perim={}", (int)poly.size(), area2, perim);
+  std::println("bbox=({},{})-({},{}) shifted=({},{})-({},{}) inner={}", lo.x, lo.y,
          hi.x, hi.y, lo2.x, lo2.y, hi2.x, hi2.y, inner);
   return 0;
 }

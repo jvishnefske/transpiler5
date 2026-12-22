@@ -1,4 +1,4 @@
-// RUN: split-file %s %t
+// RUN: rm -rf %t && mkdir -p %t && cp -R %S/Inputs/compdb-filtered-args/. %t
 // RUN: sed -e "s|@DIR@|%t|g" %t/compile_commands.json.in > %t/compile_commands.json
 // RUN: emitrust-cc --emit=import --compdb %t -o - | FileCheck %s
 
@@ -22,44 +22,10 @@
 // `-D` macros and the `-I` are load-bearing for the checked output, so an
 // over-stripping filter fails just as loudly as an under-stripping one.
 
-//--- compile_commands.json.in
-[
-  {
-    "directory": "@DIR@",
-    "file": "@DIR@/a.c",
-    "command": "/usr/bin/cc -DSCALE=7 -Iinc -c -o a.o -MD -MF a.d -MT a.o -MQ a.o a.c"
-  },
-  {
-    "directory": "@DIR@",
-    "file": "@DIR@/b.c",
-    "command": "/usr/bin/cc -DOFFSET=5 -Iinc -M -MMD -ob.o -MFb.d -MTb.o -c b.c"
-  }
-]
-
-//--- inc/limits_local.h
-#ifndef LIMITS_LOCAL_H
-#define LIMITS_LOCAL_H
-#define BUMP 1
-#endif
-
-//--- a.c
-#include "limits_local.h"
-
-int scaled(int x);
-int offset(int x);
-
-int main(void) { return scaled(2) + offset(3); }
-
-int scaled(int x) { return x * SCALE + BUMP; }
-
-//--- b.c
-#include "limits_local.h"
-
-int offset(int x) { return x + OFFSET + BUMP; }
-
+// The checks that sat inside the parts (each part keeps its copy too, so its
+// line numbers are unchanged):
 // CHECK-DAG: func.func @scaled
 // CHECK-DAG: func.func @offset
 // CHECK-DAG: func.func @c_main
-// The surviving -D macros are visible as the constants they expand to.
 // CHECK-DAG: arith.constant 7
 // CHECK-DAG: arith.constant 5

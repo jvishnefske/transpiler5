@@ -25,8 +25,8 @@ int printf(const char *, ...);
 static int total;
 
 int sum_to(int n) {
-  int s = 0, i;
-  for (i = 0; i < n; i++) s += i;
+  int s = 0;
+  for (int i = 0; i < n; i++) s += i;
   return s;
 }
 
@@ -37,8 +37,7 @@ int elided(int n) {
 }
 
 void tally(int n) {
-  int i;
-  for (i = 0; i < n; i++) total += i;
+  for (int i = 0; i < n; i++) total += i;
 }
 
 int main(void) {

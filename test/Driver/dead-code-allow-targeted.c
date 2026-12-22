@@ -59,7 +59,7 @@ void bump(int n) { g_total += n; }
 
 int main(void) {
   bump(3);
-  printf("%d %d\n", g_total, (int)CODE_OK);
+  printf("%d %d\n", g_total, CODE_OK);
   return 0;
 }
 

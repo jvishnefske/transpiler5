@@ -1,0 +1,6 @@
+Checks for ../emit-crate-type-bin.c, kept here so that the FileCheck patterns are not read as
+source code.
+
+BINLAYOUT-NOT: lib.rs
+BINLAYOUT: main.rs
+BINLAYOUT-NOT: lib.rs

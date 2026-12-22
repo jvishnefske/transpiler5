@@ -4,7 +4,7 @@
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.auto
 // RUN: cat %t.auto/Cargo.toml | FileCheck %s --check-prefix=BINTOML
-// RUN: ls %t.auto/src | FileCheck %s --check-prefix=BINLAYOUT
+// RUN: ls %t.auto/src | FileCheck %S/Inputs/emit-crate-type-bin.c.checks --check-prefix=BINLAYOUT
 // RUN: cat %t.auto/src/main.rs | FileCheck %s --check-prefix=BIN
 //
 // Explicit --crate-type=bin and --crate-type=auto agree with the default,
@@ -56,10 +56,6 @@ int main(void) {
 // (c-testsuite -10, and it breaks FR-44's recovery guarantee), so the tripwire
 // is the clippy-eval ratchet instead of a hard error in the emitted crate.
 // BINTOML-NOT:  dead_code
-
-// BINLAYOUT-NOT: lib.rs
-// BINLAYOUT: main.rs
-// BINLAYOUT-NOT: lib.rs
 
 // The first line of main.rs is now the first emitted item (see the `not grep`
 // above, which states the absence as a sweep over the whole file).

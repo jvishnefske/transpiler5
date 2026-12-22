@@ -1,0 +1,13 @@
+Checks for ../coloring-field-indirect.c, kept here so that the FileCheck patterns are not read as
+source code.
+
+CHECK:      item Atom kind=record color=red reason=inadmissible construct=atomic-type
+CHECK-NEXT: item Cursor kind=record color=green reason=admissible
+
+Not Yellow either. Yellow means "emits, but calls a stub", and a record
+calls nothing -- so a `FieldIndirect` edge into a Red target carries no
+poison in either direction.
+CHECK-NEXT: item Holder kind=record color=red reason=red-type via=Atom edge=Field chain=Holder->Atom construct=atomic-type
+CHECK-NEXT: item c_main kind=function color=green reason=admissible
+CHECK-NEXT: item use_ kind=function color=green reason=admissible
+CHECK-NEXT: tally green=3 yellow=0 red=2

@@ -1,0 +1,20 @@
+Checks for ../namespace-modules-casing.cpp, kept here so that the FileCheck patterns are not read as
+source code.
+
+RENAME:          let v1: i32 = crate::game::input::poll(argc);
+RENAME-NEXT:     let v2: i32 = crate::a__b::f(argc);
+The snake-folded segments need no cover...
+RENAME:      mod game {
+RENAME-NEXT:     pub(crate) mod input {
+RENAME-NEXT:         pub(crate) fn poll(v: i32) -> i32 {
+...the doubled underscore, which the fold cannot remove, does.
+RENAME:      #[allow(non_snake_case)]
+RENAME-NEXT: mod a__b {
+RENAME-NEXT:     pub(crate) fn f(v: i32) -> i32 {
+
+VERBATIM:        let v1: i32 = crate::Game::Input::Poll(argc);
+VERBATIM:    #[allow(non_snake_case)]
+VERBATIM-NEXT: mod Game {
+VERBATIM-NEXT:     #[allow(non_snake_case)]
+VERBATIM-NEXT:     pub(crate) mod Input {
+VERBATIM-NEXT:         pub(crate) fn Poll(v: i32) -> i32 {
