@@ -999,8 +999,15 @@ LogicalResult CImporter::importCXXMethods(const clang::CXXRecordDecl *record) {
         !llvm::isa<clang::CXXDestructorDecl>(method) &&
         emitrust::operatorSymbolBaseName(method).empty())
       return false;
-    return !method->isImplicit() && !method->isDeleted() &&
-           !method->isDefaulted();
+    // C++20 `bool operator==(const T&) const = default;` is the one
+    // defaulted member with user-visible semantics this wave imports: Sema
+    // synthesizes its memberwise `&&` body once it is used, and that body
+    // imports like a hand-written one. Unused, it has no body and is
+    // skipped like every other defaulted member.
+    if (method->isDefaulted())
+      return method->getOverloadedOperator() == clang::OO_EqualEqual &&
+             !method->isDeleted() && method->getBody() != nullptr;
+    return !method->isImplicit() && !method->isDeleted();
   };
   // Destructors outside the W2.17 subset were already rejected in
   // `collectRecordFields`, before this class's struct_def (and so before
