@@ -1991,3 +1991,13 @@ title = "The EndToEnd C++ corpus in C++23: char under {:d} is its unsigned char 
 summary = "Owner request 2026-12-22 (Sonar findings in the test corpus): the 130 test/EndToEnd C++ tests converted to C++23 (612 printf sites, ~440 other findings). FOUND: libstdc++ 14+ prints a char under {:d} as its unsigned char value (P2909); both importers printed the signed value (silent byte diff), now %hhu / (c as u8) as i32, and the converter writes static_cast<int>(c). emitrust-bx decided char and a deduced closure return from sugared spellings (vector<char>::value_type, size_type). The converter applied byte offsets to a str (em dashes mangled files). emitrust-cc: scalar glvalue std::print arguments read as their lvalue-to-rvalue cast would (FR-293 found the same gap), using enum, a used defaulted operator== (Sema's synthesized body). emitrust-bx: std::ranges::contains, std::numbers constants. Destructor prints go through noexcept helpers (cpp:S1048). Still missing: bx range-for over std::string, emplace_back, span, string_view, std::format to string; cc defaulted <=>, value-init via a defaulted default ctor. TRACTOR +0."
 blocked_by = []
 anchor = "FR-294 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
+
+[[items]]
+id = "FR-293"
+kind = "feature"
+status = "landed"
+size = "M"
+title = "C++23 corpus spellings import as their twins: std::println of a scalar glvalue, trivial ~T() = default, defaulted copy assignment"
+summary = "Sonar-driven C++23 port of test/Import/Cpp and test/Cpp17Suite. FOUND: a std::print argument that is a scalar glvalue other than a variable (a[i], p->x, *p) carries no CK_LValueToRValue and was refused (Cpp17Suite 00401/00402 regressed); translatePrintfFormat reads it as the CK_LValueToRValue cast printf's argument has. FOUND: trivial ~T() = default was refused as a body-less destructor; it is the implicit one. FOUND: defaulted operator=(const T&) was refused as an omitted operator; it lowers memberwise like the implicit one. Refuted: contains() needed nothing. Still missing: = default copy ctor (pinned rejection), inheriting ctors, <=>, span. Sonar: std::println in a destructor is cpp:S1048 (BUG); a noexcept printing helper is clean. TRACTOR +0."
+blocked_by = []
+anchor = "FR-293 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
