@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/malloc-region-string-fn.c.checks
 
 // FR-146: a hosted <string.h> region argument may be an ALLOCATION-BACKED
 // `char *`. The W4.2e Part A heap model already decomposes a constant-size
@@ -34,10 +34,6 @@ int heap_strcpy(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @heap_strcpy
-// CHECK: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
-// CHECK: %[[DST:.*]] = emitrust.slice_of mut %[[BACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
-// CHECK: emitrust.call_opaque "__emitrust_strcpy"(%[[DST]], %{{.*}})
 
 // strcat and strncpy reach the same borrow through the same caller.
 int heap_strcat(void) {
@@ -49,10 +45,6 @@ int heap_strcat(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @heap_strcat
-// CHECK: emitrust.call_opaque "__emitrust_strcpy"
-// CHECK: emitrust.call_opaque "__emitrust_strcat"
-// CHECK: emitrust.call_opaque "__emitrust_strncpy"
 
 // The byte-family caller (`emitMemcpyCall`): the same borrow, through the
 // void* argument's implicit bitcast.
@@ -63,10 +55,6 @@ int heap_memcpy(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @heap_memcpy
-// CHECK: %[[MBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
-// CHECK: %[[MDST:.*]] = emitrust.slice_of mut %[[MBACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
-// CHECK: emitrust.call_opaque "__emitrust_memcpy"(%[[MDST]], %{{.*}}, %{{.*}})
 
 // The byte-family caller (`emitMemsetCall`) — the uthash spelling, inside a
 // for loop, on a byte allocation.
@@ -79,10 +67,6 @@ int heap_memset(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @heap_memset
-// CHECK: %[[SBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
-// CHECK: %[[SDST:.*]] = emitrust.slice_of mut %[[SBACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
-// CHECK: emitrust.call_opaque "__emitrust_memset"(%[[SDST]], %{{.*}}, %{{.*}})
 
 // A shared-source position (strlen) borrows the same backing immutably.
 int heap_strlen(void) {
@@ -92,10 +76,6 @@ int heap_strlen(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @heap_strlen
-// CHECK: %[[LBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
-// CHECK: emitrust.slice_of %[[LBACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
-// CHECK: emitrust.call_opaque "__emitrust_strlen"
 
 // CONTROL 1: a STACK char array destination keeps the historical borrow of
 // the array's own place (the machinery that always worked).
@@ -104,10 +84,6 @@ int stack_strcpy(void) {
   strcpy(b, "abc");
   return b[0];
 }
-// CHECK-LABEL: func.func @stack_strcpy
-// CHECK: %[[SB:.*]] = emitrust.variable named "b" : !emitrust.lvalue<!emitrust.array<8xi8>>
-// CHECK: emitrust.slice_of mut %[[SB]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
-// CHECK: emitrust.call_opaque "__emitrust_strcpy"
 
 // CONTROL 2: a malloc'd pointer with a plain subscript store and no string
 // builtin keeps the W4.2e subscript lowering — no slice borrow appears.
@@ -118,8 +94,3 @@ int heap_subscript(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @heap_subscript
-// CHECK: %[[PB:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
-// CHECK-NOT: emitrust.slice_of
-// CHECK: emitrust.subscript %[[PB]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.lvalue<i8>
-// CHECK: return

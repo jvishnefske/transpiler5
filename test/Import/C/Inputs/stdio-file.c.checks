@@ -1,0 +1,14 @@
+; FileCheck patterns for stdio-file.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @write_only
+CHECK: cf.cond_br
+CHECK: return
+CHECK-LABEL: func.func @byte_reader
+CHECK-DAG: arith.constant -1 : i32
+CHECK: arith.cmpi
+CHECK: cf.cond_br
+CHECK: return
+CHECK-LABEL: func.func @line_reader
+CHECK: arith.cmpi
+CHECK: cf.cond_br
+CHECK: return

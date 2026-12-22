@@ -35,7 +35,8 @@ int chain(void) {
 // resolve to the target's own place.
 int deref_local(void) {
   int t = 41;
-  struct Q { int *ip; int pad; } q;
+  struct Q { int *ip; int pad; };
+  struct Q q;
   q.ip = &t;
   *q.ip = *q.ip + 1;
   return t;

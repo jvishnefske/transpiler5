@@ -53,11 +53,11 @@ int main(void) {
 
 // (5) A single write whose RHS roots in no sibling slice parameter (a
 // callee-local array would be a dangling cursor the moment the frame dies;
-// the string literal here has static storage, so the input is defined and
+// the string literals here have static storage, so the input is defined and
 // the write is still outside the paired protocol).
 //--- unrooted-write.c
 void local_leak(const char *s, const char **endp) {
-  *endp = "tmp";
+  *endp = *s ? "tmp" : "empty";
 }
 int main(void) {
   const char *t = "a";

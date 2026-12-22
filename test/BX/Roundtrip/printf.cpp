@@ -6,7 +6,6 @@
 // RUN: %emitrust-bx --check-roundtrip %s | FileCheck %S/Inputs/printf.cpp.checks
 // RUN: %emitrust-bx --emit=cpp %s | FileCheck --check-prefix=CPP %S/Inputs/printf.cpp.checks
 #include <cstdio>
-#include <print>
 
 int main() {
     int i = -42;
@@ -16,9 +15,9 @@ int main() {
     std::size_t z = 99;
     double d = 2.5;
     char c = 'q';
-    std::println("{}|{:5}|{:<5}|{:05}|{}", i, i, i, i, i);
-    std::println("{} {} {} {} {} {}", l, l, u, ul, z, z);
-    std::println("{:f} {:.0f} {:.2f} {:.6f}", d, d, d, d);
+    printf("%d|%5d|%-5d|%05d|%i\n", i, i, i, i, i);
+    printf("%lld %ld %u %llu %zu %lu\n", l, l, u, ul, z, z);
+    printf("%f %.0f %.2f %.6f\n", d, d, d, d);
     printf("%c %s {braces} 100%%\n", c, "str");
     return 0;
 }

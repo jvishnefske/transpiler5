@@ -14,6 +14,10 @@
 // state is `let mut` and passed `&mut`; containers reached through `T&`
 // parameters print bare in the helpers (`bx::count_if(v, ..)`), owned places
 // borrowed (`&b.xs`, `&mut b.xs`).
+// The input spells each whole-range call as its C++20 `std::ranges::` form,
+// which imports as the classic call (FR-292); the canonical C++ prints the
+// classic `v.begin(), v.end()` spelling, so the second import of the
+// roundtrip exercises that spelling too.
 // RUN: %emitrust-bx --check-roundtrip %s | FileCheck %s
 // RUN: %emitrust-bx --emit=cpp %s | FileCheck --check-prefix=CPP %s
 // CHECK:      fn rows(v: &mut Vec<i32>, names: &Vec<String>, b: &mut Bin, mut x: i32) -> i64 {
@@ -125,17 +129,17 @@ struct Bin {
 };
 
 long long rows(std::vector<int>& v, const std::vector<std::string>& names, Bin& b, int x) {
-    std::sort(v.begin(), v.end());
-    std::stable_sort(b.xs.begin(), b.xs.end());
-    std::reverse(b.out.begin(), b.out.end());
-    std::fill(b.out.begin(), b.out.end(), x);
-    bool has = std::find(v.begin(), v.end(), x) != v.end();
-    bool gone = v.end() == std::find(v.begin(), v.end(), 'a');
-    bool gone2 = !(std::find(names.begin(), names.end(), names[0]) != names.end());
-    int c = std::count(b.xs.begin(), b.xs.end(), 4);
+    std::ranges::sort(v);
+    std::ranges::stable_sort(b.xs);
+    std::ranges::reverse(b.out);
+    std::ranges::fill(b.out, x);
+    bool has = std::ranges::find(v, x) != v.end();
+    bool gone = v.end() == std::ranges::find(v, 'a');
+    bool gone2 = !(std::ranges::find(names, names[0]) != names.end());
+    int c = std::ranges::count(b.xs, 4);
     long long s = std::accumulate(v.begin(), v.end(), 0LL);
     unsigned u = std::accumulate(v.begin(), v.end(), 0) + 1U;
-    int m = std::max(*std::max_element(v.begin(), v.end()), x) - std::min(x, *std::min_element(b.xs.begin(), b.xs.end()));
+    int m = std::max(*std::ranges::max_element(v), x) - std::min(x, *std::ranges::min_element(b.xs));
     std::println("{} {} {} {} {} {}", static_cast<int>(has), static_cast<int>(gone), static_cast<int>(gone2), c, u, m);
     return s;
 }
@@ -161,15 +165,15 @@ int closures(std::vector<int>& v, Bin& b) {
     auto show = [](int a) {
         std::println("{}", a);
     };
-    long long n = std::count_if(v.begin(), v.end(), big);
-    bool any = std::any_of(b.xs.begin(), b.xs.end(), big);
-    bool none = std::none_of(v.begin(), v.end(), big);
-    bool all = std::all_of(v.begin(), v.end(), big);
+    long long n = std::ranges::count_if(v, big);
+    bool any = std::ranges::any_of(b.xs, big);
+    bool none = std::ranges::none_of(v, big);
+    bool all = std::ranges::all_of(v, big);
     int t = std::accumulate(v.begin(), v.end(), 10, plus);
-    std::transform(v.begin(), v.end(), v.begin(), neg);
-    std::transform(v.begin(), v.end(), std::back_inserter(b.out), wide);
-    std::sort(b.xs.begin(), b.xs.end(), desc);
-    std::for_each(v.begin(), v.end(), show);
+    std::ranges::transform(v, v.begin(), neg);
+    std::ranges::transform(v, std::back_inserter(b.out), wide);
+    std::ranges::sort(b.xs, desc);
+    std::ranges::for_each(v, show);
     return static_cast<int>(n) + t + calls + (any ? 1 : 0) + (none ? 2 : 0) + (all ? 4 : 0);
 }
 

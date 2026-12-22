@@ -1,0 +1,12 @@
+; FileCheck patterns for fnptr-struct-components-naming.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+LOCAL: emitrust.struct_def @c_main_loc ["val", "visit"] [i32, !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"c_main_loc">>, i32) -> i32>]
+COLLIDE: emitrust.struct_def @Struct_ops ["val", "visit"] [i32, !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"Struct_ops">>, i32) -> i32>]
+COLLIDE: emitrust.constant <#emitrust.opaque<"Some(dbl)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"Struct_ops">>, i32) -> i32>
+CRATE: struct Ops {
+CRATE: visit: Option<fn(&mut Ops, i32) -> i32>,
+VERBATIM: struct Struct_ops {
+VERBATIM: visit: Option<fn(&mut Struct_ops, i32) -> i32>,
+LINK: struct Struct_ops {
+LINK: visit: Option<fn(&mut Struct_ops, i32) -> i32>,
+LINK-NOT: struct Struct_ops {

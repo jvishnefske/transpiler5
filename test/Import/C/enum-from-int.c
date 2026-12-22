@@ -14,7 +14,7 @@
 
 enum Fred { A, B, C = 54 };
 
-unsigned int deref(unsigned int *p) {
+unsigned int deref(const unsigned int *p) {
   return *p;
 }
 

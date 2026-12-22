@@ -19,17 +19,15 @@
 
 static int A[4];
 
-int sum4(int *a) {
+int sum4(const int *a) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s = s + a[i];
   return s;
 }
 
 int main(void) {
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     A[i] = i + 1;
   return sum4(A);
 }

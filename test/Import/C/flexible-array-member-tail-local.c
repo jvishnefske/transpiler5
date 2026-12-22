@@ -41,14 +41,14 @@ struct enc {
   uint8_t buffer[];
 };
 
-static uint16_t get_input_offset(struct enc *hse) {
+static uint16_t get_input_offset(const struct enc *hse) {
   (void)hse;
   return 8;
 }
 
 void do_indexing(struct enc *hse) {
   struct hs_index *hsi = hse->search_index; /* FR-96 member-read local */
-  uint8_t *const data = hse->buffer;        /* Arm B: slice-param root  */
+  const uint8_t *const data = hse->buffer;        /* Arm B: slice-param root  */
   int16_t *const index = hsi->index;        /* Arm A: member-read root  */
   const uint16_t input_offset = get_input_offset(hse); /* slice-classifies hse */
   const uint16_t end = input_offset + hse->input_size; /* direct member use */
@@ -90,9 +90,9 @@ void do_indexing(struct enc *hse) {
 // CHECK-NEXT: %[[ELT:.*]] = emitrust.subscript %[[IDX]][%{{.*}}] : (!emitrust.lvalue<!emitrust.opaque<"Vec<i16>">>, i64) -> !emitrust.lvalue<i16>
 // CHECK: emitrust.assign %[[ELT]] = %{{.*}} : !emitrust.lvalue<i16>
 
-int16_t chain_read(struct enc *hse, uint16_t k) {
-  struct hs_index *hsi = hse->search_index;
-  int16_t *const index = hsi->index;
+int16_t chain_read(const struct enc *hse, uint16_t k) {
+  const struct hs_index *hsi = hse->search_index;
+  const int16_t *const index = hsi->index;
   int16_t pos = index[k];      /* read through the Arm-A local */
   pos = index[(uint16_t)pos];  /* chain walk: read feeds the next subscript */
   return pos;

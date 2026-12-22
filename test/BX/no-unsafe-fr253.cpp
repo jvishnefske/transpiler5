@@ -41,10 +41,10 @@ int main() {
     auto desc = [](int a, int b) {
         return a > b;
     };
-    long long n = std::count(v.begin(), v.end(), 3) + std::count_if(v.begin(), v.end(), odd);
-    std::transform(v.begin(), v.end(), v.begin(), twice);
-    std::sort(v.begin(), v.end(), desc);
-    int top = *std::max_element(v.begin(), v.end());
+    long long n = std::ranges::count(v, 3) + std::ranges::count_if(v, odd);
+    std::ranges::transform(v, v.begin(), twice);
+    std::ranges::sort(v, desc);
+    int top = *std::ranges::max_element(v);
     std::println("{} {} {} {}", n, seen, top, v[5]);
     return 0;
 }

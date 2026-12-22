@@ -1,8 +1,8 @@
 // trap: printf -- `%x` (hex) is not in the subset: a located refusal.
-#include <print>
+#include <cstdio>
 
 int main() {
     unsigned a = 3000000000u;
-    std::println("{} {} {:x}", static_cast<int>(a), a, a);
+    std::printf("%d %u %x\n", a, a, a);
     return 0;
 }

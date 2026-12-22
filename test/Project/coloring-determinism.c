@@ -25,7 +25,7 @@
 // RUN: emitrust-cc --emit=coloring %s %S/Inputs/coloring-determinism-other.c -I %S/Inputs -o %t.forward
 // RUN: emitrust-cc --emit=coloring %S/Inputs/coloring-determinism-other.c %s -I %S/Inputs -o %t.reverse
 // RUN: diff %t.forward %t.reverse
-// RUN: FileCheck %s < %t.forward
+// RUN: FileCheck %S/Inputs/coloring-determinism.c.checks < %t.forward
 
 #include "coloring-determinism.h"
 
@@ -41,24 +41,3 @@ int main(void) {
   p.value = plain_value(&p);
   return mixed() + calls_wide() + p.value;
 }
-
-// CHECK:      item Atom kind=record color=red reason=inadmissible construct=atomic-type
-// CHECK-NEXT: item Held kind=record color=red reason=red-type via=Atom edge=Field chain=Held->Atom construct=atomic-type
-// CHECK-NEXT: item Plain kind=record color=green reason=admissible
-// CHECK-NEXT: item blocked_a kind=function color=red reason=inadmissible construct=inline-asm
-// CHECK-NEXT: item blocked_b kind=function color=red reason=inadmissible construct=inline-asm
-
-// c_main calls `calls_wide` (Red, but stubbable, since its own signature is
-// clean) and `mixed` (Yellow, which does not propagate), so it is Yellow, and
-// its chain runs through the Red one all the way to the seed in the OTHER
-// unit's shared header.
-// CHECK-NEXT: item c_main kind=function color=yellow reason=stub-callee via=calls_wide edge=Calls chain=c_main->calls_wide->wide->Held->Atom construct=atomic-type
-// CHECK-NEXT: item calls_wide kind=function color=red reason=red-callee via=wide edge=Calls chain=calls_wide->wide->Held->Atom construct=atomic-type
-
-// Two equally good poisoners along the same edge kind: the smaller symbol
-// wins, in both unit orderings.
-// CHECK-NEXT: item mixed kind=function color=yellow reason=stub-callee via=blocked_a edge=Calls chain=mixed->blocked_a construct=inline-asm
-// CHECK-NEXT: item plain_value kind=function color=green reason=admissible
-// CHECK-NEXT: item wide kind=function color=red reason=red-type via=Held edge=SigType chain=wide->Held->Atom construct=atomic-type
-// CHECK-NEXT: tally green=2 yellow=2 red=6
-// CHECK-NOT:  item

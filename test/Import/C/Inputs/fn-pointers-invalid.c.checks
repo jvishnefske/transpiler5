@@ -1,0 +1,8 @@
+; FileCheck patterns for fn-pointers-invalid.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+VARIADIC: error: unsupported: variadic function pointer type
+MISMATCH: error: unsupported: function 'add' does not match the function pointer signature
+CASTMISMATCH: error: unsupported: function 'add' does not match the function pointer signature
+NOPROTO: error: unsupported: function 'zero' does not match the function pointer signature
+COMPONENT: func.func @taker(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>)
+COMPONENT: emitrust.constant <#emitrust.opaque<"Some(taker)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"S">>)>

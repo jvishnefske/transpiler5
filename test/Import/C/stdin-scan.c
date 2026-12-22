@@ -25,7 +25,7 @@
 //   FIRM  - `getchar()` is the stdin primitive with no handle operand;
 //   LOOSE - helper spellings beyond the names checked here, SSA numbering,
 //           and the emitted Rust text.
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/stdin-scan.c.checks
 
 #include <stdio.h>
 
@@ -35,10 +35,6 @@ int one_int(void) {
   scanf("%d", &x);
   return x;
 }
-// CHECK-LABEL: func.func @one_int
-// CHECK: %[[R0:.*]] = emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<i32>
-// CHECK-NEXT: %[[S1:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%c0{{[a-z0-9_]*}}, %[[R0]])
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[S1]])
 
 // Two conversions with a whitespace directive between them: THREE calls in
 // format order, each threading the previous state.
@@ -48,12 +44,6 @@ int two_ints(void) {
   scanf("%d %d", &x, &y);
   return x + y;
 }
-// CHECK-LABEL: func.func @two_ints
-// CHECK: %[[T1:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%c0{{[a-z0-9_]*}}, %{{.*}})
-// CHECK-NEXT: %[[T2:.*]] = emitrust.call_opaque "__emitrust_scan_ws"(%[[T1]])
-// CHECK-NEXT: %{{.*}} = emitrust.addr_of mut
-// CHECK-NEXT: %[[T3:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%[[T2]], %{{.*}})
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[T3]])
 
 // %u takes an unsigned out-reference; %c an 8-bit one and NO whitespace
 // skip of its own.
@@ -64,11 +54,6 @@ int unsigned_and_char(void) {
   scanf("%c", &c);
   return (int)u + c;
 }
-// CHECK-LABEL: func.func @unsigned_and_char
-// CHECK: emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<ui32>
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_u"
-// CHECK: emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<i8>
-// CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_c"
 
 // The return value IS representable: it is the closing helper's result, so
 // a `!= 1` guard is an ordinary comparison.
@@ -78,9 +63,6 @@ int checked_read(void) {
     return -1;
   return x;
 }
-// CHECK-LABEL: func.func @checked_read
-// CHECK: %[[C:.*]] = emitrust.call_opaque "__emitrust_scan_done"
-// CHECK: arith.cmpi ne, %[[C]]
 
 // fscanf on the literal `stdin` is the same reader: same chain, no stream
 // operand anywhere (stdin is a process-global, not an owned handle).
@@ -89,14 +71,9 @@ int via_fscanf(void) {
   fscanf(stdin, "%d", &x);
   return x;
 }
-// CHECK-LABEL: func.func @via_fscanf
-// CHECK: emitrust.call_opaque "__emitrust_scan_d"
-// CHECK: emitrust.call_opaque "__emitrust_scan_done"
 
 // getchar() is the stdin byte primitive itself, with no handle operand.
 int one_byte(void) { return getchar(); }
-// CHECK-LABEL: func.func @one_byte
-// CHECK: emitrust.call_opaque "__emitrust_stdin_getc"() : () -> i32
 
 // fgetc/fgets/fread on `stdin` materialize a FRESH stateless handle
 // temporary at the use site -- that is what dissolves the ownership
@@ -108,8 +85,3 @@ int stdin_bytes(void) {
     return -1;
   return c + line[0];
 }
-// CHECK-LABEL: func.func @stdin_bytes
-// CHECK: emitrust.call_opaque "__emitrust_stdin"() : () -> !emitrust.opaque<"__EmitrustFile">
-// CHECK: emitrust.call_opaque "__emitrust_fgetc"
-// CHECK: emitrust.call_opaque "__emitrust_stdin"() : () -> !emitrust.opaque<"__EmitrustFile">
-// CHECK: emitrust.call_opaque "__emitrust_fgets"

@@ -30,7 +30,7 @@ int loop(int x) { return x + 1; }
 
 // The 00204 cursor helper, keyword name and all.
 int match(const char **s, const char *f) {
-  const char *p = *s;
+  const char *p;
   for (p = *s; *f && *f == *p; f++, p++)
     ;
   if (!*f) {
@@ -43,13 +43,14 @@ int match(const char **s, const char *f) {
 // CHECK-SAME: -> i32
 
 int scan(void) {
-  const char *s;
   int hits = 0;
-  for (s = "ab%dc%dd"; *s; s++) {
+  const char *s = "ab%dc%dd";
+  while (*s) {
     if (match(&s, "%d"))
       hits = hits + 1;
     else
       putchar(*s);
+    s++;
   }
   putchar('\n');
   return hits + loop(1);

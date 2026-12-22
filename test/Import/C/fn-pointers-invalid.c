@@ -1,9 +1,9 @@
 // RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/variadic.c 2>&1 | FileCheck %s --check-prefix=VARIADIC
-// RUN: not emitrust-import-c %t/mismatch.c 2>&1 | FileCheck %s --check-prefix=MISMATCH
-// RUN: not emitrust-import-c %t/cast-mismatch.c 2>&1 | FileCheck %s --check-prefix=CASTMISMATCH
-// RUN: not emitrust-import-c %t/noproto-args.c 2>&1 | FileCheck %s --check-prefix=NOPROTO
-// RUN: emitrust-import-c %t/pointer-component.c | FileCheck %s --check-prefix=COMPONENT
+// RUN: not emitrust-import-c %t/variadic.c 2>&1 | FileCheck %S/Inputs/fn-pointers-invalid.c.checks --check-prefix=VARIADIC
+// RUN: not emitrust-import-c %t/mismatch.c 2>&1 | FileCheck %S/Inputs/fn-pointers-invalid.c.checks --check-prefix=MISMATCH
+// RUN: not emitrust-import-c %t/cast-mismatch.c 2>&1 | FileCheck %S/Inputs/fn-pointers-invalid.c.checks --check-prefix=CASTMISMATCH
+// RUN: not emitrust-import-c %t/noproto-args.c 2>&1 | FileCheck %S/Inputs/fn-pointers-invalid.c.checks --check-prefix=NOPROTO
+// RUN: emitrust-import-c %t/pointer-component.c | FileCheck %S/Inputs/fn-pointers-invalid.c.checks --check-prefix=COMPONENT
 
 // FR-29: every unsupported function pointer construct fails the import
 // with a located diagnostic: a pointer to a variadic function, a function
@@ -26,9 +26,8 @@
 int printf(const char *, ...);
 int main(void) {
   int (*fp)(const char *, ...) = printf;
-  return 0;
+  return fp == 0;
 }
-// VARIADIC: error: unsupported: variadic function pointer type
 
 //--- mismatch.c
 int add(int a, int b) { return a + b; }
@@ -36,7 +35,6 @@ int main(void) {
   int (*np)() = add;
   return np();
 }
-// MISMATCH: error: unsupported: function 'add' does not match the function pointer signature
 
 //--- cast-mismatch.c
 int add(int a, int b) { return a + b; }
@@ -44,7 +42,6 @@ int main(void) {
   int (*fp)(int) = (int (*)(int))add;
   return fp(1);
 }
-// CASTMISMATCH: error: unsupported: function 'add' does not match the function pointer signature
 
 //--- noproto-args.c
 // Callsite-prototype inference (00209 wave) derives (int, int) -> int
@@ -54,10 +51,9 @@ int main(void) {
 // (pinned in fnptr-noproto-infer-invalid.c's member case).
 int zero(void) { return 0; }
 int main(void) {
-  int (*np)() = zero;
+  int (*np)() = &zero;
   return np(1, 2);
 }
-// NOPROTO: error: unsupported: function 'zero' does not match the function pointer signature
 
 //--- pointer-component.c
 // FR-76 moved arithmetic-pointee scalar-pointer components INTO the
@@ -70,7 +66,5 @@ struct S { int x; };
 void taker(struct S *p) { p->x = 1; }
 int main(void) {
   void (*fp)(struct S *) = taker;
-  return 0;
+  return fp == 0;
 }
-// COMPONENT: func.func @taker(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>)
-// COMPONENT: emitrust.constant <#emitrust.opaque<"Some(taker)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.struct<"S">>)>

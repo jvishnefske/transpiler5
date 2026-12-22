@@ -5,7 +5,7 @@
 // that NONE of them colors anything on its own: a channel only carries poison
 // when its target is Red, and here nothing is. It is the negative control for
 // every other coloring test.
-// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %s
+// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %S/Inputs/coloring-green.c.checks
 
 enum Level { LOW, HIGH };
 
@@ -34,15 +34,3 @@ int (*hook)(const struct Branch *) = measure;
 struct Branch origin;
 
 int main(void) { return measure(&origin); }
-
-// CHECK:      item Branch kind=record color=green reason=admissible
-// CHECK-NEXT: item COUNTER kind=global color=green reason=admissible
-// CHECK-NEXT: item HOOK kind=global color=green reason=admissible
-// CHECK-NEXT: item Leaf kind=record color=green reason=admissible
-// CHECK-NEXT: item Level kind=enum color=green reason=admissible
-// CHECK-NEXT: item ORIGIN kind=global color=green reason=admissible
-// CHECK-NEXT: item c_main kind=function color=green reason=admissible
-// CHECK-NEXT: item measure kind=function color=green reason=admissible
-// CHECK-NEXT: item tu0_depth kind=function color=green reason=admissible
-// CHECK-NEXT: tally green=9 yellow=0 red=0
-// CHECK-NOT:  item

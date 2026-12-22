@@ -27,7 +27,7 @@ int garr[4];
 // CHECK: emitrust.load %[[ELEM]]
 // CHECK-NOT: emitrust.addr_of
 int walk_read(void) {
-  int *p = garr;
+  const int *p = garr;
   p++;
   return *p;
 }

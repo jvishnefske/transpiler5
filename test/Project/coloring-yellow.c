@@ -9,7 +9,7 @@
 // compiles, but a callee is a stub", which is not a property that spreads —
 // the caller of a compiling function is unaffected by what that function
 // calls. Only RED spreads.
-// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %s
+// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %S/Inputs/coloring-yellow.c.checks
 
 // Inline asm has no representation in the emitted Rust at all, and it is a
 // BODY construct: `blocked`'s `void(void)` signature maps perfectly well.
@@ -28,11 +28,3 @@ int main(void) {
   outer();
   return 0;
 }
-
-// CHECK:      item SLOT kind=global color=yellow reason=stub-callee via=blocked edge=TakesAddressOf chain=SLOT->blocked construct=inline-asm
-// CHECK-NEXT: item blocked kind=function color=red reason=inadmissible construct=inline-asm
-// CHECK-NEXT: item c_main kind=function color=green reason=admissible
-// CHECK-NEXT: item caller kind=function color=yellow reason=stub-callee via=blocked edge=Calls chain=caller->blocked construct=inline-asm
-// CHECK-NEXT: item outer kind=function color=green reason=admissible
-// CHECK-NEXT: tally green=2 yellow=2 red=1
-// CHECK-NOT:  item

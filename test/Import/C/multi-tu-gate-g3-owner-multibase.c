@@ -15,8 +15,7 @@
 // RUN: emitrust-import-c %s %S/Inputs/multi-tu-gate-g3-owner-multibase-other.c | FileCheck %s
 
 int fill(int *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = i;
   return p[0];
 }

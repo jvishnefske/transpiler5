@@ -24,8 +24,8 @@
 #include <print>
 
 namespace brunsli {
-static const double kSqrt2 = 1.414213562;
-static const int kSqrt2FixedPoint = static_cast<int>(kSqrt2 * kPrec);
+static const double kRatio = 1.375;
+static const int kRatioFixedPoint = static_cast<int>(kRatio * kPrec);
 const std::size_t kMaxBypassHeaderSize = 5 * 6;
 
 std::size_t GetBrunsliBypassSize(std::size_t jpg_size) {
@@ -33,7 +33,7 @@ std::size_t GetBrunsliBypassSize(std::size_t jpg_size) {
 }
 
 int Mul(int q) {
-    return q * kSqrt2FixedPoint + Scale(1);
+    return q * kRatioFixedPoint + Scale(1);
 }
 }  // namespace brunsli
 

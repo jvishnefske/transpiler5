@@ -70,29 +70,7 @@ int Visible(int x) { return Helper(x); }
 int main(void) { return SPX_add(1, 2) + Visible(3) + (int)Base[0]; }
 
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/names.c -o %t.cabi 2>%t.cabi.err
-// RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=NAMES
-
-// The C spelling is the exported string; the item keeps the rename.
-// NAMES:      #[export_name = "SPX_add"]
-// NAMES-NEXT: pub extern "C" fn spx_add(a: i32, b: i32) -> i32 {
-// NAMES:      #[export_name = "spxWiden"]
-// NAMES-NEXT: pub extern "C" fn spx_widen(x: i32) -> i32 {
-//
-// The control and the keyword mangle both keep `#[no_mangle]`.
-// NAMES:      #[no_mangle]
-// NAMES-NEXT: pub extern "C" fn plain_add(a: i32, b: i32) -> i32 {
-// NAMES:      #[no_mangle]
-// NAMES-NEXT: pub extern "C" fn match_(x: i32) -> i32 {
-//
-// The `static` helper is a private item with no C ABI at all; the exported
-// caller takes its own C spelling.
-// NAMES:      fn tu0_helper(x: i32) -> i32 {
-// NAMES:      #[export_name = "Visible"]
-// NAMES-NEXT: pub extern "C" fn visible(x: i32) -> i32 {
-//
-// `main` stays `c_main`, deliberately.
-// NAMES:      #[no_mangle]
-// NAMES-NEXT: pub extern "C" fn c_main() -> i32 {
+// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=NAMES
 
 // Nothing exports the bare `main`, nothing exports the keyword's C spelling,
 // and an internal-linkage function is not exported under any spelling.
@@ -120,18 +98,7 @@ int peek(void) { return counter; }
 unsigned short SPX_lookup(int i) { return Base[i & 7]; }
 
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>/dev/null
-// RUN: cat %t.actor/src/lib.rs | FileCheck %s --check-prefix=ACTOR
-
-// ACTOR:      #[export_name = "SPX_bump"]
-// ACTOR-NEXT: pub extern "C" fn spx_bump(by: i32) -> i32 {
-// ACTOR-NEXT:     __EMITRUST_ACTOR_TU0COUNTERACTOR.with(|__emitrust_actor| __emitrust_actor.borrow_mut().spx_bump(by))
-// ACTOR-NEXT: }
-// ACTOR-NEXT: #[no_mangle]
-// ACTOR-NEXT: pub extern "C" fn peek() -> i32 {
-// ACTOR-NEXT:     __EMITRUST_ACTOR_TU0COUNTERACTOR.with(|__emitrust_actor| __emitrust_actor.borrow_mut().peek())
-// ACTOR-NEXT: }
-// ACTOR-NEXT: #[export_name = "SPX_lookup"]
-// ACTOR-NEXT: pub extern "C" fn spx_lookup(i: i32) -> u16 {
+// RUN: cat %t.actor/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=ACTOR
 
 //--- fold-a.c
 int SPX_alpha(int x) { return x * 2; }

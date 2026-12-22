@@ -5,13 +5,13 @@
 // pin moved forward, it did not loosen.)
 // RUN: split-file %s %t
 // RUN: not emitrust-import-c --externals-trait %t/addr-taken.c \
-// RUN:   %t/empty.c 2>&1 | FileCheck --check-prefix=ADDR %s
+// RUN:   %t/empty.c 2>&1 | FileCheck --check-prefix=ADDR %S/Inputs/multi-tu-external-requirement-negative.c.checks
 // RUN: not emitrust-import-c --externals-trait %t/global-addr.c \
-// RUN:   %t/empty.c 2>&1 | FileCheck --check-prefix=GLOBAL-ADDR %s
+// RUN:   %t/empty.c 2>&1 | FileCheck --check-prefix=GLOBAL-ADDR %S/Inputs/multi-tu-external-requirement-negative.c.checks
 // RUN: emitrust-import-c --externals-trait %t/global-agg.c \
-// RUN:   %t/empty.c | FileCheck --check-prefix=GLOBAL-AGG %s
+// RUN:   %t/empty.c | FileCheck --check-prefix=GLOBAL-AGG %S/Inputs/multi-tu-external-requirement-negative.c.checks
 // RUN: not emitrust-import-c --externals-trait %t/variadic.c \
-// RUN:   %t/empty.c 2>&1 | FileCheck --check-prefix=VARIADIC %s
+// RUN:   %t/empty.c 2>&1 | FileCheck --check-prefix=VARIADIC %S/Inputs/multi-tu-external-requirement-negative.c.checks
 
 //--- empty.c
 int unrelated(int v) { return v; }
@@ -31,7 +31,6 @@ int host_op(int v);
 int apply(int (*f)(int), int v) { return f(v); }
 
 int run(int v) { return apply(host_op, v) + host_op(v); }
-// ADDR: addr-taken.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: taking the address of undefined function 'host_op'
 
 //--- global-addr.c
 // FR-70 revised FR-52's blanket refusal of undefined external OBJECTS: a
@@ -51,7 +50,6 @@ int bump(void) {
   host_counter = host_counter + 1;
   return host_counter;
 }
-// GLOBAL-ADDR: error: unsupported: extern global variable 'host_counter' is referenced but not defined in any translation unit
 
 //--- global-agg.c
 // A STRUCT extern global no longer rejects on its type: FR-79 admitted the
@@ -72,7 +70,6 @@ int first(void) {
   struct cfg snapshot = host_cfg;
   return snapshot.a;
 }
-// GLOBAL-AGG: emitrust.global @host_cfg {emitrust.external_requirement} : !emitrust.struct<"cfg">
 
 //--- variadic.c
 // An undefined VARIADIC external never reaches the requirement decision at
@@ -82,4 +79,3 @@ int first(void) {
 int host_logf(const char *fmt, ...);
 
 int log_one(int v) { return host_logf("v=%d", v); }
-// VARIADIC: error: unsupported: call to a variadic function

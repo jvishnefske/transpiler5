@@ -45,7 +45,7 @@ long double widen(double d) {
 
 // Long double parameters and returns are f64 like double's.
 long double pick(long double a, long double b) {
-  return b;
+  return a < b ? b : a;
 }
 // CHECK-LABEL: func.func @pick
 // CHECK-SAME: (%{{[^,)]+}}: f64, %{{[^,)]+}}: f64) -> f64

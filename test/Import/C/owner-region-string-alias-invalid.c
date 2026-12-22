@@ -1,9 +1,8 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/strcpy.c 2>&1 | FileCheck %s --check-prefix=STRCPY
-// RUN: not emitrust-import-c %t/strncpy.c 2>&1 | FileCheck %s --check-prefix=STRNCPY
-// RUN: not emitrust-import-c %t/strcat.c 2>&1 | FileCheck %s --check-prefix=STRCAT
-// RUN: not emitrust-import-c %t/unpromoted.c 2>&1 | FileCheck %s --check-prefix=UNPROMOTED
-// RUN: not emitrust-import-c %t/same-param.c 2>&1 | FileCheck %s --check-prefix=SAMEPARAM
+// RUN: not emitrust-import-c %S/Inputs/owner-region-string-alias-invalid/strcpy.c 2>&1 | FileCheck %s --check-prefix=STRCPY
+// RUN: not emitrust-import-c %S/Inputs/owner-region-string-alias-invalid/strncpy.c 2>&1 | FileCheck %s --check-prefix=STRNCPY
+// RUN: not emitrust-import-c %S/Inputs/owner-region-string-alias-invalid/strcat.c 2>&1 | FileCheck %s --check-prefix=STRCAT
+// RUN: not emitrust-import-c %S/Inputs/owner-region-string-alias-invalid/unpromoted.c 2>&1 | FileCheck %s --check-prefix=UNPROMOTED
+// RUN: not emitrust-import-c %S/Inputs/owner-region-string-alias-invalid/same-param.c 2>&1 | FileCheck %s --check-prefix=SAMEPARAM
 
 // The FRONTIER of the owner-region same-place copy: which two-cursor shapes
 // inside a promoted owner method are REFUSED, and with what wording.
@@ -28,55 +27,15 @@
 
 // STRCPY: strcpy.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: strcpy source and destination point into the same owner region 'a'
 
-//--- strcpy.c
-#include <string.h>
-
-static void scpy(char *dst, const char *src) { strcpy(dst, src); }
-
-int main(void) {
-  char a[16];
-  memset(a, 0, 16);
-  a[0] = 'a';
-  a[1] = 0;
-  scpy(&a[8], &a[0]);
-  return a[8];
-}
+// Input file Inputs/owner-region-string-alias-invalid/strcpy.c.
 
 // STRNCPY: strncpy.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: strncpy source and destination point into the same owner region 'a'
 
-//--- strncpy.c
-#include <string.h>
-
-static void sncpy(char *dst, const char *src, int n) {
-  strncpy(dst, src, (size_t)n);
-}
-
-int main(void) {
-  char a[16];
-  memset(a, 0, 16);
-  a[0] = 'a';
-  a[1] = 0;
-  sncpy(&a[8], &a[0], 4);
-  return a[8];
-}
+// Input file Inputs/owner-region-string-alias-invalid/strncpy.c.
 
 // STRCAT: strcat.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: strcat source and destination point into the same owner region 'a'
 
-//--- strcat.c
-#include <string.h>
-
-static void scat(char *dst, const char *src) { strcat(dst, src); }
-
-int main(void) {
-  char a[16];
-  memset(a, 0, 16);
-  a[0] = 'a';
-  a[1] = 0;
-  a[8] = 'x';
-  a[9] = 0;
-  scat(&a[8], &a[0]);
-  return a[8];
-}
+// Input file Inputs/owner-region-string-alias-invalid/strcat.c.
 
 // A class that does NOT promote keeps the historical CALL-SITE aliasing
 // rejection verbatim: the array is above the 32-element owner-promotion
@@ -86,19 +45,7 @@ int main(void) {
 // UNPROMOTED: unpromoted.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: aliasing mutable pointer arguments (two arguments borrow object 'a')
 // UNPROMOTED-NOT: owner region
 
-//--- unpromoted.c
-#include <string.h>
-
-static void cpy(char *dst, const char *src, int n) {
-  memcpy(dst, src, (size_t)n);
-}
-
-int main(void) {
-  char a[64];
-  memset(a, 0, 64);
-  cpy(&a[4], &a[0], 4);
-  return a[4];
-}
+// Input file Inputs/owner-region-string-alias-invalid/unpromoted.c.
 
 // Two cursors out of ONE parameter keep FR-72's rejection verbatim, INSIDE a
 // promoted owner method as much as outside it. The owner-region image
@@ -110,14 +57,4 @@ int main(void) {
 // SAMEPARAM: same-param.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: memmove source and destination point into the same slice parameter 'p'
 // SAMEPARAM-NOT: owner region
 
-//--- same-param.c
-#include <string.h>
-
-static void sh(char *p, int n) { memmove(p + 2, p, (size_t)n); }
-
-int main(void) {
-  char a[8];
-  memset(a, 0, 8);
-  sh(a, 4);
-  return a[2];
-}
+// Input file Inputs/owner-region-string-alias-invalid/same-param.c.

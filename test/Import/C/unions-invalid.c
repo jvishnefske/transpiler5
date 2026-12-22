@@ -114,7 +114,7 @@ union P g;
 // and it is INELIGIBLE for the phase 2 blob for the same reason, so this
 // union never enters the trial and keeps its untouched wording.
 union B {
-  int a : 3;
+  signed int a : 3;
   int b;
 };
 

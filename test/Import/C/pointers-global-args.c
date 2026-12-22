@@ -23,8 +23,7 @@ int C[4];
 // cell-slice involvement.
 int reader(void) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s = s + A[i];
   return s;
 }
@@ -34,10 +33,9 @@ int reader(void) {
 // A subscripted parameter whose only bases are globals becomes a
 // cell-slice; element reads are cell_get on the reference at an i64
 // index.
-int sum4(int *a) {
+int sum4(const int *a) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s = s + a[i];
   return s;
 }
@@ -64,7 +62,7 @@ void move2(int *src, int *dst) {
 // Plain forwarding: an unwalked cell-slice parameter (cursor never
 // moves) is passed onward as the same SSA value — shared references are
 // freely duplicable, no reborrow op.
-int through(int *q) {
+int through(const int *q) {
   return sum4(q);
 }
 // CHECK-LABEL: func.func @through
@@ -88,9 +86,8 @@ void hanoi(int n, int *s, int *d, int *t) {
 // CHECK: call @hanoi(%{{.*}}, %[[T]], %[[D]], %[[S]])
 
 int main(void) {
-  int i;
   int r;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     A[i] = i + 1;
   // One global argument: a single global_cells region borrows A's
   // cell-slice for the duration of the call.

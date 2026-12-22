@@ -30,7 +30,7 @@
 // `anon-distinct.c` leg of test/Import/C/union-opaque-aggregate.c pins
 // that side).
 //
-// RUN: split-file %s %t
+// RUN: rm -rf %t && mkdir -p %t && cp -R %S/Inputs/link-opaque-union-header-spelling/. %t
 
 // The importer half, and the sharpest form of the invariant: the SAME
 // header, reached through two spellings of one directory, must name the
@@ -56,40 +56,3 @@
 // RUN: FileCheck %s --check-prefix=BLOB < %t.rs
 // BLOB-COUNT-1: opaque: [u8; 8],
 //     BLOB-NOT: opaque: [u8; 8],
-
-//--- inc/h.h
-// Both arms are TAGLESS aggregates of the same size, which is exactly the
-// FR-78 opaque-blob admission and exactly the shape whose canonical type
-// string carried a source path.
-struct Node {
-  int type;
-  union {
-    struct {
-      int a;
-      int b;
-    } value;
-    struct {
-      long c;
-    } leaf;
-  } u;
-};
-int use_a(const struct Node *n);
-int use_b(const struct Node *n);
-
-//--- a.c
-#include "h.h"
-int use_a(const struct Node *n) { return n->type + 1; }
-
-//--- b.c
-#include "h.h"
-int use_b(const struct Node *n) { return n->type + 2; }
-
-//--- main.c
-#include "h.h"
-int printf(const char *, ...);
-int main(int argc, char **argv) {
-  struct Node n;
-  n.type = argc;
-  printf("%d %d\n", use_a(&n), use_b(&n));
-  return 0;
-}

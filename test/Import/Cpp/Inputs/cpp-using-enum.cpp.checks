@@ -1,0 +1,14 @@
+Checks for ../cpp-using-enum.cpp, kept here so that the FileCheck patterns are
+not read as source code. The enumerators brought in by `using enum` lower to
+the enum's associated constants, exactly as the qualified spelling does.
+
+CHECK:      struct Mode(i32);
+CHECK:      const SLOW: Mode = Mode(1);
+CHECK-NEXT: const FAST: Mode = Mode(4);
+CHECK:      fn tu0_weight(v0: Mode) -> i32 {
+CHECK:      if m == Mode::FAST { 10i32 } else { 1i32 }
+CHECK:      fn pick(n: i32) -> i32 {
+CHECK-NEXT:     let mut m: Mode = Mode::SLOW;
+CHECK-NEXT:     if n > 2i32 {
+CHECK-NEXT:         m = Mode::FAST;
+CHECK-NEXT:     }

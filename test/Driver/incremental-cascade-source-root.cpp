@@ -51,8 +51,8 @@ int use_box() {
 
 // --- The enum twin: rejected for a keyword enumerator, then named by
 // --- use_enum. Graph node `Bad` carries `enum-def-rejected` itself.
-enum Bad { fn = 0, ok = 1 };
-int use_enum() { Bad b = ok; return (int)b; }
+enum class Bad { fn = 0, ok = 1 };
+int use_enum() { Bad b = Bad::ok; return (int)b; }
 
 // --- In subset, so the crate is not empty.
 int fine(int a) { return a + 1; }

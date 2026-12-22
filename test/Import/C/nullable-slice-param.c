@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/nullable-slice-param.c.checks
 
 // FR-88: a `const uint8_t *` parameter that MAY BE NULL — the body
 // null-tests it and touches its region ONLY under a proven null guard
@@ -41,21 +41,11 @@ int init(uint8_t *out, const uint8_t *personalization, unsigned int plen) {
   return (int)buf[1];
 }
 
-// CHECK-LABEL: func.func @init
-// CHECK-SAME: (%arg0: !emitrust.mut_ref<!emitrust.slice<ui8>>, %arg1: !emitrust.opaque<"Option<&[u8]>">, %arg2: ui32) -> i32
 // The Option value lives in a named lvalue shadow (method-call receiver).
-// CHECK: %[[P:.*]] = emitrust.variable named "personalization" : !emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>
-// CHECK: emitrust.assign %[[P]] = %arg1
 // The null test is the Option discriminant — never a folded constant.
-// CHECK: %[[SOME:.*]] = emitrust.method_call %[[P]]["is_some"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> i1
 // The guarded use unwraps AT the use site, then rides the ordinary
 // FR-72 deref + reslice image into the u8 memcpy helper; the ui8 local
 // array is the mutable destination.
-// CHECK: %[[REF:.*]] = emitrust.method_call %[[P]]["unwrap"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> !emitrust.ref<!emitrust.slice<ui8>>
-// CHECK: %[[SRCP:.*]] = emitrust.deref %[[REF]] : (!emitrust.ref<!emitrust.slice<ui8>>) -> !emitrust.lvalue<!emitrust.slice<ui8>>
-// CHECK: emitrust.slice_of mut %{{.*}}[%{{.*}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
-// CHECK: emitrust.slice_of %[[SRCP]][%{{.*}}] : (!emitrust.lvalue<!emitrust.slice<ui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
-// CHECK: emitrust.call_opaque "__emitrust_memcpy_u8"(
 
 // NEGATIVE polarity (hmac_prng/ccm early exit), with the corpus's
 // cast-null spelling in a short-circuit `||`: proven non-null AFTER the
@@ -69,12 +59,6 @@ int chk(const uint8_t *p, unsigned int len) {
   return (int)tmp[0] + (int)tmp[3];
 }
 
-// CHECK-LABEL: func.func @chk
-// CHECK-SAME: (%arg0: !emitrust.opaque<"Option<&[u8]>">, %arg1: ui32) -> i32
-// CHECK: %[[CP:.*]] = emitrust.variable named "p" : !emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>
-// CHECK: %[[NONE:.*]] = emitrust.method_call %[[CP]]["is_none"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> i1
-// CHECK: %[[CREF:.*]] = emitrust.method_call %[[CP]]["unwrap"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> !emitrust.ref<!emitrust.slice<ui8>>
-// CHECK: emitrust.call_opaque "__emitrust_memcpy_u8"(
 
 // TRUTH-TEST spelling in a `&&` conjunct (hmac_prng update's
 // `if (data && datalen)` shape): the bare pointer truth test is the same
@@ -87,10 +71,6 @@ int feed(const uint8_t *data, unsigned int datalen) {
   return (int)acc[0];
 }
 
-// CHECK-LABEL: func.func @feed
-// CHECK-SAME: (%arg0: !emitrust.opaque<"Option<&[u8]>">, %arg1: ui32) -> i32
-// CHECK: emitrust.method_call %{{.*}}["is_some"] ()
-// CHECK: emitrust.method_call %{{.*}}["unwrap"] ()
 
 // DECLINE side: the `(uint8_t *) 0` cast-null early exit whose use is a
 // SUBSCRIPT (not a provably guarded byte-family source) keeps the plain
@@ -105,11 +85,6 @@ int early(const uint8_t *p, unsigned int len) {
   return (int)p[0];
 }
 
-// CHECK-LABEL: func.func @early
-// CHECK-SAME: (%arg0: !emitrust.ref<!emitrust.slice<ui8>>, %arg1: ui32) -> i32
-// CHECK-NOT: emitrust.method_call
-// CHECK: arith.constant false
-// CHECK: return
 
 // Call sites: an array region passes `Some(<region view>)`; C's null
 // pointer constant passes an inline `None` — both polarities exercised,
@@ -133,18 +108,6 @@ int main(void) {
   return r;
 }
 
-// CHECK-LABEL: func.func @c_main
-// CHECK: %[[SEEDREF:.*]] = emitrust.slice_of %{{.*}} : (!emitrust.lvalue<!emitrust.array<8xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
-// CHECK: %[[SOMEARG:.*]] = emitrust.call_opaque "Some"(%[[SEEDREF]]) : (!emitrust.ref<!emitrust.slice<ui8>>) -> !emitrust.opaque<"Option<&[u8]>">
-// CHECK: call @init(%{{.*}}, %[[SOMEARG]], %{{.*}})
-// CHECK: %[[NONEARG:.*]] = emitrust.constant <#emitrust.opaque<"None">> : !emitrust.opaque<"Option<&[u8]>">
-// CHECK: call @init(%{{.*}}, %[[NONEARG]], %{{.*}})
-// CHECK: call @chk(
-// CHECK: call @feed(
 // The declined param stays a plain shared slice at its call sites.
-// CHECK: emitrust.slice_of %{{.*}} -> !emitrust.ref<!emitrust.slice<ui8>>
-// CHECK: call @early(
 
 // The helper is emitted once, as safe Rust.
-// CHECK: emitrust.verbatim "fn __emitrust_memcpy_u8(dst: &mut [u8], src: &[u8], n: i64)
-// CHECK-NOT: unsafe

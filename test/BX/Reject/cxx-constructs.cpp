@@ -31,7 +31,7 @@ void g(int n, unsigned long long w, std::size_t z) {
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:27: error: unsupported: printf argument of type 'int' for '%lld'
     std::printf("%lld\n", n);
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:5: error: unsupported: printf width/flags on '%8.2f'
-    std::println("{:8.2f}", half(3.0));
+    std::printf("%8.2f\n", half(3.0));
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:20: error: unsupported: call to library function 'puts'
     const int pr = puts("x");
     x = x + pr;

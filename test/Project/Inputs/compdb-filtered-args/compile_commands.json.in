@@ -1,0 +1,13 @@
+[
+  {
+    "directory": "@DIR@",
+    "file": "@DIR@/a.c",
+    "command": "/usr/bin/cc -DSCALE=7 -Iinc -c -o a.o -MD -MF a.d -MT a.o -MQ a.o a.c"
+  },
+  {
+    "directory": "@DIR@",
+    "file": "@DIR@/b.c",
+    "command": "/usr/bin/cc -DOFFSET=5 -Iinc -M -MMD -ob.o -MFb.d -MTb.o -c b.c"
+  }
+]
+

@@ -49,7 +49,8 @@ int store_then_break_then_read(int n) {
 }
 
 int loop_carry(int n) {
-  int prev = 0, sum = 0;
+  int prev = 0;
+  int sum = 0;
   for (int i = 0; i < n; i++) {
     sum += prev;
     prev = i;

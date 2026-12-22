@@ -118,7 +118,7 @@ int walks(const int *p, int n) {
 // that is not the sole reason is never surfaced, and this function keeps
 // FR-139's sentence with no note attached.
 // WARN-DAG: c-abi-exports-delegation-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'both': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int both(Ctx *c) { return helper(c) + c[1].a; }
+int both(const Ctx *c) { return helper(c) + c[1].a; }
 
 // Not one word of the new wording may reach a function whose slice it does
 // not explain, and no second note may appear anywhere in the stream.

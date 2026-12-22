@@ -28,7 +28,7 @@
 // NONBYTE: nonbyte.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: void pointer parameter
 
 //--- nonbyte.c
-int nonbyte(void *p) { unsigned *w = p; return (int)w[0]; }
+int nonbyte(void *p) { const unsigned *w = p; return (int)w[0]; }
 
 // Two DIFFERENT byte pointees (uint8_t* and char*) in one body: the
 // element would be ambiguous, so the scan declines.
@@ -37,8 +37,8 @@ int nonbyte(void *p) { unsigned *w = p; return (int)w[0]; }
 //--- mixed.c
 typedef unsigned char uint8_t;
 int mixed(void *p, unsigned n) {
-  uint8_t *a = p;
-  char *b = p;
+  const uint8_t *a = p;
+  const char *b = p;
   return a[0] + b[n - 1];
 }
 
@@ -65,7 +65,7 @@ typedef unsigned char uint8_t;
 int truthmix(void *p) {
   if (!p)
     return -1;
-  uint8_t *t = p;
+  const uint8_t *t = p;
   return t[0];
 }
 
@@ -105,7 +105,7 @@ int store_it(void *p) {
 struct holder {
   void *p;
 };
-int use(struct holder *h) { return h->p != 0; }
+int use(const struct holder *h) { return h->p != 0; }
 
 // CALL-SITE frontier: an int array is not an admissible byte view of an
 // ADMITTED byte-cursor parameter — the element mismatch is a located

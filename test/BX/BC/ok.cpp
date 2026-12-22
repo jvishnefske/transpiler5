@@ -31,7 +31,7 @@ int main() {
     bc::Owner<std::vector<int>> b;  // same T, DIFFERENT type
     static_assert(!std::is_same_v<decltype(a), decltype(b)>);
     bc::with(a, bc::mut(b), [](auto& x, auto& y) {  // two disjoint mutable borrows
-        std::sort(x.begin(), x.end());
+        std::ranges::sort(x);
         y = x;
     });
     int sum = bc::with(bc::ref(a), bc::ref(a), [](const auto& p, const auto& q) {

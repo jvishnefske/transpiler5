@@ -71,7 +71,7 @@ int use_gadget() {
 // --- namespace or linkage rename at all.
 int use(int n) {
   const geo::Gadget *g = nullptr;
-  return g ? g->v : n;
+  return (g ? g->v : 0) + n;
 }
 
 // --- In subset, so the crate is not empty.

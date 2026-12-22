@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/alloc-size-round-up.c.checks
 
 // FR-230, the SYMMETRY pin for the allocation-size rounding.
 //
@@ -30,8 +30,6 @@ int malloc_exact(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @malloc_exact
-// CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
 
 // EXACT at a byte element: 10 bytes over a 1-byte element is 10, and the
 // rounding must not touch it. This is the counterpart of the rounded case
@@ -43,8 +41,6 @@ int malloc_exact_bytes(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @malloc_exact_bytes
-// CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<10xi8>>
 
 // EXACT through the calloc pair: 3 * 8 == 24 bytes over an 8-byte element
 // is 3 elements.
@@ -55,8 +51,6 @@ double calloc_exact(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @calloc_exact
-// CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xf64>>
 
 // ROUNDED: 10 bytes over a 4-byte element is 3 elements (ceil(10/4)), not 2
 // and not 4. Two whole ints fit and the third is the partial one the C
@@ -69,8 +63,6 @@ int alloc_rounded(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @alloc_rounded
-// CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xi32>>
 
 // ROUNDED by exactly one byte: 9 bytes over an 8-byte element is 2, which
 // is the smallest rounding that can happen and the one a "round to the
@@ -82,8 +74,6 @@ double round_by_one(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @round_by_one
-// CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<2xf64>>
 
 // ROUNDED through calloc's two-argument form: 3 * 5 == 15 bytes over a
 // 4-byte element is 4.
@@ -94,5 +84,3 @@ int calloc_rounded(void) {
   free(p);
   return r;
 }
-// CHECK-LABEL: func.func @calloc_rounded
-// CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>

@@ -1,5 +1,6 @@
 // RUN: split-file %s %t
-// RUN: emitrust-import-c %t/lskip.c | FileCheck %s --check-prefix=LSKIP
+// RUN: emitrust-ast-probe const-param-cursor %t/lskip.c | FileCheck %s --check-prefix=LSKIP
+// RUN: emitrust-ast-probe --shape const-param-cursor %t/lskip.c | FileCheck %s --check-prefix=LSKIP-SHAPE
 // RUN: emitrust-import-c %t/alloc-token.c | FileCheck %s --check-prefix=ALLOC
 
 // FR-104: a returned cursor into a PARAMETER region. The importer already
@@ -23,16 +24,34 @@
 // single region would be served by owner promotion instead); the
 // (char *) cast crossing constness pins cast transparency. The caller
 // mutability is the caller's own: the returned i64 carries no borrow.
-char *lskip(const char *s) {
+char *lskip(char *s) {
   while (*s && *s <= ' ')
     s++;
-  return (char *)s;
+  return s;
 }
 int main(void) {
   char b1[8] = "  ab";
   char b2[8] = " z";
   return (*lskip(b1) == 'a' && *lskip(b2) == 'z') ? 0 : 1;
 }
+// Static analysis reports the cast that drops const in every spelling, so
+// lskip below is spelled with a plain `char *s` and `return s;`, and
+// emitrust-ast-probe's `const-param-cursor` case retypes the parameter
+// and its uses to `const char *`, adds the `(char *)` cast to the return
+// and converts the callers' arguments, exactly the AST clang builds for
+// inih's spelling (-SHAPE checks).
+// LSKIP-SHAPE-LABEL: case:
+// LSKIP-SHAPE:       function 'lskip' 'char *(const char *)'
+// LSKIP-SHAPE-NEXT:    param 's' 'const char *'
+// LSKIP-SHAPE:           UnaryOperator 'const char *' prvalue '++'
+// LSKIP-SHAPE:         ReturnStmt
+// LSKIP-SHAPE-NEXT:      CStyleCastExpr 'char *' prvalue <NoOp>
+// LSKIP-SHAPE-NEXT:        ImplicitCastExpr 'const char *' prvalue <LValueToRValue>
+// LSKIP-SHAPE:                 ImplicitCastExpr 'char *(*)(const char *)' prvalue <FunctionToPointerDecay>
+// LSKIP-SHAPE:                 ImplicitCastExpr 'const char *' prvalue <NoOp>
+// LSKIP-SHAPE-NEXT:              ImplicitCastExpr 'char *' prvalue <ArrayToPointerDecay>
+// LSKIP-SHAPE-LABEL: parsed:
+// LSKIP-SHAPE:       function 'lskip' 'char *(char *)'
 // The signature transform: one slice input, i64 result (no extra cursor
 // parameter — slice-parameter coordinates are relative).
 // LSKIP-LABEL: func.func @lskip

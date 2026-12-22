@@ -52,7 +52,7 @@ struct ip_globals {
 extern struct ip_globals ip_data;
 
 int peek_via_ptr(void) {
-  int *p = &ip_data.ttl;
+  const int *p = &ip_data.ttl;
   return *p;
 }
 

@@ -12,7 +12,7 @@
 // and a local array of such structs, and with both the compound-literal
 // and the bare-address initializer element spellings.
 //
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/fnptr-table.c.checks
 
 int printf(const char *, ...);
 
@@ -28,35 +28,29 @@ const fptr table[3] = {
     [1] = sys_two,
     [2] = sys_three,
 };
-// CHECK: emitrust.global const @table <[#emitrust.opaque<"Some(sys_one)">, #emitrust.opaque<"Some(sys_two)">, #emitrust.opaque<"Some(sys_three)">]> : !emitrust.array<3x!emitrust.fn_ptr<()>>
 
 void test_multi_relocs(void) {
-  int i;
-  for (i = 0; i < sizeof(table) / sizeof(table[0]); i++)
+  for (int i = 0; i < sizeof(table) / sizeof(table[0]); i++)
     table[i]();
 }
-// CHECK-LABEL: func.func @test_multi_relocs
-// CHECK: emitrust.call_indirect %{{.*}}() : (!emitrust.fn_ptr<()>) -> ()
 
 struct Wrap {
     void *func;
 };
-// CHECK: emitrust.struct_def @Wrap ["func"] [!emitrust.fn_ptr<()>]
 int global;
 void inc_global(void) {
   global++;
 }
 
 struct Wrap global_wrap[] = {
-    ((struct Wrap) {inc_global}),
-    inc_global,
+    ((struct Wrap) {&inc_global}),
+    &inc_global,
 };
-// CHECK: emitrust.global @global_wrap <{{\[}}[#emitrust.opaque<"Some(inc_global)">], [#emitrust.opaque<"Some(inc_global)">]]> : !emitrust.array<2x!emitrust.struct<"Wrap">>
 
 void test_compound_with_relocs(void) {
   struct Wrap local_wrap[] = {
-      ((struct Wrap) {inc_global}),
-      inc_global,
+      ((struct Wrap) {&inc_global}),
+      &inc_global,
   };
   void (*p)(void);
   p = global_wrap[0].func;
@@ -68,16 +62,8 @@ void test_compound_with_relocs(void) {
   p = local_wrap[1].func;
   p();
 }
-// CHECK-LABEL: func.func @test_compound_with_relocs
-// CHECK-DAG: emitrust.variable named "local_wrap" : !emitrust.lvalue<!emitrust.array<2x!emitrust.struct<"Wrap">>>
-// CHECK-DAG: emitrust.variable named "p" : !emitrust.lvalue<!emitrust.fn_ptr<()>>
 // Reading the void* member yields the fn_ptr value; no cast op is
 // needed for the assignment to p.
-// CHECK-DAG: emitrust.member %{{.*}}["func"] : {{.*}} -> !emitrust.lvalue<!emitrust.fn_ptr<()>>
-// CHECK: emitrust.call_indirect
-// CHECK: emitrust.call_indirect
-// CHECK: emitrust.call_indirect
-// CHECK: emitrust.call_indirect
 
 int main(void) {
   test_compound_with_relocs();

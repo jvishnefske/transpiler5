@@ -16,7 +16,7 @@
 //
 // RUN: emitrust-cc --emit=crate --incremental %s -o %t.crate 2>%t.err
 // RUN: ls %t.crate | FileCheck %s --check-prefix=ARTIFACTS
-// RUN: ls %t.crate/src | FileCheck %s --check-prefix=LAYOUT
+// RUN: ls %t.crate/src | FileCheck %S/Inputs/incremental-dropped-main.c.checks --check-prefix=LAYOUT
 // RUN: FileCheck %s --check-prefix=WARN --input-file=%t.err
 // RUN: FileCheck %s --check-prefix=PORTING --input-file=%t.crate/PORTING.md
 // RUN: FileCheck %s --check-prefix=JSON --input-file=%t.crate/emitrust-progress.json
@@ -48,10 +48,6 @@ int main(int argc, char **argv) {
 // ARTIFACTS-DAG: Cargo.toml
 // ARTIFACTS-DAG: PORTING.md
 // ARTIFACTS-DAG: emitrust-progress.json
-
-// LAYOUT-NOT: main.rs
-// LAYOUT: lib.rs
-// LAYOUT-NOT: main.rs
 
 // WARN: warning: unsupported: use of main's argv parameter
 // The ledger names `main` by its EMITTED symbol `c_main`, because that name

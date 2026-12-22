@@ -1,0 +1,42 @@
+; FileCheck patterns for printf-string-width-raw-bytes.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @width_shapes
+CHECK: %[[SL0:.*]] = emitrust.slice_of %{{.*}} : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "print!"() {args = ["["]}
+CHECK: %[[P0:.*]] = arith.constant -1 : i32
+CHECK: %[[W0:.*]] = arith.constant 10 : i32
+CHECK: %[[F0:.*]] = arith.constant 0 : i32
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%[[SL0]], %[[P0]], %[[W0]], %[[F0]]) : (!emitrust.ref<!emitrust.slice<i8>>, i32, i32, i32) -> ()
+CHECK: emitrust.call_opaque "println!"() {args = ["]"]}
+CHECK: emitrust.call_opaque "print!"() {args = ["["]}
+CHECK: %[[P1:.*]] = arith.constant -1 : i32
+CHECK: %[[W1:.*]] = arith.constant 10 : i32
+CHECK: %[[F1:.*]] = arith.constant 1 : i32
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%{{.*}}, %[[P1]], %[[W1]], %[[F1]]) : (!emitrust.ref<!emitrust.slice<i8>>, i32, i32, i32) -> ()
+CHECK: %[[P2:.*]] = arith.constant 3 : i32
+CHECK: %[[W2:.*]] = arith.constant 10 : i32
+CHECK: %[[F2:.*]] = arith.constant 0 : i32
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%{{.*}}, %[[P2]], %[[W2]], %[[F2]]) : (!emitrust.ref<!emitrust.slice<i8>>, i32, i32, i32) -> ()
+CHECK: %[[P3:.*]] = arith.constant 3 : i32
+CHECK: %[[W3:.*]] = arith.constant 10 : i32
+CHECK: %[[F3:.*]] = arith.constant 1 : i32
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%{{.*}}, %[[P3]], %[[W3]], %[[F3]]) : (!emitrust.ref<!emitrust.slice<i8>>, i32, i32, i32) -> ()
+CHECK: %[[P4:.*]] = arith.constant 0 : i32
+CHECK: %[[W4:.*]] = arith.constant 6 : i32
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%{{.*}}, %[[P4]], %[[W4]], %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i32, i32, i32) -> ()
+CHECK: %[[SL5:.*]] = emitrust.slice_of
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"(%[[SL5]], %{{.*}}, %{{.*}}, %{{.*}})
+CHECK: emitrust.global_load @gwbuf
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"
+CHECK: emitrust.call_opaque "print!"() {args = ["pre["]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_pad_out"
+CHECK: emitrust.call_opaque "println!"(%{{.*}}) {args = ["]post {}", 0 : index]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"(%{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>) -> ()
+CHECK: %[[N:.*]] = arith.constant 2 : i64
+CHECK: emitrust.call_opaque "__emitrust_cstr_n_out"(%{{.*}}, %[[N]]) : (!emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK-LABEL: func.func @literal_keeps_formatter
+CHECK: emitrust.literal "\22abc\22" : !emitrust.opaque<"&'static str">
+CHECK: emitrust.literal "\22abc\22" : !emitrust.opaque<"&'static str">
+CHECK: emitrust.literal "\22abc\22" : !emitrust.opaque<"&'static str">
+CHECK: emitrust.call_opaque "println!"({{.*}}) {args = ["[{:>10}][{:<10}][{:>10}]", 0 : index, 1 : index, 2 : index]}
+CHECK: fn __emitrust_cstr_pad_out(s: &[i8], prec: i32, width: i32,

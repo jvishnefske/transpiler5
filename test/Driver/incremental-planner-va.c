@@ -41,7 +41,7 @@ static int pick(int n, ...) {
   va_start(ap, n);
   // WARN: :[[#@LINE+1]]:3: warning: unsupported: va_copy (recovered: item dropped)
   va_copy(copy, ap);
-  int value = va_arg(copy, int);
+  int value = va_arg(copy, int) + n;
   va_end(copy);
   va_end(ap);
   return value;
@@ -55,7 +55,7 @@ int use_pick(void) { return pick(1, 7); }
 static int sum(int n, ...) {
   va_list ap;
   va_start(ap, n);
-  int value = va_arg(ap, int);
+  int value = va_arg(ap, int) + n;
   va_end(ap);
   return value;
 }
@@ -84,7 +84,7 @@ int main(void) { return sum(1, 2) + use_pick(); }
 // references it.
 // RUST: fn use_pick() -> i32 {
 // RUST-NEXT: unimplemented!("unsupported: call to a variadic function")
-// RUST: fn tu0_sum_1(_v0: i32, v1: i32) -> i32 {
+// RUST: fn tu0_sum_1(v0: i32, v1: i32) -> i32 {
 // RUST: fn tu0_taker() -> Option<fn() -> i32> {
 // RUST-NEXT: unimplemented!("unsupported: address of variadic definition")
 // RUST: fn c_main() -> i32 {

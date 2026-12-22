@@ -1,0 +1,49 @@
+; FileCheck patterns for member-array-arg-decomposed.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+SLICE-LABEL: func.func @compress_(
+SLICE-SAME: !emitrust.mut_ref<!emitrust.slice<ui32>>
+SLICE-SAME: !emitrust.ref<!emitrust.slice<ui8>>
+SLICE-LABEL: func.func @arrInc(
+SLICE-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
+SLICE-LABEL: func.func @csum_(
+SLICE-SAME: %{{[^:]+}}: !emitrust.ref<!emitrust.slice<ui8>>
+SLICE-LABEL: func.func @update(
+SLICE-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"C">>>
+SLICE: arith.constant false
+SLICE: %[[P1:.+]] = emitrust.subscript %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.slice<!emitrust.struct<"C">>>, i64) -> !emitrust.lvalue<!emitrust.struct<"C">>
+SLICE-NEXT: %[[IV:.+]] = emitrust.member %[[P1]]["iv"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.array<4xui32>>
+SLICE-NEXT: %[[Z1:.+]] = arith.constant 0 : i64
+SLICE-NEXT: %[[S1:.+]] = emitrust.slice_of mut %[[IV]][%[[Z1]]] : (!emitrust.lvalue<!emitrust.array<4xui32>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui32>>
+SLICE: %[[P2:.+]] = emitrust.subscript
+SLICE-NEXT: %[[LO:.+]] = emitrust.member %[[P2]]["leftover"]
+SLICE-NEXT: %[[Z2:.+]] = arith.constant 0 : i64
+SLICE-NEXT: %[[S2:.+]] = emitrust.slice_of %[[LO]][%[[Z2]]] : (!emitrust.lvalue<!emitrust.array<8xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+SLICE-NEXT: call @compress_(%[[S1]], %[[S2]])
+SLICE: %[[P3:.+]] = emitrust.subscript
+SLICE-NEXT: %[[LO2:.+]] = emitrust.member %[[P3]]["leftover"]
+SLICE-NEXT: %[[Z3:.+]] = arith.constant 0 : i64
+SLICE-NEXT: %[[S3:.+]] = emitrust.slice_of mut %[[LO2]][%[[Z3]]]
+SLICE-NEXT: call @arrInc(%[[S3]],
+SLICE: %[[LO3:.+]] = emitrust.member %{{.+}}["leftover"]
+SLICE: %[[CI:.+]] = emitrust.cast %{{.+}} : ui32 to i64
+SLICE-NEXT: %[[S4:.+]] = emitrust.slice_of %[[LO3]][%[[CI]]] : (!emitrust.lvalue<!emitrust.array<8xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+SLICE-NEXT: %{{.+}} = call @csum_(%[[S4]],
+OWNER-LABEL: func.func @compress_(
+OWNER-SAME: !emitrust.mut_ref<!emitrust.slice<ui32>>
+OWNER-SAME: !emitrust.ref<!emitrust.slice<ui8>>
+OWNER-LABEL: func.func @update(
+OWNER-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.struct<"Owner_main_arr">>
+OWNER-SAME: emitrust.method_of = "Owner_main_arr"
+OWNER: %[[DATA:.+]] = emitrust.member %{{.+}}["data"] : (!emitrust.lvalue<!emitrust.struct<"Owner_main_arr">>) -> !emitrust.lvalue<!emitrust.array<1x!emitrust.struct<"C">>>
+OWNER: arith.constant false
+OWNER: %[[P1:.+]] = emitrust.subscript %[[DATA]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<1x!emitrust.struct<"C">>>, i64) -> !emitrust.lvalue<!emitrust.struct<"C">>
+OWNER-NEXT: %[[IV:.+]] = emitrust.member %[[P1]]["iv"]
+OWNER-NEXT: %[[Z1:.+]] = arith.constant 0 : i64
+OWNER-NEXT: %[[S1:.+]] = emitrust.slice_of mut %[[IV]][%[[Z1]]]
+OWNER: %[[P2:.+]] = emitrust.subscript %[[DATA]][%{{.+}}]
+OWNER-NEXT: %[[LO:.+]] = emitrust.member %[[P2]]["leftover"]
+OWNER-NEXT: %[[Z2:.+]] = arith.constant 0 : i64
+OWNER-NEXT: %[[S2:.+]] = emitrust.slice_of %[[LO]][%[[Z2]]]
+OWNER-NEXT: call @compress_(%[[S1]], %[[S2]])
+OWNER-LABEL: func.func @c_main
+OWNER: call @update(

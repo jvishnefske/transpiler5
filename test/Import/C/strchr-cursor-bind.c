@@ -29,29 +29,26 @@
 //           guard -- C says the not-found deref is undefined, and a panic is
 //           the loud direction;
 //   LOOSE - SSA numbering, block structure and the emitted Rust text.
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-ast-probe assign-in-condition %s | FileCheck %S/Inputs/strchr-cursor-bind.c.checks
+// RUN: emitrust-ast-probe --shape assign-in-condition %s | FileCheck %S/Inputs/strchr-cursor-bind.c.checks --check-prefix=ASSIGN
+//
+// Static analysis reports an assignment used as a condition in every
+// spelling, so count_for below writes the condition as the bare call and
+// emitrust-ast-probe's `assign-in-condition` case makes it
+// `s = strchr(s, c)` exactly as clang builds corpus 028's line (ASSIGN);
+// the CHECK lines run on that module.
 
 #include <string.h>
 
-// The corpus 028 loop, verbatim: the assignment IS the condition.
+// The corpus 028 loop (its assignment from the probe, see above): the
+// assignment IS the condition.
 int count_for(const char *in, char c) {
   int res = 0;
-  for (const char *s = in; s = strchr(s, c); s++)
+  for (const char *s = in; strchr(s, c); s++)
     res++;
   return res;
 }
-// CHECK-LABEL: func.func @count_for
-// CHECK: %[[IDX:.*]] = emitrust.call_opaque "__emitrust_strchr"
-// CHECK: %[[M1:.*]] = arith.constant -1 : i64
-// CHECK: %[[FOUND:.*]] = arith.cmpi ne, %[[IDX]], %[[M1]]
-// CHECK: %[[PAY:.*]] = arith.select %[[FOUND]], %[[IDX]], %{{.*}} : i64
-// CHECK: %[[CUR:.*]] = arith.addi %{{.*}}, %[[PAY]]
 // The store-then-read-back that makes the assignment an rvalue.
-// CHECK: memref.store %[[FOUND]], %[[FLAG:.*]][] : memref<i1>
-// CHECK: memref.store %[[CUR]], %[[CELL:.*]][] : memref<i64>
-// CHECK: memref.load %[[CELL]][] : memref<i64>
-// CHECK: %[[TEST:.*]] = memref.load %[[FLAG]][] : memref<i1>
-// CHECK: cf.cond_br %[[TEST]]
 
 // A plain single bind with an explicit null test: no assignment-as-rvalue
 // at all, just the region source.
@@ -61,10 +58,6 @@ int bind_once(const char *in, char c) {
     return -1;
   return (int)*s;
 }
-// CHECK-LABEL: func.func @bind_once
-// CHECK: emitrust.call_opaque "__emitrust_strchr"
-// CHECK: arith.cmpi ne, %{{.*}}, %{{.*}} : i64
-// CHECK: arith.select
 
 // The walking re-assignment as a STATEMENT, which needs only the region
 // source; the null test is separate.
@@ -80,8 +73,6 @@ int count_stmt(const char *in, char c) {
   }
   return res;
 }
-// CHECK-LABEL: func.func @count_stmt
-// CHECK: emitrust.call_opaque "__emitrust_strchr"
 
 // `strrchr` is the same decomposition over the reverse helper.
 int last_byte(const char *in, char c) {
@@ -90,10 +81,6 @@ int last_byte(const char *in, char c) {
     return (int)*s;
   return -1;
 }
-// CHECK-LABEL: func.func @last_byte
-// CHECK: emitrust.call_opaque "__emitrust_strrchr"
-// CHECK: arith.cmpi ne
-// CHECK: arith.select
 
 // A dereference with NO null test in the C: the search may return NULL, the
 // C deref is then undefined, and the CTS-P8 guard makes it loud instead of
@@ -102,5 +89,3 @@ int unguarded(const char *in, char c) {
   const char *s = strchr(in, c);
   return (int)*s;
 }
-// CHECK-LABEL: func.func @unguarded
-// CHECK: emitrust.call_opaque "assert!"({{.*}}) {args = [0 : index, "null pointer dereference"]}

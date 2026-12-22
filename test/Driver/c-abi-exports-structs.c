@@ -51,7 +51,7 @@
 //    back byte for byte.
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s -o %t.cabi 2>%t.cabi.err
-// RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
+// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-structs.c.checks --check-prefix=CABI
 //
 // Nothing is refused in this file, so the flagged run is silent.
 // RUN: not grep . %t.cabi.err
@@ -128,69 +128,7 @@ unsigned flac_peek(const struct tflac *t) {
 struct span { lm_vec2 lo; lm_vec2 hi; };
 float span_width(const struct span *s) { return s->hi.x - s->lo.x; }
 
-// CABI:      #[repr(C)]
-// CABI-NEXT: #[derive(Clone, Copy, Default)]
-// CABI-NEXT: pub struct LmVec2 {
-// CABI-NEXT:     pub x: f32,
-// CABI-NEXT:     pub y: f32,
-// CABI-NEXT: }
-// CABI-NEXT: const _: () = assert!(core::mem::size_of::<LmVec2>() == 8);
-// CABI-NEXT: const _: () = assert!(core::mem::align_of::<LmVec2>() == 4);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(LmVec2, x) == 0);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(LmVec2, y) == 4);
-
-// Class 0: the C ABI on the item itself, and no `unsafe` anywhere near it.
-// CABI-NEXT: #[no_mangle]
-// CABI-NEXT: pub extern "C" fn lm_add(v0: LmVec2, v1: LmVec2) -> LmVec2 {
-// CABI:      #[no_mangle]
-// CABI-NEXT: pub extern "C" fn lm_dot(v0: LmVec2, v1: LmVec2) -> f32 {
-
-// The padding really is clang's: `channel_mode` and `partition_order` are
-// adjacent bytes and `cur_blocksize` starts at 12, not 10.
-// CABI:      #[repr(C)]
-// CABI-NEXT: #[derive(Clone, Copy, Default)]
-// CABI-NEXT: pub struct Tflac {
-// CABI:      const _: () = assert!(core::mem::size_of::<Tflac>() == 16);
-// CABI-NEXT: const _: () = assert!(core::mem::align_of::<Tflac>() == 4);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Tflac, blocksize) == 0);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Tflac, samplerate) == 4);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Tflac, channel_mode) == 8);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Tflac, partition_order) == 9);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Tflac, cur_blocksize) == 12);
-
-// Class 1: the translated function keeps the plain `pub fn` and the Rust
-// reference it has always had.
-// CABI-NEXT: pub fn flac_validate(t: &mut Tflac, n: i32) -> i32 {
-// CABI:      pub fn flac_peek(t: &mut Tflac) -> u32 {
-
 // TRANSITIVITY: `Span` is exported, so `LmVec2` above had to be repr(C) too.
-// CABI:      #[repr(C)]
-// CABI-NEXT: #[derive(Clone, Copy, Default)]
-// CABI-NEXT: pub struct Span {
-// CABI-NEXT:     pub lo: LmVec2,
-// CABI-NEXT:     pub hi: LmVec2,
-// CABI-NEXT: }
-// CABI-NEXT: const _: () = assert!(core::mem::size_of::<Span>() == 16);
-// CABI-NEXT: const _: () = assert!(core::mem::align_of::<Span>() == 4);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Span, lo) == 0);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Span, hi) == 8);
-// CABI-NEXT: pub fn span_width(s: &mut Span) -> f32 {
-
-// The wrapper epilogue: one statement each, the bare C symbol supplied by
-// `#[export_name]` (the ITEM cannot be named for the symbol -- the translated
-// function already holds that name and a second item of it is rustc E0428).
-// CABI:      #[export_name = "flac_validate"]
-// CABI-NEXT: pub unsafe extern "C" fn __emitrust_cabi_flac_validate(t: *mut Tflac, n: i32) -> i32 {
-// CABI-NEXT:     flac_validate(&mut *t, n)
-// CABI-NEXT: }
-// CABI-NEXT: #[export_name = "flac_peek"]
-// CABI-NEXT: pub unsafe extern "C" fn __emitrust_cabi_flac_peek(t: *mut Tflac) -> u32 {
-// CABI-NEXT:     flac_peek(&mut *t)
-// CABI-NEXT: }
-// CABI-NEXT: #[export_name = "span_width"]
-// CABI-NEXT: pub unsafe extern "C" fn __emitrust_cabi_span_width(s: *mut Span) -> f32 {
-// CABI-NEXT:     span_width(&mut *s)
-// CABI-NEXT: }
 
 // no_mangle: the two class-0 exports. export_name: the three class-1
 // wrappers. unsafe: the same three wrappers and nothing else -- two
