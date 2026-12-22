@@ -5,10 +5,9 @@
 #include "shape.hpp"
 #include <print>
 
-int report(Shape *const *shapes, int count) {
+int report(std::span<Shape *const> shapes) {
   int total = 0;
-  for (int i = 0; i < count; i = i + 1) {
-    const Shape *s = shapes[i];
+  for (const Shape *s : shapes) {
     int area = s->area_x100();
     std::println("{:<6} area={}.{:02} perim={}.{:02}", s->tag(), area / 100,
            area % 100, s->perimeter_x100() / 100, s->perimeter_x100() % 100);

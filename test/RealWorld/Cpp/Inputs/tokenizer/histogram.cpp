@@ -2,10 +2,7 @@
 // See histogram.hpp for the shape rationale.
 #include "histogram.hpp"
 
-Histogram::Histogram() {
-  for (int i = 0; i < 8; i = i + 1)
-    bins_[i] = 0;
-}
+Histogram::Histogram() { bins_.fill(0); }
 
 void Histogram::add(int length) {
   int index = length;
