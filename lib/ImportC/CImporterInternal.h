@@ -5826,7 +5826,7 @@ private:
                                  clang::QualType valueType, Location loc);
   /// FR-292: the `std::print` argument as the printf lowering consumes it
   /// (a temporary's initializer in place of the temporary).
-  static const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg);
+  const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg) const;
 
   /// Lowers a definition-less `sprintf(dest, fmt, ...)` call (CTS-P9,
   /// 00186). The format must be an ordinary string literal and translates

@@ -243,6 +243,11 @@ LogicalResult CImporter::emitStmt(const clang::Stmt *stmt) {
         return importFunction(funcDecl);
       if (llvm::isa<clang::TypedefDecl>(decl))
         return success();
+      // C++20 `using enum E;` only brings E's enumerators into scope; every
+      // use is a DeclRefExpr naming the EnumConstantDecl itself, so there
+      // is nothing to emit (the shadows exist only for name lookup).
+      if (llvm::isa<clang::UsingEnumDecl, clang::UsingShadowDecl>(decl))
+        return success();
       return emitError(translateLoc(decl->getBeginLoc()))
              << "unsupported declaration inside a function body";
     };
@@ -8280,7 +8285,7 @@ bool isInOrderOnce(llvm::ArrayRef<unsigned> order, size_t count) {
 
 } // namespace
 
-const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) {
+const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) const {
   // A forwarding reference binds an rvalue argument to a temporary; the
   // value printf would have received is the temporary's initializer. A
   // glvalue argument is read by the ordinary rvalue lowering, and a `float`
@@ -8288,6 +8293,15 @@ const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) {
   if (const auto *temporary =
           llvm::dyn_cast<clang::MaterializeTemporaryExpr>(arg))
     return temporary->getSubExpr();
+  // A scalar glvalue (`a[2]` of a std::array, a reference-returning call)
+  // binds to the forwarding reference where printf's argument would have
+  // been its lvalue-to-rvalue conversion: give the lowering that same
+  // conversion, so every argument shape printf accepts is accepted here.
+  if (arg->isGLValue() && arg->getType()->isScalarType())
+    return clang::ImplicitCastExpr::Create(
+        astContext(), arg->getType().getUnqualifiedType(),
+        clang::CK_LValueToRValue, const_cast<clang::Expr *>(arg), nullptr,
+        clang::VK_PRValue, clang::FPOptionsOverride());
   return arg;
 }
 

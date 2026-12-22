@@ -226,6 +226,7 @@ RANGES_ALGORITHMS = (
     "max_element",
     "min_element",
 )
+_BX_RANGES_CONTAINS = "BxRangesContains"  # a desugared std::ranges::contains
 _OP_NE = "operator!="
 _OP_SPACESHIP = "operator<=>"
 _OP_CALL = "operator()"
@@ -2934,6 +2935,8 @@ class CxxImporter:
         L = self.loc(n)
         if k in ("ParenExpr", "ExprWithCleanups", "ConstantExpr"):
             return self.expr(n["inner"][0])
+        if k == _BX_RANGES_CONTAINS:
+            return self.ranges_contains(n)
         if k == "ImplicitCastExpr":
             ck = n.get("castKind")
             if ck in ("LValueToRValue", "NoOp"):
@@ -4650,10 +4653,9 @@ class CxxImporter:
         ref = obj.get("referencedDecl", {}) if obj.get("kind") == "DeclRefExpr" else {}
         spelled = (ref.get("type") or {}).get("desugaredQualType", "")
         name = ref.get("name")
-        if name not in RANGES_ALGORITHMS or len(args) < 2:
+        if name not in RANGES_ALGORITHMS + ("contains",) or len(args) < 2:
             return None
-        fid = self.std_function_id(name)
-        if fid is None or not spelled.startswith("const std::ranges::__"):
+        if not spelled.startswith("const std::ranges::__"):
             return None
         rng = args[1]
         where = rng.get("range", {})
@@ -4662,6 +4664,17 @@ class CxxImporter:
             access = {"kind": "MemberExpr", "name": which, "isArrow": False}
             access.update(range=where, inner=[rng])
             return {"kind": "CXXMemberCallExpr", "range": where, "inner": [access]}
+
+        if name == "contains":
+            # C++23 std::ranges::contains(r, x) has no classic twin: it is
+            # the `std::find(..) != r.end()` row (N26), Kernel `contains`
+            rest = self.real_args({"inner": args[2:]})
+            return dict(
+                n, kind=_BX_RANGES_CONTAINS, inner=[member("begin"), member("end")] + rest
+            )
+        fid = self.std_function_id(name)
+        if fid is None:
+            return None
 
         callee = {
             "kind": "DeclRefExpr",
@@ -5002,6 +5015,20 @@ class CxxImporter:
             return x
         c = K.Alg("contains", v, (x,), L)
         return c if opname == _OP_NE else K.Unary("not", c, L)
+
+    def ranges_contains(self, n):
+        """FR-292: `std::ranges::contains(v, x)` <=> Kernel `contains`."""
+        what = "std::ranges::contains"
+        inner = n.get("inner", [])
+        if len(inner) != 3:
+            return self.rexpr(n, "%s with a projection" % what)
+        v, bad = self.whole(n, inner[0], inner[1], what)
+        if bad is not None:
+            return bad
+        x = self.alg_elem_value(inner[2], self.ty_of(v).elem, what)
+        if isinstance(x, K.ResidualExpr):
+            return x
+        return K.Alg("contains", v, (x,), self.loc(n))
 
     def extreme(self, call):
         """`*std::max_element(v.begin(), v.end())` (dereferenced at once)."""
