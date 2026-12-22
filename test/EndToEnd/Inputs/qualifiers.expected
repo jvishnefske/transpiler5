@@ -1,0 +1,9 @@
+read_const 5
+arr 10 20
+scale_by 21
+deref_restrict 7
+sum_restrict 24
+cast_qualifiers 11
+string_arg 5
+globals 3 40
+steps 10

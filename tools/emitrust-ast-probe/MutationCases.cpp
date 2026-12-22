@@ -68,15 +68,42 @@ clang::CastExpr *castOverFunctionAddress(const clang::FunctionDecl *fn) {
   llvm::report_fatal_error("no cast over a function address");
 }
 
+/// Rebuilds `fn`'s type from its parameters' types, as Sema writes the
+/// declared parameter types into the function type (qualifiers included;
+/// only the canonical type drops them), and retypes every call's callee.
+void syncFunctionType(const ASTContext &ctx, clang::FunctionDecl *fn) {
+  const auto *proto = fn->getType()->castAs<clang::FunctionProtoType>();
+  std::vector<clang::QualType> params;
+  for (const clang::ParmVarDecl *param : fn->parameters())
+    params.push_back(param->getType());
+  clang::QualType fnType = ctx.getFunctionType(proto->getReturnType(), params,
+                                               proto->getExtProtoInfo());
+  fn->setType(fnType);
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
+    const auto *caller = llvm::dyn_cast<clang::FunctionDecl>(decl);
+    if (!caller || !caller->doesThisDeclarationHaveABody())
+      continue;
+    for (clang::Stmt *stmt : statementsOf(caller))
+      if (auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+          call && call->getDirectCallee() == fn) {
+        auto *decay = llvm::cast<clang::ImplicitCastExpr>(call->getCallee());
+        decay->setType(ctx.getPointerType(fnType));
+        llvm::cast<clang::DeclRefExpr>(decay->getSubExpr())->setType(fnType);
+      }
+  }
+}
+
 /// qualifiers.c: `const int *p` and `const int *a` become
-/// `const int *restrict p` / `const int *restrict a`.
+/// `const int *restrict p` / `const int *restrict a`, in the function types
+/// too.
 void restrictParams(const ASTContext &ctx) {
   for (const auto &[fnName, paramName] :
        {std::pair<llvm::StringRef, llvm::StringRef>{"deref_restrict", "p"},
         {"sum_restrict", "a"}}) {
-    const clang::FunctionDecl *fn = findFunction(ctx, fnName);
+    clang::FunctionDecl *fn = findFunction(ctx, fnName);
     clang::VarDecl *param = findVar(fn, paramName);
     retype(ctx, fn, param, param->getType().withRestrict());
+    syncFunctionType(ctx, fn);
   }
 }
 
@@ -92,6 +119,9 @@ void staticArrayParams(const ASTContext &ctx) {
         ctx.getConstantArrayType(array->getElementType(), array->getSize(),
                                  nullptr, clang::ArraySizeModifier::Static, 0);
     retype(ctx, fn, param, ctx.getDecayedType(withStatic));
+    // As written: the declarator's array type, which the parameter's type
+    // decays from.
+    param->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(withStatic));
   }
 }
 
@@ -270,6 +300,44 @@ void implicitBoolPromotion(const ASTContext &ctx) {
   llvm::report_fatal_error("no product in 'promoted'");
 }
 
+/// EndToEnd bool-to-floating.c main: `(int)t * 2.5` and `1.0 + (int)t`
+/// become `t * 2.5` and `1.0 + t`, each explicit `(int)` the implicit
+/// IntegralCast the usual arithmetic conversions insert for `_Bool`.
+void implicitBoolArithmetic(const ASTContext &ctx) {
+  unsigned changed = 0;
+  for (clang::Stmt *stmt : statementsOf(findFunction(ctx, "main"))) {
+    const auto *arith = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+    if (!arith || (!arith->isAdditiveOp() && !arith->isMultiplicativeOp()))
+      continue;
+    for (clang::Expr *operand : {arith->getLHS(), arith->getRHS()}) {
+      auto *toFloating = llvm::dyn_cast<clang::ImplicitCastExpr>(operand);
+      auto *explicitCast =
+          toFloating
+              ? llvm::dyn_cast<clang::CStyleCastExpr>(toFloating->getSubExpr())
+              : nullptr;
+      if (!explicitCast ||
+          !explicitCast->getSubExpr()->getType()->isBooleanType())
+        continue;
+      auto *read =
+          llvm::cast<clang::ImplicitCastExpr>(explicitCast->getSubExpr());
+      read->setIsPartOfExplicitCast(false);
+      toFloating->setSubExpr(implicitCast(ctx, explicitCast->getType(),
+                                          clang::CK_IntegralCast, read));
+      ++changed;
+    }
+  }
+  if (changed != 2)
+    llvm::report_fatal_error("expected two (int) casts of a _Bool in 'main'");
+}
+
+/// EndToEnd fnptr-void-local.c main: the second holder's `&times7` becomes
+/// the decayed `times7`.
+void decayHolder(const ASTContext &ctx) {
+  clang::VarDecl *holder = findVar(findFunction(ctx, "main"), "fp2");
+  auto *toVoid = llvm::cast<clang::ImplicitCastExpr>(holder->getInit());
+  decayAddressOf(ctx, toVoid);
+}
+
 /// Replaces the first string literal in `fn` (a format string, decayed to
 /// a pointer) with an ordinary literal of `text`.
 void replaceFormat(const ASTContext &ctx, const clang::FunctionDecl *fn,
@@ -314,6 +382,13 @@ void castAwayConst(const ASTContext &ctx) {
       ctx, mp->getType(), clang::VK_PRValue, clang::CK_NoOp, read,
       /*BasePath=*/nullptr, clang::FPOptionsOverride(),
       ctx.getTrivialTypeSourceInfo(mp->getType(), loc), loc, loc));
+}
+
+/// EndToEnd qualifiers.c: both qualifier changes of the importer test, in
+/// the program the EndToEnd test runs.
+void qualifiersProgram(const ASTContext &ctx) {
+  restrictParams(ctx);
+  castAwayConst(ctx);
 }
 
 /// Declares `char <name>[<size>];` -- a variable-length array nothing
@@ -658,6 +733,15 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"null-argument", false, nullptr, {}, false, nullArgument},
       {"const-param-cursor", false, nullptr, {}, false, constParamCursor},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
+      // EndToEnd programs (test/EndToEnd), through --emit.
+      {"implicit-bool-arithmetic",
+       false,
+       nullptr,
+       {},
+       false,
+       implicitBoolArithmetic},
+      {"qualifiers-program", false, nullptr, {}, false, qualifiersProgram},
+      {"decay-holder", false, nullptr, {}, false, decayHolder},
   };
   cases.insert(cases.end(), mutations.begin(), mutations.end());
 }

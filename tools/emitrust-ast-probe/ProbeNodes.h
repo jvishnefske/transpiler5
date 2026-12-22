@@ -20,6 +20,8 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/ErrorHandling.h"
 
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace emitrust_probe {
@@ -62,6 +64,10 @@ void appendEndToEndCases(std::vector<Case> &cases);
 /// The shape printer's text for every function definition and initialized
 /// global of the unit (what `--shape` compares).
 std::string unitShape(const clang::ASTContext &ctx);
+
+/// The shape of each function definition of the unit, by name, in order.
+std::vector<std::pair<std::string, std::string>>
+functionShapes(const clang::ASTContext &ctx);
 
 /// A source text of blank lines for the chain cases' node locations: wide
 /// and long enough that every line and column a builder hands out exists.

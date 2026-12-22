@@ -578,6 +578,20 @@ std::string emitrust_probe::unitShape(const clang::ASTContext &ctx) {
   return shapeOf(ctx);
 }
 
+std::vector<std::pair<std::string, std::string>>
+emitrust_probe::functionShapes(const clang::ASTContext &ctx) {
+  std::vector<std::pair<std::string, std::string>> shapes;
+  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+    if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+        fn && fn->doesThisDeclarationHaveABody()) {
+      std::string text;
+      llvm::raw_string_ostream os(text);
+      printFunctionShape(fn, os);
+      shapes.emplace_back(fn->getNameAsString(), text);
+    }
+  return shapes;
+}
+
 int main(int argc, char **argv) {
   std::vector<llvm::StringRef> args(argv + 1, argv + argc);
   Options options;

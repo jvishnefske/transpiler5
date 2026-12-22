@@ -19,18 +19,41 @@
 // two slice parameters, pinning that the re-slice binds the region of
 // the PROVEN parameter, not just "the first pointer argument".
 //
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --crate-name param_cursor_return --build
-// RUN: clang -std=c11 -w %s -o %t.native
+// lskip is inih's `char *lskip(const char *s)` ending in the qualification-dropping `return (char *)s;`; the twin spells it with a `char *` parameter and `return s;`. Static analysis reports that construct in
+// every C spelling (c:S859), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `const-param-cursor` mutation makes the change in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose first run's
+// stdout is also recorded in Inputs/param-cursor-return.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C; ORIGINAL pins
+// the changed spelling.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust const-param-cursor %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check const-param-cursor %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c const-param-cursor %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: char *lskip(const char *s) {
+// ORIGINAL: return (char *)s;
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name param_cursor_return const-param-cursor %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c const-param-cursor %s > %t.orig.c
+// RUN: clang -std=c11 -w %t.orig.c -o %t.native
 // RUN: %t.native 2>&1 > %t.native.out
 // RUN: %t.crate/target/release/param_cursor_return > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/param-cursor-return.expected %t.native.out
 
 int printf(const char *, ...);
 
-char *lskip(const char *s) {
+char *lskip(char *s) {
   while (*s && *s <= ' ')
     s++;
-  return (char *)s;
+  return s;
 }
 
 char *cpy(char *dest, const char *src, int size) {

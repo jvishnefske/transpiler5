@@ -32,8 +32,9 @@ E2E = ROOT / "test" / "EndToEnd"
 C11 = ["-std=c11", "-w"]
 
 # (mutation case, twin relative to test/EndToEnd, recording relative to
-# test/EndToEnd, clang flags of the old native RUN line)
-ENTRIES: list[tuple[str, str, str, list[str]]] = [
+# test/EndToEnd, clang flags of the old native RUN line[, stdin of the
+# recorded run])
+ENTRIES: list[tuple] = [
     (
         "uninit-pointer-read-bad",
         "Inputs/uninit-pointer-read-panic-charptr.c",
@@ -118,11 +119,55 @@ ENTRIES: list[tuple[str, str, str, list[str]]] = [
         "Inputs/scalar-out-param-forward.expected",
         ["-std=c11"],
     ),
+    ("qualifiers-program", "qualifiers.c", "Inputs/qualifiers.expected", ["-std=c11"]),
+    (
+        "static-array-params",
+        "array-params.c",
+        "Inputs/array-params.expected",
+        ["-std=c11"],
+    ),
+    (
+        "decay-holder",
+        "fnptr-void-local.c",
+        "Inputs/fnptr-void-local.expected",
+        ["-std=c11"],
+    ),
+    ("nested-ternary", "value-exprs.c", "Inputs/value-exprs.expected", ["-std=c11"]),
+    (
+        "const-param-cursor",
+        "param-cursor-return.c",
+        "Inputs/param-cursor-return.expected",
+        ["-std=c11", "-w"],
+    ),
+    (
+        "assign-in-condition",
+        "strchr-cursor-walk.c",
+        "Inputs/strchr-cursor-walk.expected",
+        ["-std=c11", "-w"],
+        b"Aasdfaxxaasdxf",
+    ),
+    (
+        "implicit-bool-arithmetic",
+        "bool-to-floating.c",
+        "Inputs/bool-to-floating.expected",
+        ["-std=c11"],
+    ),
+    (
+        "deref-literal",
+        "compound-literals.c",
+        "Inputs/compound-literals.expected",
+        ["-std=c11"],
+    ),
 ]
 
 
 def native_stdout(
-    probe: str, case: str, twin: Path, flags: list[str], scratch: Path
+    probe: str,
+    case: str,
+    twin: Path,
+    flags: list[str],
+    scratch: Path,
+    stdin: bytes = b"",
 ) -> bytes:
     source = scratch / (twin.stem + ".orig.c")
     binary = scratch / (twin.stem + ".native")
@@ -131,7 +176,9 @@ def native_stdout(
     ).stdout
     source.write_bytes(printed)
     subprocess.run(["clang", *flags, str(source), "-o", str(binary)], check=True)
-    return subprocess.run([str(binary)], check=True, capture_output=True).stdout
+    return subprocess.run(
+        [str(binary)], check=True, capture_output=True, input=stdin
+    ).stdout
 
 
 def main() -> int:
@@ -143,9 +190,9 @@ def main() -> int:
     args = parser.parse_args()
     stale = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for case, twin_name, recording, flags in ENTRIES:
+        for case, twin_name, recording, flags, *stdin in ENTRIES:
             twin = E2E / twin_name
-            out = native_stdout(args.probe, case, twin, flags, Path(tmp))
+            out = native_stdout(args.probe, case, twin, flags, Path(tmp), *stdin)
             target = E2E / recording
             if args.check:
                 if not target.exists() or target.read_bytes() != out:
