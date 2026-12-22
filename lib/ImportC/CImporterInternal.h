@@ -8877,6 +8877,20 @@ static inline bool isFallThroughAnnotation(const clang::Stmt *stmt) {
   });
 }
 
+/// C++20 `using enum E;` (a `UsingEnumDecl`) and the `UsingShadowDecl`s it
+/// adds to the enclosing context, one per enumerator. Neither has a run-time
+/// image: a use of an enumerator it brought into scope is still a DeclRefExpr
+/// naming the EnumConstantDecl itself, which the importer already lowers, so
+/// both are skipped like a typedef. A shadow of anything but an enumerator
+/// (a `using ns::f;`) is not matched and keeps its rejection.
+static inline bool isUsingEnumDeclaration(const clang::Decl *decl) {
+  if (llvm::isa<clang::UsingEnumDecl>(decl))
+    return true;
+  const auto *shadow = llvm::dyn_cast<clang::UsingShadowDecl>(decl);
+  return shadow && llvm::isa<clang::UsingEnumDecl>(shadow->getIntroducer()) &&
+         llvm::isa<clang::EnumConstantDecl>(shadow->getTargetDecl());
+}
+
 /// Peels a chain of `case`/`default` labels off `stmt`.
 static inline const clang::Stmt *peelSwitchCaseChain(const clang::Stmt *stmt) {
   while (const auto *label = llvm::dyn_cast<clang::SwitchCase>(stmt))

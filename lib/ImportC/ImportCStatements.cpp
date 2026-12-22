@@ -241,7 +241,7 @@ LogicalResult CImporter::emitStmt(const clang::Stmt *stmt) {
       // point, so emission resumes in the current block afterwards.
       if (const auto *funcDecl = llvm::dyn_cast<clang::FunctionDecl>(decl))
         return importFunction(funcDecl);
-      if (llvm::isa<clang::TypedefDecl>(decl))
+      if (llvm::isa<clang::TypedefDecl>(decl) || isUsingEnumDeclaration(decl))
         return success();
       // C++20 `using enum E;` only brings E's enumerators into scope; every
       // use is a DeclRefExpr naming the EnumConstantDecl itself, so there

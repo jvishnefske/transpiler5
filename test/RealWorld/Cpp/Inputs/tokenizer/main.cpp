@@ -6,10 +6,10 @@
 // initialized from a string literal, and an `enum` shared through a header.
 // No virtual, no inheritance, no reference, no container, no template --
 // the intended difficulty step above `fixed-stats`.
-#include <cstdio>
 
 #include "histogram.hpp"
 #include "lexer.hpp"
+#include <print>
 
 int main(void) {
   const char text[] = "set gain=12, offset=-3; retry_count 4 times (max 250)";
@@ -33,9 +33,9 @@ int main(void) {
   if (run > 0)
     hist.add(run);
 
-  printf("words=%d numbers=%d punct=%d longest=%d\n", lex.words(),
+  std::println("words={} numbers={} punct={} longest={}", lex.words(),
          lex.numbers(), lex.punct(), lex.longest_word());
-  printf("hist total=%d peak=%d bin3=%d bin7=%d\n", hist.total(),
+  std::println("hist total={} peak={} bin3={} bin7={}", hist.total(),
          hist.peak_bin(), hist.bin(3), hist.bin(7));
   return 0;
 }

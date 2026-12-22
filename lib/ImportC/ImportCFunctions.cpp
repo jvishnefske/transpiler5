@@ -3041,6 +3041,10 @@ LogicalResult CImporter::importTopLevelDecl(const clang::Decl *decl) {
       llvm::isa<clang::EmptyDecl>(decl) ||
       llvm::isa<clang::StaticAssertDecl>(decl))
     return success();
+  // C++20 `using enum E;` only brings E's enumerators into scope: every use
+  // is still a DeclRefExpr to the EnumConstantDecl, so it emits nothing.
+  if (isUsingEnumDeclaration(decl))
+    return success();
   if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
     return importGlobalVar(var);
   return emitError(translateLoc(decl->getBeginLoc()))
