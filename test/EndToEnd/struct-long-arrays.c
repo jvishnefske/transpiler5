@@ -36,68 +36,78 @@ struct state {
   double d;
 };
 
+/* Counts the bytes of `s` that are not zero. */
+static int count_nonzero(const struct state *s) {
+  int nonzero = 0;
+  for (int i = 0; i < 8; i++)
+    if (s->iv[i] != 0u)
+      nonzero++;
+  for (int i = 0; i < 64; i++)
+    if (s->buf[i] != 0)
+      nonzero++;
+  for (int i = 0; i < 68; i++)
+    if (s->rk[i] != 0u)
+      nonzero++;
+  for (int i = 0; i < 48; i++)
+    if (s->one.tail[i] != 0)
+      nonzero++;
+  if (s->one.n != 0)
+    nonzero++;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 48; j++)
+      if (s->slots[i].tail[j] != 0)
+        nonzero++;
+    if (s->slots[i].n != 0)
+      nonzero++;
+  }
+  if (s->d != 0.0)
+    nonzero++;
+  return nonzero;
+}
+
+/* Overwrites every field of `s`. */
+static void fill(struct state *s) {
+  for (int i = 0; i < 8; i++)
+    s->iv[i] = (unsigned int)(i * 7 + 1);
+  for (int i = 0; i < 64; i++)
+    s->buf[i] = (unsigned char)(i * 3 + 5);
+  for (int i = 0; i < 68; i++)
+    s->rk[i] = (unsigned int)(i * 11 + 2);
+  for (int i = 0; i < 48; i++)
+    s->one.tail[i] = (unsigned char)(i + 9);
+  s->one.n = -12345;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 48; j++)
+      s->slots[i].tail[j] = (unsigned char)(i * 48 + j);
+    s->slots[i].n = i - 1;
+  }
+}
+
+/* Reads every field of `s` back. */
+static int sum_all(const struct state *s) {
+  int sum = 0;
+  for (int i = 0; i < 8; i++)
+    sum += (int)s->iv[i];
+  for (int i = 0; i < 64; i++)
+    sum += (int)s->buf[i];
+  for (int i = 0; i < 68; i++)
+    sum += (int)s->rk[i];
+  for (int i = 0; i < 48; i++)
+    sum += (int)s->one.tail[i];
+  sum += s->one.n;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 48; j++)
+      sum += (int)s->slots[i].tail[j];
+    sum += s->slots[i].n;
+  }
+  return sum;
+}
+
 int main(void) {
   struct state s = {0};
-  int i;
-  int j;
-  int nonzero = 0;
-  int sum = 0;
-
-  for (i = 0; i < 8; i++)
-    if (s.iv[i] != 0u)
-      nonzero++;
-  for (i = 0; i < 64; i++)
-    if (s.buf[i] != 0)
-      nonzero++;
-  for (i = 0; i < 68; i++)
-    if (s.rk[i] != 0u)
-      nonzero++;
-  for (i = 0; i < 48; i++)
-    if (s.one.tail[i] != 0)
-      nonzero++;
-  if (s.one.n != 0)
-    nonzero++;
-  for (i = 0; i < 3; i++) {
-    for (j = 0; j < 48; j++)
-      if (s.slots[i].tail[j] != 0)
-        nonzero++;
-    if (s.slots[i].n != 0)
-      nonzero++;
-  }
-  if (s.d != 0.0)
-    nonzero++;
-  printf("default nonzero=%d\n", nonzero);
-
-  for (i = 0; i < 8; i++)
-    s.iv[i] = (unsigned int)(i * 7 + 1);
-  for (i = 0; i < 64; i++)
-    s.buf[i] = (unsigned char)(i * 3 + 5);
-  for (i = 0; i < 68; i++)
-    s.rk[i] = (unsigned int)(i * 11 + 2);
-  for (i = 0; i < 48; i++)
-    s.one.tail[i] = (unsigned char)(i + 9);
-  s.one.n = -12345;
-  for (i = 0; i < 3; i++) {
-    for (j = 0; j < 48; j++)
-      s.slots[i].tail[j] = (unsigned char)(i * 48 + j);
-    s.slots[i].n = i - 1;
-  }
-
-  for (i = 0; i < 8; i++)
-    sum += (int)s.iv[i];
-  for (i = 0; i < 64; i++)
-    sum += (int)s.buf[i];
-  for (i = 0; i < 68; i++)
-    sum += (int)s.rk[i];
-  for (i = 0; i < 48; i++)
-    sum += (int)s.one.tail[i];
-  sum += s.one.n;
-  for (i = 0; i < 3; i++) {
-    for (j = 0; j < 48; j++)
-      sum += (int)s.slots[i].tail[j];
-    sum += s.slots[i].n;
-  }
-  printf("written sum=%d\n", sum);
+  printf("default nonzero=%d\n", count_nonzero(&s));
+  fill(&s);
+  printf("written sum=%d\n", sum_all(&s));
 
   struct state t;
   t = s;

@@ -39,6 +39,9 @@ int main() {
   case 2:
     s = 20 + r;
     break;
+  case 4:
+    s = 40 + r;
+    break;
   default:
     s = 90 + r;
     break;
