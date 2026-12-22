@@ -8506,11 +8506,24 @@ mlir::emitrust::importCProject(llvm::ArrayRef<std::string> paths,
     return nullptr;
   }
 
-  // Functional core: merge every AST into one module with shared cross-TU
-  // dedup and extern-resolution state. All ASTs stay alive for the whole
+  // Functional core: merge every AST into one module (shared with callers
+  // that bring their own ASTs, see importCProjectASTs).
+  std::vector<clang::ASTUnit *> units;
+  units.reserve(asts.size());
+  for (const std::unique_ptr<clang::ASTUnit> &ast : asts)
+    units.push_back(ast.get());
+  return importCProjectASTs(units, sources.front(), options, context);
+}
+
+OwningOpRef<ModuleOp> mlir::emitrust::importCProjectASTs(
+    llvm::ArrayRef<clang::ASTUnit *> asts, llvm::StringRef firstSource,
+    const ImportOptions &options, MLIRContext &context) {
+  loadImportDialects(context);
+  // Merge every AST into one module with shared cross-TU dedup and
+  // extern-resolution state. The caller keeps every AST alive for the whole
   // import so their decl pointers remain valid.
   Location moduleLoc =
-      FileLineColLoc::get(StringAttr::get(&context, sources.front()),
+      FileLineColLoc::get(StringAttr::get(&context, firstSource),
                           /*line=*/1, /*column=*/1);
   OwningOpRef<ModuleOp> module(ModuleOp::create(moduleLoc));
   CImporter importer(*module);

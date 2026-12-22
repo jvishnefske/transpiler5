@@ -17,6 +17,8 @@
 #include "clang/AST/Stmt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/Twine.h"
+#include "llvm/Support/ErrorHandling.h"
 
 #include <vector>
 
@@ -53,6 +55,13 @@ void appendSwitchShapeCases(std::vector<Case> &cases);
 
 /// The mutation cases (MutationCases.cpp), likewise.
 void appendMutationCases(std::vector<Case> &cases);
+
+/// The EndToEnd program mutations (EndToEndCases.cpp), likewise.
+void appendEndToEndCases(std::vector<Case> &cases);
+
+/// The shape printer's text for every function definition and initialized
+/// global of the unit (what `--shape` compares).
+std::string unitShape(const clang::ASTContext &ctx);
 
 /// A source text of blank lines for the chain cases' node locations: wide
 /// and long enough that every line and column a builder hands out exists.
@@ -126,6 +135,61 @@ inline clang::Expr *readVar(const clang::ASTContext &ctx, clang::ValueDecl *var,
   return implicitCast(ctx, var->getType().getUnqualifiedType(),
                       clang::CK_LValueToRValue,
                       ref(ctx, var, clang::VK_LValue, loc));
+}
+
+//===----------------------------------------------------------------------===//
+// Finding nodes in a parsed unit (the mutation cases)
+//===----------------------------------------------------------------------===//
+
+/// The definition of the function `name` in the unit; fatal if missing.
+inline clang::FunctionDecl *findFunction(const clang::ASTContext &ctx,
+                                         llvm::StringRef name) {
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+    if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+        fn && fn->hasBody() && fn->getName() == name)
+      return fn;
+  llvm::report_fatal_error(llvm::Twine("no definition of '") + name +
+                           "' in the input");
+}
+
+/// Every statement of `stmt`'s tree, in pre-order.
+inline void collect(clang::Stmt *stmt, std::vector<clang::Stmt *> &out) {
+  if (!stmt)
+    return;
+  out.push_back(stmt);
+  for (clang::Stmt *child : stmt->children())
+    collect(child, out);
+}
+
+inline std::vector<clang::Stmt *> statementsOf(const clang::FunctionDecl *fn) {
+  std::vector<clang::Stmt *> out;
+  collect(fn->getBody(), out);
+  return out;
+}
+
+/// The variable named `name` that `stmt` declares, if it is a declaration.
+inline clang::VarDecl *declaredIn(clang::Stmt *stmt, llvm::StringRef name) {
+  const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
+  if (!declStmt)
+    return nullptr;
+  for (clang::Decl *decl : declStmt->decls())
+    if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+        var && var->getName() == name)
+      return var;
+  return nullptr;
+}
+
+/// The parameter or local of `fn` named `name`.
+inline clang::VarDecl *findVar(const clang::FunctionDecl *fn,
+                               llvm::StringRef name) {
+  for (clang::ParmVarDecl *param : fn->parameters())
+    if (param->getName() == name)
+      return param;
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (clang::VarDecl *var = declaredIn(stmt, name))
+      return var;
+  llvm::report_fatal_error(llvm::Twine("no variable '") + name + "' in '" +
+                           fn->getName() + "'");
 }
 
 } // namespace emitrust_probe

@@ -36,8 +36,16 @@ public:
     fn = makeFunction(ctx, name, ctx.IntTy, types, params, next(0));
   }
 
+  /// Rewrites the body of `existing`, a function parsed from a test input
+  /// (EndToEndCases.cpp). There is no canvas: the statements it makes carry
+  /// no location, and `finish` replaces the parsed body.
+  Writer(clang::ASTContext &context, clang::FunctionDecl *existing)
+      : ctx(context), fn(existing), line(0), located(false) {}
+
   /// The location `depth` levels deep on the current line.
   clang::SourceLocation here(unsigned depth) const {
+    if (!located)
+      return {};
     const clang::SourceManager &sm = ctx.getSourceManager();
     return sm.translateLineCol(sm.getMainFileID(), line, 1 + 2 * depth);
   }
@@ -49,6 +57,8 @@ public:
   /// The location of the next statement, `depth` levels deep.
   clang::SourceLocation next(unsigned depth) {
     ++line;
+    if (!located)
+      return {};
     const clang::SourceManager &sm = ctx.getSourceManager();
     return sm.translateLineCol(sm.getMainFileID(), line, 1 + 2 * depth);
   }
@@ -307,6 +317,9 @@ private:
   unsigned line;
   llvm::SmallVector<clang::SwitchCase *, 64> cases;
   llvm::SmallVector<clang::LabelDecl *, 64> labels;
+  /// Whether statements take canvas lines (false when rewriting a parsed
+  /// function).
+  bool located = true;
 };
 
 } // namespace emitrust_probe

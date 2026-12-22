@@ -5,7 +5,8 @@ void printIntPtrLine(const int *intNumber) {
 }
 
 void bad(void) {
-  const int *data;
+  int stand_in = 0;
+  const int *data = &stand_in;
   printIntPtrLine(data);
 }
 
