@@ -8,8 +8,8 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}2{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int main() {
     std::vector v = {1, 2, 3};
@@ -18,6 +18,6 @@ int main() {
     int b = v.at(2);
     // CHECK-NEXT: vector-at.cpp:[[@LINE+1]]:5: error: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[])
     v.at(0) = 5;
-    std::printf("%d %d\n", a, b);
+    std::println("{} {}", a, b);
     return 0;
 }

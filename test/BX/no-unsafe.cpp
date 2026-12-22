@@ -9,9 +9,9 @@
 // HELPERS: mod bx {
 // HELPERS: pub fn fmt_f(x: f64, prec: usize) -> String {
 // HELPERS: pub fn chr(x: i32) -> char {
-#include <cstdio>
+#include <print>
 
 int main() {
-    std::printf("%c %.3f\n", 'z', 2.5);
+    std::println("{} {:.3f}", 'z', 2.5);
     return 0;
 }

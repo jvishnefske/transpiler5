@@ -18,8 +18,8 @@
 // SHAPE: let mut step = move |mut x: i32| -> i32 {
 // SHAPE: let mut a: i32 = run(&mut keep, 3);
 // SHAPE: let mut b: i32 = run(&mut step, 4);
-#include <cstdio>
 #include <vector>
+#include <print>
 
 template <typename F>
 int run(F& f, int n) {
@@ -43,6 +43,6 @@ int main() {
     };
     int a = run(keep, 3);
     int b = run(step, 4);
-    std::printf("%d %d %d\n", a, b, v[4]);
+    std::println("{} {} {}", a, b, v[4]);
     return 0;
 }

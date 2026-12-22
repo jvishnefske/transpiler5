@@ -11,9 +11,9 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}4{{$}}
-#include <cstdio>
 #include <utility>
 #include <vector>
+#include <print>
 
 std::vector<int> take(std::vector<int>& v) {
     // CHECK: use-after-move.cpp:[[@LINE+1]]:12: error: unsupported: move out of reference 'v' (the subset copies it: C++ copy, Rust `.clone()`)
@@ -34,6 +34,6 @@ int main() {
         // CHECK-NEXT: use-after-move.cpp:[[@LINE+1]]:23: error: unsupported: move of 'e' inside a loop it was declared outside of
         all.push_back(std::move(e));
     }
-    std::printf("%zu %zu %zu\n", b.size(), d.size(), all.size());
+    std::println("{} {} {}", b.size(), d.size(), all.size());
     return 0;
 }

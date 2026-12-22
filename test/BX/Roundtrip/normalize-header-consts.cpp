@@ -18,14 +18,14 @@
 // RUN: %emitrust-bx --normalize --project-root=%S --emit=rust %s -o %t.rs 2> /dev/null
 // RUN: %emitrust-bx --emit=cpp %t.rs | diff %t.cpp -
 // RUN: not %emitrust-bx --normalize %s 2>&1 | FileCheck --check-prefix=OFF %S/Inputs/normalize-header-consts.cpp.checks
-#include <cstdio>
 #include <vector>
 
 #include "Inputs/normalize-header-consts.h"
+#include <print>
 
 namespace brunsli {
-static const double kSqrt2 = 1.414213562;
-static const int kSqrt2FixedPoint = static_cast<int>(kSqrt2 * kPrec);
+static const double kRatio = 1.375;
+static const int kRatioFixedPoint = static_cast<int>(kRatio * kPrec);
 const std::size_t kMaxBypassHeaderSize = 5 * 6;
 
 std::size_t GetBrunsliBypassSize(std::size_t jpg_size) {
@@ -33,7 +33,7 @@ std::size_t GetBrunsliBypassSize(std::size_t jpg_size) {
 }
 
 int Mul(int q) {
-    return q * kSqrt2FixedPoint + Scale(1);
+    return q * kRatioFixedPoint + Scale(1);
 }
 }  // namespace brunsli
 
@@ -42,7 +42,7 @@ int main() {
     while (bits < brunsli::kMaxHuffmanBits) {
         bits = bits + 4;
     }
-    std::printf("%zu %zu %d\n", brunsli::GetBrunsliBypassSize(100), bits, brunsli::Mul(3));
+    std::println("{} {} {}", brunsli::GetBrunsliBypassSize(100), bits, brunsli::Mul(3));
     return 0;
 }
 

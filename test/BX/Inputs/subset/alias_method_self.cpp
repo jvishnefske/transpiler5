@@ -1,6 +1,6 @@
 // trap: aliasing -- a member passed by reference to a non-const member function of its own object.
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Bag {
     std::vector<int> items;
@@ -14,6 +14,6 @@ struct Bag {
 int main() {
     Bag b = {{1, 2}};
     b.add_from(b.items);
-    std::printf("%zu\n", b.items.size());
+    std::println("{}", b.items.size());
     return 0;
 }

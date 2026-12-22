@@ -19,7 +19,7 @@
 // COUNT: {{^}}19{{$}}
 #include <array>
 #include <cstdint>
-#include <cstdio>
+#include <print>
 
 // CHECK: consts-reject.cpp:[[@LINE+1]]:1: error: unsupported: global variable
 int counter = 3;
@@ -87,12 +87,12 @@ const int k3 = k0 + k1;
 
 int main() {
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:28: error: unsupported: 'geo::kHidden' is internal to namespace 'geo' (a C++ anonymous-namespace member, a private Rust `const`) and is referenced from outside it
-    std::printf("%d %d\n", geo::kHidden, geo::k3);
+    std::println("{} {}", geo::kHidden, geo::k3);
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+4]]:35: error: unsupported: global variable
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+3]]:41: error: unsupported: global variable
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+2]]:57: error: unsupported: global variable
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:83: error: unsupported: global variable
-    std::printf("%d %zu %d %f\n", kTls, kTable.size(), *kPtr, static_cast<double>(kHalf));
+    std::println("{} {} {} {:f}", kTls, kTable.size(), *kPtr, static_cast<double>(kHalf));
     return 0;
 }
 // CHECK-NOT: error

@@ -5,12 +5,13 @@
 // printf argument residual is located at the offending ARGUMENT.
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck %s
 #include <cstdio>
+#include <print>
 
 double half(double x) { return x / 2.0; }
 
 void g(int n, unsigned long long w, std::size_t z) {
     int x = 0;
-    std::printf("%llu %zu\n", w, z);
+    std::println("{} {}", w, z);
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:9: error: unsupported: assignment used as a value
     x = n = 3;
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:5: error: unsupported: do-while loop
@@ -42,7 +43,7 @@ void g(int n, unsigned long long w, std::size_t z) {
     }
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:5: error: unsupported: identifier 'match' is a Rust keyword
     int match = 1;
-    std::printf("%d\n", x + match);
+    std::println("{}", x + match);
 }
 
 int main() {

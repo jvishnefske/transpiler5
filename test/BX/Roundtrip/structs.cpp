@@ -211,10 +211,10 @@
 // CPP-NEXT:        std::printf("%d %d %d %d %d %lld\n", pen.count(), p.x, p.y, r.y, static_cast<int>(pen.animals[static_cast<std::size_t>(1)].walks()), w);
 // CPP-NEXT:        return 0;
 // CPP-NEXT:    }
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 namespace zoo {
 
@@ -293,6 +293,6 @@ int main() {
     Graph g = {{Node{5}, {6}}};
     g.nodes.push_back(Node{7});
     const long long w = g.weight(g.nodes[2]);
-    std::printf("%d %d %d %d %d %lld\n", pen.count(), p.x, p.y, r.y, static_cast<int>(pen.animals[1].walks()), w);
+    std::println("{} {} {} {} {} {}", pen.count(), p.x, p.y, r.y, static_cast<int>(pen.animals[1].walks()), w);
     return 0;
 }

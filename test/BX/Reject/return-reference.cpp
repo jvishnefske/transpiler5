@@ -9,7 +9,6 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}3{{$}}
-#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -30,6 +29,6 @@ int main() {
     std::vector x = {1};
     // CHECK-NEXT: return-reference.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'const int &'
     const int& r = x[0];
-    std::printf("%d\n", r);
+    x.push_back(r);
     return 0;
 }

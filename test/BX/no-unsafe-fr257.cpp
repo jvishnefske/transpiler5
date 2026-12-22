@@ -14,8 +14,8 @@
 // SHAPE: pub fn new(start: i64) -> Acc {
 // SHAPE: pub fn add(&mut self, k: i64) {
 // SHAPE: pub fn get(&self) -> i64 {
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Acc {
     std::vector<long long> log;
@@ -33,6 +33,6 @@ struct Acc {
 int main() {
     Acc a(5LL);
     a.add(7LL);
-    std::printf("%lld\n", a.get());
+    std::println("{}", a.get());
     return 0;
 }

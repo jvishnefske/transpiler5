@@ -25,8 +25,8 @@
 // SHAPE: pub fn sort_by_less<T: Copy>(v: &mut [T], mut less: impl FnMut(T, T) -> bool) {
 // SHAPE: fn sbl_heap_sort<T: Copy, F: FnMut(T, T) -> bool>(v: &mut [T], first: usize, last: usize, less: &mut F) {
 #include <algorithm>
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int main() {
     std::vector v = {5, 8, 3, 3, 9, 1};
@@ -41,10 +41,10 @@ int main() {
     auto desc = [](int a, int b) {
         return a > b;
     };
-    long long n = std::count(v.begin(), v.end(), 3) + std::count_if(v.begin(), v.end(), odd);
-    std::transform(v.begin(), v.end(), v.begin(), twice);
-    std::sort(v.begin(), v.end(), desc);
-    int top = *std::max_element(v.begin(), v.end());
-    std::printf("%lld %d %d %d\n", n, seen, top, v[5]);
+    long long n = std::ranges::count(v, 3) + std::ranges::count_if(v, odd);
+    std::ranges::transform(v, v.begin(), twice);
+    std::ranges::sort(v, desc);
+    int top = *std::ranges::max_element(v);
+    std::println("{} {} {} {}", n, seen, top, v[5]);
     return 0;
 }

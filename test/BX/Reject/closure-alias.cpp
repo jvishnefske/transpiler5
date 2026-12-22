@@ -23,10 +23,10 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}17{{$}}
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 template <typename F>
 int apply(const F& f, int x) {
@@ -117,7 +117,7 @@ int unsequenced(int seed) {
     int r = cnt() * 10 + cnt();
     bool ok = cnt() > 3 && cnt() > 4;
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:35: error: unsupported: closure 'cnt', which modifies state, is called twice in one statement without a sequence point between the calls (C++ leaves the order unspecified)
-    std::printf("%d %d\n", cnt(), cnt());
+    std::println("{} {}", cnt(), cnt());
     return r + (ok ? 1 : 0);
 }
 

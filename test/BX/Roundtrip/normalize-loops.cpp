@@ -14,7 +14,7 @@
 // RUN: FileCheck --check-prefix=CPP --input-file=%t.cpp %S/Inputs/normalize-loops.cpp.checks
 // RUN: %emitrust-bx --emit=cpp %t.cpp | diff %t.cpp -
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck --check-prefix=OFF %S/Inputs/normalize-loops.cpp.checks
-#include <cstdio>
+#include <print>
 
 int strided(int n) {
     int s = 0;
@@ -74,7 +74,7 @@ int digits(int n) {
 }
 
 int main() {
-    std::printf("%d %d %u %d %d %d\n", strided(20), countdown(30), varint_bytes(300000U),
+    std::println("{} {} {} {} {} {}", strided(20), countdown(30), varint_bytes(300000U),
                 first_power_above(70), shadowed_step(11), digits(0));
     return 0;
 }

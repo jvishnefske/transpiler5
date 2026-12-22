@@ -19,7 +19,7 @@
 // SHAPE: for i in 0..kLimit {
 // SHAPE: s = s + bump(&kLimit) + (crate::step::kStep as i32);
 #include <cstdint>
-#include <cstdio>
+#include <print>
 
 const int kLimit = 4;
 namespace step {
@@ -35,6 +35,6 @@ int main() {
     for (int i = 0; i < kLimit; ++i) {
         s = s + bump(kLimit) + static_cast<int>(step::kStep);
     }
-    std::printf("%d\n", s);
+    std::println("{}", s);
     return 0;
 }

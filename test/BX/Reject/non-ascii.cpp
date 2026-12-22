@@ -9,19 +9,19 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}4{{$}}
-#include <cstdio>
 #include <string>
+#include <print>
 
 int main() {
     std::string ok = "plain";
     // CHECK: non-ascii.cpp:[[@LINE+1]]:21: error: unsupported: non-ASCII string literal (every String is ASCII so byte indexing never splits a character)
-    std::string s = "caf\xc3\xa9";
+    std::string s = "caf\x{c3}\x{a9}";
     // CHECK-NEXT: non-ascii.cpp:[[@LINE+1]]:10: error: unsupported: non-ASCII string literal (every String is ASCII so byte indexing never splits a character)
-    s += "\xe2\x82\xac";
+    s += "\x{e2}\x{82}\x{ac}";
     // CHECK-NEXT: non-ascii.cpp:[[@LINE+1]]:11: error: unsupported: non-ASCII character literal
-    ok += '\xe9';
+    ok += '\x{e9}';
     // CHECK-NEXT: non-ascii.cpp:[[@LINE+1]]:33: error: unsupported: non-ASCII string literal (every String is ASCII so byte indexing never splits a character)
-    std::string t = std::string("na\xefve") + ok;
-    std::printf("%s %s %s\n", ok.c_str(), s.c_str(), t.c_str());
+    std::string t = std::string("na\x{ef}ve") + ok;
+    std::println("{} {} {}", ok.c_str(), s.c_str(), t.c_str());
     return 0;
 }

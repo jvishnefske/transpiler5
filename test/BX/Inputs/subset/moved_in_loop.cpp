@@ -1,7 +1,7 @@
 // trap: moved-from -- std::move inside a loop of a variable declared outside it.
-#include <cstdio>
 #include <utility>
 #include <vector>
+#include <print>
 
 std::size_t eat(std::vector<int> v) {
     return v.size();
@@ -13,6 +13,6 @@ int main() {
     for (int i = 0; i < 2; ++i) {
         n += eat(std::move(v));
     }
-    std::printf("%zu\n", n);
+    std::println("{}", n);
     return 0;
 }

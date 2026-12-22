@@ -5,7 +5,7 @@
 // beside it is fine. A call of a function in the refused namespace is a
 // cascade of that one report (no second error, no "library function").
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck %s
-#include <cstdio>
+#include <print>
 
 namespace {
 // CHECK: ns-anon-named.cpp:[[@LINE+1]]:1: error: unsupported: named namespace inside an anonymous namespace
@@ -16,7 +16,7 @@ int one() { return detail::two() - 1; }
 }
 
 int main() {
-    std::printf("%d\n", one());
+    std::println("{}", one());
     return 0;
 }
 // CHECK-NOT: error

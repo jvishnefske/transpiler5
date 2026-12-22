@@ -1,5 +1,5 @@
 // trap: aliasing -- one variable passed twice by `int&`.
-#include <cstdio>
+#include <print>
 
 void swap2(int& a, int& b) {
     const int t = a;
@@ -10,6 +10,6 @@ void swap2(int& a, int& b) {
 int main() {
     int n = 1;
     swap2(n, n);
-    std::printf("%d\n", n);
+    std::println("{}", n);
     return 0;
 }

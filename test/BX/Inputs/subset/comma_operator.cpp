@@ -1,9 +1,9 @@
 // trap: syntax -- the comma operator.
-#include <cstdio>
+#include <print>
 
 int main() {
     int a = 1;
     int b = (a += 2, a * 2);
-    std::printf("%d\n", b);
+    std::println("{}", b);
     return 0;
 }

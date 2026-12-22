@@ -21,9 +21,9 @@
 // RUN: not test -e %t.rs
 // RUN: not %emitrust-bx --normalize %s 2>&1 | FileCheck --check-prefix=OFF %s
 // COUNT: {{^}}15{{$}}
-#include <cstdio>
 
 #include "Inputs/normalize-header-reject.h"
+#include <print>
 
 double Scale(double v) {
     return v * 2.0;
@@ -58,7 +58,7 @@ int UsesOk() {
 }
 
 int main() {
-    std::printf("%d %d %d %d %d %d %d %f\n", UsesCounter(), UsesStore(), UsesScale(), UsesOuter(), UsesTwice(),
+    std::println("{} {} {} {} {} {} {} {:f}", UsesCounter(), UsesStore(), UsesScale(), UsesOuter(), UsesTwice(),
                 UsesId(), UsesOk(), Scale(1.5));
     return 0;
 }

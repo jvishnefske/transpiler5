@@ -19,8 +19,8 @@
 // SHAPE: let mut a: u8 = next(&v, &mut p);
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <vector>
+#include <print>
 
 static std::uint8_t next(const std::vector<std::uint8_t>& v, std::size_t& pos) {
     return v[pos++];
@@ -34,6 +34,6 @@ int main() {
     std::vector<std::uint8_t> v = {5, 9};
     auto p = static_cast<std::size_t>(0);
     auto a = next(v, p);
-    std::printf("%d %d %d\n", a, next(v, p), sign(-4));
+    std::println("{} {} {}", a, next(v, p), sign(-4));
     return 0;
 }

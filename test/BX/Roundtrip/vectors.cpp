@@ -82,8 +82,8 @@
 // CPP-NEXT:     std::printf("%d %.1f\n", rows(g, e), f[static_cast<std::size_t>(1)]);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
-#include <cstdio>
 #include <vector>
+#include <print>
 
 std::vector<int> make(int n, int fill) {
     std::vector v(n, fill);
@@ -114,7 +114,7 @@ int main() {
     g.push_back(std::vector<int>{5, 6});
     g.push_back(std::vector<int>());
     bool same = v == make(5, 9);
-    std::printf("%zu %d %d %d %d\n", v.size(), v.empty(), e.empty(), same, v != e);
-    std::printf("%d %.1f\n", rows(g, e), f[1]);
+    std::println("{} {} {} {} {}", v.size(), static_cast<int>(v.empty()), static_cast<int>(e.empty()), static_cast<int>(same), static_cast<int>(v != e));
+    std::println("{} {:.1f}", rows(g, e), f[1]);
     return 0;
 }

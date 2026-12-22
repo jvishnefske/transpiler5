@@ -12,7 +12,7 @@
 // CHECK:      mod n {
 // CHECK:      pub fn add(mut a: i32, mut b: i32) -> i32 {
 // CHECK-NOT: error
-#include <cstdio>
+#include <print>
 /// A point.
 struct P {
   /** the x coordinate */
@@ -30,6 +30,6 @@ int add(int a, int b) { return a + b; }
 }  // namespace n
 int main() {
   P p = {1, 2};
-  printf("%d %d\n", p.sum(), n::add(kQ, 1));
+  std::println("{} {}", p.sum(), n::add(kQ, 1));
   return 0;
 }

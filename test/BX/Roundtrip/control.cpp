@@ -5,7 +5,7 @@
 // `fn main()`.
 // RUN: %emitrust-bx --check-roundtrip %s | FileCheck %s
 // RUN: %emitrust-bx --emit=cpp %s | FileCheck --check-prefix=CPP %s
-#include <cstdio>
+#include <print>
 
 bool is_odd(int n);
 
@@ -45,7 +45,7 @@ int main() {
         total += classify(i - 4);
     }
     for (std::size_t k = 0; k < 4; k++) {
-        std::printf("%zu ", k);
+        std::print("{} ", k);
     }
     int w = 100;
     while (true) {
@@ -54,7 +54,7 @@ int main() {
             break;
         }
     }
-    std::printf("%d %d %d\n", total, w, is_even(10));
+    std::println("{} {} {}", total, w, static_cast<int>(is_even(10)));
     return 0;
 }
 

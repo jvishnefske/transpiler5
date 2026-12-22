@@ -8,7 +8,7 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}9{{$}}
-#include <cstdio>
+#include <print>
 
 // CHECK: multi.cpp:[[@LINE+1]]:1: error: unsupported: global variable
 int counter = 0;
@@ -44,6 +44,6 @@ int f(int a) {
 
 int main() {
     // CHECK-NEXT: multi.cpp:[[@LINE+1]]:5: error: unsupported: printf conversion '%x'
-    std::printf("%x\n", f(3));
+    std::println("{:x}", static_cast<unsigned>(f(3)));
     return 0;
 }

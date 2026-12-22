@@ -10,16 +10,16 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}9{{$}}
-#include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 struct P {
     int x;
 };
 
 int show(int v) {
-    std::printf("%d\n", v);
+    std::println("{}", v);
     return v;
 }
 

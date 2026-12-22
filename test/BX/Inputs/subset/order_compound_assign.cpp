@@ -1,5 +1,5 @@
 // trap: evaluation order -- `x += f(x)` where f modifies x.
-#include <cstdio>
+#include <print>
 
 int bump(int& x) {
     x += 10;
@@ -9,6 +9,6 @@ int bump(int& x) {
 int main() {
     int x = 1;
     x += bump(x);
-    std::printf("%d\n", x);
+    std::println("{}", x);
     return 0;
 }

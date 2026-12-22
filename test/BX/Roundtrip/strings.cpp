@@ -69,8 +69,8 @@
 // CPP-NEXT:     e.clear();
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
-#include <cstdio>
 #include <string>
+#include <print>
 
 std::string greet(const std::string& name, int n) {
     std::string s = "hi ";
@@ -92,8 +92,8 @@ int main() {
     bool lt = a < b;
     bool eq = a == "abc";
     std::size_t n = c.size() + c.length() + std::to_string(-5LL).size();
-    std::printf("%s %s %d %d %d %zu %d\n", greet(c, 7).c_str(), sub.c_str(), ch, lt, eq, n, e.empty());
-    std::printf("%s %s\n", tail.c_str(), (a + b).c_str());
+    std::println("{} {} {:d} {} {} {} {}", greet(c, 7).c_str(), sub.c_str(), ch, static_cast<int>(lt), static_cast<int>(eq), n, static_cast<int>(e.empty()));
+    std::println("{} {}", tail.c_str(), (a + b).c_str());
     e = a;
     e = b + "!";
     e.clear();
