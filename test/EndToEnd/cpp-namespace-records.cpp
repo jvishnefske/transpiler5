@@ -38,14 +38,12 @@ struct Box {
 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 struct Pt {
   int x;
   int get() const { return x + 5; }
 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
 namespace {
 struct Tally {

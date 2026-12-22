@@ -17,7 +17,9 @@
 #include <print>
 
 unsigned chain(unsigned a) {
-    unsigned x = a, y = 0, z = 0;
+    unsigned x = a;
+    unsigned y = 0;
+    unsigned z = 0;
     x += 1, y = x * 2, z = y + x;
     return x + y + z;
 }
@@ -40,7 +42,8 @@ unsigned bi_reverse(unsigned code, int len) {
 }
 
 unsigned branches(unsigned n) {
-    unsigned x = n, y = 0;
+    unsigned x = n;
+    unsigned y = 0;
     if (n % 2u == 0u)
         x += 5u, y += x;
     else

@@ -46,7 +46,8 @@ int trunc_toward_zero(double d) {
 long long widen_sum(int a, char c, unsigned char uc, bool b) {
     long long acc = a;
     acc = acc * 100000 + c;
-    acc = acc + uc + b;
+    const long long wide_b = b;
+    acc = acc + uc + wide_b;
     return acc;
 }
 

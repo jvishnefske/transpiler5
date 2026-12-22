@@ -17,7 +17,7 @@
 #include <print>
 
 int first_over(const std::vector<int>& v, int limit) {
-    auto find = [&v](int lim) -> int {
+    auto find = [&v](int lim) {
         for (std::size_t i = 0; i < v.size(); ++i) {
             if (v[i] > lim) {
                 return static_cast<int>(i);
@@ -34,7 +34,7 @@ int first_over(const std::vector<int>& v, int limit) {
 
 int lazy(int seed) {
     int calls = 0;
-    auto probe = [&calls](int x) -> bool {
+    auto probe = [&calls](int x) {
         calls += 1;
         return x % 3 == 0;
     };
@@ -69,10 +69,10 @@ unsigned hashes(unsigned seed) {
 
 int serial(int start) {
     int next_id = start;
-    auto take = [next_id]() mutable -> int {
+    auto take = [next_id]() mutable {
         return next_id++;
     };
-    auto peek = [next_id]() mutable -> int {
+    auto peek = [next_id]() mutable {
         return ++next_id;
     };
     int a = take();
@@ -86,7 +86,7 @@ int serial(int start) {
 namespace geo {
 int clamp_all(std::vector<int>& xs, int lo, int hi) {
     int changed = 0;
-    auto clamp = [lo, hi](int x) -> int {
+    auto clamp = [lo, hi](int x) {
         if (x < lo) {
             return lo;
         } else if (x > hi) {
@@ -109,7 +109,7 @@ int clamp_all(std::vector<int>& xs, int lo, int hi) {
 }  // namespace geo
 
 int main() {
-    std::vector<int> v = {3, 8, 1, 15, 22};
+    std::vector v = {3, 8, 1, 15, 22};
     int f = first_over(v, 7);
     int l = lazy(4);
     unsigned h = hashes(17U);

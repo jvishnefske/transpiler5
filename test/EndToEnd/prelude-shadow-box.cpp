@@ -30,7 +30,6 @@
 // RUN: %t.crate/target/release/prelude_shadow_box one two > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-
 #include <memory>
 #include <print>
 
@@ -47,6 +46,8 @@ struct my_box {
 };
 
 struct Node {
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
   int id;
   int tag;
   Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
@@ -75,7 +76,7 @@ int main(int argc, char **argv) {
 
   // Function-scope box, with output after its last use so a "drop at end of
   // function" lowering would print the dtor line in the wrong place.
-  std::unique_ptr<Node> p = std::make_unique<Node>(w, h);
+  auto p = std::make_unique<Node>(w, h);
   p->bump(argc);
   p->id = p->get() + area;
   std::println("p.id={} p.tag={} get={}", p->id, p->tag, p->get());
@@ -83,7 +84,7 @@ int main(int argc, char **argv) {
   // Loop-body boxes: one ctor/dtor pair per iteration, interleaved with the
   // body's own output.
   for (int i = 0; i < argc + 1; ++i) {
-    std::unique_ptr<Node> q = std::make_unique<Node>(i + w, i);
+    auto q = std::make_unique<Node>(i + w, i);
     q->bump(i * 2 + 1);
     std::println("iter {} -> {}", i, q->get());
   }

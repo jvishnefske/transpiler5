@@ -18,10 +18,10 @@
 #include <vector>
 #include <print>
 
-typedef unsigned long uLong;
-typedef unsigned int uInt;
-typedef unsigned char Byte;
-typedef Byte Bytef;
+using uLong = unsigned long;
+using uInt = unsigned int;
+using Byte = unsigned char;
+using Bytef = Byte;
 using Int32 = int;
 using Int16 = short;
 

@@ -26,7 +26,7 @@
 
 std::vector<int> make(int n, int seed) {
     std::vector<int> v;
-    unsigned x = static_cast<unsigned>(seed);
+    auto x = static_cast<unsigned>(seed);
     for (int i = 0; i < n; ++i) {
         x = x * 1103515245U + 12345U;
         v.push_back(static_cast<int>((x >> 16) % 61U) - 30);
@@ -37,31 +37,31 @@ std::vector<int> make(int n, int seed) {
 void predicates(int seed) {
     std::vector<int> v = make(25, seed);
     int lim = seed % 7;
-    auto big = [lim](int a) -> bool {
+    auto big = [lim](int a) {
         return a > lim;
     };
     lim = 1000;
     int seen = 0;
-    auto neg = [&seen](int a) -> bool {
+    auto neg = [&seen](int a) {
         seen += 1;
         return a < 0;
     };
-    long long n = std::count_if(v.begin(), v.end(), big);
-    long long m = std::count_if(v.begin(), v.end(), neg);
-    bool any = std::any_of(v.begin(), v.end(), neg);
-    bool all = std::all_of(v.begin(), v.end(), neg);
-    bool none = std::none_of(v.begin(), v.end(), big);
+    long long n = std::ranges::count_if(v, big);
+    long long m = std::ranges::count_if(v, neg);
+    bool any = std::ranges::any_of(v, neg);
+    bool all = std::ranges::all_of(v, neg);
+    bool none = std::ranges::none_of(v, big);
     std::println("pred: {} {} {} {} {} {} {}", n, m, static_cast<int>(any), static_cast<int>(all), seen, static_cast<int>(none), lim);
 }
 
 void folds(int seed) {
     std::vector<int> v = make(12, seed);
-    auto horner = [](long long acc, int d) -> long long {
+    auto horner = [](long long acc, int d) {
         return acc * 3LL + static_cast<long long>(d);
     };
     long long h = std::accumulate(v.begin(), v.end(), 1LL, horner);
     int steps = 0;
-    auto maxer = [&steps](int acc, int a) -> int {
+    auto maxer = [&steps](int acc, int a) {
         steps += 1;
         if (a > acc) {
             return a;
@@ -69,8 +69,8 @@ void folds(int seed) {
         return acc;
     };
     int best = std::accumulate(v.begin(), v.end(), -100, maxer);
-    std::vector<double> d = {0.5, 0.25, 4.0};
-    auto halve = [](double acc, double x) -> double {
+    std::vector d = {0.5, 0.25, 4.0};
+    auto halve = [](double acc, double x) {
         return acc / 2.0 + x;
     };
     double hd = std::accumulate(d.begin(), d.end(), static_cast<double>(seed), halve);
@@ -85,33 +85,33 @@ void effects(int seed) {
         total = total * 7LL + static_cast<long long>(a);
         calls += 1;
     };
-    std::for_each(v.begin(), v.end(), add);
-    std::for_each(v.begin(), v.end(), add);
+    std::ranges::for_each(v, add);
+    std::ranges::for_each(v, add);
     auto shout = [](int a) {
         std::print("<{}>", a);
     };
-    std::for_each(v.begin(), v.end(), shout);
+    std::ranges::for_each(v, shout);
     std::println("\neach: {} {}", total, calls);
 }
 
 void transforms(int seed) {
     std::vector<int> v = make(8, seed);
     int k = seed % 5;
-    auto twice = [k](int a) -> int {
+    auto twice = [k](int a) {
         return a * 2 + k;
     };
-    std::transform(v.begin(), v.end(), v.begin(), twice);
-    std::vector<long long> sq = {99LL};
-    auto widen = [](int a) -> long long {
+    std::ranges::transform(v, v.begin(), twice);
+    std::vector sq = {99LL};
+    auto widen = [](int a) {
         return static_cast<long long>(a) * static_cast<long long>(a) * 100000LL;
     };
-    std::transform(v.begin(), v.end(), std::back_inserter(sq), widen);
+    std::ranges::transform(v, std::back_inserter(sq), widen);
     int order = 0;
-    auto stamp = [&order](int a) -> int {
+    auto stamp = [&order](int a) {
         order += 1;
         return a * 100 + order;
     };
-    std::transform(v.begin(), v.end(), v.begin(), stamp);
+    std::ranges::transform(v, v.begin(), stamp);
     std::print("transform:");
     for (int x : v) {
         std::print(" {}", x);

@@ -22,7 +22,7 @@
 class Acc {
 public:
   Acc() : value_(0) {}
-  Acc(int start) : value_(start) {}
+  explicit Acc(int start) : value_(start) {}
   void add(int x) { value_ = value_ + x; }
   int add(int x, int y) {
     value_ = value_ + x + y;

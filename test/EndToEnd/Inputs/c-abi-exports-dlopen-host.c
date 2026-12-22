@@ -13,15 +13,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-static int (*scale)(int, int);
-static unsigned (*crc_step)(unsigned, unsigned char);
-static long long (*widen)(int, int);
-static double (*blend)(double, float);
-static int (*mix6)(int, int, int, int, int, int);
-static int (*mix8)(int, int, int, int, int, int, int, int);
-static double (*mixfd)(int, double, int, float, int);
-
+#include "c-abi-exports-dlopen-host-syms.h"
 #include "c-abi-exports-dlopen-driver.h"
 
 static void *must_sym(void *handle, const char *name) {

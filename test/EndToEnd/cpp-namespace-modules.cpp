@@ -45,8 +45,7 @@
 //     spelling by the MOD leg and as behavior by the diff.
 //
 // RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=MOD
-// RUN: emitrust-cc --emit=crate --namespace-modules %s -o %t.mod \
-// RUN:   --crate-name nsmod_on --build
+// RUN: emitrust-cc --emit=crate --namespace-modules %s -o %t.mod --crate-name nsmod_on --build
 // RUN: emitrust-cc --emit=crate %s -o %t.flat --crate-name nsmod_off --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
@@ -73,6 +72,9 @@ struct Vec {
   void scale(int k) { x = x * k; y = y * k; }
 };
 struct Trace {
+  Trace(const Trace &) = delete;
+  Trace() = default;
+  Trace &operator=(const Trace &) = delete;
   int id;
   ~Trace() { std::println("dtor {}", id); }
 };
@@ -94,9 +96,9 @@ namespace {
 int hidden(int v) { return v - 1; }
 } // namespace
 
-namespace outer { namespace mid { namespace deep {
+namespace outer::mid::deep {
 int five(RootPair p) { return root_add(p.a, p.b) + 5; }
-} } }
+} // namespace outer::mid::deep
 
 int main(int argc, char **argv) {
   int seed = argc;

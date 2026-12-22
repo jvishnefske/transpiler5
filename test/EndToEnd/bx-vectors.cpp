@@ -38,8 +38,8 @@ long long dot(const std::vector<long long>& a, const std::vector<long long>& b) 
 
 int checksum(const std::vector<int>& v) {
     int h = 17;
-    for (std::size_t i = 0; i < v.size(); ++i) {
-        h = h * 31 % 1000003 + v[i];
+    for (const int x : v) {
+        h = h * 31 % 1000003 + x;
     }
     return h;
 }
@@ -56,8 +56,8 @@ void show(const std::vector<int>& v) {
 }
 
 int main() {
-    std::vector<int> a = {5, -3, 12, 7};
-    std::vector<int> b(3, 9);
+    std::vector a = {5, -3, 12, 7};
+    std::vector b(3, 9);
     std::vector<int> c;
     show(a);
     show(b);
@@ -82,8 +82,8 @@ int main() {
     std::vector<long long> s1 = squares(5, 3);
     std::vector<long long> s2 = squares(5, -2);
     std::println("dot={} last={}", dot(s1, s2), s2.back());
-    std::vector<int> d = {5, -3, 12, 7};
-    std::vector<int> e = {5, -3, 12};
+    std::vector d = {5, -3, 12, 7};
+    std::vector e = {5, -3, 12};
     std::println("eq={} ne={} eq2={}", static_cast<int>(a == d), static_cast<int>(d != e), static_cast<int>(d == a));
     e.push_back(7);
     std::println("eq3={}", static_cast<int>(d == e));
@@ -92,8 +92,8 @@ int main() {
     const int six = grid[0][2] * 6;
     grid[1].push_back(six);
     grid.push_back(std::vector<int>(2, 11));
-    for (std::size_t r = 0; r < grid.size(); ++r) {
-        show(grid[r]);
+    for (const std::vector<int>& row : grid) {
+        show(row);
     }
     std::vector<std::string> words = {"alpha", "be"};
     words.push_back("gamma");
@@ -103,8 +103,8 @@ int main() {
     std::vector<unsigned char> bytes(4, 250);
     bytes[1] = 3;
     unsigned total = 0;
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
-        total += bytes[i];
+    for (const unsigned char b : bytes) {
+        total += b;
     }
     std::println("bytes total={}", total);
     return 0;

@@ -54,7 +54,6 @@
 // RUN: %t.crate/target/release/stl_unique_ptr_deref_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-
 #include <memory>
 #include <print>
 
@@ -67,6 +66,8 @@ struct Inner {
 // non-`Copy`, which is the only condition under which the non-arrow READ
 // half was rustc E0507.
 struct Node {
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
   int id;
   int tag;
   Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }

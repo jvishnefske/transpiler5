@@ -27,14 +27,10 @@
 // to accept is exactly what compile-only evidence cannot see.
 //
 // RUN: split-file %s %t
-// RUN: emitrust-cc --emit=rust --namespace-modules %t/a.cpp %t/b.cpp %t/main.cpp \
-// RUN:   | FileCheck %s --check-prefix=MOD
-// RUN: emitrust-cc --emit=rust %t/a.cpp %t/b.cpp %t/main.cpp \
-// RUN:   | FileCheck %s --check-prefix=FLAT
-// RUN: emitrust-cc --emit=crate --namespace-modules %t/a.cpp %t/b.cpp %t/main.cpp \
-// RUN:   -o %t.mod --crate-name nsmod_tu_on --build
-// RUN: emitrust-cc --emit=crate %t/a.cpp %t/b.cpp %t/main.cpp \
-// RUN:   -o %t.flat --crate-name nsmod_tu_off --build
+// RUN: emitrust-cc --emit=rust --namespace-modules %t/a.cpp %t/b.cpp %t/main.cpp | FileCheck %s --check-prefix=MOD
+// RUN: emitrust-cc --emit=rust %t/a.cpp %t/b.cpp %t/main.cpp | FileCheck %s --check-prefix=FLAT
+// RUN: emitrust-cc --emit=crate --namespace-modules %t/a.cpp %t/b.cpp %t/main.cpp -o %t.mod --crate-name nsmod_tu_on --build
+// RUN: emitrust-cc --emit=crate %t/a.cpp %t/b.cpp %t/main.cpp -o %t.flat --crate-name nsmod_tu_off --build
 // RUN: clang++ -std=c++23 %t/a.cpp %t/b.cpp %t/main.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.mod/target/release/nsmod_tu_on > %t.mod.out
@@ -43,7 +39,6 @@
 // RUN: diff %t.native.out %t.flat.out
 
 //--- a.cpp
-extern "C" int printf(const char *, ...);
 namespace ns {
 static int helper(int v) { return v + 1; }
 static int bias = 5;
@@ -58,13 +53,13 @@ int from_b(int v) { return helper(v) * 100 + bias; }
 } // namespace ns
 
 //--- main.cpp
-extern "C" int printf(const char *, ...);
+#include <print>
 namespace ns {
 int from_a(int);
 int from_b(int);
 } // namespace ns
 int main(int argc, char **argv) {
-  printf("%d %d\n", ns::from_a(argc), ns::from_b(argc));
+  std::println("{} {}", ns::from_a(argc), ns::from_b(argc));
   return 0;
 }
 

@@ -95,7 +95,7 @@ int loops(std::vector<int>& xs) {
 
 int main() {
     std::println("{} {} {} {} {}", drop(10), Box(20), vec(30), clone(4), vec(clone(2)));
-    std::vector<int> xs = {3, 11, 26};
+    std::vector xs = {3, 11, 26};
     std::println("{}", tally::total(xs));
     std::vector<std::uint8_t> v = {9, 201};
     std::println("{} {}", autos(v, 41), autos(std::vector<std::uint8_t>{3, 4, 5}, -6));

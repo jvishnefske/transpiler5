@@ -31,23 +31,23 @@ int code<int>(int v) {
 template <typename T>
 struct Tag {
   T v;
-  Tag(T x) : v(x) {}
-  int id() { return (int)v + 1; }
+  explicit Tag(T x) : v(x) {}
+  int id() const { return (int)v + 1; }
 };
 
 template <>
 struct Tag<int> {
   int v;
   int bonus;
-  Tag(int x) : v(x), bonus(40) {}
-  int id() { return v + bonus; }
+  explicit Tag(int x) : v(x), bonus(40) {}
+  int id() const { return v + bonus; }
 };
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
   Tag<int> ti(seed + 2);
-  Tag<char> tc((char)(seed + 3));
-  Tag<long> tl((long)seed + 4);
+  Tag tc((char)(seed + 3));
+  Tag tl((long)seed + 4);
   std::println("{} {} {} {} {} {}", code(seed), code((char)(seed + 60)),
          code((long)seed + 7), ti.id(), tc.id(), tl.id());
   return 0;

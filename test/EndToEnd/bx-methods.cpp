@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <print>
 
 struct Counter {
@@ -37,12 +38,7 @@ struct Counter {
         add(total() % 97);
     }
     bool has(int k) const {
-        for (const int x : seen) {
-            if (x == k) {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::contains(seen, k);
     }
     static Counter named(const std::string& t) {
         Counter c = {{}, 0, t};

@@ -74,7 +74,7 @@ int main() {
     std::println("{:.3f} {:.3f}", mix(true, 4, 2.25), mix(false, -9, 7.5));
     std::println("{} {} {} {}", classify(-5), classify(0), classify(6), classify(42));
     std::println("{} {} {}", lazy(true, 9), lazy(false, 2), lazy(true, 4));
-    std::vector<int> v = {2, 5, 11};
+    std::vector v = {2, 5, 11};
     std::println("{} {}", positions(v, true, 7), positions(v, false, 3));
     int t = 17;
     std::println("{} {}", t > 10 ? 'y' : 'n', t % 2 == 0 ? t / 2 : 3 * t + 1);

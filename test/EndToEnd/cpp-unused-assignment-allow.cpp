@@ -40,7 +40,7 @@ static short idx[32];
 
 struct Matcher {
   unsigned short maxlen;
-  unsigned short scan(unsigned short start, unsigned short end) {
+  unsigned short scan(unsigned short start, unsigned short end) const {
     unsigned short match_maxlen = 0;
     unsigned short match_index = 0xFFFF;
     unsigned short len = 0;

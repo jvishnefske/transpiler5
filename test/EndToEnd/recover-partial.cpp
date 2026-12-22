@@ -34,7 +34,7 @@
 // --- method, and a free function. All of this must survive intact.
 class Accum {
 public:
-  Accum(int start) : total(start) {}
+  explicit Accum(int start) : total(start) {}
   void add(int d) { total = total + d; }
   int get() const { return total; }
 

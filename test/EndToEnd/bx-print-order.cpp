@@ -43,14 +43,14 @@ int main() {
         c = 1;
     }
     int d = g(7) > 0 ? g(8) : g(9);
-    auto tri = [](int y) -> int {
+    auto tri = [](int y) {
         return y * 3;
     };
-    auto dbl = [](int y) -> int {
+    auto dbl = [](int y) {
         return y + y;
     };
     int f = run(tri, 4) + run(dbl, 5);
-    auto say = [](int y) -> int {
+    auto say = [](int y) {
         std::print("say{} ", y);
         return y;
     };

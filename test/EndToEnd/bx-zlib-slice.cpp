@@ -25,10 +25,10 @@
 
 #define ZEXPORT
 #define local static
-typedef unsigned char Byte;
-typedef unsigned int uInt;
-typedef unsigned long uLong;
-typedef size_t z_size_t;
+using Byte = unsigned char;
+using uInt = unsigned int;
+using uLong = unsigned long;
+using z_size_t = size_t;
 
 z_size_t ZEXPORT compressBound_z(z_size_t sourceLen) {
     z_size_t bound = sourceLen + (sourceLen >> 12) + (sourceLen >> 14) +

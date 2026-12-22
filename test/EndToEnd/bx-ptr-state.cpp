@@ -60,8 +60,8 @@ void Flush(BitWriter* w) {
 
 unsigned Checksum(const BitWriter* w) {
     unsigned h = 17;
-    for (std::size_t i = 0; i < w->bytes.size(); ++i) {
-        h = h * 31 + w->bytes[i];
+    for (const std::uint8_t b : w->bytes) {
+        h = h * 31 + b;
     }
     return h + static_cast<unsigned>(w->calls);
 }
@@ -80,8 +80,8 @@ int main() {
     w.finish();
     Bump(&w.nbits, 11);
     std::println("bytes={} nbits={} calls={} sum={}", w.bytes.size(), w.nbits, w.calls, Checksum(&w));
-    for (std::size_t i = 0; i < w.bytes.size(); ++i) {
-        std::print("{} ", static_cast<int>(w.bytes[i]));
+    for (const std::uint8_t b : w.bytes) {
+        std::print("{} ", static_cast<int>(b));
     }
     std::println("");
     return 0;

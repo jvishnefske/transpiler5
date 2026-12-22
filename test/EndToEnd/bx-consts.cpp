@@ -56,7 +56,7 @@ int next(int x) {
 int main() {
     int seed = 7;
     std::uint32_t h = kWrapSub;
-    auto scale = [](int v) -> int { return v * kSigned + kNarrow; };
+    auto scale = [](int v) { return v * kSigned + kNarrow; };
     for (int i = 0; i < kRows; ++i) {
         seed = next(seed);
         h = mix::Hash(h, static_cast<std::uint32_t>(seed)) - kWrapNeg;

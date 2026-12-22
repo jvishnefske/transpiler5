@@ -130,7 +130,7 @@ int main() {
     }
     std::println("big={} {} {} {}", big[2], big[6], big[8], big[9]);
     std::println("stride={} {}", Stride(big.data(), 3, 2), Stride(big.data() + 4, 2, 3));
-    std::vector<int> ws = {3, 1, 4, 1, 5};
+    std::vector ws = {3, 1, 4, 1, 5};
     std::println("weighted={} {}", Weighted(ws.data(), 5), Weighted(ws.data() + 2, 3));
     return 0;
 }

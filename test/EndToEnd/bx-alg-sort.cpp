@@ -27,7 +27,7 @@
 #include <print>
 
 std::vector<int> killer() {
-    std::vector<int> v = {109, 1, 89, 3, 123, 5, 87, 7, 107, 9, 85, 11, 117, 13, 83, 15, 105, 17,
+    std::vector v = {109, 1, 89, 3, 123, 5, 87, 7, 107, 9, 85, 11, 117, 13, 83, 15, 105, 17,
                           81, 19, 125, 21, 79, 23, 103, 25, 28, 27, 126, 124, 122, 120, 118, 116,
                           114, 112, 110, 108, 106, 104, 102, 100, 98, 96, 94, 92, 90, 88, 86, 84,
                           82, 80, 115, 101, 121, 99, 113, 97, 127, 95, 111, 93, 119, 91, 0, 2, 4,
@@ -40,7 +40,7 @@ std::vector<int> killer() {
 
 std::vector<int> make(int n, int seed, int range) {
     std::vector<int> v;
-    unsigned x = static_cast<unsigned>(seed);
+    auto x = static_cast<unsigned>(seed);
     for (int i = 0; i < n; ++i) {
         x = x * 1103515245U + 12345U;
         v.push_back(static_cast<int>((x >> 16) % static_cast<unsigned>(range)) - range / 2);
@@ -60,12 +60,12 @@ void killers() {
     std::vector<int> v = killer();
     long long calls = 0;
     unsigned long long trace = 0ULL;
-    auto halves = [&calls, &trace](int a, int b) -> bool {
+    auto halves = [&calls, &trace](int a, int b) {
         calls += 1LL;
         trace = trace * 1000003ULL + static_cast<unsigned long long>(a * 131 + b);
         return a / 2 < b / 2;
     };
-    std::sort(v.begin(), v.end(), halves);
+    std::ranges::sort(v, halves);
     std::println("killer/2: {} {}", calls, trace);
     for (int i = 0; i < 128; ++i) {
         std::print(" {}", v[i]);
@@ -75,20 +75,20 @@ void killers() {
     }
     std::vector<int> w = killer();
     long long plain = 0;
-    auto lt = [&plain](int a, int b) -> bool {
+    auto lt = [&plain](int a, int b) {
         plain += 1LL;
         return a < b;
     };
-    std::sort(w.begin(), w.end(), lt);
+    std::ranges::sort(w, lt);
     std::println("killer: {} {} {} {}", plain, w[0], w[127], digest(w));
 }
 
 void abs_order(int seed) {
     std::vector<int> v = make(300, seed, 11);
-    auto by_abs = [](int a, int b) -> bool {
+    auto by_abs = [](int a, int b) {
         return (a < 0 ? -a : a) < (b < 0 ? -b : b);
     };
-    std::sort(v.begin(), v.end(), by_abs);
+    std::ranges::sort(v, by_abs);
     std::print("abs {}: {}", seed, digest(v));
     for (int i = 0; i < 25; ++i) {
         std::print(" {}", v[i * 12]);
@@ -101,18 +101,18 @@ void sizes() {
     long long total = 0;
     for (int n = 0; n < 41; ++n) {
         std::vector<int> v = make(n, n * 7 + 1, 50);
-        auto last_digit = [&total](int a, int b) -> bool {
+        auto last_digit = [&total](int a, int b) {
             total += 1LL;
             return (a + 100) % 10 < (b + 100) % 10;
         };
-        std::sort(v.begin(), v.end(), last_digit);
+        std::ranges::sort(v, last_digit);
         all = all * 31ULL + digest(v);
     }
     std::vector<int> d = make(57, 3, 1000);
-    auto desc = [](int a, int b) -> bool {
+    auto desc = [](int a, int b) {
         return a > b;
     };
-    std::sort(d.begin(), d.end(), desc);
+    std::ranges::sort(d, desc);
     std::println("sizes: {} {} {} {} {}", all, total, d[0], d[28], d[56]);
 }
 

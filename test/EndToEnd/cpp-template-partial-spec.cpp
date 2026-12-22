@@ -21,36 +21,36 @@
 
 template <typename T>
 struct W {
-  int k(int x) { return x + 1; }
+  int k(int x) const { return x + 1; }
 };
 
 template <typename T>
 struct W<T *> {
-  int k(int x) { return x + 2; }
+  int k(int x) const { return x + 2; }
 };
 
 template <typename A, typename B>
 struct P {
   A v;
-  int m() { return (int)v + 10; }
+  int m() const { return (int)v + 10; }
 };
 
 template <typename A>
 struct P<A, int> {
   A v;
-  int m() { return (int)v + 20; }
+  int m() const { return (int)v + 20; }
 };
 
 template <typename T, int N>
 struct Arr {
   T data[N];
-  int tag() { return 1000 + N; }
+  int tag() const { return 1000 + N; }
 };
 
 template <typename T, int N>
 struct Arr<T *, N> {
   int hits;
-  int tag() { return 2000 + N + hits; }
+  int tag() const { return 2000 + N + hits; }
 };
 
 int main(int argc, char **argv) {

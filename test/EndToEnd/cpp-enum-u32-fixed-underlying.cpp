@@ -29,7 +29,9 @@
 // RUN: %t.native a b c > %t.n3.out && %t.crate/target/release/cpp_enum_u32_fixed_underlying a b c > %t.r3.out
 // RUN: diff %t.n3.out %t.r3.out
 
+#include <array>
 #include <print>
+#include <utility>
 
 enum class Big : unsigned int { V0 = 1, VMID = 2147483648u, VMAX = 4294967295u };
 enum Un : unsigned int { U0 = 1, UMID = 2147483648u, UMAX = 4294967295u };
@@ -37,20 +39,26 @@ enum Un : unsigned int { U0 = 1, UMID = 2147483648u, UMAX = 4294967295u };
 enum class Sg : int { S0 = 1, SMAX = 2147483647 };
 
 int main(int argc, char **argv) {
-  unsigned seeds[4] = {1u, 2147483648u, 4294967295u, 7u};
+  using enum Big;
+  std::array<unsigned, 4> seeds = {1U, 2147483648U, 4294967295U, 7U};
   unsigned s = seeds[(argc - 1) & 3];
-  Big b = static_cast<Big>(s);
-  Un u = static_cast<Un>(s);
-  Sg g = static_cast<Sg>(static_cast<int>(s));
+  auto b = static_cast<Big>(s);
+  auto u = static_cast<Un>(s);
+  auto g = static_cast<Sg>(static_cast<int>(s));
 
-  std::println("b: {} {} {}", static_cast<unsigned>(b),
-         static_cast<unsigned long>(b), static_cast<int>(b));
-  std::println("k: {} {}", static_cast<unsigned>(Big::VMAX),
-         static_cast<unsigned long>(Big::VMAX));
-  std::println("u: {} {} {}", (unsigned)u, (unsigned long)u, (int)u);
-  std::println("uk: {} {}", (unsigned)UMAX, (unsigned long)UMAX);
-  std::println("g: {} {} {}", static_cast<int>(g), static_cast<long>(g),
-         static_cast<unsigned>(Sg::SMAX));
-  std::println("c: {} {} {}", static_cast<int>(b == Big::VMAX), static_cast<int>(u > UMID), static_cast<int>(g == Sg::SMAX));
+  std::println("b: {} {} {}", std::to_underlying(b),
+         static_cast<unsigned long>(std::to_underlying(b)),
+         static_cast<int>(std::to_underlying(b)));
+  std::println("k: {} {}", std::to_underlying(VMAX),
+         static_cast<unsigned long>(std::to_underlying(VMAX)));
+  std::println("u: {} {} {}", std::to_underlying(u),
+         static_cast<unsigned long>(std::to_underlying(u)),
+         static_cast<int>(std::to_underlying(u)));
+  std::println("uk: {} {}", std::to_underlying(UMAX),
+         static_cast<unsigned long>(std::to_underlying(UMAX)));
+  std::println("g: {} {} {}", std::to_underlying(g),
+         static_cast<long>(std::to_underlying(g)),
+         static_cast<unsigned>(std::to_underlying(Sg::SMAX)));
+  std::println("c: {} {} {}", static_cast<int>(b == VMAX), static_cast<int>(u > UMID), static_cast<int>(g == Sg::SMAX));
   return 0;
 }

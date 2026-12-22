@@ -45,13 +45,12 @@
 #include <optional>
 #include <print>
 
-
 // A non-`Copy` struct (it has a user copy constructor) with NO destructor:
 // the gate fires on it because `typeMayDrop` is deliberately WIDER than
 // `has_drop`.
 struct Tracer {
   int v;
-  Tracer(int x) : v(x) {}
+  explicit Tracer(int x) : v(x) {}
   Tracer(const Tracer &o) : v(o.v) {}
 };
 
@@ -60,7 +59,7 @@ Tracer factory(int x) { return Tracer(x); }
 // A payload with a PRINTING destructor -- the observable-drop leg.
 struct Node {
   int id;
-  Node(int i) : id(i) { std::println("ctor {}", id); }
+  explicit Node(int i) : id(i) { std::println("ctor {}", id); }
   ~Node() { std::println("dtor {}", id); }
 };
 
@@ -92,10 +91,10 @@ int moved_temp(int n) {
 // CHECK-NEXT:    let [[P:v[0-9]+]]: Box<Pod> = Box::new({{v[0-9]+}});
 // CHECK-NEXT:    let mut p: Box<Pod> = [[P]];
 int boxed_scalars(int n) {
-  std::unique_ptr<int> e = std::make_unique<int>(n + 5);
+  auto e = std::make_unique<int>(n + 5);
   std::println("[boxed {}]", *e);
-  std::unique_ptr<int> z = std::make_unique<int>();
-  std::unique_ptr<Pod> p = std::make_unique<Pod>();
+  auto z = std::make_unique<int>();
+  auto p = std::make_unique<Pod>();
   p->a = n + 7;
   p->b = *e + 1;
   return *e + *z + p->a + p->b;
@@ -130,9 +129,9 @@ int optional_temp(int n) {
 // CHECK-NEXT:    let {{(mut )?}}a: Box<Node>;
 // CHECK:         Box::new
 int boxed_dtor(int n) {
-  std::unique_ptr<Node> a = std::make_unique<Node>(n + 11);
+  auto a = std::make_unique<Node>(n + 11);
   std::println("[dtor gap]");
-  std::unique_ptr<Node> b = std::make_unique<Node>(n + 12);
+  auto b = std::make_unique<Node>(n + 12);
   std::println("[dtor gap 2]");
   return a->id + b->id;
 }

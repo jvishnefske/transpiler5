@@ -24,7 +24,7 @@
 class Counter {
 public:
   Counter() : value(0) {}
-  Counter(int start) : value(start) {}
+  explicit Counter(int start) : value(start) {}
   void inc(int d) { value = value + d; }
   int get() const { return value; }
   int get(int offset) const { return value + offset; }
@@ -36,7 +36,7 @@ private:
 
 class Adder {
 public:
-  Adder(int base) : base_(base) {}
+  explicit Adder(int base) : base_(base) {}
   int sum(int a) const { return base_ + a; }
   int sum(int a, int b) const { return base_ + a + b; }
 

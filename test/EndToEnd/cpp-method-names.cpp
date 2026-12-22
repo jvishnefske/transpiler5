@@ -21,7 +21,7 @@
 
 class BoxI32 {
 public:
-  BoxI32(int v) : value(v) {}
+  explicit BoxI32(int v) : value(v) {}
   int get() const { return value; }
   void set(int v) { value = v; }
   static int origin() { return 0; }
@@ -32,9 +32,11 @@ private:
 };
 
 struct Noisy {
+  Noisy(const Noisy &) = delete;
+  Noisy &operator=(const Noisy &) = delete;
   int id;
-  Noisy(int i) : id(i) { std::println("ctor {}", id); }
-  void drop() { std::println("user drop {}", id); }
+  explicit Noisy(int i) : id(i) { std::println("ctor {}", id); }
+  void drop() const { std::println("user drop {}", id); }
   int clone() const { return id + 7; }
   ~Noisy() { std::println("bye {}", id); }
 };

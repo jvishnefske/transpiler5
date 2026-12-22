@@ -45,7 +45,7 @@ int volume(int w, int h, int d) {
 namespace deep {
 
 long long cube(int x) {
-    long long v = static_cast<long long>(x);
+    auto v = static_cast<long long>(x);
     return v * v * v + static_cast<long long>(solid::scale(x));
 }
 
@@ -83,7 +83,7 @@ int main() {
     std::println("{} {}", shapes::area(7, 3), units::area(7, 3));
     std::println("{} {}", shapes::solid::volume(2, 3, 4), shapes::solid::volume(9, 8, 7));
     std::println("{} {}", shapes::solid::deep::cube(11), ::shapes::solid::deep::cube(-12));
-    std::vector<int> v = {1, 5, 9};
+    std::vector v = {1, 5, 9};
     std::println("{} {}", units::total(v), units::label(std::string("pts"), units::total(v) + 13).c_str());
     return 0;
 }

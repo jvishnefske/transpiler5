@@ -25,8 +25,11 @@
 
 class Tracer {
 public:
+  Tracer(const Tracer &) = delete;
+  Tracer &operator=(const Tracer &) = delete;
+public:
   int tag;
-  Tracer(int t) {
+  explicit Tracer(int t) {
     tag = t;
     std::println("ctor {}", tag);
   }
