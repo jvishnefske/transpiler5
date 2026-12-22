@@ -2,7 +2,7 @@
 // in Rust, so a zero divisor is guarded before the remainder (the defined
 // form); the Rust-side panic is pinned by rs_unsigned_div_by_zero.rs and
 // rs_div_by_zero.rs.
-#include <print>
+#include <cstdio>
 
 int rem(int a, int b) {
     if (b == 0) {
@@ -12,6 +12,6 @@ int rem(int a, int b) {
 }
 
 int main() {
-    std::println("{}", rem(7, 0));
+    std::printf("%d\n", rem(7, 0));
     return 0;
 }

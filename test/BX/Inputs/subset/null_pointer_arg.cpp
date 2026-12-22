@@ -1,5 +1,5 @@
 // trap: null -- a literal nullptr argument.
-#include <print>
+#include <cstdio>
 
 int get(const int* p, int n) {
     if (n == 0) {
@@ -9,6 +9,6 @@ int get(const int* p, int n) {
 }
 
 int main() {
-    std::println("{}", get(nullptr, 0));
+    std::printf("%d\n", get(nullptr, 0));
     return 0;
 }

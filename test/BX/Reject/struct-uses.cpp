@@ -17,10 +17,10 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}17{{$}}
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
-#include <print>
 
 struct P {
     int x;
@@ -90,7 +90,7 @@ int main() {
     // CHECK-NEXT: struct-uses.cpp:[[@LINE+1]]:5: error: unsupported: expression statement without effect
     Q(3);
     ptr->x = 1;
-    std::println("{} {} {} {} {} {}", y, w, s0, u, k, z.a + half.a + d.x + ptr->x);
-    std::println("{}", t.c_str());
+    std::printf("%d %d %d %d %d %d\n", y, w, s0, u, k, z.a + half.a + d.x + ptr->x);
+    std::printf("%s\n", t.c_str());
     return 0;
 }

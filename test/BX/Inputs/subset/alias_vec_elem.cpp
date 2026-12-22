@@ -1,6 +1,6 @@
 // trap: aliasing -- an element by `int&` and its vector by `const&` in the same call.
+#include <cstdio>
 #include <vector>
-#include <print>
 
 void add(int& a, const std::vector<int>& v) {
     a += v[0];
@@ -10,6 +10,6 @@ void add(int& a, const std::vector<int>& v) {
 int main() {
     std::vector v = {1, 2};
     add(v[0], v);
-    std::println("{}", v[0]);
+    std::printf("%d\n", v[0]);
     return 0;
 }

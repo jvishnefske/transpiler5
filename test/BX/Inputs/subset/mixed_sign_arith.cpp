@@ -1,5 +1,5 @@
 // trap: mixed signedness -- int op unsigned is computed in unsigned and wraps.
-#include <print>
+#include <cstdio>
 
 int main() {
     int a = -1;
@@ -7,6 +7,6 @@ int main() {
     long long c = a + b;
     long long d = a * b;
     unsigned e = b - 2;
-    std::println("{} {} {}", c, d, e);
+    std::printf("%lld %lld %u\n", c, d, e);
     return 0;
 }

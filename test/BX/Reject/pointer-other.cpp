@@ -15,9 +15,9 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}25{{$}}
+#include <cstdio>
 #include <cstring>
 #include <string>
-#include <print>
 
 // CHECK: pointer-other.cpp:[[@LINE+1]]:1: error: unsupported: struct with members outside the subset
 struct Node {
@@ -72,7 +72,7 @@ void casts(const int* p, const Pair* s) {
     const auto* c = (const int*)s;
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: cast to 'const long *'
     const auto* d = static_cast<const long*>(static_cast<const void*>(p));
-    std::println("{} {} {} {}", b[0], c[0], m[0], d[0]);
+    std::printf("%u %d %d %ld\n", b[0], c[0], m[0], d[0]);
 }
 
 void libc(int* d, const int* s) {
@@ -96,17 +96,17 @@ void shapes(const int* p, const int* q, const Pair* s, std::string& text) {
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: std::string::c_str outside a printf %s argument
     const char* t = text.c_str();
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:43: error: unsupported: array subscript
-    std::println("{} {} {} {} {}", x, y, pp2[0][0], c[0], t[0]);
+    std::printf("%d %d %d %c %c\n", x, y, pp2[0][0], c[0], t[0]);
 }
 
 int main() {
     int k = 1;
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:35: error: unsupported: null pointer (the subset's pointers always point into an object)
-    std::println("{}", nulls(&k, nullptr));
+    std::printf("%d\n", nulls(&k, nullptr));
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:11: error: unsupported: null pointer (the subset's pointers always point into an object)
     nulls(nullptr, &k);
     // CHECK-NEXT: pointer-other.cpp:[[@LINE+1]]:21: error: unsupported: null pointer (the subset's pointers always point into an object)
     const int* np = 0;
-    std::println("{}", nulls(np, &k));
+    std::printf("%d\n", nulls(np, &k));
     return 0;
 }

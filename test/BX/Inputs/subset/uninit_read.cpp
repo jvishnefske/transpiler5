@@ -1,7 +1,7 @@
 // trap: uninitialized -- a scalar declared without an initializer and
 // assigned on every path before the read; the subset refuses the declaration,
 // which is what keeps the one-path assignment (an uninitialized read) out.
-#include <print>
+#include <cstdio>
 
 int pick(bool c) {
     int x;
@@ -14,6 +14,6 @@ int pick(bool c) {
 }
 
 int main() {
-    std::println("{}", pick(true));
+    std::printf("%d\n", pick(true));
     return 0;
 }

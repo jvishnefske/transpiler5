@@ -1,5 +1,5 @@
 // trap: switch -- every case returns and there is a default.
-#include <print>
+#include <cstdio>
 
 int kind(int x) {
     switch (x) {
@@ -11,6 +11,6 @@ int kind(int x) {
 }
 
 int main() {
-    std::println("{} {}", kind(1), kind(7));
+    std::printf("%d %d\n", kind(1), kind(7));
     return 0;
 }

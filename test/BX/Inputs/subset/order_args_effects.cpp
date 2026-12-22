@@ -1,5 +1,5 @@
 // trap: evaluation order -- two arguments that both modify one variable: C++ leaves the order unspecified.
-#include <print>
+#include <cstdio>
 
 int inc(int& x) {
     x += 1;
@@ -12,6 +12,6 @@ int pair(int a, int b) {
 
 int main() {
     int x = 0;
-    std::println("{}", pair(inc(x), inc(x)));
+    std::printf("%d\n", pair(inc(x), inc(x)));
     return 0;
 }

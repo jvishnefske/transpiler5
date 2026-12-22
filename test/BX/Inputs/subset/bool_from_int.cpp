@@ -1,5 +1,5 @@
 // trap: conversions -- int -> bool is `!= 0`, bool -> int is 0/1, `if (n)` and `!n` test against zero.
-#include <print>
+#include <cstdio>
 
 int main() {
     int n = 2;
@@ -9,6 +9,6 @@ int main() {
         back += 10;
     }
     bool c = !n;
-    std::println("{} {}", back, static_cast<int>(c));
+    std::printf("%d %d\n", back, static_cast<int>(c));
     return 0;
 }

@@ -2,7 +2,7 @@
 // subset refuses reference returns, which is what keeps one bound to a
 // temporary out; here it is bound to a named local that outlives the read
 // (defined) and the refusal is the same.
-#include <print>
+#include <cstdio>
 
 const int& pick(const int& a) {
     return a;
@@ -11,6 +11,6 @@ const int& pick(const int& a) {
 int main() {
     const int five = 5;
     const int& r = pick(five);
-    std::println("{}", r);
+    std::printf("%d\n", r);
     return 0;
 }

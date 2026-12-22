@@ -1,13 +1,13 @@
 // trap: evaluation order -- two operands of `-` that both print.
-#include <print>
+#include <cstdio>
 
 int say(int a) {
-    std::print("say{} ", a);
+    std::printf("say%d ", a);
     return a;
 }
 
 int main() {
     const int s = say(1) - say(2);
-    std::println("{}", s);
+    std::printf("%d\n", s);
     return 0;
 }

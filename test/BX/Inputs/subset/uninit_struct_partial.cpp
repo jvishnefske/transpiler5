@@ -1,5 +1,5 @@
 // trap: uninitialized -- aggregate initialization that omits a member (value-initialized to 0 in C++).
-#include <print>
+#include <cstdio>
 
 struct P {
     int x;
@@ -8,6 +8,6 @@ struct P {
 
 int main() {
     P p = {1};
-    std::println("{}", p.x + p.y);
+    std::printf("%d\n", p.x + p.y);
     return 0;
 }

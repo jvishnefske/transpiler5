@@ -1,5 +1,5 @@
 // trap: control flow -- `continue` in a `for` with a step: the step still runs. Scylla looped forever (R-FOR-CONTINUE).
-#include <print>
+#include <cstdio>
 
 int main() {
     int s = 0;
@@ -9,6 +9,6 @@ int main() {
         }
         s += i;
     }
-    std::println("{}", s);
+    std::printf("%d\n", s);
     return 0;
 }

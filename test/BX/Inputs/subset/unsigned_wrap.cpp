@@ -1,5 +1,5 @@
 // trap: unsigned arithmetic -- wraps by definition in C++; the Rust must wrap too, never panic.
-#include <print>
+#include <cstdio>
 
 int main() {
     unsigned a = 4000000000u;
@@ -7,6 +7,6 @@ int main() {
     unsigned c = 0u - 1u;
     unsigned d = a * 3u;
     unsigned long long e = 0ULL - 1ULL;
-    std::println("{} {} {} {}", b, c, d, e);
+    std::printf("%u %u %u %llu\n", b, c, d, e);
     return 0;
 }
