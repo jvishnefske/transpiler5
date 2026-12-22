@@ -5,7 +5,7 @@
 // width (the Kernel derives the conversion from the type), a width with the
 // default right alignment, `<`, and `0`; `{:.Nf}` / `{:f}` on double
 // (bx::fmt_f, so NaN prints as glibc and std::format do); plain char as a
-// CHARACTER and `{:d}` as its value; a string literal, a std::string and a
+// CHARACTER and `{:d}` as its UNSIGNED CHAR value (P2909); a string literal, a std::string and a
 // c_str() as text; `{{`/`}}` and `%` in the text; println's newline; and
 // std::println(stderr, ..) onto eprint!. Inputs come from an LCG seeded per
 // call, so nothing is a compile-time constant. UB-free.
@@ -38,6 +38,8 @@ int main() {
     std::println("wide {} {} {} {} {}", b, u, w, z, sh);
     std::println("double {:.2f} {:f} {:.0f} {:.10f}", d, d, d, d);
     std::println("char {} {:c} {:d}", c, c, c);
+    auto neg = static_cast<char>(-1 - lcg(90, 100));
+    std::println("negchar {:d} {}", neg, static_cast<int>(neg));
     std::println("str {} {} {} {{literal}} 100%", "lit", s, s.c_str());
     std::print("no newline {}", a);
     std::print("\n");

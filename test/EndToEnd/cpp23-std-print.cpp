@@ -6,7 +6,7 @@
 // (`{}` / `{:d}`, width, `<` `>`, `0` and its being ignored next to an
 // alignment, `+` and ` `), the radix forms on unsigned values (`x` `X` `o`,
 // `#o`), plain char as a CHARACTER (left-aligned by default) and `{:d}` as
-// its value, float and double through `f` `e` `g` and a bare precision
+// its UNSIGNED CHAR value (P2909: a negative char prints 128..255), float and double through `f` `e` `g` and a bare precision
 // (to_chars general == %g), the `#` alternate form, infinities (computed at
 // run time; NaN is left out: the SIGN of `inf - inf` differs between the
 // hardware and a constant folder), C strings (left-aligned by default, precision
@@ -51,6 +51,9 @@ void chars() {
   auto c = static_cast<char>('a' + draw(9, 26));
   auto d = static_cast<char>('A' + draw(10, 26));
   std::println("char {} {:c} {:d} [{:4}] [{:>4}] [{:<4}]", c, d, c, c, d, c);
+  // P2909: `{:d}` of a negative char prints its unsigned char value
+  auto neg = static_cast<char>(-1 - draw(90, 100));
+  std::println("negchar {:d} {:5d} {}", neg, neg, static_cast<int>(neg));
 }
 
 void floats() {

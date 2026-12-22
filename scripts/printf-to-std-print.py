@@ -10,10 +10,11 @@ UNPROMOTED type, read from clang's AST, because std::format formats by type
 where printf formats by conversion letter:
 
   * `%d %i %u %ld %lld %lu %llu %zu` of an argument of the matching
-    signedness and width become `{}`; a plain `char` printed with `%d` becomes
-    `{:d}` (std::format prints `char` as a character); a `bool` or a
-    mismatched signedness is wrapped in the `static_cast` printf's
-    conversion performs (`%u` of an `int` is `static_cast<unsigned>(x)`);
+    signedness and width become `{}`; a plain `char` or a `bool` printed
+    with `%d` is wrapped in `static_cast<int>` (std::format prints `char` as a
+    character, and `{:d}` of a char as its UNSIGNED CHAR value), and a
+    mismatched signedness in the `static_cast` printf's conversion performs
+    (`%u` of an `int` is `static_cast<unsigned>(x)`);
   * `%x %X %o` print the bit pattern, so a signed argument is cast to its
     unsigned twin (std::format would print sign and magnitude); `%#x` is
     kept (std::format writes "0x0" for zero);
@@ -192,7 +193,10 @@ def int_cast(m, kind, bits, want64):
         return twin if kind in ("signed", "char", "bool") else None
     if conv == "u":
         return None if kind == "unsigned" else twin
-    if kind == "bool" or (kind == "unsigned" and bits == 32):
+    # std::format prints a char under an integer presentation as its
+    # UNSIGNED CHAR value (P2909, libstdc++ 14+): `{:d}` of (char)-56 is
+    # "200" where printf's `%d` of the promoted char is "-56"
+    if kind in ("bool", "char") or (kind == "unsigned" and bits == 32):
         return "long long" if want64 else "int"
     return None
 
@@ -209,8 +213,6 @@ def int_spec(m, kind, bits):
     if kind == "unsigned" and cast is None and ("+" in flags or " " in flags):
         raise Kept("sign flag on an unsigned value in '%s'" % m.group(0))
     letter = m["conv"] if m["conv"] in "xXo" else ""
-    if cast is None and kind == "char" and m["conv"] in "di":
-        letter = "d"
     return align(flags, False) + sign_alt_zero(flags) + (
         m["width"] or ""
     ) + letter, cast
@@ -366,7 +368,7 @@ def rewrite_call(call, source):
     if literal.get("kind") != "StringLiteral":
         raise Kept("a format that is not a string literal")
     lit_begin, lit_end = span(literal)
-    text = decode_literal(source[lit_begin:lit_end])
+    text = decode_literal(source[lit_begin:lit_end].decode("utf-8"))
     fmt, casts = std_format(text, args[1:])
     func = "std::print"
     if fmt.endswith("\n"):
@@ -406,7 +408,9 @@ def add_include(source):
 
 def convert(path):
     """The rewritten source of ``path`` (an already-checked path)."""
-    with open(path, encoding="utf-8") as f:
+    # clang's JSON offsets count BYTES: edit the UTF-8 bytes, not the str
+    # (a comment's em dash would otherwise shift every later edit)
+    with open(path, "rb") as f:
         source = f.read()
     edits, kept, seen = [], 0, set()
     for call in main_file_calls(run_clang(path), path):
@@ -422,10 +426,11 @@ def convert(path):
             edits.extend(rewrite_call(call, source))
         except Kept as why:
             kept += 1
-            line = source.count("\n", 0, call["range"]["begin"].get("offset", 0)) + 1
+            line = source.count(b"\n", 0, call["range"]["begin"].get("offset", 0)) + 1
             print("%s:%d: kept: %s" % (path, line, why), file=sys.stderr)
     for begin, end, text in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
-        source = source[:begin] + text + source[end:]
+        source = source[:begin] + text.encode("utf-8") + source[end:]
+    source = source.decode("utf-8")
     if edits:
         source = add_include(source)
         if kept == 0:
