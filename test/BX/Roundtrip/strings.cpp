@@ -92,7 +92,7 @@ int main() {
     bool lt = a < b;
     bool eq = a == "abc";
     std::size_t n = c.size() + c.length() + std::to_string(-5LL).size();
-    std::println("{} {} {:d} {} {} {} {}", greet(c, 7).c_str(), sub.c_str(), ch, static_cast<int>(lt), static_cast<int>(eq), n, static_cast<int>(e.empty()));
+    std::println("{} {} {} {} {} {} {}", greet(c, 7).c_str(), sub.c_str(), static_cast<int>(ch), static_cast<int>(lt), static_cast<int>(eq), n, static_cast<int>(e.empty()));
     std::println("{} {}", tail.c_str(), (a + b).c_str());
     e = a;
     e = b + "!";
