@@ -8293,22 +8293,7 @@ const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) {
   if (const auto *temporary =
           llvm::dyn_cast<clang::MaterializeTemporaryExpr>(arg))
     return temporary->getSubExpr();
-  // FR-293: a scalar glvalue that is not a plain variable reference (an
-  // element `a[i]` of a std::array or std::vector, a member `p->x`, a
-  // `*p`) binds to the forwarding reference with no read at all, where the
-  // same printf argument arrives under the CK_LValueToRValue cast. Give it
-  // that cast, so both calls take one lowering path and print the same
-  // value. Arrays (a char array prints as its decayed pointer) and records
-  // keep their own handling.
-  clang::QualType type = arg->getType().getNonReferenceType();
-  if (!arg->isGLValue() || llvm::isa<clang::DeclRefExpr>(arg) ||
-      !(type->isArithmeticType() || type->isPointerType() ||
-        type->isEnumeralType()))
-    return arg;
-  return clang::ImplicitCastExpr::Create(
-      astContext(), type.getUnqualifiedType(), clang::CK_LValueToRValue,
-      const_cast<clang::Expr *>(arg), /*BasePath=*/nullptr, clang::VK_PRValue,
-      clang::FPOptionsOverride());
+  return arg;
 }
 
 LogicalResult CImporter::emitStdPrint(const clang::CallExpr *call,
@@ -9379,7 +9364,23 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
       continue;
     }
 
-    FailureOr<Value> argument = emitRValue(argExpr);
+    // FR-294: a `std::print` argument that is a scalar glvalue other than a
+    // plain variable reference (an element `a[i]` of a std::array or
+    // std::vector, a member `p->x`, a `*p`) binds the forwarding reference
+    // with no read at all, where the same printf argument arrives under a
+    // CK_LValueToRValue cast. Read it the way that cast is lowered, so both
+    // calls print the same value. (printf's own arguments are never
+    // glvalues: the default argument promotions read them.)
+    clang::QualType argValueType = argExpr->getType().getNonReferenceType();
+    bool scalarGLValue =
+        argExpr->isGLValue() && !llvm::isa<clang::DeclRefExpr>(argExpr) &&
+        (argValueType->isArithmeticType() || argValueType->isPointerType() ||
+         argValueType->isEnumeralType());
+    FailureOr<Value> argument =
+        scalarGLValue
+            ? emitScalarRead(argExpr, argValueType.getUnqualifiedType(),
+                             translateLoc(argExpr->getBeginLoc()))
+            : emitRValue(argExpr);
     if (failed(argument))
       return failure();
     Type argType = (*argument).getType();

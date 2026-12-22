@@ -263,8 +263,7 @@ bool mapInteger(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
   return true;
 }
 
-bool mapChar(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
-             std::string &reason) {
+bool mapChar(const FieldSpec &spec, std::string &out, std::string &reason) {
   // [format.string.std] as amended by P2909 (libstdc++ 14+): a char under an
   // integer presentation is formatted as its UNSIGNED CHAR value, so
   // `{:d}` of (char)-56 prints 200. printf's `%hhu` converts the promoted
@@ -359,7 +358,7 @@ bool mapField(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
     return mapInteger(spec, arg, out, reason);
   }
   if (isCharArg(arg))
-    return mapChar(spec, arg, out, reason);
+    return mapChar(spec, out, reason);
   if (isFloatArg(arg))
     return mapFloat(spec, out, reason);
   if (isCStringArg(arg))

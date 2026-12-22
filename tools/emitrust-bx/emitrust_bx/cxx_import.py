@@ -243,7 +243,19 @@ STD_NUMBERS = {
     "egamma": 0.5772156649015329,
     "phi": 1.618033988749895,
 }
-_BX_RANGES_CONTAINS = "BxRangesContains"  # a desugared std::ranges::contains
+_BX_RANGES_CONTAINS = "BxRangesContains"
+
+
+def is_std_numbers_double(v):
+    """A `<numbers>` VarDecl this importer knows the double value of."""
+    spelled = (v.get("type") or {}).get("qualType", "")
+    return (
+        v.get("kind") == "VarDecl"
+        and v.get("name") in STD_NUMBERS
+        and spelled.replace(_CONST_PREFIX, "") == "double"
+    )  # a desugared std::ranges::contains
+
+
 _OP_NE = "operator!="
 _OP_SPACESHIP = "operator<=>"
 _OP_CALL = "operator()"
@@ -2844,11 +2856,11 @@ class CxxImporter:
         """The Kernel Spec printing argument node ``a`` the way std::format
         field ``f`` does, or a ResidualStmt naming why there is none."""
         a = self.strip_tmp(a)
-        spelled = (self.qual(a.get("type")) or "").replace("const ", "")
+        spelled = (self.qual(a.get("type")) or "").replace(_CONST_PREFIX, "")
         # the DESUGARED spelling decides char: `v[i]` of a std::vector<char>
         # is a `value_type` lvalue, and std::format prints it as a char
         at = a.get("type") if isinstance(a.get("type"), dict) else {}
-        desugared = (at.get("desugaredQualType") or spelled).replace("const ", "")
+        desugared = (at.get("desugaredQualType") or spelled).replace(_CONST_PREFIX, "")
         if f.fill != " " or f.align == "^":
             return self.rstmt(
                 a, "std::format fill or centre alignment in '%s'" % f.spelling()
@@ -4002,36 +4014,44 @@ class CxxImporter:
             return K.ResidualStmt(e.reason, e.loc)
         return self.rstmt(n, _MSG_NO_EFFECT_EXPR)
 
-    def emplace_back(self, n, recv, el, args, L):
+    def emplace_back(self, n, recv, el, args, loc):
         """FR-294: `v.emplace_back(args..)` constructs the element in place
         from forwarded arguments, which carry no conversion node; the rows
-        whose construction is one the subset already spells are the
-        push_back of that value: a std::string from a string literal or a
-        std::string, a std::vector<T>(count, value), or an argument already
-        of the element type."""
+        whose construction the subset already spells are the push_back of
+        that value: a std::string from a string literal, a std::vector<T>
+        (count, value), or an argument already of the element type."""
+        value = self.emplaced_value(n, el, args)
+        if isinstance(value, K.ResidualStmt):
+            return value
+        return K.Push(recv, value, loc)
+
+    def emplaced_value(self, n, el, args):
+        """The element `emplace_back(args..)` constructs, or a ResidualStmt."""
         if el == K.STRING and len(args) == 1:
             v, bad = self.literal_value(args[0])
             if bad is not None:
                 return K.ResidualStmt(bad.reason, bad.loc)
             if v is not None:
-                return K.Push(recv, K.StrFrom(v, self.loc(args[0])), L)
+                return K.StrFrom(v, self.loc(args[0]))
         if isinstance(el, K.VecT) and len(args) == 2:
-            count = self.expr(args[0])
-            if self.ty_of(count) in K.ARITH_INT and self.ty_of(count) != K.USIZE:
-                # the forwarded count converts to size_type in the constructor
-                count = K.Cast(K.USIZE, count, self.loc(args[0]))
-            fill = K.VecFill(self.copied(args[1], el.elem), count, self.loc(n))
-            return K.Push(recv, fill, L)
+            return self.emplaced_fill(n, el, args)
         if len(args) == 1:
             a = self.strip_tmp(args[0])
             if self.map_type(a.get("type"))[0] == el:
-                v = self.copied(a, el) if K.is_copy(el) else self.consume(a, el)
-                return K.Push(recv, v, L)
+                return self.copied(a, el) if K.is_copy(el) else self.consume(a, el)
         return self.rstmt(
             n,
             "std::vector::emplace_back constructing its element from %d argument(s)"
             % len(args),
         )
+
+    def emplaced_fill(self, n, el, args):
+        """`emplace_back(count, value)` into a vector of vectors."""
+        count = self.expr(args[0])
+        if self.ty_of(count) in K.ARITH_INT and self.ty_of(count) != K.USIZE:
+            # the forwarded count converts to size_type in the constructor
+            count = K.Cast(K.USIZE, count, self.loc(args[0]))
+        return K.VecFill(self.copied(args[1], el.elem), count, self.loc(n))
 
     def str_operand(self, a, allow_lit):
         v, bad = self.literal_value(a)
@@ -4666,33 +4686,30 @@ class CxxImporter:
             self._std = out
         return self._std
 
+    def header_std_namespaces(self):
+        """The `namespace std` declarations that come from a header."""
+        for n in self.ast.get("inner", []):
+            if (
+                n.get("kind") == "NamespaceDecl"
+                and n.get("name") == "std"
+                and not self.decl_main.get(n.get("id"), True)
+            ):
+                yield n
+
     def std_numbers(self):
-        """FR-292: {id: Rust f64 literal} of the C++20 <numbers> double
+        """FR-294: {id: Rust f64 literal} of the C++20 <numbers> double
         constants (`std::numbers::pi` ...) declared in a header: each is a
         correctly rounded double, so its shortest round-trip spelling IS the
         value (Python's repr of the same double)."""
         if getattr(self, "_numbers", None) is None:
-            out = {}
-            for n in self.ast.get("inner", []):
-                if (
-                    n.get("kind") != "NamespaceDecl"
-                    or n.get("name") != "std"
-                    or self.decl_main.get(n.get("id"), True)
-                ):
-                    continue
-                for ns in n.get("inner", []):
-                    if ns.get("kind") != "NamespaceDecl" or ns.get("name") != "numbers":
-                        continue
-                    for v in ns.get("inner", []):
-                        name = v.get("name")
-                        spelled = (v.get("type") or {}).get("qualType", "")
-                        if (
-                            v.get("kind") == "VarDecl"
-                            and name in STD_NUMBERS
-                            and spelled.replace("const ", "") == "double"
-                        ):
-                            out[v.get("id")] = repr(STD_NUMBERS[name])
-            self._numbers = out
+            self._numbers = {
+                v.get("id"): repr(STD_NUMBERS[v.get("name")])
+                for std in self.header_std_namespaces()
+                for ns in std.get("inner", [])
+                if ns.get("kind") == "NamespaceDecl" and ns.get("name") == "numbers"
+                for v in ns.get("inner", [])
+                if is_std_numbers_double(v)
+            }
         return self._numbers
 
     def std_function_id(self, name):

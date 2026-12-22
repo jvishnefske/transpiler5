@@ -5825,9 +5825,8 @@ private:
   FailureOr<Value> emitPlaceRead(const clang::Expr *sub,
                                  clang::QualType valueType, Location loc);
   /// FR-292: the `std::print` argument as the printf lowering consumes it
-  /// (a temporary's initializer in place of the temporary; a scalar
-  /// glvalue under the lvalue-to-rvalue read printf's argument gets).
-  const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg);
+  /// (a temporary's initializer in place of the temporary).
+  static const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg);
 
   /// Lowers a definition-less `sprintf(dest, fmt, ...)` call (CTS-P9,
   /// 00186). The format must be an ordinary string literal and translates
