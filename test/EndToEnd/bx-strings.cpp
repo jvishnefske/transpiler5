@@ -82,15 +82,19 @@ int main() {
     cmp("hell", hello);
     cmp(empty, "a");
     std::println("{} {}", static_cast<int>(hello == "hello"), static_cast<int>(world != "world"));
-    std::string nums = std::to_string(-42) + "/" + std::to_string(9000000000LL) + "/" +
-                       std::to_string(4000000000U) + "/" + std::to_string(18446744073709551615ULL) + "/" +
-                       std::to_string(hw.size());
+    const std::string neg = std::to_string(-42);
+    const std::string wide = std::to_string(9000000000LL);
+    const std::string unsig = std::to_string(4000000000U);
+    const std::string umax = std::to_string(18446744073709551615ULL);
+    const std::string len = std::to_string(hw.size());
+    std::string nums = neg + "/" + wide + "/" + unsig + "/" + umax + "/" + len;
     std::println("{} ds={}", nums.c_str(), digit_sum(nums));
     std::println("{}|{}", repeat("ab", 3).c_str(), repeat(world, 0).c_str());
     std::println("{} {}", caesar("hello, world", 3).c_str(), caesar(hello, 13).c_str());
     std::string acc = "x";
     for (int i = 0; i < 4; ++i) {
-        acc = acc + std::to_string(i * i) + acc;
+        const std::string square = std::to_string(i * i);
+        acc = acc + square + acc;
     }
     std::println("{} {}", acc.c_str(), acc.size());
     acc.clear();
