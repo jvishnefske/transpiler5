@@ -8285,7 +8285,7 @@ bool isInOrderOnce(llvm::ArrayRef<unsigned> order, size_t count) {
 
 } // namespace
 
-const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) const {
+const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) {
   // A forwarding reference binds an rvalue argument to a temporary; the
   // value printf would have received is the temporary's initializer. A
   // glvalue argument is read by the ordinary rvalue lowering, and a `float`
@@ -8293,16 +8293,22 @@ const clang::Expr *CImporter::stdPrintArgAsPrintfArg(const clang::Expr *arg) con
   if (const auto *temporary =
           llvm::dyn_cast<clang::MaterializeTemporaryExpr>(arg))
     return temporary->getSubExpr();
-  // A scalar glvalue (`a[2]` of a std::array, a reference-returning call)
-  // binds to the forwarding reference where printf's argument would have
-  // been its lvalue-to-rvalue conversion: give the lowering that same
-  // conversion, so every argument shape printf accepts is accepted here.
-  if (arg->isGLValue() && arg->getType()->isScalarType())
-    return clang::ImplicitCastExpr::Create(
-        astContext(), arg->getType().getUnqualifiedType(),
-        clang::CK_LValueToRValue, const_cast<clang::Expr *>(arg), nullptr,
-        clang::VK_PRValue, clang::FPOptionsOverride());
-  return arg;
+  // FR-293: a scalar glvalue that is not a plain variable reference (an
+  // element `a[i]` of a std::array or std::vector, a member `p->x`, a
+  // `*p`) binds to the forwarding reference with no read at all, where the
+  // same printf argument arrives under the CK_LValueToRValue cast. Give it
+  // that cast, so both calls take one lowering path and print the same
+  // value. Arrays (a char array prints as its decayed pointer) and records
+  // keep their own handling.
+  clang::QualType type = arg->getType().getNonReferenceType();
+  if (!arg->isGLValue() || llvm::isa<clang::DeclRefExpr>(arg) ||
+      !(type->isArithmeticType() || type->isPointerType() ||
+        type->isEnumeralType()))
+    return arg;
+  return clang::ImplicitCastExpr::Create(
+      astContext(), type.getUnqualifiedType(), clang::CK_LValueToRValue,
+      const_cast<clang::Expr *>(arg), /*BasePath=*/nullptr, clang::VK_PRValue,
+      clang::FPOptionsOverride());
 }
 
 LogicalResult CImporter::emitStdPrint(const clang::CallExpr *call,
