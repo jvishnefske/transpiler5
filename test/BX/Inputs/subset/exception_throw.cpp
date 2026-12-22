@@ -1,6 +1,6 @@
 // trap: control flow -- a throw-expression.
+#include <cstdio>
 #include <stdexcept>
-#include <print>
 
 int f(int a) {
     if (a > 0) {
@@ -10,6 +10,6 @@ int f(int a) {
 }
 
 int main() {
-    std::println("{}", f(0));
+    std::printf("%d\n", f(0));
     return 0;
 }

@@ -6,7 +6,7 @@
 // crate that fails to build. A reference from a nested namespace is fine.
 // RUN: not %emitrust-bx %s -o %t.rs 2>&1 | FileCheck %s
 // RUN: not test -e %t.rs
-#include <print>
+#include <cstdio>
 
 namespace geo {
 namespace {
@@ -19,7 +19,7 @@ int ok(int x) { return helper(x) * 2; }
 
 int main() {
     // CHECK: ns-anon-outside.cpp:[[@LINE+1]]:28: error: unsupported: 'geo::helper' is internal to namespace 'geo' (a C++ anonymous-namespace member, a private Rust `fn`) and is referenced from outside it
-    std::println("{} {}", geo::helper(1), geo::inner::ok(2));
+    std::printf("%d %d\n", geo::helper(1), geo::inner::ok(2));
     return 0;
 }
 // CHECK-NOT: error

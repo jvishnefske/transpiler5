@@ -2,7 +2,7 @@
 // pointer return type, which is what keeps a returned address of a local
 // out; this sample returns the address of a namespace-scope constant, which
 // outlives every caller (defined), and pins that same refusal.
-#include <print>
+#include <cstdio>
 
 const int kFive = 5;
 
@@ -11,6 +11,6 @@ const int* local() {
 }
 
 int main() {
-    std::println("{}", *local());
+    std::printf("%d\n", *local());
     return 0;
 }

@@ -1,5 +1,5 @@
 // trap: control flow -- plain recursion.
-#include <print>
+#include <cstdio>
 
 int fact(int n) {
     if (n <= 1) {
@@ -9,6 +9,6 @@ int fact(int n) {
 }
 
 int main() {
-    std::println("{}", fact(10));
+    std::printf("%d\n", fact(10));
     return 0;
 }

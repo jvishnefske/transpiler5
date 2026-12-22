@@ -1,13 +1,13 @@
 // trap: scopes -- an inner block redeclares a name.
-#include <print>
+#include <cstdio>
 
 int main() {
     int a = 1;
     {
         int a = 2;
         a += 1;
-        std::print("{} ", a);
+        std::printf("%d ", a);
     }
-    std::println("{}", a);
+    std::printf("%d\n", a);
     return 0;
 }

@@ -1,5 +1,5 @@
 // trap: null -- `if (p)`: a pointer used as a condition is a null test.
-#include <print>
+#include <cstdio>
 
 int get(const int* p) {
     if (p) {
@@ -10,6 +10,6 @@ int get(const int* p) {
 
 int main() {
     int x = 5;
-    std::println("{}", get(&x));
+    std::printf("%d\n", get(&x));
     return 0;
 }

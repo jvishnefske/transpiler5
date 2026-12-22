@@ -2,7 +2,7 @@
 // initializer in C++ (Rust would see the outer one). The new a is only bound
 // to a reference that is never read, so the program is defined; the checker
 // still refuses the self-referencing initializer.
-#include <print>
+#include <cstdio>
 
 int two(const int& r) {
     static_cast<void>(r);
@@ -13,7 +13,7 @@ int main() {
     int a = 1;
     {
         int a = two(a) + 1;
-        std::println("{}", a);
+        std::printf("%d\n", a);
     }
     return 0;
 }

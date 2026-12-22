@@ -1,5 +1,5 @@
 // trap: switch -- no default: C++ falls out of the switch. Scylla emitted a panicking match (R-SWITCH-DEFAULT).
-#include <print>
+#include <cstdio>
 
 int kind(int x) {
     int r = 0;
@@ -15,6 +15,6 @@ int kind(int x) {
 }
 
 int main() {
-    std::println("{} {}", kind(1), kind(7));
+    std::printf("%d %d\n", kind(1), kind(7));
     return 0;
 }

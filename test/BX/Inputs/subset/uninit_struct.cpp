@@ -1,5 +1,5 @@
 // trap: uninitialized -- a default-initialized aggregate, assigned member by member.
-#include <print>
+#include <cstdio>
 
 struct P {
     int x;
@@ -10,6 +10,6 @@ int main() {
     P p;
     p.x = 1;
     p.y = 2;
-    std::println("{}", p.x + p.y);
+    std::printf("%d\n", p.x + p.y);
     return 0;
 }

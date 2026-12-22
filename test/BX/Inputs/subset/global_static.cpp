@@ -1,10 +1,10 @@
 // trap: state -- a written `static` global.
-#include <print>
+#include <cstdio>
 
 static int hits = 0;
 
 int main() {
     hits = hits + 1;
-    std::println("{}", hits);
+    std::printf("%d\n", hits);
     return 0;
 }

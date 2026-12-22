@@ -1,14 +1,14 @@
 // trap: evaluation order -- `?:` evaluates only the chosen arm.
-#include <print>
+#include <cstdio>
 
 int say(int a) {
-    std::print("say{} ", a);
+    std::printf("say%d ", a);
     return a;
 }
 
 int main() {
     const int c = 1;
     const int r = c > 0 ? say(1) : say(2);
-    std::println("{}", r);
+    std::printf("%d\n", r);
     return 0;
 }

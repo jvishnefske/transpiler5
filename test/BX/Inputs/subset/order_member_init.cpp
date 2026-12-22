@@ -1,8 +1,8 @@
 // trap: evaluation order -- aggregate initializers that both print.
-#include <print>
+#include <cstdio>
 
 int say(int a) {
-    std::print("say{} ", a);
+    std::printf("say%d ", a);
     return a;
 }
 
@@ -13,6 +13,6 @@ struct P {
 
 int main() {
     const P p = {say(1), say(2)};
-    std::println("{}", p.x + p.y);
+    std::printf("%d\n", p.x + p.y);
     return 0;
 }

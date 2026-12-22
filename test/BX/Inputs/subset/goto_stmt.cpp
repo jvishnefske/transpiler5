@@ -1,5 +1,5 @@
 // trap: control flow -- goto and a label.
-#include <print>
+#include <cstdio>
 
 int main() {
     int i = 0;
@@ -8,6 +8,6 @@ again:
     if (i < 3) {
         goto again;
     }
-    std::println("{}", i);
+    std::printf("%d\n", i);
     return 0;
 }

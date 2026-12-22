@@ -1,9 +1,9 @@
 // trap: evaluation order -- `i++ + i++` is unsequenced.
-#include <print>
+#include <cstdio>
 
 int main() {
     int i = 1;
     const int a = i++ + i++;
-    std::println("{} {}", a, i);
+    std::printf("%d %d\n", a, i);
     return 0;
 }

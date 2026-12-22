@@ -1,5 +1,5 @@
 // trap: conversions -- bool + bool is an int (2); `&` and `^` on bools.
-#include <print>
+#include <cstdio>
 
 int main() {
     bool a = true;
@@ -7,6 +7,6 @@ int main() {
     int s = a + b;
     bool x = a & b;
     bool y = a ^ b;
-    std::println("{} {} {}", s, static_cast<int>(x), static_cast<int>(y));
+    std::printf("%d %d %d\n", s, static_cast<int>(x), static_cast<int>(y));
     return 0;
 }

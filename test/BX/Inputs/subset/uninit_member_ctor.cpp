@@ -1,7 +1,7 @@
 // trap: uninitialized -- a constructor that initializes a member in its body
 // rather than its member-initializer list (left uninitialized until then);
 // the subset refuses any such constructor.
-#include <print>
+#include <cstdio>
 
 struct P {
     int x;
@@ -12,6 +12,6 @@ struct P {
 int main() {
     P p(1);
     p.y = 2;
-    std::println("{}", p.x + p.y);
+    std::printf("%d\n", p.x + p.y);
     return 0;
 }

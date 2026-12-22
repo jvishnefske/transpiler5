@@ -1,5 +1,5 @@
 // trap: dangling -- a by-reference closure whose captured variable is used between its calls.
-#include <print>
+#include <cstdio>
 
 int main() {
     int total = 0;
@@ -11,6 +11,6 @@ int main() {
     }
     total += 1;
     add(2);
-    std::println("{}", total);
+    std::printf("%d\n", total);
     return 0;
 }

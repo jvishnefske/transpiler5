@@ -1,7 +1,7 @@
 // trap: control flow -- main returning a non-zero status.
-#include <print>
+#include <cstdio>
 
 int main() {
-    std::println("a");
+    std::printf("a\n");
     return 3;
 }

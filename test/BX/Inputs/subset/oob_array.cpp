@@ -1,8 +1,8 @@
 // trap: bounds -- a C array local.
-#include <print>
+#include <cstdio>
 
 int main() {
     int a[3] = {1, 2, 3};
-    std::println("{}", a[1]);
+    std::printf("%d\n", a[1]);
     return 0;
 }
