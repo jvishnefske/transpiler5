@@ -37,7 +37,7 @@ int Mix(int a, int b) {
 
 void Pack(std::uint8_t* dst, std::size_t* off, const std::vector<int>& v) {
     for (int x : v) {
-        const std::uint8_t b = static_cast<std::uint8_t>(x & 0xff);
+        const auto b = static_cast<std::uint8_t>(x & 0xff);
         dst[(*off)++] = b;
     }
 }
@@ -129,20 +129,20 @@ int main() {
             vals.push_back((x + i * 37) % 1000);
         }
         std::vector<std::uint8_t> bytes(64, 0);
-        std::size_t off = static_cast<std::size_t>(r);
+        auto off = static_cast<std::size_t>(r);
         Pack(bytes.data(), &off, vals);
         Base128(bytes.data() + 40, static_cast<unsigned>(x) * 977U, 4);
         std::println("pack {} {} {}", static_cast<int>(off), SumBytes(bytes.data(), 64), bytes[41]);
-        std::vector<int> ints(96, 2);
-        std::size_t p = static_cast<std::size_t>(r % 3);
+        std::vector ints(96, 2);
+        auto p = static_cast<std::size_t>(r % 3);
         Marks(ints.data(), &p, n);
         Strided(ints.data(), &p, n + 5);
         ThroughLocal(ints.data(), &p, n);
         std::println("ints {} {} walk {}", static_cast<int>(p), Checksum(ints), Walk(ints.data() + 2, n));
-        std::size_t back = static_cast<std::size_t>(n + 30);
+        auto back = static_cast<std::size_t>(n + 30);
         const int bw = Backwards(ints.data(), &back, n);
         std::println("back {} {}", bw, static_cast<int>(back));
-        std::size_t s = static_cast<std::size_t>(r);
+        auto s = static_cast<std::size_t>(r);
         Show(ints.data(), &s, 4);
     }
     return 0;

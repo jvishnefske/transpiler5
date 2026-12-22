@@ -26,7 +26,7 @@
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v; }
 };
 
@@ -34,29 +34,27 @@ namespace ns {
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v + 100; }
 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v + 7; }
 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
-  Box<int> g(seed);
-  ns::Box<int> n(seed);
-  Box<double> gd(0.5 * seed);
-  ns::Box<double> nd(0.5 * seed);
-  a::b::Box<int> deep(seed * 3);
+  Box g(seed);
+  ns::Box n(seed);
+  Box gd(0.5 * seed);
+  ns::Box nd(0.5 * seed);
+  a::b::Box deep(seed * 3);
   std::println("{} {} {:.4f} {:.4f} {}", g.get(), n.get(), gd.get(), nd.get(),
          deep.get());
   return 0;

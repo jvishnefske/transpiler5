@@ -38,7 +38,7 @@ struct Base {
   int seed;
   virtual int calc() { return seed * 2; }
   virtual int fixed() { return 40 + seed; }
-  int plain() { return seed - 1; }
+  int plain() const { return seed - 1; }
 };
 
 struct Mid : Base {

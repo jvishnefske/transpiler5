@@ -63,15 +63,17 @@ struct Derived : Base {
 // A droppy base chain: the upcast binding must not disturb the
 // single-run drop at the derived object's scope exit.
 struct RB {
+  RB(const RB &) = delete;
+  RB &operator=(const RB &) = delete;
   int x;
-  RB(int v) : x(v) {}
+  explicit RB(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
   ~RB() { std::println("~RB {}", x); }
 };
 struct RD : RB {
   int y;
-  RD(int v) : RB(v), y(v + 1) {}
+  explicit RD(int v) : RB(v), y(v + 1) {}
 };
 
 int main(int argc, char **) {

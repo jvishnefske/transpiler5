@@ -23,8 +23,8 @@
 
 std::uint32_t Fnv(const std::vector<std::uint8_t>& data) {
     std::uint32_t h = 2166136261U;
-    for (std::size_t i = 0; i < data.size(); ++i) {
-        h = (h ^ data[i]) * 16777619U;
+    for (const std::uint8_t b : data) {
+        h = (h ^ b) * 16777619U;
     }
     return h;
 }
@@ -50,10 +50,10 @@ std::uint64_t Mix64(std::uint64_t x, std::int64_t y) {
 
 std::int64_t Grid(std::vector<std::vector<std::uint16_t>>& g, std::ptrdiff_t bias) {
     std::int64_t s = bias;
-    for (std::size_t r = 0; r < g.size(); ++r) {
-        for (std::size_t c = 0; c < g[r].size(); ++c) {
-            g[r][c] = static_cast<std::uint16_t>(g[r][c] + 1);
-            s = s * 7 + g[r][c];
+    for (std::vector<std::uint16_t>& row : g) {
+        for (std::uint16_t& cell : row) {
+            cell = static_cast<std::uint16_t>(cell + 1);
+            s = s * 7 + cell;
         }
     }
     return s;

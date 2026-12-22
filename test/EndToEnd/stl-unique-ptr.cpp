@@ -62,11 +62,12 @@
 // RUN: %t.crate/target/release/stl_unique_ptr > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-
 #include <memory>
 #include <print>
 
 struct Node {
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
   int id;
   int tag;
   Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
@@ -76,8 +77,10 @@ struct Node {
 };
 
 template <typename T> struct Cell {
+  Cell(const Cell &) = delete;
+  Cell &operator=(const Cell &) = delete;
   T v;
-  Cell(T x) : v(x) { std::println("cell ctor {}", (int)v); }
+  explicit Cell(T x) : v(x) { std::println("cell ctor {}", (int)v); }
   T get() const { return v; }
   void set(T x) { v = x; }
   ~Cell() { std::println("cell dtor {}", (int)v); }
@@ -109,7 +112,7 @@ static int scalars(int seed) {
   std::println("n={}", *n);
   auto z = std::make_unique<int>();
   std::println("z={}", *z);
-  std::unique_ptr<int> e = std::make_unique<int>(seed + 1);
+  auto e = std::make_unique<int>(seed + 1);
   std::println("e={}", *e);
   return *n + *z + *e;
 }

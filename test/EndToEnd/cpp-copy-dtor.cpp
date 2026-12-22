@@ -29,7 +29,7 @@
 
 struct Loud {
   int id;
-  Loud(int i) : id(i) { std::println("ctor {}", id); }
+  explicit Loud(int i) : id(i) { std::println("ctor {}", id); }
   Loud(const Loud &o) : id(o.id + 100) { std::println("copy {}->{}", o.id, id); }
   ~Loud() { std::println("dtor {}", id); }
 };

@@ -63,8 +63,8 @@ void bump_all(Tree& t, int by) {
 
 int depth(const Tree& t) {
     int best = 0;
-    for (std::size_t i = 0; i < t.kids.size(); ++i) {
-        const int d = depth(t.kids[i]);
+    for (const Tree& kid : t.kids) {
+        const int d = depth(kid);
         if (d > best) {
             best = d;
         }

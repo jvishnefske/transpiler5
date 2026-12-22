@@ -15,10 +15,9 @@
 
 static void run_driver(int seed) {
   unsigned crc = 0xFFFFu;
-  int i;
   printf("scale=%d\n", scale(seed, 7));
   printf("scale=%d\n", scale(-seed, 3));
-  for (i = 0; i < 8; ++i)
+  for (int i = 0; i < 8; ++i)
     crc = crc_step(crc, (unsigned char)(seed * 31 + i * 17));
   printf("crc=%u\n", crc);
   printf("widen=%lld\n", widen(seed * 1000003, seed + 7));

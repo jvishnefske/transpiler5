@@ -28,8 +28,10 @@
 #include <print>
 
 struct R {
+  R(const R &) = delete;
+  R &operator=(const R &) = delete;
   int id;
-  R(int i) : id(i) { std::println("ctor {}", id); }
+  explicit R(int i) : id(i) { std::println("ctor {}", id); }
   void bump(int d) { id += d; std::println("bump -> {}", id); }
   int get() const { return id; }
   ~R() { std::println("dtor {}", id); }
@@ -37,6 +39,8 @@ struct R {
 
 // A field-less guard: no data, pure RAII.
 struct Guard {
+  Guard(const Guard &) = delete;
+  Guard &operator=(const Guard &) = delete;
   Guard() { std::println("guard ctor"); }
   ~Guard() { std::println("guard dtor"); }
 };
@@ -45,8 +49,10 @@ struct Guard {
 // FR-47 signature prepass leaves a body-less stub in the class walk, which
 // the top-level walk then fills in when it reaches `Outl::~Outl()`.
 struct Outl {
+  Outl(const Outl &) = delete;
+  Outl &operator=(const Outl &) = delete;
   int id;
-  Outl(int i) : id(i) { std::println("outl ctor {}", id); }
+  explicit Outl(int i) : id(i) { std::println("outl ctor {}", id); }
   ~Outl();
 };
 
@@ -55,16 +61,20 @@ struct Outl {
 // `<Struct>_dtor` instead -- if the two collided, one of them would be
 // silently lost. Both must be callable/observable here.
 struct Manual {
+  Manual(const Manual &) = delete;
+  Manual &operator=(const Manual &) = delete;
   int id;
-  Manual(int i) : id(i) { std::println("manual ctor {}", id); }
-  void drop() { std::println("manual drop {}", id); }
+  explicit Manual(int i) : id(i) { std::println("manual ctor {}", id); }
+  void drop() const { std::println("manual drop {}", id); }
   ~Manual() { std::println("manual dtor {}", id); }
 };
 
 template <typename T>
 struct Box {
+  Box(const Box &) = delete;
+  Box &operator=(const Box &) = delete;
   T v;
-  Box(T x) : v(x) { std::println("box ctor {}", (int)v); }
+  explicit Box(T x) : v(x) { std::println("box ctor {}", (int)v); }
   ~Box() { std::println("box dtor {}", (int)v); }
 };
 
@@ -128,7 +138,7 @@ int main(int argc, char **argv) {
   m.drop();
   R seen(argc + 90);
   int lk = look(seen);
-  Box<int> bi(argc + 7);
+  Box bi(argc + 7);
   Box<long> bl(argc + 8);
   std::println("s={} e={} br={} lk={} bi={} bl={}", s, e, br, lk, bi.v, (int)bl.v);
   return 0;

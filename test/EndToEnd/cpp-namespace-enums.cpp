@@ -37,11 +37,9 @@ namespace ns {
 enum Color { Red = 10, Green = 20 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 enum Depth { Two = 3, Four = 6 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
 namespace {
 enum Hidden { Shy = 4 };

@@ -33,7 +33,7 @@
 
 struct Base {
   int x;
-  Base(int v) : x(v) {}
+  explicit Base(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
 };
@@ -89,11 +89,13 @@ struct NsdmiDerived : Nsdmi {
 // force, `base` is the only field whose drop is observable at all.
 struct Plain {
   int p;
-  Plain(int v) : p(v) {}
+  explicit Plain(int v) : p(v) {}
   int twice() const { return p * 2; }
 };
 
 struct Tracked : Plain {
+  Tracked(const Tracked &) = delete;
+  Tracked &operator=(const Tracked &) = delete;
   int t;
   Tracked(int a, int b) : Plain(a), t(b) {}
   ~Tracked() { std::println("drop {} {}", p, t); }

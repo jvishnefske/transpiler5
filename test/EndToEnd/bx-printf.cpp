@@ -29,7 +29,7 @@ int main() {
     const int i = -42;
     const long long l = -1234567890123LL;
     const unsigned u = 4294967295u;
-    const unsigned long long ul = 18446744073709551615ull;
+    const unsigned long long ul = 18446744073709551615ULL;
     const std::size_t z = 31337;
     std::println("[{}][{:5}][{:<5}][{:05}][{}][{:3}]", i, i, i, i, i, 12345);
     std::println("[{}][{}][{:20}][{:<20}]", l, l, l, l);

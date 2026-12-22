@@ -19,11 +19,10 @@
 
 static void run_driver(int seed) {
   unsigned crc = 0xFFFFu;
-  int i;
   spx_pair p;
   printf("add=%d\n", SPX_add(seed, seed * 7 + 1));
   printf("add=%d\n", SPX_add(-seed, 3));
-  for (i = 0; i < 8; ++i)
+  for (int i = 0; i < 8; ++i)
     crc = SPX_crcStep(crc, (unsigned char)(seed * 31 + i * 17));
   printf("crc=%u\n", crc);
   printf("widen=%lld\n", spxWiden(seed * 1000003, seed + 7));

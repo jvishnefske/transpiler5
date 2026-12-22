@@ -31,6 +31,9 @@
 #include <print>
 
 struct R {
+  R(const R &) = delete;
+  R() = default;
+  R &operator=(const R &) = delete;
   int id;
   ~R() { std::println("dtor {}", id); }
 };

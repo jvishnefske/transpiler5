@@ -23,6 +23,9 @@
 #include <print>
 
 struct S {
+  S(const S &) = delete;
+  S() = default;
+  S &operator=(const S &) = delete;
   int a;
   int b;
   ~S() { std::println("dtor {} {}", a, b); }
@@ -31,6 +34,9 @@ struct S {
 // The partial-init object: its dtor prints only the assigned field (the
 // other stays unread -- indeterminate in native C++, zero in Rust).
 struct P {
+  P(const P &) = delete;
+  P() = default;
+  P &operator=(const P &) = delete;
   int a;
   int b;
   ~P() { std::println("pdtor {}", a); }
@@ -38,7 +44,7 @@ struct P {
 
 struct M {
   int base;
-  int make(int x) {
+  int make(int x) const {
     S u; // all-fields droppy fuse inside an impl-method body
     u.a = x;
     u.b = x + base;

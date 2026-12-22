@@ -19,7 +19,7 @@
 
 int copy_then_modify(int seed) {
     int k = seed;
-    auto snap = [k](int a) -> int {
+    auto snap = [k](int a) {
         return a * 10 + k;
     };
     k = k + 7;
@@ -44,7 +44,7 @@ int ref_counter(int start) {
 
 int ref_step(int start) {
     int k = start;
-    auto step = [&k]() -> int {
+    auto step = [&k]() {
         k = k * 2 + 1;
         return k;
     };
@@ -57,7 +57,7 @@ int ref_step(int start) {
 
 int private_state(int seed) {
     int n = seed;
-    auto next = [n]() mutable -> int {
+    auto next = [n]() mutable {
         n = n + 5;
         return n;
     };
@@ -70,12 +70,12 @@ int private_state(int seed) {
 }
 
 long long widen(int x) {
-    auto conv = [](long long v, double w) -> long long {
+    auto conv = [](long long v, double w) {
         return v * 3 + static_cast<long long>(w);
     };
     long long r = conv(x, 2.75);
     char c = 'q';
-    auto shout = [c](int up) -> char {
+    auto shout = [c](int up) {
         return static_cast<char>(c - up);
     };
     std::println("widen: {} {} {}", r, shout(32), shout(1));
@@ -85,7 +85,7 @@ long long widen(int x) {
 int loop_captures(int n) {
     int total = 0;
     for (int i = 0; i < n; ++i) {
-        auto sq = [i](int off) -> int {
+        auto sq = [i](int off) {
             return i * i + off;
         };
         auto add = [&total](int v) {
@@ -99,10 +99,10 @@ int loop_captures(int n) {
 
 bool parity(unsigned x) {
     unsigned mask = 1U;
-    auto odd = [mask](unsigned v) -> bool {
+    auto odd = [mask](unsigned v) {
         return (v & mask) != 0U;
     };
-    auto wrap = [](unsigned v) -> unsigned {
+    auto wrap = [](unsigned v) {
         return v - 3U;
     };
     std::println("parity: {} {} {}", odd(x) ? 1 : 0, odd(x + 1U) ? 1 : 0, wrap(1U));
@@ -111,7 +111,7 @@ bool parity(unsigned x) {
 
 double area(double w, double h) {
     const double scale = 0.5;
-    auto tri = [w, h, scale]() -> double {
+    auto tri = [w, h, scale]() {
         return w * h * scale;
     };
     double t = tri();

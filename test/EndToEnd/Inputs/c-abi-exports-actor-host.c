@@ -12,11 +12,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-static unsigned short (*encode)(int);
-static int (*acc_add)(int);
-static int (*acc_get)(void);
-
+#include "c-abi-exports-actor-host-syms.h"
 #include "c-abi-exports-actor-driver.h"
 
 static void *must_sym(void *handle, const char *name) {

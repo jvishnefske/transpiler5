@@ -39,8 +39,10 @@ static int probe(int i) {
 }
 
 struct T {
+  T(const T &) = delete;
+  T &operator=(const T &) = delete;
   int id;
-  T(int i) : id(i) { std::println("ctor {}", id); }
+  explicit T(int i) : id(i) { std::println("ctor {}", id); }
   ~T() { std::println("dtor {}", id); }
 };
 

@@ -92,7 +92,7 @@ int main() {
     bump(a, by);
     bump(a, -5);
     std::println("a={}", a);
-    std::vector<int> v = {3, -1, 4, 1, -5};
+    std::vector v = {3, -1, 4, 1, -5};
     std::println("sum={} max={}", sum(v), max_of(v));
     add_all(v, 7);
     std::println("sum={} max={}", sum(v), max_of(v));
@@ -100,7 +100,7 @@ int main() {
     std::println("sum={} max={} n={} back={}", sum(v), max_of(v), v.size(), v.back());
     bump(v[1], 1000);
     std::println("v1={}", v[1]);
-    std::vector<int> w = {8, 6};
+    std::vector w = {8, 6};
     add_all(w, 2);
     std::println("w={} v={}", sum(w), sum(v));
     std::string name = "core";

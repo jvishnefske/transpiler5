@@ -49,10 +49,10 @@ long long apply_ll(const F& f, long long x) {
 
 int pipeline(int seed) {
     int bias = seed % 7;
-    auto weigh = [bias](int acc, int x) -> int {
+    auto weigh = [bias](int acc, int x) {
         return acc * 3 + x + bias;
     };
-    std::vector<int> v = {4, 1, 9, 2};
+    std::vector v = {4, 1, 9, 2};
     int r1 = fold(weigh, v, 1);
     int r2 = fold(weigh, v, 2);
     std::println("fold: {} {}", r1, r2);
@@ -79,7 +79,7 @@ int counters(int seed) {
 }
 
 long long scaled(long long m) {
-    auto mul = [m](long long x) -> long long {
+    auto mul = [m](long long x) {
         return x * m;
     };
     long long a = ops::apply_ll(mul, 5LL);

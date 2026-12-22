@@ -50,7 +50,7 @@ T mulN(T x) {
 template <int A, int B>
 struct Duo {
   int pad;
-  int mix() { return A * 100 + B; }
+  int mix() const { return A * 100 + B; }
 };
 
 template <int R, int C>

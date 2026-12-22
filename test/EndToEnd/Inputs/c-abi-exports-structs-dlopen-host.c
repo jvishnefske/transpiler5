@@ -18,17 +18,7 @@
 #include <stdlib.h>
 
 #include "c-abi-exports-structs-dlopen-types.h"
-
-static vec2 (*vec_add)(vec2, vec2);
-static float (*vec_dot)(vec2, vec2);
-static double (*wide_mix)(struct wide, int);
-static struct big (*big_shift)(struct big, int);
-static int (*big_sum)(struct big);
-static int (*mix_after)(int, vec2, int, double, vec2, int);
-static int (*tflac_validate)(struct tflac *, int);
-static unsigned (*tflac_peek)(struct tflac *);
-static float (*span_width)(struct span *);
-
+#include "c-abi-exports-structs-dlopen-host-syms.h"
 #include "c-abi-exports-structs-dlopen-driver.h"
 
 static void *must_sym(void *handle, const char *name) {

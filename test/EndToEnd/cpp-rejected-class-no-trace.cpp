@@ -28,8 +28,7 @@
 // class must claim the emitted name before the POD asks for it, which is the
 // order that reproduced the divergence.
 //
-// RUN: emitrust-cc --recover --emit=crate %S/Inputs/cpp-rejected-class-lib.cpp %s \
-// RUN:   -o %t.crate --crate-name cpp_rejected_class --build 2>%t.err
+// RUN: emitrust-cc --recover --emit=crate %S/Inputs/cpp-rejected-class-lib.cpp %s -o %t.crate --crate-name cpp_rejected_class --build 2>%t.err
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
 // RUN: clang++ -std=c++23 %S/Inputs/cpp-rejected-class-lib.cpp %s -o %t.native
 // RUN: %t.native > %t.native.out

@@ -61,10 +61,10 @@ int solo_bump(int d) {
 
 struct S {
   int v;
-  S(int x) : v(x) {}
-  int step() { return bump(v); }
-  int go() { return observe(v); }
-  int viafp() {
+  explicit S(int x) : v(x) {}
+  int step() const { return bump(v); }
+  int go() const { return observe(v); }
+  int viafp() const {
     int (*f)(int) = fbump;
     return f(v);
   }

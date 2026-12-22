@@ -35,8 +35,8 @@ long long Tally::mean() const {
 }
 
 std::size_t grow(int seed) {
-    std::vector<int> v = {seed};
-    auto push = [&v](int x) -> std::size_t {
+    std::vector v = {seed};
+    auto push = [&v](int x) {
         v.push_back(x * 2);
         return v.size();
     };
@@ -74,9 +74,9 @@ long long stats(int a, int b) {
 }
 
 int owned_copy(int seed) {
-    std::vector<int> w = {seed, seed + 1, seed + 2};
+    std::vector w = {seed, seed + 1, seed + 2};
     std::string name = "copy";
-    auto peek = [w, name](std::size_t i) -> int {
+    auto peek = [w, name](std::size_t i) {
         return w[i] * 100 + static_cast<int>(name.size());
     };
     std::println("owned: {} {} {}", peek(0), peek(1), peek(2));
@@ -84,8 +84,8 @@ int owned_copy(int seed) {
 }
 
 int owned_mutable(int seed) {
-    std::vector<int> q = {seed};
-    auto acc = [q](int x) mutable -> int {
+    std::vector q = {seed};
+    auto acc = [q](int x) mutable {
         q.push_back(x);
         int total = 0;
         for (int e : q) {
@@ -109,7 +109,7 @@ void bump_all(std::vector<int>& xs, int by) {
 }
 
 int elements(int seed) {
-    std::vector<int> xs = {seed, 2 * seed, 3 * seed};
+    std::vector xs = {seed, 2 * seed, 3 * seed};
     bump_all(xs, 7);
     for (int& e : xs) {
         auto twice = [&e]() {

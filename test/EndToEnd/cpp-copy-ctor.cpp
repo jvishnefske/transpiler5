@@ -39,7 +39,7 @@ int copies = 0;
 
 struct Tracer {
   int v;
-  Tracer(int x) : v(x) {}
+  explicit Tracer(int x) : v(x) {}
   Tracer(const Tracer &o) : v(o.v) { copies += 1; }
 };
 

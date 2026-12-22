@@ -36,8 +36,10 @@
 #include <print>
 
 struct B {
+  B(const B &) = delete;
+  B &operator=(const B &) = delete;
   int x;
-  B(int v) : x(v) { std::println("ctor B {}", x); }
+  explicit B(int v) : x(v) { std::println("ctor B {}", x); }
   int get() const { return x; }
   ~B() { std::println("~B {}", x); }
 };
@@ -51,6 +53,8 @@ struct D : B {
 
 // Derived WITH its own destructor: body first, then the base field.
 struct E : B {
+  E(const E &) = delete;
+  E &operator=(const E &) = delete;
   int z;
   E(int a, int b) : B(a), z(b) { std::println("ctor E {}", z); }
   ~E() { std::println("~E {}", z); }
@@ -58,8 +62,10 @@ struct E : B {
 
 // Three levels, the ONLY destructor at the root.
 struct A {
+  A(const A &) = delete;
+  A &operator=(const A &) = delete;
   int a;
-  A(int v) : a(v) { std::println("ctor A {}", a); }
+  explicit A(int v) : a(v) { std::println("ctor A {}", a); }
   ~A() { std::println("~A {}", a); }
 };
 struct Mid : A {
@@ -73,6 +79,8 @@ struct Leaf : Mid {
 
 // Mixed chain: a droppy middle over the droppy root, dtor-less leaf.
 struct MidD : A {
+  MidD(const MidD &) = delete;
+  MidD &operator=(const MidD &) = delete;
   int m;
   MidD(int v, int w) : A(v), m(w) {}
   ~MidD() { std::println("~M {}", m); }
@@ -84,17 +92,22 @@ struct LeafM : MidD {
 
 // The empty droppy base, materialized.
 struct Shape {
+  Shape(const Shape &) = delete;
+  Shape() = default;
+  Shape &operator=(const Shape &) = delete;
   ~Shape() { std::println("~Shape"); }
 };
 struct Circle : Shape {
   int r;
-  Circle(int v) : r(v) { std::println("ctor Circle {}", r); }
+  explicit Circle(int v) : r(v) { std::println("ctor Circle {}", r); }
 };
 
 // Sole-virtual-destructor class as a value.
 struct V {
+  V(const V &) = delete;
+  V &operator=(const V &) = delete;
   int id;
-  V(int i) : id(i) { std::println("ctor V {}", id); }
+  explicit V(int i) : id(i) { std::println("ctor V {}", id); }
   virtual ~V() { std::println("~V {}", id); }
 };
 

@@ -44,7 +44,6 @@
 // RUN: %t.crate/target/release/stl_map > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-
 #include <map>
 #include <set>
 #include <print>
@@ -58,14 +57,14 @@ int map_surface(int seed) {
   m[4] += seed;          // compound on a MISSING key: default-insert then +=
   int r = m[3];          // plain read of a present key
   int miss = m[99];      // READ of a MISSING key: inserts 99 -> 0
-  int size = (int)m.size();
-  int c2 = (int)m.count(2);
-  int c77 = (int)m.count(77);
+  auto size = static_cast<int>(m.size());
+  auto c2 = static_cast<int>(m.count(2));
+  auto c77 = static_cast<int>(m.count(77));
   int at2 = m.at(2);
-  int e99 = (int)m.erase(99);  // 99 exists only because m[99] inserted it
-  int e77 = (int)m.erase(77);
-  int f4 = (int)(m.find(4) != m.end());
-  int f77 = (int)(m.find(77) == m.end());
+  auto e99 = static_cast<int>(m.erase(99));  // 99 exists only because m[99] inserted it
+  auto e77 = static_cast<int>(m.erase(77));
+  auto f4 = static_cast<int>(m.find(4) != m.end());
+  auto f77 = static_cast<int>(m.find(77) == m.end());
   int keysum = 0;
   int valsum = 0;
   for (auto [k, v] : m) {
@@ -73,9 +72,9 @@ int map_surface(int seed) {
     keysum = keysum * 10 + k;
     valsum += v;
   }
-  int was_empty = (int)m.empty();
+  auto was_empty = static_cast<int>(m.empty());
   m.clear();
-  int now_empty = (int)m.empty();
+  auto now_empty = static_cast<int>(m.empty());
   std::println("r={} miss={} size={} c2={} c77={} at2={}", r, miss, size, c2, c77,
          at2);
   std::println("e99={} e77={} f4={} f77={} keysum={} valsum={} we={} ne={} n={}",
@@ -91,17 +90,17 @@ int set_surface(int seed) {
   s.insert(9 * seed); // duplicate: ignored on both sides
   s.insert(5 * seed);
   s.insert(seed);
-  int n = (int)s.size();
-  int has2 = (int)s.count(2 * seed);
-  int has7 = (int)s.count(7 * seed);
+  auto n = static_cast<int>(s.size());
+  auto has2 = static_cast<int>(s.count(2 * seed));
+  auto has7 = static_cast<int>(s.count(7 * seed));
   int order = 0;
   for (int x : s) {
     std::println("s {}", x);
     order = order * 100 + x;
   }
-  int erased = (int)s.erase(2 * seed);
-  int again = (int)s.erase(2 * seed);
-  int empty = (int)s.empty();
+  auto erased = static_cast<int>(s.erase(2 * seed));
+  auto again = static_cast<int>(s.erase(2 * seed));
+  auto empty = static_cast<int>(s.empty());
   std::println("n={} has2={} has7={} order={} erased={} again={} empty={} left={}",
          n, has2, has7, order, erased, again, empty, (int)s.size());
   s.clear();
@@ -119,7 +118,7 @@ int sequencing(int seed) {
   seq[2] = seq[1] + seed;
   seq[2] += (int)seq.size();
   int second = seq[2];
-  int total = (int)seq.size();
+  auto total = static_cast<int>(seq.size());
   std::println("first={} second={} total={}", first, second, total);
   return first + second + total;
 }

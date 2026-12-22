@@ -36,7 +36,7 @@
 struct Cell {
   int v;
 
-  Cell(int start) : v(start) { std::println("ctor {}", v); }
+  explicit Cell(int start) : v(start) { std::println("ctor {}", v); }
 
   int get() const { return v; }
   int get(int bias) const { return v + bias; }
@@ -46,8 +46,8 @@ struct Cell {
   }
 
   // Both omitted from the import; neither is called.
-  operator int() const { return v; }
-  operator long() const { return v + 1; }
+  explicit operator int() const { return v; }
+  explicit operator long() const { return v + 1; }
 };
 
 // A second class, whose only members are conversion functions: after the
@@ -56,7 +56,7 @@ struct Cell {
 struct Pair {
   int lo;
   int hi;
-  operator int() const { return lo + hi; }
+  explicit operator int() const { return lo + hi; }
 };
 
 static int total(int n) {
