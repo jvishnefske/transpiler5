@@ -1,0 +1,31 @@
+; FileCheck patterns for stdin-scan-float.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @one_float
+CHECK: %[[R0:.*]] = emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<f32>
+CHECK-NEXT: %[[S1:.*]] = emitrust.call_opaque "__emitrust_scan_f"(%c0{{[a-z0-9_]*}}, %[[R0]])
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[S1]])
+CHECK-LABEL: func.func @one_double
+CHECK: %[[R1:.*]] = emitrust.addr_of mut {{.*}} -> !emitrust.mut_ref<f64>
+CHECK-NEXT: %[[T1:.*]] = emitrust.call_opaque "__emitrust_scan_lf"(%c0{{[a-z0-9_]*}}, %[[R1]])
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[T1]])
+CHECK-LABEL: func.func @aliases
+CHECK: emitrust.call_opaque "__emitrust_scan_f"
+CHECK: emitrust.call_opaque "__emitrust_scan_f"
+CHECK: emitrust.call_opaque "__emitrust_scan_f"
+CHECK: emitrust.call_opaque "__emitrust_scan_f"
+CHECK-LABEL: func.func @double_aliases
+CHECK: emitrust.call_opaque "__emitrust_scan_lf"
+CHECK: emitrust.call_opaque "__emitrust_scan_lf"
+CHECK: emitrust.call_opaque "__emitrust_scan_lf"
+CHECK-LABEL: func.func @mixed
+CHECK: %[[M1:.*]] = emitrust.call_opaque "__emitrust_scan_d"(%c0{{[a-z0-9_]*}}, %{{.*}})
+CHECK-NEXT: %[[M2:.*]] = emitrust.call_opaque "__emitrust_scan_ws"(%[[M1]])
+CHECK-NEXT: %{{.*}} = emitrust.addr_of mut
+CHECK-NEXT: %[[M3:.*]] = emitrust.call_opaque "__emitrust_scan_f"(%[[M2]], %{{.*}})
+CHECK-NEXT: %[[M4:.*]] = emitrust.call_opaque "__emitrust_scan_ws"(%[[M3]])
+CHECK-NEXT: %{{.*}} = emitrust.addr_of mut
+CHECK-NEXT: %[[M5:.*]] = emitrust.call_opaque "__emitrust_scan_lf"(%[[M4]], %{{.*}})
+CHECK-NEXT: emitrust.call_opaque "__emitrust_scan_done"(%[[M5]])
+CHECK-LABEL: func.func @via_fscanf_float
+CHECK: emitrust.call_opaque "__emitrust_scan_f"
+CHECK: emitrust.call_opaque "__emitrust_scan_done"

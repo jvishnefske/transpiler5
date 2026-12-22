@@ -1,0 +1,6 @@
+; FileCheck patterns for multi-tu-external-requirement-negative.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+ADDR: addr-taken.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: taking the address of undefined function 'host_op'
+GLOBAL-ADDR: error: unsupported: extern global variable 'host_counter' is referenced but not defined in any translation unit
+GLOBAL-AGG: emitrust.global @host_cfg {emitrust.external_requirement} : !emitrust.struct<"cfg">
+VARIADIC: error: unsupported: call to a variadic function

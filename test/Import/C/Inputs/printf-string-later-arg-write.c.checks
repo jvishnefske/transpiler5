@@ -1,0 +1,31 @@
+; FileCheck patterns for printf-string-later-arg-write.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @deferred_region
+CHECK: %[[N:.*]] = call @bump(
+CHECK: %[[SL:.*]] = emitrust.slice_of
+CHECK: %[[S:.*]] = emitrust.call_opaque "__emitrust_cstr"(%[[SL]])
+CHECK: emitrust.call_opaque "println!"(%[[S]], %[[N]]) {args = ["[{}] {}", 0 : index, 1 : index]}
+CHECK: %[[N2:.*]] = call @bump(
+CHECK: emitrust.call_opaque "__emitrust_cstr_n"
+CHECK: emitrust.call_opaque "println!"
+CHECK: %[[N3:.*]] = call @bump(
+CHECK: %[[A:.*]] = emitrust.call_opaque "__emitrust_cstr"
+CHECK: %[[B:.*]] = emitrust.call_opaque "__emitrust_cstr"
+CHECK: emitrust.call_opaque "println!"(%[[A]], %[[B]], %[[N3]]) {args = ["{}/{} {}", 0 : index, 1 : index, 2 : index]}
+CHECK: %[[N4:.*]] = call @bump(
+CHECK: emitrust.call_opaque "__emitrust_cstr"
+CHECK: emitrust.call_opaque "format!"
+CHECK-LABEL: func.func @c_main
+CHECK: %[[M:.*]] = call @noisy()
+CHECK: %[[AV:.*]] = emitrust.argv_arg
+CHECK: %[[T:.*]] = emitrust.call_opaque "__emitrust_cstr"(%[[AV]])
+CHECK: emitrust.call_opaque "println!"(%[[T]], %[[M]]) {args = ["[{}] {}", 0 : index, 1 : index]}
+CHECK: %[[C:.*]] = emitrust.call_opaque "__emitrust_fmt_c"
+CHECK: %[[M2:.*]] = call @noisy()
+CHECK: emitrust.call_opaque "println!"(%[[C]], %[[M2]]) {args = ["({}) {}", 0 : index, 1 : index]}
+CHECK: emitrust.call_opaque "print!"() {args = ["["]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: emitrust.call_opaque "println!"() {args = ["]"]}
+CHECK: emitrust.call_opaque "print!"() {args = ["("]}
+CHECK: emitrust.call_opaque "__emitrust_byte_out"
+CHECK: emitrust.call_opaque "println!"() {args = [")"]}

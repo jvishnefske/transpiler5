@@ -1,0 +1,29 @@
+; FileCheck patterns for printf-precision.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-COUNT-4: emitrust.call_opaque "__emitrust_fmt_i64"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (i64, i32, i32, i32) -> !emitrust.opaque<"String">
+CHECK: emitrust.call_opaque "println!"({{.*}}) {args = ["{} {} {} {}", 0 : index, 1 : index, 2 : index, 3 : index]}
+CHECK-COUNT-4: emitrust.call_opaque "__emitrust_fmt_u64"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (ui64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+CHECK: arith.trunci %{{.*}} : i32 to i16
+CHECK: arith.trunci %{{.*}} : i32 to i8
+CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}) {args = ["{} {}", 0 : index, 1 : index]} : (i16, i8) -> ()
+CHECK: emitrust.cast %{{.*}} : i32 to ui16
+CHECK: emitrust.cast %{{.*}} : i32 to ui8
+CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}) {args = ["{} {:04x}", 0 : index, 1 : index]} : (ui16, ui8) -> ()
+CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}) {args = ["{} {:x}", 0 : index, 1 : index]} : (i64, ui64) -> ()
+CHECK: emitrust.literal "\22abc\22"
+CHECK: emitrust.call_opaque "println!"(%{{.*}}) {args = ["{}", 0 : index]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_n_out"(%{{.*}}, %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: emitrust.call_opaque "print!"(%{{.*}}, %{{.*}}) {args = ["[{:>10}][{:<10}][    ", 0 : index, 1 : index]}
+CHECK: %[[C65:.*]] = arith.trunci %{{.*}} : i32 to i8
+CHECK: emitrust.call_opaque "__emitrust_byte_out"(%[[C65]]) : (i8) -> ()
+CHECK: emitrust.call_opaque "print!"() {args = ["]["]}
+CHECK: %[[C66:.*]] = arith.trunci %{{.*}} : i32 to i8
+CHECK: emitrust.call_opaque "__emitrust_byte_out"(%[[C66]]) : (i8) -> ()
+CHECK: emitrust.call_opaque "println!"() {args = ["    ]"]}
+CHECK: emitrust.verbatim "fn __emitrust_cstr_n_out(s: &[i8], n: i64) {
+CHECK: emitrust.verbatim "fn __emitrust_byte_out(b: i8) {
+CHECK: emitrust.verbatim "fn __emitrust_fmt_int(neg: bool, mag: u64, base: i32, prec: i32,
+CHECK: emitrust.verbatim "fn __emitrust_fmt_i64(x: i64, prec: i32, width: i32, flags: i32) -> String
+CHECK-SAME: x.unsigned_abs()
+CHECK: emitrust.verbatim "fn __emitrust_fmt_u64(x: u64, base: i32, prec: i32, width: i32,

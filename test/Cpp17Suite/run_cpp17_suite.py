@@ -11,9 +11,10 @@ IS the frontier measurement.
 Since FR-243 the runner body lives in test/harness/ledger_runner.py, shared
 with the other suite ledgers; this wrapper pins the Cpp17Suite
 parameterization and keeps the historical invocation path byte-stable.  The
-corpus conventions (printf-only output, deterministic, ``main`` exits 0,
-committed ``.expected`` files generated once from a native
-``clang++ -std=c++17`` build) are documented in cpp17-suite.cpp.
+corpus conventions (C++23 source printing through std::print / std::println
+or <iostream>, deterministic, ``main`` exits 0, committed ``.expected`` files
+generated once from a native ``clang++ -std=c++23`` build) are documented in
+cpp17-suite.cpp.
 """
 
 import os

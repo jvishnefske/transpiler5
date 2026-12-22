@@ -1,0 +1,51 @@
+; FileCheck patterns for memset-typed-splat.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+LOCAL-LABEL: func.func @c_main
+LOCAL: %[[AS:.+]] = emitrust.slice_of mut %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.array<8xi16>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i16>>
+LOCAL: %[[AW:.+]] = arith.constant -1 : i16
+LOCAL: emitrust.call_opaque "__emitrust_memset_i16"(%[[AS]], %[[AW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<i16>>, i16, i64) -> ()
+LOCAL: %[[AB:.+]] = arith.constant -21589 : i16
+LOCAL: emitrust.call_opaque "__emitrust_memset_i16"(%{{.+}}, %[[AB]], %{{.+}})
+LOCAL: %[[AZ:.+]] = arith.constant 0 : i16
+LOCAL: emitrust.call_opaque "__emitrust_memset_i16"(%{{.+}}, %[[AZ]], %{{.+}})
+LOCAL: %[[BS:.+]] = emitrust.slice_of mut %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.array<8xui16>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui16>>
+LOCAL: %[[BW:.+]] = emitrust.constant <43947 : ui16> : ui16
+LOCAL: emitrust.call_opaque "__emitrust_memset_u16"(%[[BS]], %[[BW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui16>>, ui16, i64) -> ()
+LOCAL: %[[QW:.+]] = arith.constant -1414812757 : i32
+LOCAL: emitrust.call_opaque "__emitrust_memset_i32"(%{{.+}}, %[[QW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<i32>>, i32, i64) -> ()
+LOCAL: %[[WW:.+]] = emitrust.constant <2880154539 : ui32> : ui32
+LOCAL: emitrust.call_opaque "__emitrust_memset_u32"(%{{.+}}, %[[WW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui32>>, ui32, i64) -> ()
+LOCAL: %[[RW:.+]] = arith.constant -6076574518398440533 : i64
+LOCAL: emitrust.call_opaque "__emitrust_memset_i64"(%{{.+}}, %[[RW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<i64>>, i64, i64) -> ()
+LOCAL: %[[UW:.+]] = emitrust.constant <18446744073709551615 : ui64> : ui64
+LOCAL: emitrust.call_opaque "__emitrust_memset_u64"(%{{.+}}, %[[UW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui64>>, ui64, i64) -> ()
+LOCAL: emitrust.verbatim "fn __emitrust_memset_u32(s: &mut [u32], w: u32, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_i16(s: &mut [i16], w: i16, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_u16(s: &mut [u16], w: u16, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_i32(s: &mut [i32], w: i32, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_i64(s: &mut [i64], w: i64, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_u64(s: &mut [u64], w: u64, n: i64)
+LOCAL-NOT: unsafe
+MEMBER-LABEL: func.func @touch(
+MEMBER-SAME: !emitrust.mut_ref<!emitrust.struct<"S">>
+MEMBER: %[[ML:.+]] = emitrust.member %{{.+}}["last"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<256xi16>>
+MEMBER: %[[MS:.+]] = emitrust.slice_of mut %[[ML]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<256xi16>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i16>>
+MEMBER: %[[MW:.+]] = arith.constant -1 : i16
+MEMBER: emitrust.call_opaque "__emitrust_memset_i16"(%[[MS]], %[[MW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<i16>>, i16, i64) -> ()
+MEMBER: %[[WM:.+]] = emitrust.member %{{.+}}["w"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<4xui16>>
+MEMBER: %[[WS:.+]] = emitrust.slice_of mut %[[WM]][%{{.+}}]
+MEMBER: %[[WW:.+]] = emitrust.constant <65535 : ui16> : ui16
+MEMBER: emitrust.call_opaque "__emitrust_memset_u16"(%[[WS]], %[[WW]], %{{.+}})
+MEMBER-LABEL: func.func @c_main
+MEMBER: %[[DL:.+]] = emitrust.member %{{.+}}["last"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<256xi16>>
+MEMBER: %[[DS:.+]] = emitrust.slice_of mut %[[DL]][%{{.+}}]
+MEMBER: %[[DW:.+]] = arith.constant -21589 : i16
+MEMBER: emitrust.call_opaque "__emitrust_memset_i16"(%[[DS]], %[[DW]], %{{.+}})
+MEMBER: emitrust.verbatim "fn __emitrust_memset_i16(s: &mut [i16], w: i16, n: i64)
+MEMBER-NOT: unsafe
+INDEX-LABEL: func.func @probe
+INDEX: %[[PS:.+]] = emitrust.slice_of mut %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.array<256xi16>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i16>>
+INDEX: %[[PW:.+]] = arith.constant -1 : i16
+INDEX: emitrust.call_opaque "__emitrust_memset_i16"(%[[PS]], %[[PW]], %{{.+}})
+INDEX: emitrust.verbatim "fn __emitrust_memset_i16(s: &mut [i16], w: i16, n: i64)
+INDEX-NOT: unsafe

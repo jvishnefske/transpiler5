@@ -57,7 +57,7 @@ Two corpus kinds share this one harness (``--corpus-kind``):
     that lists its ``.cpp`` translation units and their include directories.
     Paths inside that file are RELATIVE (so the corpus is checked in
     machine-independent) and are made absolute here, against the project
-    directory. The native oracle is ``clang++ -std=c++17``. Because the C++
+    directory. The native oracle is ``clang++ -std=c++23``. Because the C++
     input subset is young, most of this corpus is EXPECTED to reject, so the
     manifest records the OUTCOME of every project (``--manifest-format
     outcomes``) rather than only the transpiled set: that keeps the same
@@ -151,7 +151,7 @@ def parse_args(argv):
         help="Corpus layout and language: 'c' (top-level *.c"
         " plus multi-TU subdirs, clang -std=c11 oracle) or"
         " 'cpp' (compile_commands.json-described project"
-        " subdirs, clang++ -std=c++17 oracle).",
+        " subdirs, clang++ -std=c++23 oracle).",
     )
     parser.add_argument("--corpus", required=True, help="Directory of corpus programs.")
     parser.add_argument(
@@ -691,6 +691,9 @@ _CXX_BLOCKER_SUBSTRINGS = [
     ("try/catch outside a translation-unit-level", "cxx-exception-catch"),
     ("declared inside a try statement", "cxx-exception-catch"),
     ("unsupported top-level declaration", "unsupported-top-level-decl"),
+    # FR-292: std::print / std::println fields without an exact printf twin.
+    ("std::format", "cxx-std-format"),
+    ("stream other than the literal stdout or stderr", "cxx-std-format"),
 ]
 # Generic dispatch fallbacks that name the offending AST node class. These are
 # language-agnostic (a C program can reach them too); refining them from the
@@ -1353,7 +1356,7 @@ def main(argv):
     args = parse_args(argv)
     tool = resolve_tool(args.emitrust_cc)
     native_cc = resolve_tool(args.clang)
-    native_std = "-std=c++17" if args.corpus_kind == "cpp" else "-std=c11"
+    native_std = "-std=c++23" if args.corpus_kind == "cpp" else "-std=c11"
 
     if not os.path.isdir(args.corpus):
         raise SystemExit("error: corpus directory not found: %s" % args.corpus)
