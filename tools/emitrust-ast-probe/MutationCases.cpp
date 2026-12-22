@@ -32,54 +32,6 @@ namespace {
 
 using clang::ASTContext;
 
-clang::FunctionDecl *findFunction(const ASTContext &ctx, llvm::StringRef name) {
-  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
-    if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
-        fn && fn->hasBody() && fn->getName() == name)
-      return fn;
-  llvm::report_fatal_error(llvm::Twine("no definition of '") + name +
-                           "' in the input");
-}
-
-/// Every statement of `stmt`'s tree, in pre-order.
-void collect(clang::Stmt *stmt, std::vector<clang::Stmt *> &out) {
-  if (!stmt)
-    return;
-  out.push_back(stmt);
-  for (clang::Stmt *child : stmt->children())
-    collect(child, out);
-}
-
-std::vector<clang::Stmt *> statementsOf(const clang::FunctionDecl *fn) {
-  std::vector<clang::Stmt *> out;
-  collect(fn->getBody(), out);
-  return out;
-}
-
-/// The variable named `name` that `stmt` declares, if it is a declaration.
-clang::VarDecl *declaredIn(clang::Stmt *stmt, llvm::StringRef name) {
-  const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
-  if (!declStmt)
-    return nullptr;
-  for (clang::Decl *decl : declStmt->decls())
-    if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
-        var && var->getName() == name)
-      return var;
-  return nullptr;
-}
-
-/// The parameter or local of `fn` named `name`.
-clang::VarDecl *findVar(const clang::FunctionDecl *fn, llvm::StringRef name) {
-  for (clang::ParmVarDecl *param : fn->parameters())
-    if (param->getName() == name)
-      return param;
-  for (clang::Stmt *stmt : statementsOf(fn))
-    if (clang::VarDecl *var = declaredIn(stmt, name))
-      return var;
-  llvm::report_fatal_error(llvm::Twine("no variable '") + name + "' in '" +
-                           fn->getName() + "'");
-}
-
 /// Gives `var` the type `type`, as if it had been declared with it: the
 /// declaration and every reference to it in `fn` change, and nothing else
 /// does (a read keeps its LValueToRValue cast to the unqualified type,

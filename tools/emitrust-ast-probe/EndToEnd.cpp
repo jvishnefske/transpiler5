@@ -1,0 +1,293 @@
+//===- EndToEnd.cpp - a changed test input through emitrust-cc's tail -----===//
+//
+// An EndToEnd test is a byte-diff oracle: the crate emitted for a program is
+// built and run, and its stdout must equal the clang-built native's. Some
+// EndToEnd programs hang on a construct static analysis reports in every
+// legal C spelling (an indeterminate pointer read, a 33-way dispatch, a label
+// nothing jumps to). For those, the test keeps a Sonar-clean TWIN of the
+// program and a mutation case (MutationCases.cpp) that changes the parsed
+// twin into the original program in the clang AST; this file then runs the
+// changed AST through the very tail `emitrust-cc --emit=crate` runs:
+//
+//   parse        buildProjectASTs, the parser emitrust-cc itself uses, so the
+//                language, -std and warning flags are the driver's
+//   import       importCProjectASTs, the functional core importCProject runs
+//                after its own parse (same importer set-up and pre-passes)
+//   lower        buildLoweringPipeline with external requirements lowered,
+//                as emitrust-cc's runPipeline configures it
+//   actor lift   the default (stage B) lift: the plan from the FR-40 item
+//                graph of the same AST, attached and run as emitrust-cc does
+//   render       selectCrateType(auto), renderCrateRoot, renderCargoToml
+//
+// `--emit=rust` prints the crate root, `--emit=crate -o DIR` writes the crate
+// (the test builds it with emitrust-cc's own cargo command line), and
+// `--emit=c` prints the changed unit back as C, which is how a test's
+// expected stdout is regenerated from clang's build of the original program
+// without keeping that program as a C file. With `--twin` the input is not
+// changed, so a test can show this path prints byte for byte what
+// `emitrust-cc --emit=rust` prints for the twin.
+//
+//===----------------------------------------------------------------------===//
+
+#include "ProbeEndToEnd.h"
+
+#include "../emitrust-cc/ActorLiftPlan.h"
+#include "../emitrust-cc/ActorPlan.h"
+#include "../emitrust-cc/CrateEmitter.h"
+#include "EmitRust/ClangProjectParser.h"
+#include "EmitRust/Conversion/ActorLift.h"
+#include "EmitRust/Conversion/LoweringPipeline.h"
+#include "EmitRust/ImportC.h"
+#include "EmitRust/Project/ItemGraph.h"
+#include "EmitRust/RustCasing.h"
+
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/Dialect/UB/IR/UBOps.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/MLIRContext.h"
+#include "mlir/Pass/Pass.h"
+#include "mlir/Pass/PassManager.h"
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/Decl.h"
+#include "clang/Basic/SourceManager.h"
+#include "clang/Frontend/ASTUnit.h"
+#include "clang/Tooling/Tooling.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace emitrust_probe {
+namespace {
+
+/// One diagnostic line as `file:line:col: severity: message`, the form
+/// emitrust-cc prints.
+void printDiagnostic(const mlir::Diagnostic &diag) {
+  auto printOne = [](mlir::Location loc, llvm::StringRef severity,
+                     llvm::StringRef message) {
+    if (auto fileLoc = llvm::dyn_cast<mlir::FileLineColLoc>(loc))
+      llvm::errs() << fileLoc.getFilename().getValue() << ":"
+                   << fileLoc.getLine() << ":" << fileLoc.getColumn() << ": ";
+    llvm::errs() << severity << ": " << message << "\n";
+  };
+  llvm::StringRef severity = "error";
+  if (diag.getSeverity() == mlir::DiagnosticSeverity::Warning)
+    severity = "warning";
+  else if (diag.getSeverity() == mlir::DiagnosticSeverity::Note)
+    severity = "note";
+  else if (diag.getSeverity() == mlir::DiagnosticSeverity::Remark)
+    severity = "remark";
+  printOne(diag.getLocation(), severity, diag.str());
+  for (const mlir::Diagnostic &note : diag.getNotes())
+    printOne(note.getLocation(), "note", note.str());
+}
+
+/// The input's `#include` lines, in order: the C a test regenerates its
+/// expected output from needs the same headers the twin names.
+std::string includeLines(llvm::StringRef path) {
+  llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer =
+      llvm::MemoryBuffer::getFile(path);
+  std::string text;
+  if (!buffer)
+    return text;
+  llvm::SmallVector<llvm::StringRef> lines;
+  (*buffer)->getBuffer().split(lines, '\n');
+  for (llvm::StringRef line : lines)
+    if (line.ltrim().starts_with("#include"))
+      text += line.str() + "\n";
+  return text;
+}
+
+/// The changed unit as C: the include lines, then every declaration the
+/// input file itself spells, printed by clang's declaration printer.
+void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
+                  llvm::raw_ostream &os) {
+  const clang::SourceManager &sm = ctx.getSourceManager();
+  clang::PrintingPolicy policy(ctx.getLangOpts());
+  os << includeLines(input) << "\n";
+  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
+    if (decl->isImplicit() ||
+        !sm.isInMainFile(sm.getExpansionLoc(decl->getLocation())))
+      continue;
+    decl->print(os, policy);
+    const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+    os << (fn && fn->doesThisDeclarationHaveABody() ? "\n" : ";\n");
+  }
+}
+
+/// `--emit=check`: the changed unit, printed as C and parsed again by clang
+/// the way emitrust-cc parses C, must have the same shape node for node
+/// (kinds, types, value and cast kinds, names, literals) as the tree the case
+/// built. This is the builders' check against Sema for a whole program,
+/// without the program existing as a file.
+int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
+  std::string text;
+  llvm::raw_string_ostream os(text);
+  printUnitAsC(ctx, input, os);
+  std::unique_ptr<clang::ASTUnit> reparsed =
+      clang::tooling::buildASTFromCodeWithArgs(
+          text, {"-std=c11", "-Wno-error=int-conversion"},
+          llvm::sys::path::filename(input));
+  if (!reparsed || reparsed->getDiagnostics().hasErrorOccurred()) {
+    llvm::errs() << "error: the changed unit does not parse as C\n";
+    return 1;
+  }
+  std::string built = unitShape(ctx);
+  std::string parsed = unitShape(reparsed->getASTContext());
+  llvm::outs() << "case:\n" << built;
+  if (built != parsed) {
+    llvm::outs() << "reparsed:\n" << parsed << "shape: differs\n";
+    return 1;
+  }
+  llvm::outs() << "shape: match\n";
+  return 0;
+}
+
+/// The default actor lift, as emitrust-cc runs it on the source path: the
+/// plan is a pure function of the FR-40 item graph, certified and attached
+/// by the driver, and the lift pass rewrites only what is attributed.
+mlir::LogicalResult runActorLift(mlir::ModuleOp module,
+                                 mlir::MLIRContext &context,
+                                 clang::ASTUnit *unit, llvm::StringRef input) {
+  mlir::FailureOr<mlir::emitrust::ItemGraph> graph =
+      mlir::emitrust::buildItemGraph(llvm::ArrayRef<clang::ASTUnit *>{unit});
+  if (mlir::failed(graph)) {
+    llvm::errs() << "error: --actor-lift cannot build the project item graph\n";
+    return mlir::failure();
+  }
+  emitrustcc::ActorUnit actorUnit;
+  actorUnit.sourcePaths.push_back(input.str());
+  actorUnit.graphTexts.push_back(graph->print());
+  emitrustcc::ActorPlan plan = emitrustcc::planActors(actorUnit, {});
+  for (const std::string &note : plan.notes)
+    llvm::errs() << "warning: actor plan: " << note << "\n";
+  emitrustcc::ActorLiftAttachment attachment =
+      emitrustcc::attachActorLiftAttributes(module, *graph, plan,
+                                            /*preserveCNames=*/false);
+  for (const emitrustcc::ActorLiftDemotion &demotion : attachment.demotions)
+    llvm::errs() << "warning: actor plan: demoted " << demotion.actor << ": "
+                 << demotion.reason << "\n";
+  if (!attachment.attachedAny)
+    return mlir::success();
+  mlir::PassManager pm(&context, mlir::ModuleOp::getOperationName());
+  pm.addPass(mlir::emitrust::createEmitRustActorLift());
+  return pm.run(module);
+}
+
+mlir::LogicalResult writeFile(llvm::StringRef path, llvm::StringRef content) {
+  std::error_code ec;
+  llvm::raw_fd_ostream os(path, ec);
+  if (ec) {
+    llvm::errs() << "error: cannot write '" << path << "': " << ec.message()
+                 << "\n";
+    return mlir::failure();
+  }
+  os << content;
+  return mlir::success();
+}
+
+/// Writes Cargo.toml and the crate root under `dir`, as emitCrate does.
+mlir::LogicalResult writeCrate(mlir::ModuleOp module,
+                               const EndToEndRequest &request,
+                               emitrustcc::CrateType type,
+                               llvm::StringRef root) {
+  llvm::SmallString<256> srcDir(request.output);
+  llvm::sys::path::append(srcDir, "src");
+  if (std::error_code ec = llvm::sys::fs::create_directories(srcDir)) {
+    llvm::errs() << "error: cannot create directory '" << srcDir
+                 << "': " << ec.message() << "\n";
+    return mlir::failure();
+  }
+  llvm::SmallString<256> tomlPath(request.output);
+  llvm::sys::path::append(tomlPath, "Cargo.toml");
+  llvm::SmallString<256> rootPath(srcDir);
+  llvm::sys::path::append(rootPath, emitrustcc::crateRootFileName(type));
+  std::string toml = emitrustcc::renderCargoToml(
+      request.crateName, type, emitrustcc::hasAsyncActorRuntime(module),
+      /*cAbiExports=*/false);
+  if (mlir::failed(writeFile(tomlPath, toml)))
+    return mlir::failure();
+  return writeFile(rootPath, root);
+}
+
+} // namespace
+
+int runEndToEnd(const Case &entry, const EndToEndRequest &request) {
+  if (!entry.mutates()) {
+    llvm::errs() << "error: case '" << entry.name
+                 << "' builds its own unit; --emit needs a mutation case\n";
+    return 2;
+  }
+  if (request.input.empty()) {
+    llvm::errs() << "error: case '" << entry.name
+                 << "' changes an input file; name one\n";
+    return 2;
+  }
+  // emitrust-cc's naming defaults (FR-53 idiomatic rename on, FR-231
+  // namespace modules off), set before anything is named.
+  mlir::emitrust::idiomaticRenameEnabled() = true;
+  mlir::emitrust::namespaceModulesEnabled() = false;
+  std::vector<std::unique_ptr<clang::ASTUnit>> asts;
+  std::vector<std::string> sources;
+  std::string databaseError;
+  mlir::emitrust::ProjectParseError firstClangError;
+  int status = mlir::emitrust::buildProjectASTs(
+      {request.input.str()}, /*extraClangArgs=*/{}, /*compdb=*/"", asts,
+      sources, databaseError, firstClangError);
+  if (status != 0 || asts.size() != 1 || !asts.front() ||
+      asts.front()->getDiagnostics().hasErrorOccurred()) {
+    llvm::errs() << "error: cannot parse '" << request.input << "'\n";
+    return 2;
+  }
+  clang::ASTUnit *unit = asts.front().get();
+  clang::ASTContext &ctx = unit->getASTContext();
+  if (!request.twin) {
+    if (entry.declare)
+      entry.declare(ctx);
+    else
+      entry.change(ctx);
+  }
+  if (request.kind == EndToEndRequest::Kind::C) {
+    printUnitAsC(ctx, request.input, llvm::outs());
+    return 0;
+  }
+  if (request.kind == EndToEndRequest::Kind::Check)
+    return checkReparse(ctx, request.input);
+
+  mlir::MLIRContext context;
+  context.getDiagEngine().registerHandler(
+      [](mlir::Diagnostic &diag) { printDiagnostic(diag); });
+  context.loadDialect<mlir::scf::SCFDialect, mlir::ub::UBDialect>();
+  mlir::emitrust::ImportOptions options;
+  // emitrust-cc's default --crate-type=auto policy.
+  options.externalRequirements =
+      mlir::emitrust::ExternalRequirements::TraitWhenLibrary;
+  mlir::OwningOpRef<mlir::ModuleOp> module = mlir::emitrust::importCProjectASTs(
+      {unit}, sources.front(), options, context);
+  if (!module)
+    return 1;
+  mlir::PassManager pm(&context, mlir::ModuleOp::getOperationName());
+  mlir::emitrust::LoweringPipelineOptions pipeline;
+  pipeline.lowerExternalRequirements = true;
+  mlir::emitrust::buildLoweringPipeline(pm, pipeline);
+  if (mlir::failed(pm.run(*module)) ||
+      mlir::failed(runActorLift(*module, context, unit, request.input)))
+    return 1;
+  emitrustcc::CrateType type =
+      emitrustcc::selectCrateType(emitrustcc::CrateTypeRequest::Auto, *module);
+  mlir::FailureOr<std::string> root =
+      emitrustcc::renderCrateRoot(*module, type, /*cAbiExports=*/false);
+  if (mlir::failed(root))
+    return 1;
+  if (request.kind == EndToEndRequest::Kind::Rust) {
+    llvm::outs() << *root;
+    return 0;
+  }
+  return mlir::failed(writeCrate(*module, request, type, *root)) ? 1 : 0;
+}
+
+} // namespace emitrust_probe

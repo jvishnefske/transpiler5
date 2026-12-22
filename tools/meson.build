@@ -66,15 +66,26 @@ emitrust_clang = executable('emitrust-clang',
 # Test-only: builds clang AST nodes for importer behaviours whose source
 # spelling static analysis reports in every legal form, and runs the importer
 # on them (test/Import/AST). It reaches the importer's internal CImporter
-# class, so it links the static ImportC library and is never installed.
+# class, so it links the static ImportC library and is never installed. Its
+# --emit modes run a changed AST through emitrust-cc's own lowering, actor
+# lift and crate rendering (test/EndToEnd), so it compiles those driver
+# sources too.
 emitrust_ast_probe = executable('emitrust-ast-probe',
   'emitrust-ast-probe/emitrust-ast-probe.cpp',
   'emitrust-ast-probe/ChainCases.cpp',
   'emitrust-ast-probe/SwitchShapeCases.cpp',
   'emitrust-ast-probe/MutationCases.cpp',
+  'emitrust-ast-probe/EndToEnd.cpp',
+  'emitrust-ast-probe/EndToEndCases.cpp',
+  'emitrust-cc/ActorLiftPlan.cpp',
+  'emitrust-cc/ActorPlan.cpp',
+  'emitrust-cc/CrateEmitter.cpp',
   include_directories: emitrust_inc,
   cpp_args: tool_link_args,
-  link_with: [lib_importc],
+  link_with: [lib_project, lib_importc, lib_target_rust,
+              lib_convert_to_emitrust, lib_lower_containers,
+              lib_lower_external_requirements, lib_actor_lift,
+              lib_actor_thread],
   dependencies: [llvm_dep, mlir_dep, clang_dep, tblgen_dep],
   install: false)
 
