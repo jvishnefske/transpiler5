@@ -11,7 +11,7 @@
 //    refused on `x` / `X`, whose "0x" std::format also writes for zero and
 //    printf does not;
 //  * plain `char` prints as a character (`%c`), left-aligned by default;
-//    `{:d}` prints its value;
+//    `{:d}` prints its unsigned char value (P2909): `%hhu`;
 //  * floating fields need a type or a precision: `{}` with neither is the
 //    shortest round-trip form, which printf cannot spell; `{:.P}` is `%.Pg`
 //    (to_chars general with a precision is printf's %g, but not under `#`);
@@ -254,14 +254,23 @@ bool mapInteger(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
   // given; printf ignores it next to '-'.
   if (spec.zeroPad && spec.align == 0)
     flags += '0';
-  out = directive(flags, spec.width, -1, arg.bits == 64 ? "ll" : "", conv);
+  llvm::StringRef length;
+  if (arg.bits == 64)
+    length = "ll";
+  else if (arg.bits == 8)
+    length = "hh";
+  out = directive(flags, spec.width, -1, length, conv);
   return true;
 }
 
 bool mapChar(const FieldSpec &spec, const ArgInfo &arg, std::string &out,
              std::string &reason) {
+  // [format.string.std] as amended by P2909 (libstdc++ 14+): a char under an
+  // integer presentation is formatted as its UNSIGNED CHAR value, so
+  // `{:d}` of (char)-56 prints 200. printf's `%hhu` converts the promoted
+  // argument the same way; `%d` would print -56.
   if (spec.type == 'd')
-    return mapInteger(spec, ArgInfo{ArgKind::SignedInt, arg.bits}, out, reason);
+    return mapInteger(spec, ArgInfo{ArgKind::UnsignedInt, 8}, out, reason);
   if (spec.type != 0 && spec.type != 'c') {
     reason = std::string("std::format presentation type '") + spec.type +
              "' on a char argument";

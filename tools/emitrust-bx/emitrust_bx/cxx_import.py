@@ -2827,6 +2827,10 @@ class CxxImporter:
         field ``f`` does, or a ResidualStmt naming why there is none."""
         a = self.strip_tmp(a)
         spelled = (self.qual(a.get("type")) or "").replace("const ", "")
+        # the DESUGARED spelling decides char: `v[i]` of a std::vector<char>
+        # is a `value_type` lvalue, and std::format prints it as a char
+        at = a.get("type") if isinstance(a.get("type"), dict) else {}
+        desugared = (at.get("desugaredQualType") or spelled).replace("const ", "")
         if f.fill != " " or f.align == "^":
             return self.rstmt(
                 a, "std::format fill or centre alignment in '%s'" % f.spelling()
@@ -2837,7 +2841,7 @@ class CxxImporter:
             return self.std_spec_str(f, a)
         e = self.expr(a)
         t = self.ty_of(e)
-        if spelled == "char":
+        if "char" in (spelled, desugared):
             return self.std_spec_char(f, a, e)
         if t in K.SMALL_INT:
             e, t = K.Cast(K.I32, e, getattr(e, "loc", None)), K.I32
@@ -2863,7 +2867,10 @@ class CxxImporter:
 
     def std_spec_char(self, f, a, e):
         if f.type == "d":
-            return self.std_spec_int(f, a, K.Cast(K.I32, e, getattr(e, "loc", None)))
+            # P2909 (libstdc++ 14+): a char under an integer presentation
+            # prints its UNSIGNED CHAR value, so `{:d}` of (char)-56 is 200
+            L = getattr(e, "loc", None)
+            return self.std_spec_int(f, a, K.Cast(K.I32, K.Cast(K.U8, e, L), L))
         if (
             f.type not in (None, "c")
             or f.width is not None
