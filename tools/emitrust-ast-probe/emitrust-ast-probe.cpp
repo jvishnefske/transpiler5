@@ -207,6 +207,9 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
     os << " '" << binary->getOpcodeStr() << "'";
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
     os << " '" << clang::UnaryOperator::getOpcodeStr(unary->getOpcode()) << "'";
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
+    os << " " << (member->isArrow() ? "->" : ".") << "'"
+       << member->getMemberDecl()->getName() << "'";
   if (const auto *label = llvm::dyn_cast<clang::LabelStmt>(stmt))
     os << " '" << label->getName() << "'";
   if (const auto *jump = llvm::dyn_cast<clang::GotoStmt>(stmt))

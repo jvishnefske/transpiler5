@@ -32,11 +32,37 @@
 //
 // Every value derives from argc and objects live at function scope, so
 // constant folding cannot hide a miscompile.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// Derived's `x` shadows Base::x and its `tag` hides Base::tag: the miscompile channels this file pins. Static analysis reports a shadowing or
+// hiding member in every spelling (cpp:S2387, cpp:S1117, cpp:S1242), so this file is the program's
+// Sonar-clean TWIN, where the derived members have names of their own, and
+// emitrust-ast-probe's `shadowed-derived-members` mutation renames them in the parsed clang
+// AST (every use already binds the member, as Sema binds the original
+// spelling's uses). The changed unit goes through emitrust-cc's own import,
+// lowering, actor lift and crate rendering
+// (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
+// the changed unit printed back as C++, whose stdout is also recorded in
+// Inputs/cpp-upcast-pointer.expected (scripts/ast-mutation-expected.py). PARITY shows the
+// probe's path prints, for the unchanged twin, what `emitrust-cc
+// --emit=rust` prints; REPARSE shows every changed function is the tree
+// clang builds from its C++; ORIGINAL pins the renamed members.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust shadowed-derived-members %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check shadowed-derived-members %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c shadowed-derived-members %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: struct Derived : Base {
+// ORIGINAL: int x;
+// ORIGINAL: int tag() const {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_upcast_pointer shadowed-derived-members %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c shadowed-derived-members %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_upcast_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-upcast-pointer.expected %t.native.out
 
 #include <print>
 
@@ -55,9 +81,12 @@ struct Base {
   int x;
   int tag() const { return 1; }
 };
+// Twin: the mutation renames `dx` to `x` (shadowing Base::x -- the
+// missing-reconcile miscompile channel) and `dtag` to `tag` (hiding
+// Base::tag).
 struct Derived : Base {
-  int x; // shadows Base::x -- the missing-reconcile miscompile channel
-  int tag() const { return 2; }
+  int dx;
+  int dtag() const { return 2; }
 };
 
 // std::println may throw and a destructor must not: the line goes
@@ -102,12 +131,12 @@ int main(int argc, char **) {
   std::println("t={} {}", p->tag(), q->tag());
   Derived h;
   h.Base::x = argc;
-  h.x = argc + 10;
+  h.dx = argc + 10;
   Base *r = &h;
-  std::println("h={} {}", r->tag(), h.tag()); // name hiding: 1 then 2
-  std::println("sf={} {}", r->x, h.x);        // shadowed field: base then derived
+  std::println("h={} {}", r->tag(), h.dtag()); // name hiding: 1 then 2
+  std::println("sf={} {}", r->x, h.dx);        // shadowed field: base then derived
   r->x += 5;                              // write must land on Base::x
-  std::println("sw={} {}", h.Base::x, h.x);
+  std::println("sw={} {}", h.Base::x, h.dx);
   RD rd(argc);
   RB *rp = &rd;
   rp->bump(2);

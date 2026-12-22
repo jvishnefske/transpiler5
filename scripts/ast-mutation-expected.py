@@ -158,6 +158,68 @@ ENTRIES: list[tuple] = [
         "Inputs/compound-literals.expected",
         ["-std=c11"],
     ),
+    (
+        "dispatch-shapes",
+        "switch-dispatch.c",
+        "Inputs/switch-dispatch.expected",
+        ["-std=c11", "-Werror=implicit-fallthrough"],
+    ),
+    (
+        "dead-binding-duff",
+        "dead-binding-impure-rhs.c",
+        "Inputs/dead-binding-impure-rhs.expected",
+        ["-std=c11", "-Werror=implicit-fallthrough"],
+    ),
+    (
+        "shadowed-derived-members",
+        "cpp-upcast-pointer.cpp",
+        "Inputs/cpp-upcast-pointer.expected",
+        ["-std=c++23"],
+    ),
+    (
+        "hidden-der-tag",
+        "cpp-devirt-base-pointer.cpp",
+        "Inputs/cpp-devirt-base-pointer.expected",
+        ["-std=c++23"],
+    ),
+    (
+        "scale-chain",
+        "switch-fallthrough-ladder-scale.c",
+        "Inputs/switch-fallthrough-ladder-scale.expected",
+        ["-std=c11", "-Werror=implicit-fallthrough"],
+    ),
+    (
+        "ladder-defaults",
+        "switch-fallthrough-ladder.c",
+        "Inputs/switch-fallthrough-ladder.expected",
+        ["-std=c11", "-Werror=implicit-fallthrough"],
+    ),
+    ("goto-shapes", "goto.c", "Inputs/goto.expected", ["-std=c11"]),
+    ("stmt-expr-goto", "stmt-expr.c", "Inputs/stmt-expr.expected", ["-std=c11", "-w"]),
+    (
+        "namespace-enums",
+        "cpp-namespace-enums.cpp",
+        "Inputs/cpp-namespace-enums.expected",
+        ["-std=c++23"],
+    ),
+    (
+        "branchy-mode",
+        "cpp-enum-branchy.cpp",
+        "Inputs/cpp-enum-branchy.expected",
+        ["-std=c++23"],
+    ),
+    (
+        "narrow-enums",
+        "cpp-enum-narrow-underlying.cpp",
+        "Inputs/cpp-enum-narrow-underlying.expected",
+        ["-std=c++23"],
+    ),
+    (
+        "unscoped-u32",
+        "cpp-enum-u32-fixed-underlying.cpp",
+        "Inputs/cpp-enum-u32-fixed-underlying.expected",
+        ["-std=c++23"],
+    ),
 ]
 
 
@@ -169,13 +231,14 @@ def native_stdout(
     scratch: Path,
     stdin: bytes = b"",
 ) -> bytes:
-    source = scratch / (twin.stem + ".orig.c")
+    source = scratch / (twin.stem + ".orig" + twin.suffix)
     binary = scratch / (twin.stem + ".native")
     printed = subprocess.run(
         [probe, "--emit=c", case, str(twin)], check=True, capture_output=True
     ).stdout
     source.write_bytes(printed)
-    subprocess.run(["clang", *flags, str(source), "-o", str(binary)], check=True)
+    compiler = "clang++" if twin.suffix == ".cpp" else "clang"
+    subprocess.run([compiler, *flags, str(source), "-o", str(binary)], check=True)
     return subprocess.run(
         [str(binary)], check=True, capture_output=True, input=stdin
     ).stdout

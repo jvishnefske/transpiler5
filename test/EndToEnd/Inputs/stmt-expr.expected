@@ -1,0 +1,8 @@
+x=9 y=5
+max=10 min=4
+clamp_lo=3 clamp_mid=10 clamp_hi=20
+step=22
+accum=43
+label=15
+z=22
+final=6

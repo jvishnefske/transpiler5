@@ -1,0 +1,7 @@
+skip_init=3 3
+escape_nested(24)=24
+escape_nested(1000)=100
+label_at_end: small 1
+backward_loop(5)=15
+into_loop=10
+chained_labels=42
