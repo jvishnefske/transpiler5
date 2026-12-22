@@ -1,6 +1,6 @@
 // trap: control flow -- a loop bounded by v.size() whose body grows v.
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int main() {
     std::vector v = {1, 2, 3};
@@ -9,6 +9,6 @@ int main() {
             v.push_back(4);
         }
     }
-    std::printf("%zu\n", v.size());
+    std::println("{}", v.size());
     return 0;
 }

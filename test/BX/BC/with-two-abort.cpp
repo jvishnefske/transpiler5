@@ -8,13 +8,13 @@
 // CHECK: bc::with_two: indices 1 and 1 of a vector of 2 do not name two distinct elements
 // CHECK-NOT: callback ran
 #include "bc.hpp"
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int main() {
     std::vector v = {1, 2};
     bc::with_two(v, 1, 1, [](int& a, const int& b) {
-        std::printf("callback ran\n");
+        std::println("callback ran");
         a += b;
     });
     return 0;

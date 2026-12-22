@@ -108,9 +108,9 @@
 // CPP-NEXT:     std::printf("%d %zu\n", r, v.size());
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
-#include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 template <typename F>
 int apply(const F& f, int x) {
@@ -147,6 +147,6 @@ int shapes(int k, std::vector<int>& v) {
 int main() {
     std::vector v = {1};
     int r = shapes(4, v);
-    std::printf("%d %zu\n", r, v.size());
+    std::println("{} {}", r, v.size());
     return 0;
 }

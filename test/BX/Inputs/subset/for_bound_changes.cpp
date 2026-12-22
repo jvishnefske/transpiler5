@@ -1,5 +1,5 @@
 // trap: control flow -- a counting loop whose body changes the bound.
-#include <cstdio>
+#include <print>
 
 int main() {
     int n = 3;
@@ -10,6 +10,6 @@ int main() {
         }
         s += i;
     }
-    std::printf("%d\n", s);
+    std::println("{}", s);
     return 0;
 }

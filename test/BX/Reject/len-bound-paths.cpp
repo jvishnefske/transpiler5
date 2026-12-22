@@ -15,8 +15,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}3{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Bag {
     std::vector<int> items;
@@ -52,6 +52,6 @@ int main() {
             b.items.push_back(7);
         }
     }
-    std::printf("%zu %zu %d\n", v[0].size(), v[1].size(), b.n);
+    std::println("{} {} {}", v[0].size(), v[1].size(), b.n);
     return 0;
 }

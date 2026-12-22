@@ -15,10 +15,10 @@
 // CHECK-NEXT: 20 10 30
 #include "bc.hpp"
 #include <algorithm>
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 struct Point {
     int x;
@@ -31,7 +31,7 @@ int main() {
     bc::Owner<std::vector<int>> b;  // same T, DIFFERENT type
     static_assert(!std::is_same_v<decltype(a), decltype(b)>);
     bc::with(a, bc::mut(b), [](auto& x, auto& y) {  // two disjoint mutable borrows
-        std::sort(x.begin(), x.end());
+        std::ranges::sort(x);
         y = x;
     });
     int sum = bc::with(bc::ref(a), bc::ref(a), [](const auto& p, const auto& q) {
@@ -49,9 +49,9 @@ int main() {
     });
     auto c = a.clone();
     std::size_t n = bc::with(bc::ref(c), [](const auto& v) { return v.size(); });
-    std::printf("%d %d %zu", sum, px, n);
+    std::print("{} {} {}", sum, px, n);
     bc::with(bc::ref(a), bc::ref(b), [](const auto& x, const auto& y) {
-        std::printf(" [%d %d %d] [%d %d %d]\n", x[0], x[1], x[2], y[0], y[1], y[2]);
+        std::println(" [{} {} {}] [{} {} {}]", x[0], x[1], x[2], y[0], y[1], y[2]);
     });
     using I = bc::Owner<int>;
     std::vector<I> v;
@@ -59,7 +59,7 @@ int main() {
     v.emplace_back(20);
     v.emplace_back(30);
     bc::with_two(v, 1, 0, [](int& p, int& q) { std::swap(p, q); });
-    std::printf("%d %d %d\n", bc::with(bc::ref(v[0]), [](const int& x) { return x; }),
+    std::println("{} {} {}", bc::with(bc::ref(v[0]), [](const int& x) { return x; }),
                 bc::with(bc::ref(v[1]), [](const int& x) { return x; }),
                 bc::with(bc::ref(v[2]), [](const int& x) { return x; }));
     return 0;

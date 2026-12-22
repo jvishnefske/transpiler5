@@ -21,9 +21,9 @@ CHECK-NEXT:     pub const kPrec: i32 = 1 << kPrecBits;
 CHECK-EMPTY:
 CHECK-NEXT:     pub const kBrunsliSignatureSize: usize = 6usize;
 CHECK-EMPTY:
-CHECK-NEXT:     pub const kSqrt2: f64 = 1.414213562;
+CHECK-NEXT:     pub const kRatio: f64 = 1.375;
 CHECK-EMPTY:
-CHECK-NEXT:     pub const kSqrt2FixedPoint: i32 = crate::bx::f64_to_i32(kSqrt2 * (kPrec as f64));
+CHECK-NEXT:     pub const kRatioFixedPoint: i32 = crate::bx::f64_to_i32(kRatio * (kPrec as f64));
 CHECK-EMPTY:
 CHECK-NEXT:     pub const kMaxBypassHeaderSize: usize = (5i32 * 6i32) as usize;
 CHECK-EMPTY:

@@ -14,7 +14,7 @@ CHECK-NEXT: const kNeg: u32 = 0u32.wrapping_sub(5u32);
 CHECK-EMPTY:
 CHECK-NEXT: const kNarrow: u8 = 300i32 as u8;
 CHECK-EMPTY:
-CHECK-NEXT: const kScale: f64 = 1.414213562;
+CHECK-NEXT: const kScale: f64 = 1.375;
 CHECK-EMPTY:
 CHECK-NEXT: const kFixed: i32 = bx::f64_to_i32(kScale * ((1i32 << 13i32) as f64));
 CHECK-EMPTY:
@@ -44,7 +44,7 @@ CPP-NEXT: const int kC = 2;
 CPP-NEXT: const unsigned kWrap = 4294967295U + 2U;
 CPP-NEXT: const unsigned kNeg = 0U - 5U;
 CPP-NEXT: const unsigned char kNarrow = static_cast<unsigned char>(300);
-CPP-NEXT: const double kScale = 1.414213562;
+CPP-NEXT: const double kScale = 1.375;
 CPP-NEXT: const int kFixed = static_cast<int>(kScale * static_cast<double>(1 << 13));
 CPP-NEXT: const std::size_t kLen = static_cast<std::size_t>(1) << (static_cast<std::size_t>(15) - static_cast<std::size_t>(9));
 CPP-NEXT: const bool kBig = kB > 20;

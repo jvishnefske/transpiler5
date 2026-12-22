@@ -235,9 +235,9 @@
 // CPP-NEXT: }
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 namespace geo {
 struct Pt {
@@ -297,7 +297,7 @@ void grow(std::vector<int>* v, std::string* s) {
     v->push_back(n);
     (*v)[0] = 3;
     s->push_back('!');
-    std::printf("%s %zu\n", s->c_str(), s->size());
+    std::println("{} {}", s->c_str(), s->size());
 }
 
 int main() {
@@ -315,7 +315,7 @@ int main() {
     skip(v.data() + 1, 1U, 2);
     std::string s = "hi";
     grow(&v, &s);
-    std::printf("%d %d %d %zu %u\n", total(ps.data(), ps.size()), total(&ps[1], 1), b.x, pos,
+    std::println("{} {} {} {} {}", total(ps.data(), ps.size()), total(&ps[1], 1), b.x, pos,
                 walk(buf.data() + 1, 1));
     return 0;
 }

@@ -10,8 +10,8 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}3{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int main() {
     std::vector v = {1, 2, 3};
@@ -25,6 +25,6 @@ int main() {
     g[0].push_back(g[1][0]);
     const std::size_t k = v.size() - 1;
     v[k] = v[0] + v.back();
-    std::printf("%d %d %zu\n", last, v[k], g[0].size());
+    std::println("{} {} {}", last, v[k], g[0].size());
     return 0;
 }

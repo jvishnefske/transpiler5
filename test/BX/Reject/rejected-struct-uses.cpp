@@ -16,8 +16,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}19{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 // CHECK: rejected-struct-uses.cpp:[[@LINE+1]]:1: error: unsupported: struct with members outside the subset
 struct Bad {
     int x;
@@ -74,6 +74,6 @@ int clean(int k) {
     return k + 1;
 }
 int main() {
-    std::printf("%d\n", clean(1));
+    std::println("{}", clean(1));
     return 0;
 }

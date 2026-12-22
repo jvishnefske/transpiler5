@@ -1,5 +1,5 @@
 // trap: aliasing -- one variable passed as `int&` and as `const int&` in the same call.
-#include <cstdio>
+#include <print>
 
 void both(int& a, const int& b) {
     a += b;
@@ -9,6 +9,6 @@ void both(int& a, const int& b) {
 int main() {
     int n = 1;
     both(n, n);
-    std::printf("%d\n", n);
+    std::println("{}", n);
     return 0;
 }

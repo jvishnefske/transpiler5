@@ -1,8 +1,8 @@
 // trap: evaluation order -- two arguments that both print.
-#include <cstdio>
+#include <print>
 
 int say(int a) {
-    std::printf("say%d ", a);
+    std::print("say{} ", a);
     return a;
 }
 
@@ -11,6 +11,6 @@ int pair(int a, int b) {
 }
 
 int main() {
-    std::printf("%d\n", pair(say(1), say(2)));
+    std::println("{}", pair(say(1), say(2)));
     return 0;
 }

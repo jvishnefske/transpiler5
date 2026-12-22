@@ -18,8 +18,8 @@
 // RUN: not test -e %t.rs
 // COUNT: {{^}}13{{$}}
 #include <cstddef>
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int seq(int i, std::vector<int>& v, std::vector<unsigned>& w, std::size_t k) {
     // CHECK:      incdec-value.cpp:[[@LINE+1]]:13: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
@@ -67,7 +67,7 @@ void kinds(char c, double d, const int* p, unsigned char u, bool f) {
     const int* q = p++;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:24: error: unsupported: increment/decrement used as a value
     unsigned char u2 = ++u;
-    std::printf("%d %f %d %d %d\n", c2, d2, *q, u2, f);
+    std::println("{:d} {:f} {} {} {}", c2, d2, *q, u2, static_cast<int>(f));
 }
 
 int main() {

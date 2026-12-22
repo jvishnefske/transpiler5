@@ -20,7 +20,7 @@
 // CHECK: normalize-typedef-guards.cpp:35:1: error: unsupported: type alias
 // CHECK: normalize-typedef-guards.cpp:43:1: error: unsupported: type alias
 // NONOTE: note: normalized: typedef 'PB'
-#include <cstdio>
+#include <print>
 
 using Count = int;
 
@@ -43,6 +43,6 @@ struct Id {
 using Id = int;
 
 int main() {
-    std::printf("%d\n", 1);
+    std::println("{}", 1);
     return 0;
 }

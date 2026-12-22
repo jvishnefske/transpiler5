@@ -1,5 +1,5 @@
 // trap: state -- a constant initialized by a function call (dynamic initialization).
-#include <cstdio>
+#include <print>
 
 int compute() {
     return 5;
@@ -8,6 +8,6 @@ int compute() {
 const int k = compute();
 
 int main() {
-    std::printf("%d\n", k);
+    std::println("{}", k);
     return 0;
 }

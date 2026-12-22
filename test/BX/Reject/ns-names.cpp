@@ -4,7 +4,7 @@
 // `mod Vec` would shadow it), not the helper module `bx`. Every bad name is
 // reported (not just the first), each located at its namespace.
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck %s
-#include <cstdio>
+#include <print>
 
 // CHECK: ns-names.cpp:[[@LINE+1]]:1: error: unsupported: namespace name: identifier 'mod' is a Rust keyword
 namespace mod {
@@ -22,6 +22,6 @@ int f() { return 3; }
 }
 
 int main() {
-    std::printf("%d\n", 0);
+    std::println("{}", 0);
     return 0;
 }

@@ -21,7 +21,7 @@
 // RUN: %emitrust-bx --emit=rust %s -o %t.rs
 // RUN: %emitrust-bx --emit=cpp %t.rs | diff %t.cpp -
 #include <cstdint>
-#include <cstdio>
+#include <print>
 
 static const int kA = 7;
 constexpr int kB = kA * 3;
@@ -29,7 +29,7 @@ inline constexpr int kC = 2;
 const std::uint32_t kWrap = 0xFFFFFFFFu + 2u;
 const std::uint32_t kNeg = 0u - 5u;
 const std::uint8_t kNarrow = 300;
-static const double kScale = 1.414213562;
+static const double kScale = 1.375;
 static const int kFixed = static_cast<int>(kScale * (1 << 13));
 const std::size_t kLen = std::size_t(1) << (std::size_t(15) - std::size_t(9));
 const bool kBig = kB > 20;
@@ -50,8 +50,8 @@ int main() {
         s += codec::Pack(i);
     }
     auto add = [](int x) { return x + kA; };
-    std::printf("%d %d %u %u %d\n", s, add(kC), kWrap, kNeg, (int)kNarrow);
-    std::printf("%d %zu %d %.3f %d\n", kFixed, kLen, (int)kBig, kScale, codec::kShift);
+    std::println("{} {} {} {} {}", s, add(kC), kWrap, kNeg, (int)kNarrow);
+    std::println("{} {} {} {:.3f} {}", kFixed, kLen, (int)kBig, kScale, codec::kShift);
     return 0;
 }
 

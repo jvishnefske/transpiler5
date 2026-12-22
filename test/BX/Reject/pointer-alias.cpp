@@ -20,8 +20,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}12{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Acc {
     int a;
@@ -57,7 +57,7 @@ void r1(std::vector<int>& v, int x) {
     Acc acc = {1, 2};
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'acc' is passed by reference to 'add', a non-const member function called on it (aliasing)
     acc.add(&acc.b);
-    std::printf("%d\n", y);
+    std::println("{}", y);
 }
 
 void r2(int* p, std::vector<int>& v, Acc* s, std::size_t* sp) {
@@ -68,7 +68,7 @@ void r2(int* p, std::vector<int>& v, Acc* s, std::size_t* sp) {
     const int* w = v.data();
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is modified or moved while 'w', a pointer into it, is in scope (a borrow conflict in Rust)
     v.push_back(3);
-    std::printf("%d\n", w[0]);
+    std::println("{}", w[0]);
     int* t = &s->a;
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: 's' is used while 't', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     s->b = 4;
@@ -109,6 +109,6 @@ int main() {
     std::size_t z = 0;
     r2(kv.data(), v, &acc, &z);
     std::vector<std::vector<int>> vv = {{8}};
-    std::printf("%d\n", bounds(vv, 9));
+    std::println("{}", bounds(vv, 9));
     return 0;
 }

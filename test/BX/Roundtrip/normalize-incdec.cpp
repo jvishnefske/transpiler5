@@ -20,8 +20,8 @@
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck --check-prefix=OFF %S/Inputs/normalize-incdec.cpp.checks
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int ValueMarker(int tag) {
     return tag * 8 + 2;
@@ -71,7 +71,7 @@ int main() {
     const int b = ReadByte(buf.data(), &at);
     std::size_t back = 6;
     const int s = Strided(ints.data(), &back, 7);
-    std::printf("%d %d %d %d %d %d %d\n", static_cast<int>(off), buf[2], buf[5], ints[2], b, s,
+    std::println("{} {} {} {} {} {} {}", static_cast<int>(off), buf[2], buf[5], ints[2], b, s,
                 static_cast<int>(back));
     return 0;
 }

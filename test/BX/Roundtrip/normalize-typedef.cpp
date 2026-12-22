@@ -23,8 +23,8 @@
 // NOTE-NEXT: normalize-typedef.cpp:38:5: note: normalized: for->while
 // OFF: normalize-typedef.cpp:29:1: error: unsupported: type alias
 // OFF: normalize-typedef.cpp:33:1: error: unsupported: type alias
-#include <cstdio>
 #include <vector>
+#include <print>
 
 using uLong = unsigned long;
 using Byte = unsigned char;
@@ -48,8 +48,8 @@ Int32 mix(Int32 x, Byte y) {
 
 int main() {
     std::vector<Bytef> data = {104, 101, 108, 108, 111};
-    std::printf("%lu\n", adler(1, data.data(), 5));
-    std::printf("%d\n", mix(-7, 200));
+    std::println("{}", adler(1, data.data(), 5));
+    std::println("{}", mix(-7, 200));
     return 0;
 }
 

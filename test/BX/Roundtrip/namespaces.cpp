@@ -12,7 +12,7 @@
 // prototypes are re-derived inside their namespace.
 // RUN: %emitrust-bx --check-roundtrip %s | FileCheck %S/Inputs/namespaces.cpp.checks
 // RUN: %emitrust-bx --emit=cpp %s | FileCheck --check-prefix=CPP %S/Inputs/namespaces.cpp.checks
-#include <cstdio>
+#include <print>
 
 int scale(int x) {
     return x * 2;
@@ -77,8 +77,8 @@ using namespace color;
 namespace gi = geo::inner;
 
 int main() {
-    std::printf("%d %d %d\n", geo::area(3, 5), gi::twice(6), color::scale(8));
-    std::printf("%d %d\n", ::scale(9), geo::inner::depth());
+    std::println("{} {} {}", geo::area(3, 5), gi::twice(6), color::scale(8));
+    std::println("{} {}", ::scale(9), geo::inner::depth());
     return 0;
 }
 

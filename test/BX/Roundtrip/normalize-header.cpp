@@ -23,10 +23,10 @@
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck --check-prefix=OFF %s
 // RUN: not %emitrust-bx --normalize %s 2>&1 | FileCheck --check-prefix=OFF %s
 // RUN: not %emitrust-bx --project-root=%S %s 2>&1 | FileCheck --check-prefix=FLAG %s
-#include <cstdio>
 #include <vector>
 
 #include "Inputs/normalize-header.h"
+#include <print>
 
 namespace codec {
 int Encode(int v) {
@@ -37,8 +37,8 @@ int Encode(int v) {
 int main() {
     std::vector<std::uint8_t> b(4, 0);
     std::size_t o = Put16(b.data(), 0, 0x1234);
-    std::printf("%zu %d %d\n", o, b[0], b[1]);
-    std::printf("%d %d\n", SumSquares(3, 4), codec::Encode(5));
+    std::println("{} {} {}", o, b[0], b[1]);
+    std::println("{} {}", SumSquares(3, 4), codec::Encode(5));
     return 0;
 }
 

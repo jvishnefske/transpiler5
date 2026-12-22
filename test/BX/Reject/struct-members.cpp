@@ -19,8 +19,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}28{{$}}
-#include <cstdio>
 #include <string>
+#include <print>
 
 struct Base {
     int b;
@@ -84,7 +84,7 @@ struct Ctors {
 struct Body {
     int a;
     // CHECK-NEXT: struct-members.cpp:[[@LINE+1]]:14: error: unsupported: constructor whose body is not a member-initializer list of every data member
-    explicit Body(int x) : a(x) { std::printf("%d\n", x); }
+    explicit Body(int x) : a(x) { std::println("{}", x); }
 };
 
 struct Partial {
@@ -119,6 +119,6 @@ struct Box {
 };
 
 int main() {
-    std::printf("%d\n", 1);
+    std::println("{}", 1);
     return 0;
 }

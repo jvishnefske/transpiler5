@@ -14,7 +14,7 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}14{{$}}
-#include <cstdio>
+#include <print>
 
 int at(const int* p, int k) {
     // CHECK: pointer-arith.cpp:[[@LINE+1]]:14: error: unsupported: signed pointer offset (C++ allows a negative offset into the middle of an array; a Rust suffix slice cannot go backwards)
@@ -66,6 +66,6 @@ int main() {
     // CHECK-NEXT: pointer-arith.cpp:[[@LINE+1]]:5: error: unsupported: variable of type 'int[4]'
     int v[4] = {1, 2, 3, 4};
     // CHECK-NEXT: pointer-arith.cpp:[[@LINE+1]]:29: error: unsupported: array subscript
-    std::printf("%d\n", at(&v[0], 1));
+    std::println("{}", at(&v[0], 1));
     return 0;
 }

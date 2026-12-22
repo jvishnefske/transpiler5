@@ -19,7 +19,7 @@
 // CHECK-NEXT: func main() -> ()
 // CHECK-NEXT:   block
 // CHECK-NEXT:     print [text 'r=', spec(d flag='' width=None prec=None (call f 7:i32 120:i8)), text '\n']
-#include <cstdio>
+#include <print>
 
 long long f(int a, char c) {
     long long r = a + c;
@@ -35,6 +35,6 @@ long long f(int a, char c) {
 }
 
 int main() {
-    std::printf("r=%lld\n", f(7, 'x'));
+    std::println("r={}", f(7, 'x'));
     return 0;
 }

@@ -1,5 +1,5 @@
 // trap: mixed width -- int widened to long long before the add; unsigned widened without sign extension.
-#include <cstdio>
+#include <print>
 
 int main() {
     int a = 2000000000;
@@ -7,6 +7,6 @@ int main() {
     long long s = w + a;
     unsigned u = 4000000000u;
     long long t = u + w;
-    std::printf("%lld %lld\n", s, t);
+    std::println("{} {}", s, t);
     return 0;
 }

@@ -12,8 +12,8 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}4{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int main() {
     std::vector v = {1, 2, 3};
@@ -32,11 +32,11 @@ int main() {
     // CHECK-NEXT: foreach-mutation.cpp:[[@LINE+1]]:5: error: unsupported: counting loop body modifies or shadows 'v', whose size is the bound
     for (std::size_t i = 0; i < v.size(); ++i) {
         v.pop_back();
-        std::printf("%zu\n", i);
+        std::println("{}", i);
     }
     for (std::size_t i = 0; i < v.size(); ++i) {
         v[i] = static_cast<int>(i) + 7;
     }
-    std::printf("%zu\n", v.size());
+    std::println("{}", v.size());
     return 0;
 }
