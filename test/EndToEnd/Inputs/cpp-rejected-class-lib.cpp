@@ -42,7 +42,9 @@ static void d_dtor_line(int a0) noexcept { std::println("lib dtor D {}", a0); }
 // hoist this one, which is why the fix had to be the undo rather than a
 // check moved earlier.
 struct D {
-  int w;
-  D() : w(1) {}
+  int w = 1;
+  D() = default;
+  D(const D &) = delete;
+  D &operator=(const D &) = delete;
   ~D() { d_dtor_line(*(int *)(long)w); }
 };
