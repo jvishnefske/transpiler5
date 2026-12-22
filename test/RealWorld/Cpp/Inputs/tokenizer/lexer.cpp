@@ -2,7 +2,9 @@
 // See lexer.hpp for the shape rationale.
 #include "lexer.hpp"
 
-static int classify(char c) {
+using enum TokenKind;
+
+static TokenKind classify(char c) {
   if (c >= '0' && c <= '9')
     return TOK_NUMBER;
   if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
@@ -12,12 +14,10 @@ static int classify(char c) {
   return TOK_PUNCT;
 }
 
-Lexer::Lexer()
-    : state_(TOK_NONE), run_(0), words_(0), numbers_(0), punct_(0),
-      longest_(0) {}
+Lexer::Lexer() = default;
 
 void Lexer::feed(char c) {
-  int kind = classify(c);
+  TokenKind kind = classify(c);
   if (kind == state_ && kind != TOK_PUNCT && kind != TOK_NONE) {
     run_ = run_ + 1;
     return;

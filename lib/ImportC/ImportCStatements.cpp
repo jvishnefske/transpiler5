@@ -241,7 +241,7 @@ LogicalResult CImporter::emitStmt(const clang::Stmt *stmt) {
       // point, so emission resumes in the current block afterwards.
       if (const auto *funcDecl = llvm::dyn_cast<clang::FunctionDecl>(decl))
         return importFunction(funcDecl);
-      if (llvm::isa<clang::TypedefDecl>(decl))
+      if (llvm::isa<clang::TypedefDecl>(decl) || isUsingEnumDeclaration(decl))
         return success();
       return emitError(translateLoc(decl->getBeginLoc()))
              << "unsupported declaration inside a function body";
