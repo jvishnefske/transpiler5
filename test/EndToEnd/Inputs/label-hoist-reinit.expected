@@ -1,0 +1,6 @@
+reset=3 nolabel=3
+guarded=24 nolabel=24
+continue=24 nolabel=24
+nested=27 nolabel=27
+shadow=18 nolabel=18
+skip=12

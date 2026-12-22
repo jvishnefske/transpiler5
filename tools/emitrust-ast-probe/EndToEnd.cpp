@@ -51,7 +51,6 @@
 #include "clang/AST/Decl.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/ASTUnit.h"
-#include "clang/Tooling/Tooling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -108,16 +107,29 @@ void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
                   llvm::raw_ostream &os) {
   const clang::SourceManager &sm = ctx.getSourceManager();
   clang::PrintingPolicy policy(ctx.getLangOpts());
+  // A tag defined inside a declaration (`typedef struct { ... } t;`) is
+  // printed with that declaration, as clang's own unit printer groups them.
+  clang::PrintingPolicy withTag = policy;
+  withTag.IncludeTagDefinition = true;
+  bool pendingTag = false;
   os << includeLines(input) << "\n";
   for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
     if (decl->isImplicit() ||
         !sm.isInMainFile(sm.getExpansionLoc(decl->getLocation())))
       continue;
-    decl->print(os, policy);
+    if (const auto *tag = llvm::dyn_cast<clang::TagDecl>(decl);
+        tag && !tag->isFreeStanding()) {
+      pendingTag = true;
+      continue;
+    }
+    decl->print(os, pendingTag ? withTag : policy);
+    pendingTag = false;
     const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
     os << (fn && fn->doesThisDeclarationHaveABody() ? "\n" : ";\n");
   }
 }
+
+mlir::LogicalResult writeFile(llvm::StringRef path, llvm::StringRef content);
 
 /// `--emit=check`: the changed unit, printed as C and parsed again by clang
 /// the way emitrust-cc parses C, must have the same shape node for node
@@ -128,14 +140,31 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
   std::string text;
   llvm::raw_string_ostream os(text);
   printUnitAsC(ctx, input, os);
-  std::unique_ptr<clang::ASTUnit> reparsed =
-      clang::tooling::buildASTFromCodeWithArgs(
-          text, {"-std=c11", "-Wno-error=int-conversion"},
-          llvm::sys::path::filename(input));
-  if (!reparsed || reparsed->getDiagnostics().hasErrorOccurred()) {
-    llvm::errs() << "error: the changed unit does not parse as C\n";
+  // Parsed the way emitrust-cc parses the input: buildProjectASTs on a
+  // file with the input's extension (so the same language, -std and
+  // system-header arguments).
+  llvm::SmallString<128> path;
+  if (llvm::sys::fs::createTemporaryFile(
+          "emitrust-probe-reparse",
+          llvm::sys::path::extension(input).drop_front(), path) ||
+      mlir::failed(writeFile(path, text))) {
+    llvm::errs() << "error: cannot write the changed unit for the reparse\n";
     return 1;
   }
+  std::vector<std::unique_ptr<clang::ASTUnit>> asts;
+  std::vector<std::string> sources;
+  std::string databaseError;
+  mlir::emitrust::ProjectParseError firstClangError;
+  int status = mlir::emitrust::buildProjectASTs(
+      {std::string(path)}, /*extraClangArgs=*/{}, /*compdb=*/"", asts, sources,
+      databaseError, firstClangError);
+  llvm::sys::fs::remove(path);
+  if (status != 0 || asts.size() != 1 || !asts.front() ||
+      asts.front()->getDiagnostics().hasErrorOccurred()) {
+    llvm::errs() << "error: the changed unit does not parse again\n";
+    return 1;
+  }
+  const clang::ASTUnit *reparsed = asts.front().get();
   std::string built = unitShape(ctx);
   std::string parsed = unitShape(reparsed->getASTContext());
   llvm::outs() << "case:\n" << built;

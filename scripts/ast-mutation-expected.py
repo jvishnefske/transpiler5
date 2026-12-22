@@ -64,6 +64,60 @@ ENTRIES: list[tuple[str, str, str, list[str]]] = [
         "Inputs/switch-dispatch-chain.expected",
         ["-std=c11", "-Werror=implicit-fallthrough"],
     ),
+    (
+        "shadowed-loop-locals",
+        "label-hoist-reinit.c",
+        "Inputs/label-hoist-reinit.expected",
+        ["-std=c11"],
+    ),
+    (
+        "mutable-print-hex",
+        "byte-view-scalar.c",
+        "Inputs/byte-view-scalar.expected",
+        ["-std=c11"],
+    ),
+    (
+        "mutable-print-hex",
+        "byte-view-aggregate.c",
+        "Inputs/byte-view-aggregate.expected",
+        ["-std=c11"],
+    ),
+    (
+        "mutable-array-domain-views",
+        "byte-view-array-domain.c",
+        "Inputs/byte-view-array-domain.expected",
+        ["-std=c11"],
+    ),
+    (
+        "mutable-bundle-predicate",
+        "borrow-bundle-scalarize.c",
+        "Inputs/borrow-bundle-scalarize.expected",
+        ["-std=c11"],
+    ),
+    (
+        "mutable-peek2",
+        "cursor-region-demand-mut-literal.c",
+        "Inputs/cursor-region-demand-mut-literal.expected",
+        ["-std=c11", "-w"],
+    ),
+    (
+        "mutable-peek2",
+        "cursor-region-demand-mut-param.c",
+        "Inputs/cursor-region-demand-mut-param.expected",
+        ["-std=c11", "-w"],
+    ),
+    (
+        "mutable-sink",
+        "deferred-mut-slice-index.c",
+        "Inputs/deferred-mut-slice-index.expected",
+        ["-std=c11"],
+    ),
+    (
+        "mutable-forwarded-cursor",
+        "scalar-out-param-forward.c",
+        "Inputs/scalar-out-param-forward.expected",
+        ["-std=c11"],
+    ),
 ]
 
 

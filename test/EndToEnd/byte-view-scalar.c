@@ -18,15 +18,39 @@
 // borrow shape beside the mutable (`&mut [u8]`) one. The program is
 // deterministic and has no UB: every viewed object is fully initialized
 // before the view is taken, and the callees only read.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The subject is print_hex's MUTABLE byte view (`&mut [u8]`) beside print_hex_const's shared one. Static analysis asks for that
+// parameter to point to const (c:S995), so this file is the program's
+// Sonar-clean TWIN, where it does, and emitrust-ast-probe's `mutable-print-hex`
+// mutation drops the pointee's const in the parsed clang AST (the
+// declaration, every use, the function type, and the qualification
+// conversion Sema put on each caller's argument). The changed unit goes
+// through emitrust-cc's own import, lowering, actor lift and crate
+// rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang's
+// build of the changed unit printed back as C, whose argc == 1 stdout is
+// also recorded in Inputs/byte-view-scalar.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows the changed unit is the
+// tree clang builds from its C; ORIGINAL pins the changed signature.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust mutable-print-hex %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check mutable-print-hex %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c mutable-print-hex %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: static void print_hex(unsigned char *p, int len) {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name byte_view_scalar mutable-print-hex %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c mutable-print-hex %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/byte_view_scalar > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/byte-view-scalar.expected %t.native.out
 
 int printf(const char *, ...);
 
-static void print_hex(unsigned char *p, int len) {
+static void print_hex(const unsigned char *p, int len) {
   for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");

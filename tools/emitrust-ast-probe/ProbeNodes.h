@@ -146,7 +146,7 @@ inline clang::FunctionDecl *findFunction(const clang::ASTContext &ctx,
                                          llvm::StringRef name) {
   for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
     if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
-        fn && fn->hasBody() && fn->getName() == name)
+        fn && fn->doesThisDeclarationHaveABody() && fn->getName() == name)
       return fn;
   llvm::report_fatal_error(llvm::Twine("no definition of '") + name +
                            "' in the input");
