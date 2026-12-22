@@ -64,7 +64,7 @@
 // RUN: not grep export_name %t.plain/src/lib.rs
 // RUN: not grep 'extern "C"' %t.plain/src/lib.rs
 
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>/dev/null
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>%t.actor.err
 // RUN: cat %t.actor/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=ACTOR
 
 //--- names.c
