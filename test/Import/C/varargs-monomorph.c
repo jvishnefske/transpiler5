@@ -30,10 +30,9 @@ struct P {
 };
 
 void vp(const char *fmt, ...) {
-  const char *s;
   va_list ap;
   __builtin_va_start(ap, fmt);
-  for (s = fmt; *s; s++) {
+  for (const char *s = fmt; *s; s++) {
     if (*s == 'i') {
       int v = __builtin_va_arg(ap, int);
       printf("%d ", v);

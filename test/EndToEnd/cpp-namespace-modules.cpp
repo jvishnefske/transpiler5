@@ -23,7 +23,7 @@
 //   * a namespaced record WITH METHODS (`geo::Vec`), whose `impl` has no
 //     module form and stays at the crate root as `impl crate::geo::Vec`, plus
 //     a namespaced record with a DESTRUCTOR (`geo::Trace`), whose `Drop` impl
-//     takes the same treatment -- the printf in the destructor makes drop
+//     takes the same treatment -- the print in the destructor makes drop
 //     presence and drop TIMING observable, which a byte-diff over a
 //     destructor-free program cannot see;
 //   * a namespaced mutable GLOBAL (`geo::calls`) read and written by three
@@ -71,12 +71,15 @@ struct Vec {
   int len2() const { return x * x + y * y; }
   void scale(int k) { x = x * k; y = y * k; }
 };
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void trace_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct Trace {
   Trace(const Trace &) = delete;
   Trace() = default;
   Trace &operator=(const Trace &) = delete;
   int id;
-  ~Trace() { std::println("dtor {}", id); }
+  ~Trace() { trace_dtor_line(id); }
 };
 int twice(int v) { calls = calls + 1; return v * 2; }
 int pure(RootPair p) { return root_add(p.a, p.b) * 11; }

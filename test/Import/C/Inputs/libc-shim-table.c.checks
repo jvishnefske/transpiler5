@@ -1,0 +1,41 @@
+; FileCheck patterns for libc-shim-table.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @c_main
+CHECK: emitrust.call_opaque "f32::sqrt"(%{{.*}}) : (f32) -> f32
+CHECK: emitrust.call_opaque "f32::abs"(%{{.*}}) : (f32) -> f32
+CHECK: emitrust.call_opaque "f32::floor"(%{{.*}}) : (f32) -> f32
+CHECK: emitrust.call_opaque "f32::ceil"(%{{.*}}) : (f32) -> f32
+CHECK: emitrust.call_opaque "__emitrust_atof"(%{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>) -> f64
+CHECK: emitrust.call_opaque "__emitrust_strcspn"(%{{.*}}, %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>) -> i64
+CHECK: emitrust.call_opaque "__emitrust_strspn"(%{{.*}}, %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>) -> i64
+CHECK: %[[DIVPLACE:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.struct<"div_t">>
+CHECK-NEXT: %[[Q:.*]] = arith.divsi
+CHECK-NEXT: %[[R:.*]] = arith.remsi
+CHECK-NEXT: %[[QP:.*]] = emitrust.member %[[DIVPLACE]]["quot"]
+CHECK-NEXT: emitrust.assign %[[QP]] = %[[Q]]
+CHECK-NEXT: %[[RP:.*]] = emitrust.member %[[DIVPLACE]]["rem"]
+CHECK-NEXT: emitrust.assign %[[RP]] = %[[R]]
+CHECK-NEXT: emitrust.load %[[DIVPLACE]] : (!emitrust.lvalue<!emitrust.struct<"div_t">>) -> !emitrust.struct<"div_t">
+CHECK: emitrust.verbatim "fn __emitrust_atof(s: &[i8]) -> f64
+CHECK-NEXT: emitrust.verbatim "fn __emitrust_atof_end(s: &[i8]) -> (f64, i64)
+CHECK-SAME: atof: hexadecimal floating-point input is not supported
+CHECK-SAME: atof: a NaN payload, nan(...), is not supported
+CHECK-SAME: let v = if neg { -f64::NAN } else { f64::NAN };
+CHECK-SAME: let v = if neg { f64::NEG_INFINITY } else { f64::INFINITY };
+CHECK: emitrust.verbatim "fn __emitrust_strcspn(s: &[i8], reject: &[i8]) -> i64
+CHECK: emitrust.verbatim "fn __emitrust_strspn(s: &[i8], accept: &[i8]) -> i64
+RUST-LABEL: fn c_main() -> i32 {
+RUST-NOT: unsafe
+RUST: DivT { quot: {{.*}}, rem: {{.*}}, }
+USERATOF-LABEL: func.func @atof(
+USERATOF: func.func @c_main
+USERATOF: call @atof(
+USERATOF-NOT: __emitrust_atof
+FPUTS-LABEL: fn c_main() -> i32 {
+FPUTS: let [[LIT:v[0-9]+]]: &'static str = "lit";
+FPUTS-NEXT: print!("{}", [[LIT]]);
+FPUTS: __emitrust_cstr_out(
+FPUTS-NOT: println!
+LOCALE-LABEL: fn c_main() -> i32 {
+LOCALE-NEXT: println!("after");
+LOCALE-NOT: setlocale

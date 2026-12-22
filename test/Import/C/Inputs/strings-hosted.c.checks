@@ -1,0 +1,40 @@
+; FileCheck patterns for strings-hosted.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @c_main
+CHECK: %[[A:.*]] = emitrust.variable named "a" : !emitrust.lvalue<!emitrust.array<10xi8>>
+CHECK: %[[LIT:.*]] = emitrust.variable const <[104 : i8, 101 : i8, 108 : i8, 108 : i8, 111 : i8, 0 : i8]>
+CHECK: %[[DST:.*]] = emitrust.slice_of mut %[[A]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<10xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
+CHECK: %[[SRC:.*]] = emitrust.slice_of %[[LIT]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<6xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_strcpy"(%[[DST]], %[[SRC]])
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: emitrust.call_opaque "__emitrust_strncpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK: emitrust.call_opaque "__emitrust_strcat"
+CHECK: emitrust.call_opaque "__emitrust_strcmp"(%{{.*}}, %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>) -> i32
+CHECK: emitrust.call_opaque "__emitrust_strncmp"
+CHECK: emitrust.call_opaque "__emitrust_strlen"(%{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>) -> i64
+CHECK: %[[IDX:.*]] = emitrust.call_opaque "__emitrust_strchr"(%{{.*}}, %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, i32) -> i64
+CHECK: %[[AT:.*]] = arith.addi %{{.*}}, %[[IDX]] : i64
+CHECK: emitrust.slice_of %[[A]][%[[AT]]]
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: %[[RIDX:.*]] = emitrust.call_opaque "__emitrust_strrchr"
+CHECK: %[[NF:.*]] = arith.constant -1 : i64
+CHECK: arith.cmpi eq, %[[RIDX]], %[[NF]] : i64
+CHECK: emitrust.slice_of %[[A]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<10xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: emitrust.call_opaque "__emitrust_memset"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, i32, i64) -> ()
+CHECK: emitrust.call_opaque "__emitrust_memcpy_within"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, i64, i64, i64) -> ()
+CHECK: emitrust.call_opaque "__emitrust_memcpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK: emitrust.call_opaque "__emitrust_memcmp"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> i32
+CHECK: emitrust.verbatim "fn __emitrust_strcpy(dst: &mut [i8], src: &[i8])
+CHECK: emitrust.verbatim "fn __emitrust_strncpy(dst: &mut [i8], src: &[i8], n: i64)
+CHECK: emitrust.verbatim "fn __emitrust_strcat(dst: &mut [i8], src: &[i8])
+CHECK: emitrust.verbatim "fn __emitrust_strcmp(a: &[i8], b: &[i8]) -> i32
+CHECK: emitrust.verbatim "fn __emitrust_strncmp(a: &[i8], b: &[i8], n: i64) -> i32
+CHECK: emitrust.verbatim "fn __emitrust_strchr(s: &[i8], c: i32) -> i64
+CHECK: emitrust.verbatim "fn __emitrust_strrchr(s: &[i8], c: i32) -> i64
+CHECK: emitrust.verbatim "fn __emitrust_memset(s: &mut [i8], c: i32, n: i64)
+CHECK: emitrust.verbatim "fn __emitrust_memcpy(dst: &mut [i8], src: &[i8], n: i64)
+CHECK: emitrust.verbatim "fn __emitrust_memcpy_within(s: &mut [i8], dst: i64, src: i64, n: i64)
+CHECK: emitrust.verbatim "fn __emitrust_memcmp(a: &[i8], b: &[i8], n: i64) -> i32
+CHECK-NOT: unsafe

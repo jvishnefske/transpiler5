@@ -18,7 +18,7 @@
 //   LOOSE - the handle's MLIR type, the ops/opaque-call spellings that
 //           produce and consume it, and any runtime helper names are
 //           GREEN's choice; only block structure is pinned.
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/stdio-file.c.checks
 
 #include <stdio.h>
 
@@ -35,10 +35,7 @@ int write_only(void) {
   fclose(f);
   return 0;
 }
-// CHECK-LABEL: func.func @write_only
 // The fopen NULL-test lowers to a real conditional.
-// CHECK: cf.cond_br
-// CHECK: return
 
 // fgetc EOF loop, then fclose + REASSIGN the same handle variable for a
 // getc EOF loop.
@@ -59,12 +56,7 @@ int byte_reader(void) {
   fclose(f);
   return total;
 }
-// CHECK-LABEL: func.func @byte_reader
 // EOF materializes as i32 -1 and is compared against the read byte.
-// CHECK-DAG: arith.constant -1 : i32
-// CHECK: arith.cmpi
-// CHECK: cf.cond_br
-// CHECK: return
 
 // Size-1 fread with its return count checked, then fclose + reassign for
 // an fgets line loop (NULL-terminated iteration).
@@ -85,7 +77,3 @@ int line_reader(void) {
   fclose(f);
   return lines;
 }
-// CHECK-LABEL: func.func @line_reader
-// CHECK: arith.cmpi
-// CHECK: cf.cond_br
-// CHECK: return

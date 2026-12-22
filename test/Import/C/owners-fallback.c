@@ -69,7 +69,7 @@ int main(void) {
 // BIG-NOT: emitrust.method_call
 
 //--- two-regions.c
-int dot(int *x, int *y, int n) {
+int dot(const int *x, const int *y, int n) {
   int s = 0;
   for (int i = 0; i < n; i++) {
     s = s + x[i] * y[i];

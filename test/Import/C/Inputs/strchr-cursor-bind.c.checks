@@ -1,0 +1,38 @@
+; FileCheck patterns for strchr-cursor-bind.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @count_for
+CHECK: %[[IDX:.*]] = emitrust.call_opaque "__emitrust_strchr"
+CHECK: %[[M1:.*]] = arith.constant -1 : i64
+CHECK: %[[FOUND:.*]] = arith.cmpi ne, %[[IDX]], %[[M1]]
+CHECK: %[[PAY:.*]] = arith.select %[[FOUND]], %[[IDX]], %{{.*}} : i64
+CHECK: %[[CUR:.*]] = arith.addi %{{.*}}, %[[PAY]]
+CHECK: memref.store %[[FOUND]], %[[FLAG:.*]][] : memref<i1>
+CHECK: memref.store %[[CUR]], %[[CELL:.*]][] : memref<i64>
+CHECK: memref.load %[[CELL]][] : memref<i64>
+CHECK: %[[TEST:.*]] = memref.load %[[FLAG]][] : memref<i1>
+CHECK: cf.cond_br %[[TEST]]
+CHECK-LABEL: func.func @bind_once
+CHECK: emitrust.call_opaque "__emitrust_strchr"
+CHECK: arith.cmpi ne, %{{.*}}, %{{.*}} : i64
+CHECK: arith.select
+CHECK-LABEL: func.func @count_stmt
+CHECK: emitrust.call_opaque "__emitrust_strchr"
+CHECK-LABEL: func.func @last_byte
+CHECK: emitrust.call_opaque "__emitrust_strrchr"
+CHECK: arith.cmpi ne
+CHECK: arith.select
+CHECK-LABEL: func.func @unguarded
+CHECK: emitrust.call_opaque "assert!"({{.*}}) {args = [0 : index, "null pointer dereference"]}
+ASSIGN-LABEL: case:
+ASSIGN:       function 'count_for'
+ASSIGN:         ForStmt
+ASSIGN:             DeclStmt 's' 'const char *'
+ASSIGN:           BinaryOperator 'const char *' prvalue '='
+ASSIGN-NEXT:        DeclRefExpr 'const char *' lvalue Var 's'
+ASSIGN-NEXT:        ImplicitCastExpr 'const char *' prvalue <NoOp>
+ASSIGN-NEXT:          CallExpr 'char *' prvalue
+ASSIGN-LABEL: parsed:
+ASSIGN:       function 'count_for'
+ASSIGN:         ForStmt
+ASSIGN:             DeclStmt 's' 'const char *'
+ASSIGN:           CallExpr 'char *' prvalue

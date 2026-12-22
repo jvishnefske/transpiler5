@@ -36,7 +36,7 @@ int deref_scalar(void) {
 int take_third(void) {
   int arr[4];
   arr[2] = 7;
-  int *q = &arr[2];
+  const int *q = &arr[2];
   return *q;
 }
 // CHECK-LABEL: func.func @take_third
@@ -53,7 +53,7 @@ int decay_walk(void) {
   arr[1] = 10;
   arr[3] = 30;
   arr[2] = 20;
-  int *q = arr;
+  const int *q = arr;
   q++;
   int a = *q;
   q += 2;
@@ -94,7 +94,7 @@ int var_index(void) {
   int arr[4];
   arr[3] = 9;
   int k = 2;
-  int *q = &arr[1];
+  const int *q = &arr[1];
   return q[k];
 }
 // CHECK-LABEL: func.func @var_index
@@ -109,7 +109,7 @@ int post_inc_value(void) {
   int arr[2];
   arr[0] = 4;
   arr[1] = 6;
-  int *q = arr;
+  const int *q = arr;
   int first = *(q++);
   return first + *q;
 }
@@ -123,8 +123,8 @@ int post_inc_value(void) {
 // (ptrdiff_t is long); same-object comparison is a signed i64 cmpi.
 long diff_and_compare(void) {
   int arr[4];
-  int *q = &arr[0];
-  int *r = &arr[3];
+  const int *q = &arr[0];
+  const int *r = &arr[3];
   long d = r - q;
   if (q < r) {
     d = d + (&arr[2] - &arr[1]);
@@ -171,7 +171,7 @@ int rebind_same_base(void) {
   int arr[4];
   arr[0] = 1;
   arr[3] = 9;
-  int *q = &arr[0];
+  const int *q = &arr[0];
   int a = *q;
   q = &arr[3];
   return a + *q;

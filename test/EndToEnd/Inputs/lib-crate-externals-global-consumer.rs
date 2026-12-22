@@ -21,7 +21,7 @@ impl lib_crate_externals_global::Externals for Host {
         v0 * 3
     }
     fn g_config() -> i32 {
-        G_CONFIG.with(|c| c.get())
+        G_CONFIG.with(Cell::get)
     }
     fn set_g_config(v0: i32) {
         G_CONFIG.with(|c| c.set(v0))

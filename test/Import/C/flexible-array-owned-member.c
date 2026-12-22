@@ -85,8 +85,8 @@ void enc_index_init(struct enc *hse, unsigned short n) {
 // CHECK-NEXT: %[[HSI:.*]] = emitrust.deref %[[BOR]] : (!emitrust.mut_ref<!emitrust.struct<"hs_index">>) -> !emitrust.lvalue<!emitrust.struct<"hs_index">>
 // CHECK: emitrust.member %[[HSI]]["size"] : (!emitrust.lvalue<!emitrust.struct<"hs_index">>) -> !emitrust.lvalue<ui16>
 
-short enc_index_get(struct enc *hse, unsigned short k) {
-  struct hs_index *hsi = hse->search_index; /* member-read local: NO binding */
+short enc_index_get(const struct enc *hse, unsigned short k) {
+  const struct hs_index *hsi = hse->search_index; /* member-read local: NO binding */
   short v = hsi->index[k];                  /* projected element indexing */
   unsigned char b = hse->buffer[k];         /* container tail, same scope */
   return (short)(v + b);
@@ -105,7 +105,7 @@ short enc_index_get(struct enc *hse, unsigned short k) {
 // The container's own Vec tail read stays the ordinary FR-94 member place.
 // CHECK: emitrust.member %{{.*}}["buffer"] : (!emitrust.lvalue<!emitrust.struct<"enc">>) -> !emitrust.lvalue<!emitrust.opaque<"Vec<u8>">>
 
-int enc_has_index(struct enc *hse) {
+int enc_has_index(const struct enc *hse) {
   if (hse->search_index != NULL) {
     return 1;
   }

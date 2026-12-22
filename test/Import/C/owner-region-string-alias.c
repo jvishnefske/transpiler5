@@ -21,7 +21,7 @@
 //
 // One helper per array on purpose: a helper shared between two arrays would
 // unify their storage bases and the class would not promote at all.
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/owner-region-string-alias.c.checks
 
 #include <string.h>
 
@@ -30,18 +30,12 @@
 static void mv(char *dst, const char *src, int n) {
   memmove(dst, src, (size_t)n);
 }
-// CHECK-LABEL: func.func @mv
-// CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy"
-// CHECK: emitrust.call_opaque "__emitrust_memcpy_within"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, i64, i64, i64) -> ()
 
 // The same shape with memcpy and with an unsigned char region takes the u8
 // image of the same helper.
 static void cpu(unsigned char *dst, const unsigned char *src, int n) {
   memcpy(dst, src, (size_t)n);
 }
-// CHECK-LABEL: func.func @cpu
-// CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy_u8"
-// CHECK: emitrust.call_opaque "__emitrust_memcpy_within_u8"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, i64, i64, i64) -> ()
 
 // A method-LOCAL array is a second, disjoint storage place, so a copy out of
 // it keeps the ordinary two-slice image: nothing here aliases.
@@ -49,9 +43,6 @@ static void fill(char *dst, int n) {
   char t[4] = {1, 2, 3, 4};
   memcpy(dst, t, (size_t)n);
 }
-// CHECK-LABEL: func.func @fill
-// CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy_within"
-// CHECK: emitrust.call_opaque "__emitrust_memcpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
 
 // Two cursors into two DIFFERENT arrays: the parameters unify TWO storage
 // bases, the class never promotes, and both arguments stay independent slice
@@ -59,9 +50,6 @@ static void fill(char *dst, int n) {
 static void cx(char *dst, const char *src, int n) {
   memcpy(dst, src, (size_t)n);
 }
-// CHECK-LABEL: func.func @cx
-// CHECK-NOT: emitrust.call_opaque "__emitrust_memcpy_within"
-// CHECK: emitrust.call_opaque "__emitrust_memcpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
 
 int main(void) {
   char a[8];
@@ -81,5 +69,3 @@ int main(void) {
   return a[0] + u[0] + g[0] + p[0];
 }
 
-// CHECK: emitrust.verbatim "fn __emitrust_memcpy_within(s: &mut [i8], dst: i64, src: i64, n: i64)
-// CHECK: emitrust.verbatim "fn __emitrust_memcpy_within_u8(s: &mut [u8], dst: i64, src: i64, n: i64)

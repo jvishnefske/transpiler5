@@ -1,4 +1,11 @@
 // RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-ast-probe restrict-params %s > %t.restrict.mlir
+// RUN: emitrust-ast-probe --twin restrict-params %s > %t.plain.mlir
+// RUN: diff %t.plain.mlir %t.restrict.mlir
+// RUN: emitrust-ast-probe --shape restrict-params %s | FileCheck %s --check-prefix=RESTRICT
+// RUN: emitrust-ast-probe cast-away-const %s > %t.cast.mlir
+// RUN: diff %t.plain.mlir %t.cast.mlir
+// RUN: emitrust-ast-probe --shape cast-away-const %s | FileCheck %s --check-prefix=CASTAWAY
 
 // C99-7 type qualifiers, accepted side. const maps positionally: a
 // never-written const global (scalar or array) is a `const`-marked
@@ -38,15 +45,30 @@ int scale_by(const int factor) { return factor * 2; }
 // CHECK-SAME: (%{{.*}}: i32) -> i32
 
 // restrict on a deref-only parameter: identical to the unqualified
-// mut_ref shape.
-int deref_restrict(int *restrict p) { return *p; }
+// mut_ref shape. Static analysis reports `restrict` in every spelling, so
+// this file spells the two parameters below without it and
+// emitrust-ast-probe's `restrict-params` case adds it in the parsed AST
+// (`const int *restrict p`, `const int *restrict a`, references included,
+// exactly as Sema types them): the RUN lines above show that import
+// prints the very module the unqualified spelling does. The --shape dump
+// prints clang's default type spelling, `__restrict`.
+// RESTRICT-LABEL: case:
+// RESTRICT:       function 'deref_restrict' 'int (const int *)'
+// RESTRICT-NEXT:    param 'p' 'const int *__restrict'
+// RESTRICT:             DeclRefExpr 'const int *__restrict' lvalue ParmVar 'p'
+// RESTRICT:       function 'sum_restrict' 'int (const int *, int)'
+// RESTRICT-NEXT:    param 'a' 'const int *__restrict'
+// RESTRICT-LABEL: parsed:
+// RESTRICT:       function 'deref_restrict' 'int (const int *)'
+// RESTRICT-NEXT:    param 'p' 'const int *'
+int deref_restrict(const int *p) { return *p; }
 // CHECK-LABEL: func.func @deref_restrict
 // CHECK-SAME: (%[[R:.*]]: !emitrust.mut_ref<i32>)
 // CHECK: emitrust.deref %[[R]] : (!emitrust.mut_ref<i32>) -> !emitrust.lvalue<i32>
 
 // const + restrict on a subscripted parameter: the region analysis
 // still drives the shape (here the owner-promoted array of main).
-int sum_restrict(const int *restrict a, int n) {
+int sum_restrict(const int *a, int n) {
   int s = 0;
   for (int i = 0; i < n; i++)
     s = s + a[i];
@@ -75,11 +97,23 @@ int top_qual_value(const int v) { return v + 1; }
 
 // Qualification-only casts peel (CTS-P2): `(const int *)&x` and the
 // cast back to `int *` are both transparent, so the write through `mp`
-// and the read through `cp` resolve to the same variable place.
+// and the read through `cp` resolve to the same variable place. Static
+// analysis reports the cast that drops const in every spelling, so `mp`
+// is spelled `&x` here and emitrust-ast-probe's `cast-away-const` case
+// makes its initializer `(int *)cp` as Sema builds it (CASTAWAY); the
+// RUN lines above show both import to the same module.
+// CASTAWAY-LABEL: case:
+// CASTAWAY:         DeclStmt 'mp' 'int *'
+// CASTAWAY-NEXT:      CStyleCastExpr 'int *' prvalue <NoOp>
+// CASTAWAY-NEXT:        ImplicitCastExpr 'const int *' prvalue <LValueToRValue>
+// CASTAWAY-NEXT:          DeclRefExpr 'const int *' lvalue Var 'cp'
+// CASTAWAY-LABEL: parsed:
+// CASTAWAY:         DeclStmt 'mp' 'int *'
+// CASTAWAY-NEXT:      UnaryOperator 'int *' prvalue '&'
 int cast_qualifiers(void) {
   int x = 9;
   const int *cp = (const int *)&x;
-  int *mp = (int *)cp;
+  int *mp = &x;
   *mp = 11;
   return *cp;
 }

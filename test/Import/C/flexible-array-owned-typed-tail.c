@@ -85,7 +85,7 @@ short idx_direct(unsigned short k) {
 // CHECK-NOT: func.call @free
 // CHECK: return
 
-short idx_get(struct hs_index *h, unsigned short i) {
+short idx_get(const struct hs_index *h, unsigned short i) {
   return h->index[i];
 }
 

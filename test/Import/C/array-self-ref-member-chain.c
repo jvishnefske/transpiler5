@@ -72,7 +72,7 @@ int main(void) {
   link_node(&arr[1], &arr[0]);
   link_node(&arr[2], &arr[1]);
   link_node(&arr[3], &arr[2]);
-  struct node *r = find(&arr[3]);
+  const struct node *r = find(&arr[3]);
   return r->rank;
 }
 

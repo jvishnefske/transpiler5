@@ -1,10 +1,10 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/vla-size.c 2>&1 | FileCheck %s --check-prefix=VLASIZE
-// RUN: not emitrust-import-c %t/huge.c 2>&1 | FileCheck %s --check-prefix=HUGE
-// RUN: not emitrust-import-c %t/zero.c 2>&1 | FileCheck %s --check-prefix=ZERO
-// RUN: not emitrust-import-c %t/escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
-// RUN: not emitrust-import-c %t/aligned.c 2>&1 | FileCheck %s --check-prefix=ALIGNED
-// RUN: emitrust-cc --emit=import --recover %t/ledger.c -o - 2>&1 | FileCheck %s --check-prefix=LEDGER
+// RUN: not emitrust-import-c %S/Inputs/alloca-invalid/vla-size.c 2>&1 | FileCheck %s --check-prefix=VLASIZE
+// RUN: not emitrust-import-c %S/Inputs/alloca-invalid/huge.c 2>&1 | FileCheck %s --check-prefix=HUGE
+// RUN: not emitrust-import-c %S/Inputs/alloca-invalid/zero.c 2>&1 | FileCheck %s --check-prefix=ZERO
+// RUN: not emitrust-ast-probe return-alloca-cursor %S/Inputs/alloca-invalid/escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
+// RUN: emitrust-ast-probe --shape return-alloca-cursor %S/Inputs/alloca-invalid/escape.c | FileCheck %s --check-prefix=ESCAPE-SHAPE
+// RUN: not emitrust-import-c %S/Inputs/alloca-invalid/aligned.c 2>&1 | FileCheck %s --check-prefix=ALIGNED
+// RUN: emitrust-cc --emit=import --recover %S/Inputs/alloca-invalid/ledger.c -o - 2>&1 | FileCheck %s --check-prefix=LEDGER
 
 // FR-230's FRONTIER for `alloca`. Admitting `alloca` into the fixed-backing
 // allocation model moves exactly one thing -- the set of callee names -- so
@@ -31,46 +31,32 @@
 
 // A runtime-sized `alloca` -- the idiomatic use, and the one the fixed
 // backing cannot represent.
-//--- vla-size.c
-#include <alloca.h>
-int f(int n) {
-  int *p = (int *)alloca(n * sizeof(int));
-  p[0] = 1;
-  return p[0];
-}
+// Input file Inputs/alloca-invalid/vla-size.c.
 // VLASIZE: vla-size.c:3:12: error: unsupported: allocation size is not a compile-time constant
 
 // Past the element cap. 65537 elements is one over.
-//--- huge.c
-#include <alloca.h>
-int f(void) {
-  int *p = (int *)alloca(65537 * sizeof(int));
-  p[0] = 1;
-  return p[0];
-}
+// Input file Inputs/alloca-invalid/huge.c.
 // HUGE: huge.c:3:12: error: unsupported: allocation size does not fit the pointer's element type
 
 // A zero-byte allocation has no elements to round up to, and an empty
 // backing has no valid subscript. The round-up must not turn 0 into 1.
-//--- zero.c
-#include <alloca.h>
-int f(void) {
-  int *p = (int *)alloca(0);
-  p[0] = 1;
-  return p[0];
-}
+// Input file Inputs/alloca-invalid/zero.c.
 // ZERO: zero.c:3:12: error: unsupported: allocation size does not fit the pointer's element type
 
 // The backing is FUNCTION-SCOPE, which is `alloca`'s lifetime EXACTLY -- so
 // returning it is a dangling pointer in the C, and a rejection here rather
 // than a silently widened lifetime.
-//--- escape.c
-#include <alloca.h>
-int *f(void) {
-  int *p = (int *)alloca(4 * sizeof(int));
-  p[0] = 1;
-  return p;
-}
+// Input file Inputs/alloca-invalid/escape.c. Static analysis reports
+// returning alloca memory in every spelling, so the file returns 0 and the
+// `return-alloca-cursor` case makes it `return p;`, exactly the AST of the
+// spelling this part pins (ESCAPE-SHAPE).
+// ESCAPE-SHAPE-LABEL: case:
+// ESCAPE-SHAPE: ReturnStmt
+// ESCAPE-SHAPE-NEXT: ImplicitCastExpr 'int *' prvalue <LValueToRValue>
+// ESCAPE-SHAPE-NEXT: DeclRefExpr 'int *' lvalue Var 'p'
+// ESCAPE-SHAPE-LABEL: parsed:
+// ESCAPE-SHAPE: ReturnStmt
+// ESCAPE-SHAPE-NEXT: ImplicitCastExpr 'int *' prvalue <NullToPointer>
 // ESCAPE: escape.c:5:3: error: unsupported: returned pointer value (only a returned function address has a representation; a cursor into a callee-local region would dangle)
 
 // An OVER-ALIGNED stack allocation is not the same request: the synthesized
@@ -78,26 +64,13 @@ int *f(void) {
 // extra alignment, so this stays refused. It is also the shape that keeps
 // the ledger unit below honest -- it raises the shared, ambiguous wording on
 // a line that plainly allocates.
-//--- aligned.c
-int f(void) {
-  int *p;
-  p = (int *)__builtin_alloca_with_align(16, 32);
-  p[0] = 1;
-  return p[0];
-}
+// Input file Inputs/alloca-invalid/aligned.c.
 // ALIGNED: aligned.c:3:14: error: unsupported: pointer assigned a non-address value
 
 // The ledger tag. A refused stack allocation belongs in `dynamic-memory`
 // with the rest of the allocation family, never in the generic pointer
 // bucket where the census cannot tell it apart from a pointer-member load.
-//--- ledger.c
-int stack_block(void) {
-  int *p;
-  p = (int *)__builtin_alloca_with_align(16, 32);
-  p[0] = 1;
-  return p[0];
-}
-int fine(int a) { return a * 2; }
+// Input file Inputs/alloca-invalid/ledger.c.
 // LEDGER: stubbed 'stack_block' [dynamic-memory]
 // LEDGER: blocker tabulation
 // LEDGER-DAG: dynamic-memory 1

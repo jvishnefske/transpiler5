@@ -16,16 +16,16 @@
 int supported(int x) { return x + 1; }
 
 int unsupported(int x) {
-  volatile int v = x;
+  _Atomic int v = x;
   return v;
 }
 
 int main(void) { return supported(1) + unsupported(2); }
 
-// CHECK: recover-off-by-default.c:19:16: error: unsupported: volatile-qualified type
+// CHECK: recover-off-by-default.c:19:15: error: unsupported: _Atomic-qualified type
 // CHECK-NOT: warning:
 // CHECK-NOT: recovered
 // CHECK-NOT: blocker tabulation
 
-// RECOVER: warning: unsupported: volatile-qualified type
+// RECOVER: warning: unsupported: _Atomic-qualified type
 // RECOVER-NOT: error:

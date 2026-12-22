@@ -2,7 +2,7 @@
 // W2.17: user-declared destructors -> `impl Drop`, end to end. THE oracle
 // for the wave: the emitted crate's stdout is diffed byte for byte against
 // a `clang++ -std=c++23` build of the identical source. A destructor that
-// printf()s makes DROP ORDER directly observable, so this differential is
+// prints makes DROP ORDER directly observable, so this differential is
 // not vacuous -- it is the only thing that can see the reverse-declaration
 // order, the per-iteration loop-body drop, and the branch-body drop that
 // the wave claims to reproduce.
@@ -27,6 +27,9 @@
 
 #include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void r_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct R {
   R(const R &) = delete;
   R &operator=(const R &) = delete;
@@ -34,16 +37,24 @@ struct R {
   explicit R(int i) : id(i) { std::println("ctor {}", id); }
   void bump(int d) { id += d; std::println("bump -> {}", id); }
   int get() const { return id; }
-  ~R() { std::println("dtor {}", id); }
+  ~R() { r_dtor_line(id); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void guard_dtor_line() noexcept { std::println("guard dtor"); }
 
 // A field-less guard: no data, pure RAII.
 struct Guard {
   Guard(const Guard &) = delete;
   Guard &operator=(const Guard &) = delete;
   Guard() { std::println("guard ctor"); }
-  ~Guard() { std::println("guard dtor"); }
+  ~Guard() { guard_dtor_line(); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void outl_dtor_line(int a0) noexcept { std::println("outl dtor {}", a0); }
 
 // A destructor DEFINED OUT OF LINE, in this same translation unit: the
 // FR-47 signature prepass leaves a body-less stub in the class walk, which
@@ -56,6 +67,10 @@ struct Outl {
   ~Outl();
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void manual_dtor_line(int a0) noexcept { std::println("manual dtor {}", a0); }
+
 // A member function literally spelled `drop`. It already owns the module
 // symbol `<Struct>_drop`, which is exactly why the destructor takes
 // `<Struct>_dtor` instead -- if the two collided, one of them would be
@@ -66,16 +81,19 @@ struct Manual {
   int id;
   explicit Manual(int i) : id(i) { std::println("manual ctor {}", id); }
   void drop() const { std::println("manual drop {}", id); }
-  ~Manual() { std::println("manual dtor {}", id); }
+  ~Manual() { manual_dtor_line(id); }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void box_dtor_line(int a0) noexcept { std::println("box dtor {}", a0); }
 template <typename T>
 struct Box {
   Box(const Box &) = delete;
   Box &operator=(const Box &) = delete;
   T v;
   explicit Box(T x) : v(x) { std::println("box ctor {}", (int)v); }
-  ~Box() { std::println("box dtor {}", (int)v); }
+  ~Box() { box_dtor_line((int)v); }
 };
 
 // Reverse-declaration-order drop of three function-scope locals, plus a
@@ -95,7 +113,7 @@ static int scoped(int n) {
   return a.get() + b.get() + d.get();
 }
 
-Outl::~Outl() { std::println("outl dtor {}", id); }
+Outl::~Outl() { outl_dtor_line(id); }
 
 // A destructor-carrying object reached BY REFERENCE: a borrow never moves,
 // so the callee must not drop it and the caller must.

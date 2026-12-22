@@ -16,7 +16,7 @@
 // plus the re-point-then-deref idiom).
 int null_init_repoint(void) {
   int x = 5;
-  int *p = 0;
+  const int *p = 0;
   if (p)
     return 1;
   p = &x;
@@ -43,7 +43,7 @@ int null_init_repoint(void) {
 // still carries its discriminant, so null-checks work (dereference is
 // rejected, see pointers-null-invalid.c).
 int null_only(void) {
-  int *c;
+  const int *c;
   c = 0;
   if (c != 0)
     return 1;
@@ -60,7 +60,7 @@ int null_only(void) {
 // no flag cell, and its null-check folds to a constant.
 int static_not_null(void) {
   int a = 42;
-  int *b = &a;
+  const int *b = &a;
   if (b == 0)
     return 1;
   return *b;
@@ -76,8 +76,8 @@ int static_not_null(void) {
 // one nullable region, and each carries its own flag cell.
 int copy_flag(void) {
   int x = 3;
-  int *p = 0;
-  int *q;
+  const int *p = 0;
+  const int *q;
   p = &x;
   q = p;
   if (q)

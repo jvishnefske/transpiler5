@@ -15,7 +15,7 @@
 // THE BYTE-DIFF LEG: the legitimate merge that must SURVIVE the sharpened
 // key -- one droppy header (dtor + method) included by two TUs. Its
 // stdout is diffed byte for byte against the clang++-built native; the
-// dtor printf makes drop presence, drop order, and the merged method body
+// printing dtor makes drop presence, drop order, and the merged method body
 // all directly observable, and every value derives from argc so constant
 // folding cannot pre-compute the answers. This leg passing also proves
 // getODRHash is stable across the separate per-TU ASTContexts (a

@@ -17,7 +17,7 @@
 // call callees would break the user's own static method -- the diff catches
 // that, a build alone would not.
 //
-// DROP TIMING is the reason a printf destructor is here: a Box drops its
+// DROP TIMING is the reason a printing destructor is here: a Box drops its
 // payload, so the C++ destructor and the Rust `Drop` must fire at the same
 // program point. The boxes sit in a loop body and at function scope with
 // output after the last use. Every value derives from argc.
@@ -45,6 +45,9 @@ struct my_box {
   int d;
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct Node {
   Node(const Node &) = delete;
   Node &operator=(const Node &) = delete;
@@ -56,7 +59,7 @@ struct Node {
     std::println("bump -> {}", id);
   }
   int get() const { return id; }
-  ~Node() { std::println("dtor {}", id); }
+  ~Node() { node_dtor_line(id); }
 };
 
 int main(int argc, char **argv) {

@@ -23,16 +23,18 @@
 
 #include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void tracer_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 class Tracer {
 public:
   Tracer(const Tracer &) = delete;
   Tracer &operator=(const Tracer &) = delete;
-public:
   int tag;
   explicit Tracer(int t) : tag(t) {
     std::println("ctor {}", tag);
   }
-  ~Tracer() { std::println("dtor {}", tag); }
+  ~Tracer() { tracer_dtor_line(tag); }
 };
 
 double risky(double x) {
@@ -45,7 +47,7 @@ double risky(double x) {
 int main(int argc, char **) {
   double got = 0.0;
   // argc == 1 -> risky(1.0) throws 1.5; Tracer t must print "dtor 1"
-  // BEFORE the handler assigns and the printf below runs.
+  // BEFORE the handler assigns and the print below runs.
   try {
     got = risky((double)argc);
     got = got + 100.0;

@@ -4,7 +4,7 @@
 // resolve to the deduced type, here int), a `noexcept` function specifier (no
 // effect on the lowered signature), and the `nullptr` keyword (a null pointer
 // constant, exercised in a comparison and a ternary). Byte-matches the
-// clang++-native build; main returns 0 and reports via printf.
+// clang++-native build; main returns 0 and reports via std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out

@@ -56,7 +56,7 @@ int first_char(void *p) {
   // An EXPLICIT cast to the byte pointee qualifies exactly like the
   // implicit conversion, and a consistent `char *` pointee picks the i8
   // element.
-  char *c = (char *)p;
+  const char *c = (char *)p;
   return c[0];
 }
 

@@ -42,7 +42,7 @@ int main() {
             total += r;
         }
     }
-    std::fprintf(stderr, "total=%d big=%lld c=%c s=%s f=%.3f w=[%5d]\n", total, 4000000000LL, 'q', "lit", 2.5, 42);
+    std::println(stderr, "total={} big={} c={} s={} f={:.3f} w=[{:5}]", total, 4000000000LL, 'q', "lit", 2.5, 42);
     std::println("total {}", total);
     return 0;
 }

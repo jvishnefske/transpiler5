@@ -20,7 +20,8 @@
 struct S { int *p; };
 int main(void) {
   struct S s;
-  int a = 1, b = 2;
+  int a = 1;
+  int b = 2;
   s.p = &a;
   s.p = &b;
   return *s.p;
@@ -60,7 +61,8 @@ int main(void) {
 // binding survives it.
 struct S { int *p; };
 int main(void) {
-  struct S s, t;
+  struct S s;
+  struct S t;
   int a = 1;
   s.p = &a;
   t = s;
@@ -113,7 +115,7 @@ int main(void) {
   int a = 1;
   s.p = &a;
   int **pp = &s.p;
-  return *s.p;
+  return **pp;
 }
 // ESCAPE: member-escape.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer struct member 'p' is used outside the static-binding model
 

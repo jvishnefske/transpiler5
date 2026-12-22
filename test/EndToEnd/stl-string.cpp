@@ -5,7 +5,7 @@
 // identical source, byte for byte. Exercises: the string-literal
 // conversion constructor, default construction, `+=` over another
 // std::string, `+=` over a char, `+=` over a string literal, size(),
-// empty(), and c_str() fed directly to printf's '%s' — across two
+// empty(), and c_str() fed directly to std::println's '{}' — across two
 // independently-parameterized calls (distinct literal/char arguments at
 // each call site), so a wiring bug would surface as a mismatch. `+=` over
 // a runtime (non-literal) `const char*` is out of this wave's recognized

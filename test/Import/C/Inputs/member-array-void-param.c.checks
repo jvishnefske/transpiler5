@@ -1,0 +1,43 @@
+; FileCheck patterns for member-array-void-param.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @bset(
+CHECK-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-LABEL: func.func @two(
+CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-LABEL: func.func @csum(
+CHECK-SAME: %{{[^:]+}}: !emitrust.ref<!emitrust.slice<ui8>>
+CHECK-LABEL: func.func @firstc(
+CHECK-SAME: %{{[^:]+}}: !emitrust.ref<!emitrust.slice<i8>>
+CHECK-LABEL: func.func @touch(
+CHECK-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.struct<"S">>
+CHECK: %[[PA:.+]] = emitrust.member %{{.+}}["iv"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
+CHECK-NEXT: %[[PC:.+]] = arith.constant 0 : i64
+CHECK-NEXT: %[[PS:.+]] = emitrust.slice_of mut %[[PA]][%[[PC]]] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-NEXT: call @bset(%[[PS]],
+CHECK: %[[OA:.+]] = emitrust.member %{{.+}}["iv"]
+CHECK-NEXT: %[[OC:.+]] = arith.constant 4 : i64
+CHECK-NEXT: %[[OS:.+]] = emitrust.slice_of mut %[[OA]][%[[OC]]]
+CHECK-NEXT: call @bset(%[[OS]],
+CHECK: %[[XA:.+]] = emitrust.member %{{.+}}["iv"]
+CHECK: %[[XS:.+]] = emitrust.slice_of mut %[[XA]][%{{.+}}]
+CHECK: %[[XB:.+]] = emitrust.member %{{.+}}["tag"]
+CHECK: %[[YS:.+]] = emitrust.slice_of mut %[[XB]][%{{.+}}]
+CHECK-NEXT: call @two(%[[XS]], %[[YS]],
+CHECK-LABEL: func.func @c_main
+CHECK: %[[MA:.+]] = emitrust.member %{{.+}}["iv"] : (!emitrust.lvalue<!emitrust.struct<"S">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
+CHECK-NEXT: %[[C0:.+]] = arith.constant 0 : i64
+CHECK-NEXT: %[[SA:.+]] = emitrust.slice_of mut %[[MA]][%[[C0]]] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK-NEXT: call @bset(%[[SA]],
+CHECK: %[[OA2:.+]] = emitrust.member %{{.+}}["iv"]
+CHECK-NEXT: %[[OC2:.+]] = arith.constant 4 : i64
+CHECK-NEXT: %[[OS2:.+]] = emitrust.slice_of mut %[[OA2]][%[[OC2]]]
+CHECK-NEXT: call @bset(%[[OS2]],
+CHECK: %[[QA:.+]] = emitrust.member %{{.+}}["iv"]
+CHECK: %[[QC:.+]] = emitrust.cast %{{.+}} : ui32 to i64
+CHECK-NEXT: %[[QS:.+]] = emitrust.slice_of %[[QA]][%[[QC]]]
+CHECK-NEXT: call @csum(%[[QS]],
+CHECK: %[[LB:.+]] = emitrust.variable const <[97 : i8, 98 : i8, 0 : i8]> : !emitrust.lvalue<!emitrust.array<3xi8>>
+CHECK: %[[LS:.+]] = emitrust.slice_of %[[LB]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<3xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK-NEXT: call @firstc(%[[LS]])
+CHECK: call @touch(

@@ -29,7 +29,7 @@ struct S {
   long double tail[];
 };
 
-long double g(struct S *p) {
+long double g(const struct S *p) {
   return p->tail[0];
 }
 // FAMREAD: fam-read.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: flexible array member access

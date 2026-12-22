@@ -28,9 +28,9 @@ int on_ulonglong(unsigned long long v) {
   // The remark is located at the SWITCH, which is where the cf.switch op is.
   // REMARK: switch-unsigned64.c:[[#@LINE+1]]:3: remark: switch case value 18446744073709551614 has no round-trippable spelling in the custom 'cf.switch' assembly, so this module is printed in MLIR's generic form
   switch (v) {
-  case 0xFFFFFFFFFFFFFFFEull:
+  case 0xFFFFFFFFFFFFFFFEULL:
     return 1;
-  case 5ull:
+  case 5ULL:
     return 2;
   default:
     return 0;

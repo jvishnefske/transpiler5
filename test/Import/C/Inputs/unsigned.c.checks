@@ -1,0 +1,95 @@
+; FileCheck patterns for unsigned.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @arithmetic
+CHECK-SAME: (%{{.*}}: ui32, %{{.*}}: ui32) -> ui32
+CHECK: emitrust.variable named "a" : !emitrust.lvalue<ui32>
+CHECK: emitrust.add %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.constant <2 : ui32> : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.div %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.rem %{{.*}}, %{{.*}} : ui32
+CHECK-NOT: arith.addi
+SCF-LABEL: func.func @arithmetic
+CHECK-LABEL: func.func @comparisons
+CHECK: emitrust.cmp lt, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+CHECK: emitrust.cmp le, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+CHECK: emitrust.cmp gt, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+CHECK: emitrust.cmp ge, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+CHECK: emitrust.cmp eq, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+CHECK: emitrust.cmp ne, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+SCF-LABEL: func.func @comparisons
+CHECK-LABEL: func.func @truthiness
+CHECK: emitrust.constant <0 : ui64> : ui64
+CHECK: emitrust.cmp ne, %{{.*}}, %{{.*}} : (ui64, ui64) -> i1
+CHECK-LABEL: func.func @widths
+CHECK-SAME: (%{{.*}}: ui8, %{{.*}}: ui16, %{{.*}}: ui32) -> ui64
+CHECK: emitrust.cast %{{.*}} : ui8 to ui64
+CHECK: emitrust.cast %{{.*}} : ui16 to ui64
+CHECK: emitrust.cast %{{.*}} : ui32 to ui64
+CHECK-LABEL: func.func @cross_sign
+CHECK: emitrust.cast %{{.*}} : i32 to ui32
+CHECK: emitrust.cast %{{.*}} : ui32 to i32
+CHECK: emitrust.cast %{{.*}} : ui32 to i64
+CHECK-LABEL: func.func @to_float
+CHECK: emitrust.cast %{{.*}} : ui32 to f64
+CHECK-LABEL: func.func @from_float
+CHECK: emitrust.cast %{{.*}} : f64 to ui32
+CHECK-LABEL: func.func @bitwise
+CHECK: emitrust.and %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.xor %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.or %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.cast %{{.*}} : i32 to ui32
+CHECK: emitrust.shl %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.shr %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.constant <4294967295 : ui32> : ui32
+CHECK: emitrust.xor %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.and %{{.*}}, %{{.*}} : ui32
+CHECK-LABEL: func.func @updates
+CHECK: emitrust.add %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.constant <1 : ui32> : ui32
+CHECK: emitrust.add %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK-LABEL: func.func @literals
+CHECK: emitrust.constant <42 : ui32> : ui32
+CHECK: emitrust.constant <255 : ui32> : ui32
+CHECK: emitrust.constant <4294967296 : ui64> : ui64
+CHECK-LABEL: func.func @negate
+CHECK: emitrust.constant <1 : ui32> : ui32
+CHECK: emitrust.constant <0 : ui32> : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK-NOT: arith.subi
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+SCF-LABEL: func.func @negate
+CHECK-LABEL: func.func @negate_long
+CHECK: emitrust.constant <1 : ui64> : ui64
+CHECK: emitrust.constant <0 : ui64> : ui64
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui64
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui64
+SCF-LABEL: func.func @negate_long
+CHECK-LABEL: func.func @negate_expr
+CHECK: emitrust.constant <0 : ui32> : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.constant <2 : ui32> : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.constant <0 : ui32> : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.add %{{.*}}, %{{.*}} : ui32
+CHECK-LABEL: func.func @negate_compare
+CHECK: emitrust.constant <0 : ui32> : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.cmp lt, %{{.*}}, %{{.*}} : (ui32, ui32) -> i1
+CHECK-LABEL: func.func @negate_assign
+CHECK: emitrust.constant <0 : ui32> : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.assign
+CHECK: emitrust.constant <0 : ui32> : ui32
+CHECK: emitrust.sub %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.mul %{{.*}}, %{{.*}} : ui32
+CHECK: emitrust.assign

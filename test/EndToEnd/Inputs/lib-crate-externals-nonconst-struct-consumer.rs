@@ -22,7 +22,7 @@ struct Host;
 
 impl lib_crate_externals_nonconst_struct::Externals for Host {
     fn ip_data() -> IpGlobals {
-        IP_DATA.with(|c| c.get())
+        IP_DATA.with(Cell::get)
     }
     fn set_ip_data(v0: IpGlobals) {
         IP_DATA.with(|c| c.set(v0))

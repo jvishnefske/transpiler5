@@ -1,0 +1,65 @@
+; FileCheck patterns for string-fn-member-region.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+LOCAL-LABEL: func.func @touch(
+LOCAL-SAME: !emitrust.mut_ref<!emitrust.struct<"C">>
+LOCAL: %[[AV:.+]] = emitrust.member %{{.+}}["V"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
+LOCAL-NEXT: %[[AC:.+]] = arith.constant 0 : i64
+LOCAL: %[[AS:.+]] = emitrust.slice_of mut %[[AV]][%[[AC]]] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+LOCAL: emitrust.call_opaque "__emitrust_memset_u8"(%[[AS]], %{{.+}}, %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, i32, i64) -> ()
+LOCAL: %[[OV:.+]] = emitrust.member %{{.+}}["V"]
+LOCAL: %[[OC:.+]] = emitrust.cast %{{.+}} : ui32 to i64
+LOCAL: %[[OS:.+]] = emitrust.slice_of mut %[[OV]][%[[OC]]]
+LOCAL: emitrust.call_opaque "__emitrust_memset_u8"(%[[OS]],
+LOCAL: %[[KK:.+]] = emitrust.member %{{.+}}["key"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.struct<"K">>
+LOCAL-NEXT: %[[KW:.+]] = emitrust.member %[[KK]]["words"] : (!emitrust.lvalue<!emitrust.struct<"K">>) -> !emitrust.lvalue<!emitrust.array<8xui32>>
+LOCAL: %[[ZS:.+]] = emitrust.slice_of mut %[[KW]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<8xui32>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui32>>
+LOCAL: %[[ZW:.+]] = emitrust.constant <0 : ui32> : ui32
+LOCAL: emitrust.call_opaque "__emitrust_memset_u32"(%[[ZS]], %[[ZW]], %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui32>>, ui32, i64) -> ()
+LOCAL: %[[FW:.+]] = emitrust.constant <2880154539 : ui32> : ui32
+LOCAL: emitrust.call_opaque "__emitrust_memset_u32"(%{{.+}}, %[[FW]], %{{.+}})
+LOCAL: %[[WV:.+]] = emitrust.member %{{.+}}["V"]
+LOCAL: %[[WS:.+]] = emitrust.slice_of mut %[[WV]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+LOCAL: emitrust.call_opaque "__emitrust_memcpy_within_u8"(%[[WS]], %{{.+}}, %{{.+}}, %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, i64, i64, i64) -> ()
+LOCAL: %[[DW:.+]] = emitrust.member %{{.+}}["W"]
+LOCAL: %[[SV:.+]] = emitrust.member %{{.+}}["V"]
+LOCAL: %[[DS:.+]] = emitrust.slice_of mut %[[DW]][%{{.+}}]
+LOCAL-NEXT: %[[SS:.+]] = emitrust.slice_of %[[SV]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+LOCAL-NEXT: emitrust.call_opaque "__emitrust_memcpy_u8"(%[[DS]], %[[SS]], %{{.+}})
+LOCAL: emitrust.call_opaque "__emitrust_memcpy_within_u8"(
+LOCAL-LABEL: func.func @c_main
+LOCAL: %[[MV:.+]] = emitrust.member %{{.+}}["V"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
+LOCAL: %[[MS:.+]] = emitrust.slice_of mut %[[MV]][%{{.+}}]
+LOCAL: emitrust.call_opaque "__emitrust_memset_u8"(%[[MS]],
+LOCAL: %[[TN:.+]] = emitrust.member %{{.+}}["name"] : (!emitrust.lvalue<!emitrust.struct<"T">>) -> !emitrust.lvalue<!emitrust.array<8xi8>>
+LOCAL: %[[TS:.+]] = emitrust.slice_of mut %[[TN]][%{{.+}}]
+LOCAL: emitrust.call_opaque "__emitrust_memset"(%[[TS]], %{{.+}}, %{{.+}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, i32, i64) -> ()
+LOCAL: %[[NI:.+]] = emitrust.member %{{.+}}["in_"] : (!emitrust.lvalue<!emitrust.struct<"Outer">>) -> !emitrust.lvalue<!emitrust.struct<"Inner">>
+LOCAL-NEXT: %[[NIV:.+]] = emitrust.member %[[NI]]["iv"] : (!emitrust.lvalue<!emitrust.struct<"Inner">>) -> !emitrust.lvalue<!emitrust.array<8xui8>>
+LOCAL: %[[NS:.+]] = emitrust.slice_of mut %[[NIV]][%{{.+}}]
+LOCAL: emitrust.call_opaque "__emitrust_memset_u8"(%[[NS]],
+LOCAL: %[[LV:.+]] = emitrust.member %{{.+}}["V"]
+LOCAL: %[[RW:.+]] = emitrust.member %{{.+}}["W"]
+LOCAL: %[[LS:.+]] = emitrust.slice_of %[[LV]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+LOCAL-NEXT: %[[RS:.+]] = emitrust.slice_of %[[RW]][%{{.+}}]
+LOCAL-NEXT: emitrust.call_opaque "__emitrust_memcmp_u8"(%[[LS]], %[[RS]], %{{.+}}) : (!emitrust.ref<!emitrust.slice<ui8>>, !emitrust.ref<!emitrust.slice<ui8>>, i64) -> i32
+LOCAL: emitrust.verbatim "fn __emitrust_memset(s: &mut [i8], c: i32, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_u8(s: &mut [u8], c: i32, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memcpy_u8(dst: &mut [u8], src: &[u8], n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memcmp_u8(a: &[u8], b: &[u8], n: i64) -> i32
+LOCAL: emitrust.verbatim "fn __emitrust_memcpy_within_u8(s: &mut [u8], dst: i64, src: i64, n: i64)
+LOCAL: emitrust.verbatim "fn __emitrust_memset_u32(s: &mut [u32], w: u32, n: i64)
+LOCAL-NOT: unsafe
+DECOMP-LABEL: func.func @uninst(
+DECOMP-SAME: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"P">>>
+DECOMP: %[[UP:.+]] = emitrust.subscript %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.slice<!emitrust.struct<"P">>>, i64) -> !emitrust.lvalue<!emitrust.struct<"P">>
+DECOMP-NEXT: %[[UK:.+]] = emitrust.member %[[UP]]["key"]
+DECOMP-NEXT: %[[UW:.+]] = emitrust.member %[[UK]]["words"] : (!emitrust.lvalue<!emitrust.struct<"K">>) -> !emitrust.lvalue<!emitrust.array<44xui32>>
+DECOMP: %[[US:.+]] = emitrust.slice_of mut %[[UW]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<44xui32>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui32>>
+DECOMP: %[[UZ:.+]] = emitrust.constant <0 : ui32> : ui32
+DECOMP: emitrust.call_opaque "__emitrust_memset_u32"(%[[US]], %[[UZ]], %{{.+}})
+DECOMP: %[[VP:.+]] = emitrust.subscript
+DECOMP-NEXT: %[[VM:.+]] = emitrust.member %[[VP]]["V"] : (!emitrust.lvalue<!emitrust.struct<"P">>) -> !emitrust.lvalue<!emitrust.array<16xui8>>
+DECOMP: %[[VS:.+]] = emitrust.slice_of mut %[[VM]][%{{.+}}]
+DECOMP: emitrust.call_opaque "__emitrust_memset_u8"(%[[VS]],
+DECOMP: emitrust.verbatim "fn __emitrust_memset_u32(s: &mut [u32], w: u32, n: i64)
+DECOMP-NOT: unsafe

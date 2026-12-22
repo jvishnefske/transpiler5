@@ -14,7 +14,7 @@
 // test/Import/Cpp/stl-unique-ptr-invalid.cpp.
 //
 // What each line is here to catch:
-//  - DROP TIMING, the whole reason a printf destructor is in this file. A
+//  - DROP TIMING, the whole reason a printing destructor is in this file. A
 //    Box drops its payload, so the C++ destructor and the Rust `Drop`
 //    must fire at the same program point. The boxes sit in a LOOP body
 //    (one ctor/dtor pair per iteration, interleaved with the body's own
@@ -65,6 +65,9 @@
 #include <memory>
 #include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct Node {
   Node(const Node &) = delete;
   Node &operator=(const Node &) = delete;
@@ -73,9 +76,12 @@ struct Node {
   Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
   void bump(int d) { id += d; std::println("bump -> {}", id); }
   int get() const { return id; }
-  ~Node() { std::println("dtor {}", id); }
+  ~Node() { node_dtor_line(id); }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void cell_dtor_line(int a0) noexcept { std::println("cell dtor {}", a0); }
 template <typename T> struct Cell {
   Cell(const Cell &) = delete;
   Cell &operator=(const Cell &) = delete;
@@ -83,7 +89,7 @@ template <typename T> struct Cell {
   explicit Cell(T x) : v(x) { std::println("cell ctor {}", (int)v); }
   T get() const { return v; }
   void set(T x) { v = x; }
-  ~Cell() { std::println("cell dtor {}", (int)v); }
+  ~Cell() { cell_dtor_line((int)v); }
 };
 
 struct Pod {

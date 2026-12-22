@@ -1,0 +1,28 @@
+; FileCheck patterns for void-cast.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @cast_call
+CHECK: call @tick
+CHECK: emitrust.call_opaque "println!"
+SCF-LABEL: func.func @cast_call
+CHECK-LABEL: func.func @cast_assign
+CHECK: arith.addi
+CHECK: memref.store
+SCF-LABEL: func.func @cast_assign
+CHECK-LABEL: func.func @cast_pure
+CHECK-NOT: arith.muli
+CHECK: arith.addi
+CHECK-NOT: arith.muli
+SCF-LABEL: func.func @cast_pure
+CHECK-LABEL: func.func @comma_arm
+CHECK: call @tick
+CHECK: arith.addi
+SCF-LABEL: func.func @comma_arm
+CHECK-LABEL: func.func @void_conditional
+CHECK: cf.cond_br %{{.*}}, ^[[TRUE:bb[0-9]+]], ^[[FALSE:bb[0-9]+]]
+CHECK: ^[[TRUE]]:
+CHECK: memref.store
+CHECK: cf.br ^[[END:bb[0-9]+]]
+CHECK: ^[[FALSE]]:
+CHECK: memref.store
+CHECK: cf.br ^[[END]]
+SCF-LABEL: func.func @void_conditional

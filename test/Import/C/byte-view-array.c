@@ -47,34 +47,11 @@
 //    relocating it into an `unsafe` block; `--implicit-check-not=unsafe`
 //    on every prefix is what keeps that honest.
 //
-// RUN: split-file %s %t
-// RUN: emitrust-cc --emit=rust %t/memcpy-source.c -o - | FileCheck %s --check-prefix=MC --implicit-check-not=unsafe
-// RUN: emitrust-cc --emit=rust %t/array-view.c -o - | FileCheck %s --check-prefix=AV --implicit-check-not=unsafe
-// RUN: emitrust-import-c %t/memcpy-source.c | FileCheck %s --check-prefix=LAYOUT
+// RUN: emitrust-cc --emit=rust %S/Inputs/byte-view-array/memcpy-source.c -o - | FileCheck %s --check-prefix=MC --implicit-check-not=unsafe
+// RUN: emitrust-cc --emit=rust %S/Inputs/byte-view-array/array-view.c -o - | FileCheck %s --check-prefix=AV --implicit-check-not=unsafe
+// RUN: emitrust-import-c %S/Inputs/byte-view-array/memcpy-source.c | FileCheck %s --check-prefix=LAYOUT
 
-//--- memcpy-source.c
-#include <stdio.h>
-#include <string.h>
-
-/* 4 + 4 + 8 == 16 == sizeof: padding-free, so every byte of the image has
-   a determinate value. */
-struct Pair {
-  int a;
-  int b;
-  double c;
-};
-
-static void ph(const unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
-    printf("%02x", p[i]);
-}
-
-void copy_int(int x) {
-  unsigned char raw[4];
-  memcpy(raw, &x, sizeof(x));
-  ph(raw, sizeof(raw));
-}
+// Input file Inputs/byte-view-array/memcpy-source.c.
 // MC-LABEL: pub fn copy_int(
 // MC: let mut raw: [u8; 4] = [0; 4];
 // MC: let {{v[0-9]+}}: [u8; 4] = i32::to_ne_bytes(x);
@@ -83,16 +60,6 @@ void copy_int(int x) {
 // MC-NEXT: raw[1i64 as usize] = [[SRC]][1i64 as usize];
 // MC-NEXT: raw[2i64 as usize] = [[SRC]][2i64 as usize];
 // MC-NEXT: raw[3i64 as usize] = [[SRC]][3i64 as usize];
-
-void copy_pair(int a) {
-  struct Pair p;
-  unsigned char raw[16];
-  p.a = a;
-  p.b = 3;
-  p.c = 2.5;
-  memcpy(raw, &p, sizeof(p));
-  ph(raw, sizeof(raw));
-}
 // Each field is split by its OWN type and lands at its OWN clang offset,
 // in C declaration order: 0..3, 4..7, 8..15.
 // MC-LABEL: pub fn copy_pair(
@@ -108,15 +75,6 @@ void copy_pair(int a) {
 // MC: let [[C:v[0-9]+]]: [u8; 8] =
 // MC-NEXT: raw[8i64 as usize] = [[C]][0i64 as usize];
 // MC: raw[15i64 as usize] = [[C]][7i64 as usize];
-
-void copy_window(int x) {
-  unsigned char w[16];
-  int i;
-  for (i = 0; i < 16; i++)
-    w[i] = 0;
-  memcpy(w + 8, &x, sizeof(x));
-  ph(w, 16);
-}
 // A NONZERO destination cursor: the image starts where the cursor points,
 // not at 0.
 // MC-LABEL: pub fn copy_window(
@@ -132,80 +90,21 @@ void copy_window(int x) {
 // disagree with the one the emitted const-assertions check rustc against.
 // LAYOUT: emitrust.abi_layout = {align = 8 : i64, offsets = [0, 4, 8], size = 16 : i64}
 
-//--- array-view.c
-#include <stdio.h>
-
-static void ph(const unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
-    printf("%02x", p[i]);
-}
-
-static void zap(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
-    p[i] = 0xaa;
-}
-
-/* Capability D: `char[4]` is `[i8; 4]` and the callee wants `&[u8]`. */
-void view_decay(int s) {
-  char raw[4];
-  raw[0] = (char)s;
-  raw[1] = 1;
-  raw[2] = 2;
-  raw[3] = 3;
-  ph((const unsigned char *)raw, sizeof(raw));
-}
+// Input file Inputs/byte-view-array/array-view.c.
 // AV-LABEL: pub fn view_decay(
 // AV: let mut raw: [i8; 4] = [0; 4];
 // AV: let {{v[0-9]+}}: [u8; 4] = __emitrust_bytes_as_u8(raw);
 // AV: let [[IMG:v[0-9]+]]: [u8; 4] =
 // AV-NEXT: let {{v[0-9]+}}: &[u8] = &[[IMG]][0i64 as usize..];
-
-/* Capability E: the SAME program with the `&arr` spelling. It must lower
-   identically -- in C the two denote the same address. */
-void view_addr(int s) {
-  char raw[4];
-  raw[0] = (char)s;
-  raw[1] = 1;
-  raw[2] = 2;
-  raw[3] = 3;
-  ph((const unsigned char *)&raw, sizeof(raw));
-}
 // AV-LABEL: pub fn view_addr(
 // AV: let mut raw: [i8; 4] = [0; 4];
 // AV: let {{v[0-9]+}}: [u8; 4] = __emitrust_bytes_as_u8(raw);
 // AV: let [[IMG2:v[0-9]+]]: [u8; 4] =
 // AV-NEXT: let {{v[0-9]+}}: &[u8] = &[[IMG2]][0i64 as usize..];
-
-/* An array already in the u8 domain: `&arr` joins the decay spelling's
-   lowering and NO copy is made. A needless copy here would change what a
-   mutating callee writes through. */
-void view_u8_addr(int s) {
-  unsigned char raw[4];
-  raw[0] = (unsigned char)s;
-  raw[1] = 1;
-  raw[2] = 2;
-  raw[3] = 3;
-  ph((const unsigned char *)&raw, sizeof(raw));
-}
 // AV-LABEL: pub fn view_u8_addr(
 // AV: let mut raw: [u8; 4] = [0; 4];
 // AV-NOT: __emitrust_bytes_as_u8
 // AV: let {{v[0-9]+}}: &[u8] = &raw[0i64 as usize..];
-
-/* The write-back. `zap` takes `&mut [u8]`, so the mutated image must be
-   cast back into `raw` -- the exact inverse of the copy-in -- before the
-   program reads `raw` again. */
-void view_writeback(int s) {
-  char raw[4];
-  raw[0] = (char)s;
-  raw[1] = 1;
-  raw[2] = 2;
-  raw[3] = 3;
-  zap((unsigned char *)raw, sizeof(raw));
-  printf("%d\n", (int)raw[0]);
-}
 // AV-LABEL: pub fn view_writeback(
 // AV: let {{v[0-9]+}}: [u8; 4] = __emitrust_bytes_as_u8(raw);
 // AV: let mut [[MUT:v[0-9]+]]: [u8; 4] =

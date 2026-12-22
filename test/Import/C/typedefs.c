@@ -22,7 +22,7 @@ word add_words(u32 a, word b) { return a + b; }
 
 void bump(int_ref p) { *p = *p + 1; }
 
-int sum_quad(quad q) { return q[0] + q[1] + q[2] + q[3]; }
+int sum_quad(const quad q) { return q[0] + q[1] + q[2] + q[3]; }
 
 int pair_sum(Pair p) { return p.a + p.b; }
 

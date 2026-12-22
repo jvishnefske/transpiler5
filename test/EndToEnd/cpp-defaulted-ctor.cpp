@@ -8,7 +8,7 @@
 // meaningless; the `C() = default;` member is present only to exercise the
 // fixed import path (it is iterated and skipped), while all live state flows
 // through the well-defined `C(int)` constructor. main returns 0 and reports
-// via printf, so lit's per-command exit-code check covers both runs and diff
+// via std::println, so lit's per-command exit-code check covers both runs and diff
 // covers observable behavior.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native

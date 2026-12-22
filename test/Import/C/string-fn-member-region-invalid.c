@@ -1,12 +1,11 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/u32-count.c 2>&1 | FileCheck %s --check-prefix=U32COUNT
-// RUN: not emitrust-import-c %t/u32-odd.c 2>&1 | FileCheck %s --check-prefix=U32ODD
-// RUN: not emitrust-import-c %t/u32-fill.c 2>&1 | FileCheck %s --check-prefix=U32FILL
-// RUN: not emitrust-import-c %t/u32-memcpy.c 2>&1 | FileCheck %s --check-prefix=U32MEMCPY
-// RUN: not emitrust-import-c %t/u32-memcmp.c 2>&1 | FileCheck %s --check-prefix=U32MEMCMP
-// RUN: not emitrust-import-c %t/impure-index.c 2>&1 | FileCheck %s --check-prefix=IMPURE
-// RUN: not emitrust-import-c %t/mixed-member.c 2>&1 | FileCheck %s --check-prefix=MIXEDMEM
-// RUN: not emitrust-import-c %t/strcpy-member.c 2>&1 | FileCheck %s --check-prefix=STRCPYMEM
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/u32-count.c 2>&1 | FileCheck %s --check-prefix=U32COUNT
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/u32-odd.c 2>&1 | FileCheck %s --check-prefix=U32ODD
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/u32-fill.c 2>&1 | FileCheck %s --check-prefix=U32FILL
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/u32-memcpy.c 2>&1 | FileCheck %s --check-prefix=U32MEMCPY
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/u32-memcmp.c 2>&1 | FileCheck %s --check-prefix=U32MEMCMP
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/impure-index.c 2>&1 | FileCheck %s --check-prefix=IMPURE
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/mixed-member.c 2>&1 | FileCheck %s --check-prefix=MIXEDMEM
+// RUN: not emitrust-import-c %S/Inputs/string-fn-member-region-invalid/strcpy-member.c 2>&1 | FileCheck %s --check-prefix=STRCPYMEM
 
 // FR-87 frontier: member-array REGIONS for the hosted byte family cover
 // EXACTLY the shapes the helpers can render as byte-exact safe Rust;
@@ -33,84 +32,29 @@
 // provable, so the call rejects at import.
 // U32COUNT: u32-count.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: memset over an unsigned int region requires a constant byte count that is a multiple of 4
 
-//--- u32-count.c
-#include <string.h>
-struct K { unsigned int words[8]; };
-struct C { struct K key; unsigned int n; };
-void f(struct C *c, unsigned int n) {
-  memset(c->key.words, 0x00, n);
-}
-int main(void) {
-  struct C c;
-  f(&c, 8u);
-  return (int)(c.key.words[0] & 1u);
-}
+// Input file Inputs/string-fn-member-region-invalid/u32-count.c.
 
 // A constant count that is NOT a multiple of 4 would split a word:
 // no whole-word fill image covers it.
 // U32ODD: u32-odd.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: memset over an unsigned int region requires a constant byte count that is a multiple of 4
 
-//--- u32-odd.c
-#include <string.h>
-struct K { unsigned int words[8]; };
-struct C { struct K key; unsigned int n; };
-void f(struct C *c) {
-  memset(c->key.words, 0x00, 6);
-}
-int main(void) {
-  struct C c;
-  f(&c);
-  return (int)(c.key.words[0] & 1u);
-}
+// Input file Inputs/string-fn-member-region-invalid/u32-odd.c.
 
 // A runtime fill byte has no compile-time replicated word.
 // U32FILL: u32-fill.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: memset over an unsigned int region requires a constant fill byte
 
-//--- u32-fill.c
-#include <string.h>
-struct K { unsigned int words[8]; };
-struct C { struct K key; unsigned int n; };
-void f(struct C *c, int b) {
-  memset(c->key.words, b, 8);
-}
-int main(void) {
-  struct C c;
-  f(&c, 3);
-  return (int)(c.key.words[0] & 1u);
-}
+// Input file Inputs/string-fn-member-region-invalid/u32-fill.c.
 
 // u32 member regions are memset-destination-only: memcpy has no
 // admitted word image.
 // U32MEMCPY: u32-memcpy.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: string function argument over an unsigned int region
 
-//--- u32-memcpy.c
-#include <string.h>
-struct C { unsigned int a[8]; unsigned int b[8]; unsigned int n; };
-void f(struct C *c) {
-  memcpy(c->a, c->b, 32);
-}
-int main(void) {
-  struct C c;
-  c.b[0] = 5u;
-  f(&c);
-  return (int)(c.a[0] & 1u);
-}
+// Input file Inputs/string-fn-member-region-invalid/u32-memcpy.c.
 
 // ... and neither has memcmp (value position).
 // U32MEMCMP: u32-memcmp.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: string function argument over an unsigned int region
 
-//--- u32-memcmp.c
-#include <string.h>
-struct C { unsigned int a[8]; unsigned int b[8]; unsigned int n; };
-int f(struct C *c) {
-  return memcmp(c->a, c->b, 32);
-}
-int main(void) {
-  struct C c;
-  c.a[0] = 1u;
-  c.b[0] = 2u;
-  return f(&c) & 1;
-}
+// Input file Inputs/string-fn-member-region-invalid/u32-memcmp.c.
 
 // FR-86 purity gate, region position: a function-CALL index cannot be
 // evaluated exactly once at the borrow point without reordering its
@@ -118,18 +62,7 @@ int main(void) {
 // rejection fires unchanged.
 // IMPURE: impure-index.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported pointer cast (ArrayToPointerDecay)
 
-//--- impure-index.c
-#include <string.h>
-struct C { unsigned char V[16]; unsigned int n; };
-static unsigned int g(void) { static unsigned int i; return i++; }
-void f(struct C *c) {
-  memset(&c->V[g()], 0, 4);
-}
-int main(void) {
-  struct C c;
-  f(&c);
-  return (int)(c.V[0] & 1u);
-}
+// Input file Inputs/string-fn-member-region-invalid/impure-index.c.
 
 // FR-72's element-agreement rule composes with member regions: a MIXED
 // call (ui8 member destination, i8 char member source — disjoint
@@ -138,31 +71,10 @@ int main(void) {
 // E0308 in the emitted crate.
 // MIXEDMEM: mixed-member.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: memcpy arguments mix char and unsigned char regions
 
-//--- mixed-member.c
-#include <string.h>
-struct C { unsigned char b[8]; char name[8]; unsigned int n; };
-void f(struct C *c) {
-  memcpy(c->b, c->name, 8);
-}
-int main(void) {
-  struct C c;
-  c.name[0] = 'x';
-  f(&c);
-  return (int)(c.b[0] & 1u);
-}
+// Input file Inputs/string-fn-member-region-invalid/mixed-member.c.
 
 // Byte-family-only scope: the str*-family keeps its historical
 // frontier — a member char array as a strcpy destination still rejects.
 // STRCPYMEM: strcpy-member.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported pointer cast (ArrayToPointerDecay)
 
-//--- strcpy-member.c
-#include <string.h>
-struct T { char name[8]; unsigned int n; };
-void f(struct T *t) {
-  strcpy(t->name, "hi");
-}
-int main(void) {
-  struct T t;
-  f(&t);
-  return (int)t.name[0] & 1;
-}
+// Input file Inputs/string-fn-member-region-invalid/strcpy-member.c.

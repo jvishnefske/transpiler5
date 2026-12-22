@@ -4,7 +4,7 @@
 // call supplying it both produce the right result. Byte-matches the
 // clang++-native build across several defaults (a plain constant, an
 // expression default, and a second-parameter default). main returns 0 and
-// reports via printf.
+// reports via std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out

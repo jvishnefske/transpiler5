@@ -19,8 +19,7 @@
 struct S { int tag; int arr[4]; };
 
 static void bump(int *xs, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     xs[i] = xs[i] + 1;
 }
 

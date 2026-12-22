@@ -64,7 +64,7 @@ struct ip_globals {
 extern struct ip_globals ip_data;
 
 void escape(void) {
-  struct ip_globals *p = &ip_data;
+  const struct ip_globals *p = &ip_data;
   (void)p;
 }
 

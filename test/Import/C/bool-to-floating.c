@@ -1,4 +1,8 @@
 // RUN: emitrust-import-c %s | FileCheck %s --implicit-check-not="i1 to f"
+// RUN: emitrust-ast-probe implicit-bool-promotion %s > %t.implicit.mlir
+// RUN: emitrust-ast-probe --twin implicit-bool-promotion %s > %t.explicit.mlir
+// RUN: diff %t.explicit.mlir %t.implicit.mlir
+// RUN: emitrust-ast-probe --shape implicit-bool-promotion %s | FileCheck %s --check-prefix=PROMOTE
 
 // Pins the IR SHAPE of a `_Bool` -> floating conversion: it hops through
 // the promoted `i32` (`arith.extui` then `arith.sitofp`) instead of
@@ -44,7 +48,22 @@ float explicit_float(int n) {
 
 // The usual-arithmetic-conversion path: clang already inserts the
 // `_Bool` -> `int` node, so this shape is UNCHANGED and pinned as a
-// negative control -- one hop, not two.
+// negative control -- one hop, not two. Static analysis reports a `_Bool`
+// arithmetic operand in every spelling, so the source writes the `int`
+// hop as an explicit cast and emitrust-ast-probe's
+// `implicit-bool-promotion` case turns it into the implicit IntegralCast
+// Sema builds for `b * 2.5` (PROMOTE); both import to the same module.
+// PROMOTE-LABEL: case:
+// PROMOTE:       function 'promoted'
+// PROMOTE:         BinaryOperator 'double' prvalue '*'
+// PROMOTE-NEXT:      ImplicitCastExpr 'double' prvalue <IntegralToFloating>
+// PROMOTE-NEXT:        ImplicitCastExpr 'int' prvalue <IntegralCast>
+// PROMOTE-NEXT:          ImplicitCastExpr '_Bool' prvalue <LValueToRValue>
+// PROMOTE-LABEL: parsed:
+// PROMOTE:       function 'promoted'
+// PROMOTE:         BinaryOperator 'double' prvalue '*'
+// PROMOTE-NEXT:      ImplicitCastExpr 'double' prvalue <IntegralToFloating>
+// PROMOTE-NEXT:        CStyleCastExpr 'int' prvalue <IntegralCast>
 // CHECK-LABEL: func.func @promoted
 double promoted(int n) {
   _Bool b = n > 0;
@@ -52,7 +71,7 @@ double promoted(int n) {
   // CHECK-NEXT: %[[EXTP:.*]] = arith.extui %[[BP]] : i1 to i32
   // CHECK-NEXT: %[[FP:.*]] = arith.sitofp %[[EXTP]] : i32 to f64
   // CHECK: arith.mulf %[[FP]]
-  return b * 2.5;
+  return (int)b * 2.5;
 }
 
 // An ordinary signed int source keeps the single `arith.sitofp` -- the

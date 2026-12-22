@@ -1,0 +1,104 @@
+# FR-198 pins the FRONTIER of the fall-through-chain bound: the point past
+# which a switch the guarded-ladder lowering cannot claim is REFUSED with a
+# located diagnostic instead of handed to the duplicating `cf.switch`
+# lowering.
+#
+# That lowering copies the tail of the chain into every arm, so a chain of N
+# sections emits ~N^2/2 copies: FR-197 measured 0.86s at N=32, 2.87s at
+# N=40, 7.93s at N=48 and >360s with NO output and NO diagnostic at N=100.
+# A compile that neither returns nor diagnoses is the one outcome this repo
+# forbids unconditionally, so the importer refuses past 32 -- the largest
+# measured chain whose compile still finishes in about a second.
+#
+# Both refused bodies below are chains of 41 sections (40 cases and a final
+# `default: break;`) that the guarded form cannot express: the first
+# declares a variable at switch-body scope (C keeps it live for later cases;
+# a guarded `if` is its own Rust scope), the second carries a label, which
+# is a `goto` target with no guarded-form equivalent. The note names the
+# exact statement that cost the shape its linear lowering, so the diagnostic
+# says what to change and not merely that the program is too big.
+#
+# `switch-decl-at-limit` is the SAME refused shape one section shorter (32)
+# and must still import: the bound is "> 32", and a shape the ladder cannot
+# claim keeps working right up to it.
+#
+# The bodies are built from clang AST nodes by emitrust-ast-probe
+# (tools/emitrust-ast-probe/ChainCases.cpp): more than 30 non-empty switch
+# cases are reported by static analysis in every C spelling, so no C source
+# is kept for them. Each builder reproduces the former split-file input of
+# this test node for node -- `int chain(int x) { int acc = 0; switch (x) {
+# ... } return acc; }` with section k reading `case k: acc += k + 1;` -- and
+# locates statement N of it on line N of a blank canvas, so the positions
+# below are the ones the former input had. Imported, every case printed the
+# same module and the same diagnostics as that input did.
+
+RUN: emitrust-ast-probe --shape switch-decl-chain | FileCheck %s --check-prefix=SHAPE-DECL
+RUN: emitrust-ast-probe --shape switch-label-chain | FileCheck %s --check-prefix=SHAPE-LABEL
+RUN: not emitrust-ast-probe switch-decl-chain 2>&1 | FileCheck %s --check-prefix=DECL
+RUN: not emitrust-ast-probe switch-label-chain 2>&1 | FileCheck %s --check-prefix=LABEL
+RUN: emitrust-ast-probe switch-decl-at-limit | FileCheck %s --check-prefix=LIMIT
+
+# The declaration chain: `case 0: ; int carried = 7; acc += 1;`, then an
+# explicit fall-through annotation ends every section into the next.
+SHAPE-DECL:      case:
+SHAPE-DECL:        SwitchStmt
+SHAPE-DECL:          CompoundStmt
+SHAPE-DECL-NEXT:       CaseStmt
+SHAPE-DECL-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-DECL-NEXT:           IntegerLiteral 'int' prvalue 0
+SHAPE-DECL-NEXT:         NullStmt
+SHAPE-DECL-NEXT:       DeclStmt 'carried' 'int'
+SHAPE-DECL-NEXT:         IntegerLiteral 'int' prvalue 7
+SHAPE-DECL-NEXT:       CompoundAssignOperator 'int' prvalue '+='
+SHAPE-DECL-NEXT:         DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-DECL-NEXT:         IntegerLiteral 'int' prvalue 1
+SHAPE-DECL-NEXT:       AttributedStmt
+SHAPE-DECL-NEXT:         NullStmt
+SHAPE-DECL-COUNT-39:   CaseStmt
+SHAPE-DECL-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-DECL-NEXT:           IntegerLiteral 'int' prvalue 39
+SHAPE-DECL-NEXT:         CompoundAssignOperator 'int' prvalue '+='
+SHAPE-DECL-NEXT:           DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-DECL-NEXT:           IntegerLiteral 'int' prvalue 40
+SHAPE-DECL-NEXT:       AttributedStmt
+SHAPE-DECL-NEXT:         NullStmt
+SHAPE-DECL-NEXT:       DefaultStmt
+SHAPE-DECL-NEXT:         BreakStmt
+SHAPE-DECL:      builder:
+SHAPE-DECL:      shape: match
+
+# The label chain: case 5 is entered through `again: if (acc < 0) goto
+# again;`, and no section carries an annotation.
+SHAPE-LABEL:      case:
+SHAPE-LABEL:            IntegerLiteral 'int' prvalue 5
+SHAPE-LABEL-NEXT:     CaseStmt
+SHAPE-LABEL-NEXT:       ConstantExpr 'int' prvalue
+SHAPE-LABEL-NEXT:         IntegerLiteral 'int' prvalue 5
+SHAPE-LABEL-NEXT:       LabelStmt 'again'
+SHAPE-LABEL-NEXT:         IfStmt
+SHAPE-LABEL-NEXT:           BinaryOperator 'int' prvalue '<'
+SHAPE-LABEL-NEXT:             ImplicitCastExpr 'int' prvalue <LValueToRValue>
+SHAPE-LABEL-NEXT:               DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-LABEL-NEXT:             IntegerLiteral 'int' prvalue 0
+SHAPE-LABEL-NEXT:           GotoStmt 'again'
+SHAPE-LABEL-NEXT:     CompoundAssignOperator 'int' prvalue '+='
+SHAPE-LABEL-NEXT:       DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-LABEL-NEXT:       IntegerLiteral 'int' prvalue 6
+SHAPE-LABEL-NOT:  AttributedStmt
+SHAPE-LABEL:      builder:
+SHAPE-LABEL:      shape: match
+
+DECL: probe.c:3:3: error: unsupported: switch with a fall-through chain of 41 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
+DECL-NEXT: probe.c:6:5: note: this statement blocks the linear guarded lowering
+DECL-NOT: module
+
+LABEL: probe.c:3:3: error: unsupported: switch with a fall-through chain of 41 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
+LABEL-NEXT: probe.c:15:3: note: this statement blocks the linear guarded lowering
+LABEL-NOT: module
+
+# A 32-section chain the ladder cannot claim still gets the ordinary
+# duplicating lowering: one `cf.switch` with one destination block per
+# section and no index block argument.
+LIMIT-LABEL: func.func @chain
+LIMIT: cf.switch %{{.*}} : i32, [
+LIMIT-NEXT: default: ^bb{{[0-9]+}},

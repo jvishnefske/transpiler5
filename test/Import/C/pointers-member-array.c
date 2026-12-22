@@ -32,7 +32,7 @@ struct holder {
 
 // A record with a pointer-array member is still an ordinary by-pointer
 // parameter: the `[i64; N]` slots do not change the receiver shape.
-int mtu(struct holder *h) { return h->n + h->k; }
+int mtu(const struct holder *h) { return h->n + h->k; }
 // CHECK-LABEL: func.func @mtu(%arg0: !emitrust.mut_ref<!emitrust.struct<"holder">>)
 // CHECK: emitrust.member %{{.*}}["n"]
 // CHECK: emitrust.member %{{.*}}["k"]
@@ -48,7 +48,8 @@ struct holder gh = { .n = 3, .k = 5 };
 // read of an element rejects (pointers-member-array-invalid.c's
 // GLOBALREAD arm pins the read of exactly this global). Pinned here as an
 // arm rather than left as an assumption.
-int ga = 1, gb = 2;
+int ga = 1;
+int gb = 2;
 struct bound { int *b[2]; int n; };
 struct bound gbnd = { { &ga, &gb }, 7 };
 // CHECK: emitrust.struct_def @bound ["b", "n"] [!emitrust.array<2xi64>, i32]
@@ -97,7 +98,7 @@ int consume(int v) { struct holder h = make(v); return h.k; }
 struct inner { struct T *ip[2]; int q; };
 struct outer { struct inner in; int n; };
 struct anon { int n; struct { void *am[3]; int k; }; };
-int nestings(struct outer *o, struct anon *a) { return o->in.q + o->n + a->n + a->k; }
+int nestings(const struct outer *o, const struct anon *a) { return o->in.q + o->n + a->n + a->k; }
 // CHECK: emitrust.struct_def @inner ["ip", "q"] [!emitrust.array<2xi64>, i32]
 // CHECK: emitrust.struct_def @outer ["in_", "n"] [!emitrust.struct<"inner">, i32]
 // CHECK: emitrust.struct_def @anon ["n", "am", "k"] [i32, !emitrust.array<3xi64>, i32]

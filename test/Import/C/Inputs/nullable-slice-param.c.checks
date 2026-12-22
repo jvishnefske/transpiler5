@@ -1,0 +1,39 @@
+; FileCheck patterns for nullable-slice-param.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @init
+CHECK-SAME: (%arg0: !emitrust.mut_ref<!emitrust.slice<ui8>>, %arg1: !emitrust.opaque<"Option<&[u8]>">, %arg2: ui32) -> i32
+CHECK: %[[P:.*]] = emitrust.variable named "personalization" : !emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>
+CHECK: emitrust.assign %[[P]] = %arg1
+CHECK: %[[SOME:.*]] = emitrust.method_call %[[P]]["is_some"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> i1
+CHECK: %[[REF:.*]] = emitrust.method_call %[[P]]["unwrap"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> !emitrust.ref<!emitrust.slice<ui8>>
+CHECK: %[[SRCP:.*]] = emitrust.deref %[[REF]] : (!emitrust.ref<!emitrust.slice<ui8>>) -> !emitrust.lvalue<!emitrust.slice<ui8>>
+CHECK: emitrust.slice_of mut %{{.*}}[%{{.*}}] : (!emitrust.lvalue<!emitrust.array<16xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
+CHECK: emitrust.slice_of %[[SRCP]][%{{.*}}] : (!emitrust.lvalue<!emitrust.slice<ui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+CHECK: emitrust.call_opaque "__emitrust_memcpy_u8"(
+CHECK-LABEL: func.func @chk
+CHECK-SAME: (%arg0: !emitrust.opaque<"Option<&[u8]>">, %arg1: ui32) -> i32
+CHECK: %[[CP:.*]] = emitrust.variable named "p" : !emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>
+CHECK: %[[NONE:.*]] = emitrust.method_call %[[CP]]["is_none"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> i1
+CHECK: %[[CREF:.*]] = emitrust.method_call %[[CP]]["unwrap"] () : (!emitrust.lvalue<!emitrust.opaque<"Option<&[u8]>">>) -> !emitrust.ref<!emitrust.slice<ui8>>
+CHECK: emitrust.call_opaque "__emitrust_memcpy_u8"(
+CHECK-LABEL: func.func @feed
+CHECK-SAME: (%arg0: !emitrust.opaque<"Option<&[u8]>">, %arg1: ui32) -> i32
+CHECK: emitrust.method_call %{{.*}}["is_some"] ()
+CHECK: emitrust.method_call %{{.*}}["unwrap"] ()
+CHECK-LABEL: func.func @early
+CHECK-SAME: (%arg0: !emitrust.ref<!emitrust.slice<ui8>>, %arg1: ui32) -> i32
+CHECK-NOT: emitrust.method_call
+CHECK: arith.constant false
+CHECK: return
+CHECK-LABEL: func.func @c_main
+CHECK: %[[SEEDREF:.*]] = emitrust.slice_of %{{.*}} : (!emitrust.lvalue<!emitrust.array<8xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+CHECK: %[[SOMEARG:.*]] = emitrust.call_opaque "Some"(%[[SEEDREF]]) : (!emitrust.ref<!emitrust.slice<ui8>>) -> !emitrust.opaque<"Option<&[u8]>">
+CHECK: call @init(%{{.*}}, %[[SOMEARG]], %{{.*}})
+CHECK: %[[NONEARG:.*]] = emitrust.constant <#emitrust.opaque<"None">> : !emitrust.opaque<"Option<&[u8]>">
+CHECK: call @init(%{{.*}}, %[[NONEARG]], %{{.*}})
+CHECK: call @chk(
+CHECK: call @feed(
+CHECK: emitrust.slice_of %{{.*}} -> !emitrust.ref<!emitrust.slice<ui8>>
+CHECK: call @early(
+CHECK: emitrust.verbatim "fn __emitrust_memcpy_u8(dst: &mut [u8], src: &[u8], n: i64)
+CHECK-NOT: unsafe

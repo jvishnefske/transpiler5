@@ -8,10 +8,12 @@
 // backing, and pointer arithmetic is cursor arithmetic. Writes through the
 // region are rejected (see pointers-local-invalid.c).
 
-// The literal (adjacent pieces concatenate in C) becomes a 6-byte backing
-// including the NUL; walking with ++ terminates on the NUL byte.
+// The literal (adjacent pieces concatenate in C; the first comes from a
+// macro) becomes a 6-byte backing including the NUL; walking with ++
+// terminates on the NUL byte.
+#define WALK_HEAD "hel"
 int walk(void) {
-  char *p = "hel" "lo";
+  const char *p = WALK_HEAD "lo";
   int n = 0;
   while (*p != 0) {
     n = n + 1;
@@ -37,8 +39,8 @@ int walk(void) {
 // Two pointers bound into the same literal share one backing; subscript
 // and index arithmetic in both directions read relative to the cursor.
 int shared(void) {
-  char *p = "abc";
-  char *q = p + 2;
+  const char *p = "abc";
+  const char *q = p + 2;
   return q[-1] - p[1];
 }
 // CHECK-LABEL: func.func @shared

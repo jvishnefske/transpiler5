@@ -21,7 +21,7 @@ int f(int x, ...) {
   return x + 1;
 }
 
-int g(struct S v, struct S *p, int n, ...) {
+int g(struct S v, const struct S *p, int n, ...) {
   if (v.a != p->a)
     return 0;
   return p->b + n;
