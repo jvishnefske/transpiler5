@@ -23,59 +23,92 @@
 // nested in a namespace (a LinkageSpecDecl is transparent and must
 // contribute nothing beyond the enclosing namespace's prefix). Byte-
 // identical vs `clang++ -std=c++23`.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// The seven enums of the prefix ladder are UNSCOPED, as in the program the namespace-prefix fix was measured on. Static analysis asks for `enum class` in
+// every spelling of an unscoped enum (cpp:S3642), so this file is the
+// program's Sonar-clean TWIN, with scoped enums and qualified enumerators,
+// and emitrust-ast-probe's `namespace-enums` mutation unscopes them in the parsed clang
+// AST: the declaration (and, where the original names no underlying type,
+// the integer type, promotion type and enumerator values Sema gives an
+// unfixed enum), every enumerator reference, and the integral promotion of
+// every operand of the enum's type. The changed unit goes through
+// emitrust-cc's own import, lowering, actor lift and crate rendering
+// (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
+// the changed unit printed back as C++, whose first run's stdout is also
+// recorded in Inputs/cpp-namespace-enums.expected (scripts/ast-mutation-expected.py). PARITY
+// shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows every changed function
+// and enum is what clang builds from the printed C++; ORIGINAL pins the
+// unscoped declarations.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust namespace-enums %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check namespace-enums %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c namespace-enums %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: enum Color {
+// ORIGINAL: enum Color {
+// ORIGINAL: enum Depth {
+// ORIGINAL: enum Hidden {
+// ORIGINAL: enum Cfg {
+// ORIGINAL: enum E {
+// ORIGINAL: enum E {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_namespace_enums namespace-enums %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c namespace-enums %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_namespace_enums > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-namespace-enums.expected %t.native.out
 
 #include <print>
 
-enum Color { Blue = 1, Black = 2 };
+enum class Color { Blue = 1, Black = 2 };
 
 namespace ns {
-enum Color { Red = 10, Green = 20 };
+enum class Color { Red = 10, Green = 20 };
 } // namespace ns
 
 namespace a::b {
-enum Depth { Two = 3, Four = 6 };
+enum class Depth { Two = 3, Four = 6 };
 } // namespace a::b
 
 namespace {
-enum Hidden { Shy = 4 };
+enum class Hidden { Shy = 4 };
 } // namespace
 
 namespace cfgns {
 extern "C" {
-enum Cfg { CfgOn = 5 };
+enum class Cfg { CfgOn = 5 };
 }
 } // namespace cfgns
 
 namespace p {
-enum E { A = 6 };
+enum class E { A = 6 };
 } // namespace p
 
 namespace q {
-enum E { A = 7 };
+enum class E { A = 7 };
 } // namespace q
 
 static int widen(Color g, ns::Color n) { return (int)g * 100 + (int)n; }
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
-  Color g = Black;
+  Color g = Color::Black;
   if (seed > 0)
-    g = Blue;
-  ns::Color n = ns::Green;
+    g = Color::Blue;
+  ns::Color n = ns::Color::Green;
   if (seed > 0)
-    n = ns::Red;
-  a::b::Depth d = a::b::Two;
+    n = ns::Color::Red;
+  a::b::Depth d = a::b::Depth::Two;
   if (seed > 1)
-    d = a::b::Four;
-  Hidden h = Shy;
-  cfgns::Cfg c = cfgns::CfgOn;
-  p::E pe = p::A;
-  q::E qe = q::A;
+    d = a::b::Depth::Four;
+  Hidden h = Hidden::Shy;
+  cfgns::Cfg c = cfgns::Cfg::CfgOn;
+  p::E pe = p::E::A;
+  q::E qe = q::E::A;
   std::println("{} {} {} {} {} {} {}", (int)g * seed, (int)n * seed, (int)d * seed,
          (int)h * seed, (int)c * seed, (int)pe * seed, (int)qe * seed);
   std::println("{}", widen(g, n) + seed);

@@ -31,11 +31,32 @@
 // Every scrutinee derives from `argc` so no constant fold can evaluate a
 // switch at compile time and hide a miscompile. Byte-identical stdout and
 // exit codes against the clang-built native binary are required.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 -Werror=implicit-fallthrough %s -o %t.native
+//
+// sparse's `default:` sits in the MIDDLE of the body and no_default has no `default:` at all. Static analysis reports those in every C
+// spelling (c:S4524, c:S3562), so this file is the program's Sonar-clean TWIN and
+// emitrust-ast-probe's `ladder-defaults` mutation
+// (tools/emitrust-ast-probe/EndToEndCases.cpp) makes the original in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose stdout is
+// also recorded in Inputs/switch-fallthrough-ladder.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows every changed function is
+// the tree clang builds from its C.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust ladder-defaults %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check ladder-defaults %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name switch_fallthrough_ladder ladder-defaults %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c ladder-defaults %s > %t.orig.c
+// RUN: clang -std=c11 -Werror=implicit-fallthrough %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/switch_fallthrough_ladder > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/switch-fallthrough-ladder.expected %t.native.out
 
 int printf(const char *, ...);
 
@@ -72,7 +93,9 @@ int ladder(int x) {
 }
 
 /* Sparse, negative and out-of-order labels with `default:` in the MIDDLE of
-   the body: the entry index is a section POSITION, not a case value. */
+   the body: the entry index is a section POSITION, not a case value. Twin:
+   the `ladder-defaults` mutation makes the stand-in `case 999:` that
+   middle `default:` and drops the stand-in trailing one. */
 int sparse(int x) {
   int acc = 0;
   switch (x) {
@@ -80,16 +103,20 @@ int sparse(int x) {
     __attribute__((fallthrough));
   case 1000: acc += 2;
     __attribute__((fallthrough));
-  default: acc += 4;
+  case 999: acc += 4;
     __attribute__((fallthrough));
   case -1: acc += 8;
     __attribute__((fallthrough));
   case 0: acc += 16;
+    break;
+  default:
+    break;
   }
   return acc;
 }
 
-/* No `default:` at all: an unmatched value must run NOTHING. */
+/* No `default:` at all: an unmatched value must run NOTHING. Twin: the
+   `ladder-defaults` mutation drops the stand-in `default:`. */
 int no_default(int x) {
   int acc = 0;
   switch (x) {
@@ -98,14 +125,19 @@ int no_default(int x) {
   case 2: acc += 2;
     __attribute__((fallthrough));
   case 3: acc += 4;
+    break;
+  default:
+    break;
   }
   return acc;
 }
 
-/* The last section returns; the earlier ones fall into it. */
+/* The last section returns; the earlier ones fall into it. An unmatched
+   value takes the empty `default:` up front. */
 int with_return(int x) {
   int acc = 0;
   switch (x) {
+  default: break;
   case 0: acc += 1;
     __attribute__((fallthrough));
   case 1: acc += 2;

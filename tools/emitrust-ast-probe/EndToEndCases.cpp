@@ -13,6 +13,7 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/Expr.h"
+#include "clang/AST/NestedNameSpecifier.h"
 #include "clang/AST/Stmt.h"
 
 #include "llvm/ADT/Twine.h"
@@ -205,6 +206,28 @@ void writeDuffChain(ASTContext &ctx, llvm::StringRef function,
   w.finish({accDecl, sw, w.returnVar(acc, 1)});
 }
 
+/// switch-fallthrough-ladder-scale.c chain: `int acc = 0; switch (x) {
+/// case k: acc += 7k % 13 + 1; __attribute__((fallthrough)); ... default:
+/// break; } return acc;` for k = 0..255, every label a top-level child of
+/// the switch body (the plain path) and every section annotated.
+void writePlainChain(ASTContext &ctx, llvm::StringRef function,
+                     unsigned sections) {
+  Writer w(ctx, findFunction(ctx, function));
+  clang::VarDecl *acc = nullptr;
+  clang::Stmt *accDecl = w.local("acc", 0, 1, acc);
+  std::vector<clang::Stmt *> body;
+  for (unsigned k = 0; k < sections; ++k) {
+    std::vector<clang::Stmt *> section =
+        chainSection(w, acc, k, sections + 1, 7, 13, /*breaks=*/false);
+    body.insert(body.end(), section.begin(), section.end());
+  }
+  body.push_back(w.defaultLabel(w.breakStmt(2), {}));
+  clang::Stmt *sw = w.switchStmt(w.param(0), {}, compound(ctx, body));
+  w.finish({accDecl, sw, w.returnVar(acc, 1)});
+}
+
+void scaleChain(ASTContext &ctx) { writePlainChain(ctx, "chain", 256); }
+
 /// switch-dispatch-chain.c: the 32-section nested chain (the bound's
 /// boundary), Duff's device over 16 sections, and 64 nested sections that
 /// each break (no chain at all).
@@ -245,6 +268,19 @@ void renameMember(const ASTContext &ctx, llvm::StringRef record,
   }
   llvm::report_fatal_error(llvm::Twine("no member '") + from + "' in '" +
                            record + "'");
+}
+
+/// cpp-upcast-pointer.cpp: Derived's `dx` and `dtag` become `x` and `tag`,
+/// a field shadowing Base::x and a method hiding Base::tag.
+void shadowedDerivedMembers(const ASTContext &ctx) {
+  renameMember(ctx, "Derived", "dx", "x");
+  renameMember(ctx, "Derived", "dtag", "tag");
+}
+
+/// cpp-devirt-base-pointer.cpp: Der's `dtag` becomes `tag`, hiding the
+/// non-virtual Base::tag.
+void hiddenDerTag(const ASTContext &ctx) {
+  renameMember(ctx, "Der", "dtag", "tag");
 }
 
 /// label-hoist-reinit.c: the loop's own `int t = 2;` is the original's
@@ -433,6 +469,458 @@ void derefLiteral(const ASTContext &ctx) {
   llvm::report_fatal_error("no constant subscript of a compound literal");
 }
 
+//===----------------------------------------------------------------------===//
+// Case labels below the switch body (switch-dispatch.c,
+// dead-binding-impure-rhs.c)
+//===----------------------------------------------------------------------===//
+
+/// Every switch label under `stmt` in source order, not counting the labels
+/// of a nested switch.
+void collectLabels(clang::Stmt *stmt, std::vector<clang::SwitchCase *> &out) {
+  if (!stmt || llvm::isa<clang::SwitchStmt>(stmt))
+    return;
+  if (auto *label = llvm::dyn_cast<clang::SwitchCase>(stmt))
+    out.push_back(label);
+  for (clang::Stmt *child : stmt->children())
+    collectLabels(child, out);
+}
+
+/// Gives `sw` the body `body` and the labels in it: Sema adds each label
+/// to the front of the switch's list as it parses it, so adding them in
+/// source order leaves the list as Sema's.
+void rebody(clang::SwitchStmt *sw, clang::Stmt *body) {
+  sw->setBody(body);
+  std::vector<clang::SwitchCase *> labels;
+  for (clang::Stmt *child : body->children())
+    collectLabels(child, labels);
+  if (auto *label = llvm::dyn_cast<clang::SwitchCase>(body))
+    labels.insert(labels.begin(), label);
+  sw->setSwitchCaseList(nullptr);
+  for (clang::SwitchCase *label : labels)
+    sw->addSwitchCase(label);
+}
+
+/// The first switch statement of `fn`.
+clang::SwitchStmt *firstSwitch(const clang::FunctionDecl *fn) {
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (auto *sw = llvm::dyn_cast<clang::SwitchStmt>(stmt))
+      return sw;
+  llvm::report_fatal_error(llvm::Twine("no switch in '") + fn->getName() + "'");
+}
+
+/// `case <value>: <sub>`, preceded (when `fallsIn`) by the fall-through
+/// annotation that closes the section before it.
+void appendLabelled(Writer &w, std::vector<clang::Stmt *> &out, int value,
+                    clang::Stmt *sub, bool fallsIn) {
+  if (fallsIn)
+    out.push_back(w.fallthrough(2));
+  clang::CaseStmt *label = w.caseLabel(value, {});
+  label->setSubStmt(sub);
+  out.push_back(label);
+}
+
+/// Duff's device from its twin: the twin's `switch (e) { case 0: do { <8
+/// sections> } while (...); break; default: break; }` becomes the original
+/// `switch (e) { case 0: do { <section 0> case 7: <section 1> ... case 1:
+/// <section 7> } while (...); }`, each section after the first entered by a
+/// label and closed by the fall-through annotation before it.
+void sinkDuffLabels(ASTContext &ctx, llvm::StringRef fnName) {
+  clang::FunctionDecl *fn = findFunction(ctx, fnName);
+  Writer w(ctx, fn);
+  clang::SwitchStmt *sw = firstSwitch(fn);
+  auto *head = llvm::cast<clang::CaseStmt>(
+      *llvm::cast<clang::CompoundStmt>(sw->getBody())->body_begin());
+  auto *loop = llvm::cast<clang::DoStmt>(head->getSubStmt());
+  auto *sections = llvm::cast<clang::CompoundStmt>(loop->getBody());
+  unsigned per = sections->size() / 8;
+  if (per == 0 || sections->size() % 8 != 0)
+    llvm::report_fatal_error("the Duff twin's loop has no eight sections");
+  std::vector<clang::Stmt *> body;
+  unsigned index = 0;
+  for (clang::Stmt *stmt : sections->body()) {
+    unsigned section = index / per;
+    if (section != 0 && index % per == 0)
+      appendLabelled(w, body, static_cast<int>(8 - section), stmt, true);
+    else
+      body.push_back(stmt);
+    ++index;
+  }
+  loop->setBody(compound(ctx, body));
+  rebody(sw, compound(ctx, {head}));
+}
+
+/// dead-binding-impure-rhs.c duff_call: the twin's `bump(i);` statements
+/// become `last = bump(i);` over a new `int last = 0;` declared after `n`
+/// -- a binding every arm writes and nothing reads -- and the switch
+/// becomes Duff's device.
+void deadBindingDuff(ASTContext &ctx) {
+  clang::FunctionDecl *fn = findFunction(ctx, "duff_call");
+  Writer w(ctx, fn);
+  clang::VarDecl *last = nullptr;
+  clang::Stmt *decl = w.local("last", 0, 1, last);
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (auto *loop = llvm::dyn_cast<clang::DoStmt>(stmt))
+      for (clang::Stmt *&item :
+           llvm::cast<clang::CompoundStmt>(loop->getBody())->body())
+        if (auto *call = llvm::dyn_cast<clang::CallExpr>(item))
+          item = w.assign(last, call, {});
+  auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
+  std::vector<clang::Stmt *> items(body->body_begin(), body->body_end());
+  items.insert(items.begin() + 2, decl);
+  fn->setBody(compound(ctx, items));
+  sinkDuffLabels(ctx, "duff_call");
+}
+
+/// switch-dispatch.c case_in_if: `r = r + 5;` opening the then-block
+/// becomes `case -1: r = r + 5;` and `r = r + 6;` opening the else-block
+/// `case 2: r = r + 6;`, each after a fall-through annotation.
+void labelsInIfArms(Writer &w, const clang::FunctionDecl *fn) {
+  clang::SwitchStmt *sw = firstSwitch(fn);
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    auto *branch = llvm::dyn_cast<clang::IfStmt>(stmt);
+    if (!branch)
+      continue;
+    std::pair<clang::Stmt *, int> arms[] = {{branch->getThen(), -1},
+                                            {branch->getElse(), 2}};
+    for (auto [arm, value] : arms) {
+      auto *block = llvm::cast<clang::CompoundStmt>(arm);
+      std::vector<clang::Stmt *> items;
+      appendLabelled(w, items, value, *block->body_begin(), true);
+      items.insert(items.end(), block->body_begin() + 1, block->body_end());
+      (arm == branch->getThen()
+           ? branch->setThen(compound(w.context(), items))
+           : branch->setElse(compound(w.context(), items)));
+    }
+    rebody(sw, sw->getBody());
+    return;
+  }
+  llvm::report_fatal_error("no if statement in 'case_in_if'");
+}
+
+/// switch-dispatch.c noncompound: the twin's `if (x == 3) return 7; return
+/// x + 40;` becomes two switches whose bodies are a lone label each:
+/// `switch (x) case 3: return 7; switch (x) default: return x + 40;`.
+void labelOnlyBodies(ASTContext &ctx, clang::FunctionDecl *fn) {
+  auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
+  auto *test = llvm::cast<clang::IfStmt>(body->body_front());
+  auto *fallback = llvm::cast<clang::ReturnStmt>(body->body_back());
+  const auto *eq = llvm::cast<clang::BinaryOperator>(test->getCond());
+  clang::Expr *scrutinee = eq->getLHS();
+  auto *variable = llvm::cast<clang::VarDecl>(
+      llvm::cast<clang::DeclRefExpr>(scrutinee->IgnoreImpCasts())->getDecl());
+  Writer w(ctx, fn);
+  clang::CaseStmt *three = w.caseLabel(3, {});
+  three->setSubStmt(test->getThen());
+  clang::SwitchStmt *first = w.switchStmt(variable, {}, three);
+  clang::SwitchStmt *second =
+      w.switchStmt(variable, {}, w.defaultLabel(fallback, {}));
+  fn->setBody(compound(ctx, {first, second}));
+}
+
+/// switch-dispatch.c dead_prefix: the twin's `case 1: return x + 500;`
+/// (after case 3's block) moves to the end of that block, and the twin's
+/// `default: break;` goes.
+void labelInBlock(const clang::FunctionDecl *fn) {
+  clang::SwitchStmt *sw = firstSwitch(fn);
+  auto *body = llvm::cast<clang::CompoundStmt>(sw->getBody());
+  std::vector<clang::Stmt *> items(body->body_begin(), body->body_end());
+  auto *three = llvm::cast<clang::CaseStmt>(items[0]);
+  auto *block = llvm::cast<clang::CompoundStmt>(three->getSubStmt());
+  std::vector<clang::Stmt *> inner(block->body_begin(), block->body_end());
+  inner.push_back(items[1]);
+  three->setSubStmt(compound(fn->getASTContext(), inner));
+  items.erase(items.begin() + 1);
+  if (llvm::isa<clang::DefaultStmt>(items.back()))
+    items.pop_back();
+  rebody(sw, compound(fn->getASTContext(), items));
+}
+
+/// Removes the top-level `case <value>:` arm of `sw` (the label and the
+/// statements up to the next label): a twin's stand-in for a label the
+/// original puts deeper.
+void dropArm(const ASTContext &ctx, clang::SwitchStmt *sw, int value) {
+  auto *body = llvm::cast<clang::CompoundStmt>(sw->getBody());
+  std::vector<clang::Stmt *> kept;
+  bool dropping = false;
+  for (clang::Stmt *stmt : body->body()) {
+    if (const auto *label = llvm::dyn_cast<clang::CaseStmt>(stmt))
+      dropping = label->getLHS()->EvaluateKnownConstInt(ctx) == value;
+    else if (llvm::isa<clang::SwitchCase>(stmt))
+      dropping = false;
+    if (!dropping)
+      kept.push_back(stmt);
+  }
+  rebody(sw, compound(ctx, kept));
+}
+
+/// switch-dispatch.c case_in_loop_break: the twin's loop variable, declared
+/// by the for statement, is declared ahead of the switch instead (`int k =
+/// 0;`, the for's init becoming `k = 0`), and the loop body's `r = r + 1;`
+/// becomes `case 5: r = r + 1;` after a fall-through annotation: entering
+/// at case 5 skips the init. The twin's stand-in `case 5:` arm goes.
+void labelInLoop(ASTContext &ctx, clang::FunctionDecl *fn) {
+  Writer w(ctx, fn);
+  clang::SwitchStmt *sw = firstSwitch(fn);
+  dropArm(ctx, sw, 5);
+  clang::ForStmt *loop = nullptr;
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (auto *candidate = llvm::dyn_cast<clang::ForStmt>(stmt))
+      loop = candidate;
+  auto *init = llvm::cast<clang::DeclStmt>(loop->getInit());
+  auto *k = llvm::cast<clang::VarDecl>(init->getSingleDecl());
+  clang::Expr *zero = k->getInit();
+  loop->setInit(w.assign(k, zero, {}));
+  k->setInit(intLiteral(ctx, 0));
+  auto *block = llvm::cast<clang::CompoundStmt>(loop->getBody());
+  std::vector<clang::Stmt *> items(block->body_begin(), block->body_end() - 1);
+  appendLabelled(w, items, 5, block->body_back(), true);
+  loop->setBody(compound(ctx, items));
+  auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
+  std::vector<clang::Stmt *> top;
+  for (clang::Stmt *stmt : body->body()) {
+    if (stmt == sw)
+      top.push_back(init);
+    top.push_back(stmt);
+  }
+  fn->setBody(compound(ctx, top));
+  rebody(sw, sw->getBody());
+}
+
+/// switch-dispatch.c: Duff's copy loop, labels in both arms of an if,
+/// label-only switch bodies, a label inside a block after statements the
+/// dispatch jumps past, and a label inside a for body.
+void dispatchShapes(ASTContext &ctx) {
+  sinkDuffLabels(ctx, "duff_copy");
+  clang::FunctionDecl *caseInIf = findFunction(ctx, "case_in_if");
+  Writer w(ctx, caseInIf);
+  labelsInIfArms(w, caseInIf);
+  labelOnlyBodies(ctx, findFunction(ctx, "noncompound"));
+  labelInBlock(findFunction(ctx, "dead_prefix"));
+  labelInLoop(ctx, findFunction(ctx, "case_in_loop_break"));
+}
+
+/// switch-fallthrough-ladder.c: sparse's stand-in `case 999:` section is
+/// the original's `default:` in the MIDDLE of the body, and both sparse's
+/// and no_default's trailing stand-in `break; default: break;` go
+/// (no_default has no default at all).
+void ladderDefaults(const ASTContext &ctx) {
+  for (llvm::StringRef name : {"sparse", "no_default"}) {
+    clang::SwitchStmt *sw = firstSwitch(findFunction(ctx, name));
+    auto *body = llvm::cast<clang::CompoundStmt>(sw->getBody());
+    std::vector<clang::Stmt *> items(body->body_begin(), body->body_end());
+    if (!llvm::isa<clang::DefaultStmt>(items.back()))
+      llvm::report_fatal_error("the twin's switch does not end in default");
+    items.pop_back();
+    // The twin closes the section before its stand-in with `break;`.
+    if (llvm::isa<clang::BreakStmt>(items.back()))
+      items.pop_back();
+    for (clang::Stmt *&item : items)
+      if (auto *label = llvm::dyn_cast<clang::CaseStmt>(item);
+          label && label->getLHS()->EvaluateKnownConstInt(ctx) == 999)
+        item = new (ctx) clang::DefaultStmt({}, {}, label->getSubStmt());
+    rebody(sw, compound(ctx, items));
+  }
+}
+
+//===----------------------------------------------------------------------===//
+// goto shapes (goto.c, stmt-expr.c)
+//===----------------------------------------------------------------------===//
+
+/// In `block`, the twin's `do { s1; ...; sk; } while (c);` becomes the
+/// original's backward goto: `label: s1; ...; sk; if (c) goto label;`.
+clang::CompoundStmt *backwardGoto(Writer &w, clang::CompoundStmt *block,
+                                  llvm::StringRef label) {
+  std::vector<clang::Stmt *> items;
+  bool found = false;
+  for (clang::Stmt *stmt : block->body()) {
+    auto *loop = llvm::dyn_cast<clang::DoStmt>(stmt);
+    if (!loop || found) {
+      items.push_back(stmt);
+      continue;
+    }
+    found = true;
+    auto *body = llvm::cast<clang::CompoundStmt>(loop->getBody());
+    items.push_back(w.labelStmt(label, body->body_front(), {}));
+    items.insert(items.end(), body->body_begin() + 1, body->body_end());
+    items.push_back(w.ifStmt(loop->getCond(), w.gotoStmt(label, {}), {}));
+  }
+  if (!found)
+    llvm::report_fatal_error("no do-while to turn into a backward goto");
+  return compound(w.context(), items);
+}
+
+/// goto.c and stmt-expr.c: the backward gotos, the jump into a while body,
+/// and the label chain with two labels no goto names.
+void gotoShapes(ASTContext &ctx) {
+  {
+    clang::FunctionDecl *fn = findFunction(ctx, "backward_loop");
+    Writer w(ctx, fn);
+    fn->setBody(
+        backwardGoto(w, llvm::cast<clang::CompoundStmt>(fn->getBody()), "top"));
+  }
+  {
+    // into_loop: `goto inside;` ahead of the while, whose body's first
+    // statement takes the label.
+    clang::FunctionDecl *fn = findFunction(ctx, "into_loop");
+    Writer w(ctx, fn);
+    auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
+    std::vector<clang::Stmt *> items;
+    for (clang::Stmt *stmt : body->body()) {
+      if (auto *loop = llvm::dyn_cast<clang::WhileStmt>(stmt)) {
+        items.push_back(w.gotoStmt("inside", {}));
+        auto *inner = llvm::cast<clang::CompoundStmt>(loop->getBody());
+        std::vector<clang::Stmt *> loopItems(inner->body_begin(),
+                                             inner->body_end());
+        loopItems.front() = w.labelStmt("inside", loopItems.front(), {});
+        loop->setBody(compound(ctx, loopItems));
+      }
+      items.push_back(stmt);
+    }
+    fn->setBody(compound(ctx, items));
+  }
+  {
+    // chained_labels: `start: goto next; success: return 42; next: foo:
+    // goto success;`.
+    clang::FunctionDecl *fn = findFunction(ctx, "chained_labels");
+    Writer w(ctx, fn);
+    clang::Stmt *start = w.labelStmt("start", w.gotoStmt("next", {}), {});
+    clang::Stmt *success = w.labelStmt("success", w.returnValue(42, 1), {});
+    clang::Stmt *foo = w.labelStmt("foo", w.gotoStmt("success", {}), {});
+    w.finish({start, success, w.labelStmt("next", foo, {})});
+  }
+}
+
+/// stmt-expr.c label_loop: inside the statement expression, the twin's
+/// do-while becomes `again: ...; if (n > 0) goto again;`.
+void stmtExprGoto(ASTContext &ctx) {
+  clang::FunctionDecl *fn = findFunction(ctx, "label_loop");
+  Writer w(ctx, fn);
+  for (clang::Stmt *stmt : statementsOf(fn))
+    if (auto *expr = llvm::dyn_cast<clang::StmtExpr>(stmt)) {
+      expr->setSubStmt(backwardGoto(w, expr->getSubStmt(), "again"));
+      return;
+    }
+  llvm::report_fatal_error("no statement expression in 'label_loop'");
+}
+
+//===----------------------------------------------------------------------===//
+// Unscoped enums (cpp-namespace-enums.cpp, cpp-enum-*.cpp)
+//===----------------------------------------------------------------------===//
+
+/// The enum whose qualified name is `name`, anywhere in the unit.
+clang::EnumDecl *findEnum(const clang::DeclContext *dc, llvm::StringRef name) {
+  for (clang::Decl *decl : dc->decls()) {
+    if (auto *found = llvm::dyn_cast<clang::EnumDecl>(decl);
+        found && found->getQualifiedNameAsString() == name)
+      return found;
+    if (const auto *inner = llvm::dyn_cast<clang::DeclContext>(decl);
+        inner && (llvm::isa<clang::NamespaceDecl>(decl) ||
+                  llvm::isa<clang::LinkageSpecDecl>(decl)))
+      if (clang::EnumDecl *nested = findEnum(inner, name))
+        return nested;
+  }
+  return nullptr;
+}
+
+/// The twin's `enum class <name>` becomes the original's unscoped `enum
+/// <name>`: the declaration, every enumerator reference (`E::K` becomes
+/// `K`, `ns::E::K` becomes `ns::K`), and every comparison or arithmetic
+/// operand of the enum's type, which an unscoped enum's integral promotion
+/// converts to its promotion type as Sema does.
+/// With `fixed` false the original names no underlying type, so the
+/// enum's integer type is the one Sema picks (C++: `unsigned int` for
+/// non-negative enumerators that fit, promoting to `int`) and the
+/// enumerators' values carry its signedness.
+void unscopeEnum(ASTContext &ctx, llvm::StringRef name, bool fixed) {
+  clang::EnumDecl *decl = findEnum(ctx.getTranslationUnitDecl(), name);
+  if (!decl)
+    llvm::report_fatal_error(llvm::Twine("no enum '") + name + "'");
+  decl->setScoped(false);
+  decl->setScopedUsingClassTag(false);
+  clang::QualType promoted;
+  if (fixed) {
+    clang::QualType underlying = decl->getIntegerType();
+    promoted = ctx.isPromotableIntegerType(underlying)
+                   ? ctx.getPromotedIntegerType(underlying)
+                   : underlying;
+  } else {
+    unsigned width = ctx.getIntWidth(ctx.UnsignedIntTy);
+    if (decl->getNumNegativeBits() != 0 || decl->getNumPositiveBits() > width)
+      llvm::report_fatal_error("only a non-negative int-sized enum is unfixed");
+    decl->setFixed(false);
+    decl->setIntegerType(ctx.UnsignedIntTy);
+    promoted =
+        decl->getNumPositiveBits() == width ? ctx.UnsignedIntTy : ctx.IntTy;
+    for (clang::EnumConstantDecl *constant : decl->enumerators()) {
+      llvm::APSInt value = constant->getInitVal();
+      constant->setInitVal(ctx, llvm::APSInt(value.extOrTrunc(width),
+                                             /*isUnsigned=*/true));
+    }
+  }
+  decl->setPromotionType(promoted);
+  clang::QualType enumType = ctx.getEnumType(decl);
+  auto isEnumOperand = [&](const clang::Expr *expr) {
+    return ctx.hasSameUnqualifiedType(expr->getType(), enumType);
+  };
+  for (clang::Decl *top : ctx.getTranslationUnitDecl()->decls()) {
+    const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(top);
+    if (!fn || !fn->doesThisDeclarationHaveABody())
+      continue;
+    for (clang::Stmt *stmt : statementsOf(fn)) {
+      if (auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+          binary && !binary->isAssignmentOp() && !binary->isCommaOp()) {
+        if (isEnumOperand(binary->getLHS()))
+          binary->setLHS(implicitCast(ctx, promoted, clang::CK_IntegralCast,
+                                      binary->getLHS()));
+        if (isEnumOperand(binary->getRHS()))
+          binary->setRHS(implicitCast(ctx, promoted, clang::CK_IntegralCast,
+                                      binary->getRHS()));
+      }
+      for (clang::Stmt *&child : stmt->children()) {
+        auto *use = llvm::dyn_cast_or_null<clang::DeclRefExpr>(child);
+        const auto *constant =
+            use ? llvm::dyn_cast<clang::EnumConstantDecl>(use->getDecl())
+                : nullptr;
+        if (!constant || constant->getDeclContext() != decl ||
+            !use->hasQualifier())
+          continue;
+        clang::NestedNameSpecifierLoc qualifier;
+        if (clang::NestedNameSpecifier *outer =
+                use->getQualifier()->getPrefix()) {
+          clang::NestedNameSpecifierLocBuilder builder;
+          builder.MakeTrivial(ctx, outer, clang::SourceRange());
+          qualifier = builder.getWithLocInContext(ctx);
+        }
+        child = clang::DeclRefExpr::Create(
+            ctx, qualifier, clang::SourceLocation(), use->getDecl(),
+            /*RefersToEnclosingVariableOrCapture=*/false,
+            clang::SourceLocation(), use->getType(), use->getValueKind());
+      }
+    }
+  }
+}
+
+/// cpp-namespace-enums.cpp: the seven enums of the prefix ladder.
+void namespaceEnums(ASTContext &ctx) {
+  for (llvm::StringRef name :
+       {"Color", "ns::Color", "a::b::Depth", "(anonymous namespace)::Hidden",
+        "cfgns::Cfg", "p::E", "q::E"})
+    unscopeEnum(ctx, name, /*fixed=*/false);
+}
+
+/// cpp-enum-branchy.cpp: Mode, beside the scoped Align.
+void branchyMode(ASTContext &ctx) { unscopeEnum(ctx, "Mode", /*fixed=*/false); }
+
+/// cpp-enum-narrow-underlying.cpp: PT and SB, unscoped with narrow fixed
+/// underlying types.
+void narrowEnums(ASTContext &ctx) {
+  unscopeEnum(ctx, "PT", /*fixed=*/true);
+  unscopeEnum(ctx, "SB", /*fixed=*/true);
+}
+
+/// cpp-enum-u32-fixed-underlying.cpp: Un, beside the scoped Big and Sg.
+void unscopedU32(ASTContext &ctx) { unscopeEnum(ctx, "Un", /*fixed=*/true); }
+
 void uninitInBad(const ASTContext &ctx) { dropDataInitializer(ctx, "bad"); }
 
 void uninitInMain(const ASTContext &ctx) { dropDataInitializer(ctx, "main"); }
@@ -445,7 +933,16 @@ void appendEndToEndCases(std::vector<Case> &cases) {
       {"uninit-pointer-read-main", false, nullptr, {}, false, uninitInMain},
       {"goto-ladders", false, nullptr, {}, false, nullptr, gotoLadders},
       {"dispatch-chains", false, nullptr, {}, false, nullptr, dispatchChains},
+      {"scale-chain", false, nullptr, {}, false, nullptr, scaleChain},
+      {"ladder-defaults", false, nullptr, {}, false, ladderDefaults},
       {"shadowed-loop-locals", false, nullptr, {}, false, shadowedLoopLocals},
+      {"shadowed-derived-members",
+       false,
+       nullptr,
+       {},
+       false,
+       shadowedDerivedMembers},
+      {"hidden-der-tag", false, nullptr, {}, false, hiddenDerTag},
       {"mutable-print-hex", false, nullptr, {}, false, mutablePrintHex},
       {"mutable-array-domain-views",
        false,
@@ -462,6 +959,20 @@ void appendEndToEndCases(std::vector<Case> &cases) {
       {"mutable-peek2", false, nullptr, {}, false, mutablePeek2},
       {"nested-ternary", false, nullptr, {}, false, nestedTernary},
       {"deref-literal", false, nullptr, {}, false, derefLiteral},
+      {"dispatch-shapes", false, nullptr, {}, false, nullptr, dispatchShapes},
+      {"goto-shapes", false, nullptr, {}, false, nullptr, gotoShapes},
+      {"namespace-enums", false, nullptr, {}, false, nullptr, namespaceEnums},
+      {"branchy-mode", false, nullptr, {}, false, nullptr, branchyMode},
+      {"narrow-enums", false, nullptr, {}, false, nullptr, narrowEnums},
+      {"unscoped-u32", false, nullptr, {}, false, nullptr, unscopedU32},
+      {"stmt-expr-goto", false, nullptr, {}, false, nullptr, stmtExprGoto},
+      {"dead-binding-duff",
+       false,
+       nullptr,
+       {},
+       false,
+       nullptr,
+       deadBindingDuff},
       {"mutable-sink", false, nullptr, {}, false, mutableSink},
       {"mutable-forwarded-cursor",
        false,

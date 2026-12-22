@@ -11,17 +11,44 @@
 // placeholder is dead: the SCF lowerings overwrite it on every branch).
 // This leg byte-diffs both merge shapes, scoped and unscoped, with all
 // selector values argc-derived so constant folding cannot hide the merge.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// Mode is the UNSCOPED enum of the scf.if shape, beside the scoped Align. Static analysis asks for `enum class` in
+// every spelling of an unscoped enum (cpp:S3642), so this file is the
+// program's Sonar-clean TWIN, with scoped enums and qualified enumerators,
+// and emitrust-ast-probe's `branchy-mode` mutation unscopes them in the parsed clang
+// AST: the declaration (and, where the original names no underlying type,
+// the integer type, promotion type and enumerator values Sema gives an
+// unfixed enum), every enumerator reference, and the integral promotion of
+// every operand of the enum's type. The changed unit goes through
+// emitrust-cc's own import, lowering, actor lift and crate rendering
+// (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
+// the changed unit printed back as C++, whose first run's stdout is also
+// recorded in Inputs/cpp-enum-branchy.expected (scripts/ast-mutation-expected.py). PARITY
+// shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows every changed function
+// and enum is what clang builds from the printed C++; ORIGINAL pins the
+// unscoped declarations.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust branchy-mode %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check branchy-mode %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c branchy-mode %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: enum Mode {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_enum_branchy branchy-mode %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c branchy-mode %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_enum_branchy > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-enum-branchy.expected %t.native.out
 
 #include <print>
 #include <utility>
 
 enum class Align { NONE, LEFT, RIGHT, CENTER };
-enum Mode { OFF = 0, ON = 3, AUTO_M = 5 };
+enum class Mode { OFF = 0, ON = 3, AUTO_M = 5 };
 
 // The scf.index_switch shape: scoped enum returned from switch cases.
 static Align parse_align(char c) {
@@ -37,9 +64,9 @@ static Align parse_align(char c) {
 
 // The scf.if shape: unscoped enum, branchy early returns.
 static Mode parse_mode(int n) {
-  if (n > 4) return AUTO_M;
-  if (n > 1) return ON;
-  return OFF;
+  if (n > 4) return Mode::AUTO_M;
+  if (n > 1) return Mode::ON;
+  return Mode::OFF;
 }
 
 int main(int argc, char **argv) {

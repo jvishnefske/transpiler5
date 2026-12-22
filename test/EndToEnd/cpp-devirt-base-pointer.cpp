@@ -30,11 +30,36 @@
 // Every value derives from argc and objects live at function scope, so
 // constant folding cannot pre-compute the answers and hide a miscompile
 // behind a compile-clean crate.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// Der's non-virtual `tag` hides Base::tag, so `p->tag()` binds Base::tag beside `d.tag()`. Static analysis reports a shadowing or
+// hiding member in every spelling (cpp:S1242), so this file is the program's
+// Sonar-clean TWIN, where the derived members have names of their own, and
+// emitrust-ast-probe's `hidden-der-tag` mutation renames them in the parsed clang
+// AST (every use already binds the member, as Sema binds the original
+// spelling's uses). The changed unit goes through emitrust-cc's own import,
+// lowering, actor lift and crate rendering
+// (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
+// the changed unit printed back as C++, whose stdout is also recorded in
+// Inputs/cpp-devirt-base-pointer.expected (scripts/ast-mutation-expected.py). PARITY shows the
+// probe's path prints, for the unchanged twin, what `emitrust-cc
+// --emit=rust` prints; REPARSE shows every changed function is the tree
+// clang builds from its C++; ORIGINAL pins the renamed members.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust hidden-der-tag %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check hidden-der-tag %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c hidden-der-tag %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: struct Der : Base {
+// ORIGINAL: int tag() const {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_devirt_base_pointer hidden-der-tag %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c hidden-der-tag %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_devirt_base_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-devirt-base-pointer.expected %t.native.out
 
 #include <print>
 
@@ -48,7 +73,7 @@ struct Base {
 struct Der : Base {
   int extra;
   int calc() override { return seed + extra; }
-  int tag() const { return 200 + seed; }
+  int dtag() const { return 200 + seed; } // twin: renamed `tag`, hiding Base::tag
 };
 
 // The 00901 shape: virtual destructor AND a const virtual method.
@@ -92,7 +117,7 @@ int main(int argc, char **) {
   Base *p = &d;
   // Virtual-by-dynamic-type vs non-virtual-by-static-type through the
   // SAME pointer, with the value call's Der::tag answer beside it.
-  std::println("{} {} {} {}", p->calc(), p->fixed(), p->tag(), d.tag());
+  std::println("{} {} {} {}", p->calc(), p->fixed(), p->tag(), d.dtag());
 
   Tri t;
   const Shape *s = &t;

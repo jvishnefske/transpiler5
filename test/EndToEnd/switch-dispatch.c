@@ -9,14 +9,37 @@
 // plus no-match values on both sides (FR-25), and break/fall-through interleaving under
 // the dispatch. Byte-identical stdout and exit codes against the
 // clang-built native binary are required.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 -Werror=implicit-fallthrough %s -o %t.native
+//
+// The five functions' case labels sit below their switch bodies (Duff's copy loop, both arms of an if, after statements in a block, inside a for body whose variable is declared ahead of the switch), or ARE the body (noncompound's two label-only switches). Static analysis reports those bodies in
+// every C spelling (c:S916, c:S3562, c:S1301, c:S5955), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `dispatch-shapes` mutation
+// (tools/emitrust-ast-probe/EndToEndCases.cpp) makes the original in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose stdout is
+// also recorded in Inputs/switch-dispatch.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows every changed function is
+// the tree clang builds from its C.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust dispatch-shapes %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check dispatch-shapes %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name switch_dispatch dispatch-shapes %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c dispatch-shapes %s > %t.orig.c
+// RUN: clang -std=c11 -Werror=implicit-fallthrough %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/switch_dispatch > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/switch-dispatch.expected %t.native.out
 
 int printf(const char *, ...);
 
+/* Twin: the mutation sinks `case 7:` .. `case 1:` into the copy loop, one
+   per section after the first, and drops the stand-in arms. */
 int duff_copy(int count) {
   int from[24];
   int to[24];
@@ -30,39 +53,47 @@ int duff_copy(int count) {
   i = 0;
   n = (count + 7) / 8;
   switch (count % 8) {
-  case 0: do { to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 7:      to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 6:      to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 5:      to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 4:      to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 3:      to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 2:      to[i] = from[i]; i = i + 1;
-    __attribute__((fallthrough));
-  case 1:      to[i] = from[i]; i = i + 1;
-          } while (--n > 0);
+  case 0:
+    do {
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+      to[i] = from[i];
+      i = i + 1;
+    } while (--n > 0);
+    break;
+  case 1:
+    printf("stand-in\n");
+    break;
+  default:
+    printf("stand-in default\n");
+    break;
   }
   for (i = 0; i < 24; i++)
     sum = sum + to[i];
   return sum;
 }
 
+/* Twin: the mutation puts `case -1:` and `case 2:` at the head of the two
+   arms of the if. */
 int case_in_if(int x, int f) {
   int r = 0;
   switch (x) {
   case 0:
     if (f) {
-    __attribute__((fallthrough));
-  case -1:
       r = r + 5;
     } else {
-    __attribute__((fallthrough));
-  case 2:
       r = r + 6;
     }
     r = r + 100;
@@ -79,48 +110,54 @@ int case_in_if(int x, int f) {
   return r;
 }
 
+/* Twin: the mutation turns this into two switches whose bodies are a lone
+   label each, `case 3: return 7;` and `default: return x + 40;`. */
 int noncompound(int x) {
-  switch (x)
-    case 3:
-      return 7;
-  switch (x)
-    default:
-      return x + 40;
+  if (x == 3)
+    return 7;
+  return x + 40;
 }
 
 /* Statements ahead of an inner case label: the nested block is entered at
    `case 3`, runs the statements before `case 1` and leaves by `return`
    before reaching that label, while `case 1` jumps past them into the
    middle of the block. (A truly unreachable prefix before the first label
-   is pinned at the importer level by test/Import/C/switch-dispatch.c; here
-   every statement runs for some input.) */
+   is pinned at the importer level by test/Import/AST/switch-dispatch.test;
+   here every statement runs for some input.) Twin: the mutation moves
+   `case 1:` to the end of case 3's block and drops the stand-in default. */
 int dead_prefix(int x) {
   switch (x) {
   case 3: {
     x = 55;
     return x + 1;
+  }
   case 1:
     return x + 500;
-  }
   case 2:
     return 600;
+  default:
+    break;
   }
   return x;
 }
 
+/* Twin: the mutation declares `k` ahead of the switch (entering the loop
+   body at case 5 skips the for's init) and puts `case 5:` in front of the
+   loop body's last statement, dropping the stand-in arm. The `break` binds
+   to the for, not the switch. */
 int case_in_loop_break(int x) {
   int r = 0;
-  int k = 0; /* entering the loop body at case 5 skips the for's init */
   switch (x) {
   case 0:
-    for (k = 0; k < 10; k++) {
+    for (int k = 0; k < 10; k++) {
       if (k == 4)
-        break; /* binds to the for, not the switch */
-      __attribute__((fallthrough));
-  case 5:
+        break;
       r = r + 1;
     }
     r = r + 20;
+    break;
+  case 5:
+    r = 1;
     break;
   default:
     r = 300;

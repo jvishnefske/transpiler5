@@ -49,6 +49,7 @@
 #include "mlir/Pass/PassManager.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclCXX.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "llvm/Support/FileSystem.h"
@@ -102,6 +103,33 @@ std::string includeLines(llvm::StringRef path) {
   return text;
 }
 
+/// clang's declaration printer writes a `using enum` declaration inside a
+/// function body as `using enum 0x<address>;`. Each one in `decl`'s text,
+/// in order, is spelled with the qualified name of the enum it names.
+std::string spellUsingEnums(const clang::Decl *decl, llvm::StringRef text) {
+  std::vector<std::string> names;
+  if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+      fn && fn->doesThisDeclarationHaveABody())
+    for (const clang::Stmt *stmt : statementsOf(fn))
+      if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
+        for (const clang::Decl *inner : declStmt->decls())
+          if (const auto *usingEnum =
+                  llvm::dyn_cast<clang::UsingEnumDecl>(inner))
+            names.push_back(
+                usingEnum->getEnumDecl()->getQualifiedNameAsString());
+  std::string out;
+  llvm::StringRef rest = text;
+  for (const std::string &name : names) {
+    size_t at = rest.find("using enum 0x");
+    if (at == llvm::StringRef::npos)
+      break;
+    size_t end = rest.find(';', at);
+    out += rest.take_front(at).str() + "using enum " + name;
+    rest = rest.drop_front(end);
+  }
+  return out + rest.str();
+}
+
 /// The changed unit as C: the include lines, then every declaration the
 /// input file itself spells, printed by clang's declaration printer.
 void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
@@ -123,7 +151,10 @@ void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
       pendingTag = true;
       continue;
     }
-    decl->print(os, pendingTag ? withTag : policy);
+    std::string text;
+    llvm::raw_string_ostream printed(text);
+    decl->print(printed, pendingTag ? withTag : policy);
+    os << spellUsingEnums(decl, text);
     pendingTag = false;
     const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
     os << (fn && fn->doesThisDeclarationHaveABody() ? "\n" : ";\n");
@@ -147,6 +178,31 @@ std::unique_ptr<clang::ASTUnit> parseLikeDriver(const std::string &path) {
     return nullptr;
   }
   return std::move(asts.front());
+}
+
+/// One line per enum of the unit (namespaces and linkage blocks included):
+/// what an importer reads of it -- scoped, fixed, integer and promotion
+/// types, and each enumerator's value with its signedness.
+void enumShapes(const clang::DeclContext *dc,
+                std::map<std::string, std::string> &out) {
+  for (const clang::Decl *decl : dc->decls()) {
+    if (const auto *ed = llvm::dyn_cast<clang::EnumDecl>(decl);
+        ed && ed->isThisDeclarationADefinition()) {
+      std::string text;
+      llvm::raw_string_ostream os(text);
+      os << (ed->isScoped() ? "scoped" : "unscoped") << " "
+         << (ed->isFixed() ? "fixed" : "unfixed") << " '"
+         << ed->getIntegerType().getAsString() << "' promotes '"
+         << ed->getPromotionType().getAsString() << "'";
+      for (const clang::EnumConstantDecl *constant : ed->enumerators())
+        os << " " << constant->getName() << "="
+           << llvm::toString(constant->getInitVal(), 10)
+           << (constant->getInitVal().isUnsigned() ? "u" : "");
+      out[ed->getQualifiedNameAsString()] = text;
+    }
+    if (llvm::isa<clang::NamespaceDecl, clang::LinkageSpecDecl>(decl))
+      enumShapes(llvm::cast<clang::DeclContext>(decl), out);
+  }
 }
 
 /// `--emit=check`: every function the case changed, printed back as C with
@@ -185,6 +241,20 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
     llvm::outs() << "changed: " << name << "\n";
     if (after[name] != shape) {
       llvm::outs() << "case:\n" << shape << "reparsed:\n" << after[name];
+      same = false;
+    }
+  }
+  std::map<std::string, std::string> enumsBefore, enumsBuilt, enumsAfter;
+  enumShapes(twin->getASTContext().getTranslationUnitDecl(), enumsBefore);
+  enumShapes(ctx.getTranslationUnitDecl(), enumsBuilt);
+  enumShapes(reparsed->getASTContext().getTranslationUnitDecl(), enumsAfter);
+  for (const auto &[name, shape] : enumsBuilt) {
+    if (enumsBefore[name] == shape)
+      continue;
+    llvm::outs() << "changed: enum " << name << ": " << shape << "\n";
+    if (enumsAfter[name] != shape) {
+      llvm::outs() << "reparsed: enum " << name << ": " << enumsAfter[name]
+                   << "\n";
       same = false;
     }
   }
