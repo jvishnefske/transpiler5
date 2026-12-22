@@ -30,7 +30,7 @@ public:
   int get() const { return value; }
   void set(int v) { value = v; }
   static int origin() { return 0; }
-  bool operator==(const BoxI32 &o) const { return value == o.value; }
+  bool operator==(const BoxI32 &o) const = default;
 
 private:
   int value;
