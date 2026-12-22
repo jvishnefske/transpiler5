@@ -11,6 +11,7 @@
 #include "ProbeWriter.h"
 
 #include "clang/AST/Decl.h"
+#include "clang/AST/DeclCXX.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/Stmt.h"
 
@@ -196,8 +197,7 @@ void writeDuffChain(ASTContext &ctx, llvm::StringRef function,
   // `case 0:` labels the loop; its own statement opens the loop body.
   auto *head = llvm::cast<clang::CaseStmt>(loopBody.front());
   loopBody.front() = head->getSubStmt();
-  head->setSubStmt(
-      w.doWhileDecrement(compound(ctx, loopBody), w.param(1), {}));
+  head->setSubStmt(w.doWhileDecrement(compound(ctx, loopBody), w.param(1), {}));
   clang::Stmt *byDefault =
       w.defaultLabel(w.assign(acc, negative(ctx, 7), {}), {});
   clang::Stmt *sw = w.switchStmt(
@@ -214,6 +214,169 @@ void dispatchChains(ASTContext &ctx) {
   writeNestedChain(ctx, "wide_break", 64, 3, 17, /*breaks=*/true);
 }
 
+//===----------------------------------------------------------------------===//
+// Names: shadowing and hiding
+//===----------------------------------------------------------------------===//
+
+/// Renames the local `from` of `fn` to `to`. Sema binds every use to the
+/// declaration, not to the spelling, so a twin whose inner variable has a
+/// name of its own becomes the shadowing original by this change alone.
+void renameLocal(const ASTContext &ctx, llvm::StringRef fn,
+                 llvm::StringRef from, llvm::StringRef to) {
+  findVar(findFunction(ctx, fn), from)->setDeclName(&ctx.Idents.get(to));
+}
+
+/// The member `from` of the class `record` (a field or a method), renamed
+/// to `to`. The twin's uses already bind to it, as Sema binds the hiding
+/// spelling's uses inside and through the derived class.
+void renameMember(const ASTContext &ctx, llvm::StringRef record,
+                  llvm::StringRef from, llvm::StringRef to) {
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
+    const auto *cls = llvm::dyn_cast<clang::CXXRecordDecl>(decl);
+    if (!cls || cls->getName() != record ||
+        !cls->isThisDeclarationADefinition())
+      continue;
+    for (clang::Decl *member : cls->decls())
+      if (auto *named = llvm::dyn_cast<clang::NamedDecl>(member);
+          named && named->getName() == from) {
+        named->setDeclName(&ctx.Idents.get(to));
+        return;
+      }
+  }
+  llvm::report_fatal_error(llvm::Twine("no member '") + from + "' in '" +
+                           record + "'");
+}
+
+/// label-hoist-reinit.c: the loop's own `int t = 2;` is the original's
+/// `int s = 2;`, shadowing the function's `s` in both shadow functions.
+void shadowedLoopLocals(const ASTContext &ctx) {
+  renameLocal(ctx, "sum_shadow_labelled", "t", "s");
+  renameLocal(ctx, "sum_shadow_nolabel", "t", "s");
+}
+
+//===----------------------------------------------------------------------===//
+// Pointer parameters: the non-const pointee is the subject
+//===----------------------------------------------------------------------===//
+
+bool refersTo(const clang::Expr *expr, const clang::VarDecl *var) {
+  const auto *use = llvm::dyn_cast<clang::DeclRefExpr>(expr->IgnoreParens());
+  return use && use->getDecl() == var;
+}
+
+/// Whether `expr` is the rvalue read of `var`.
+bool readsVar(const clang::Expr *expr, const clang::VarDecl *var) {
+  const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(expr);
+  return cast && cast->getCastKind() == clang::CK_LValueToRValue &&
+         refersTo(cast->getSubExpr(), var);
+}
+
+/// `fn`'s parameter `name`, declared `const T *` in the twin, becomes the
+/// original's `T *`: the declaration, every use and every place the
+/// pointee's qualifier reaches (a dereference, a subscript, a member through
+/// `->`, pointer arithmetic), the function's type and the callers. A caller
+/// that passed a `T *` had Sema's qualification conversion (a NoOp cast to
+/// `const T *`) on the argument, which the original call does not have.
+void dropPointeeConst(const ASTContext &ctx, llvm::StringRef fnName,
+                      llvm::StringRef name) {
+  clang::FunctionDecl *fn = findFunction(ctx, fnName);
+  auto *param = llvm::cast<clang::ParmVarDecl>(findVar(fn, name));
+  unsigned index = param->getFunctionScopeIndex();
+  clang::QualType pointee = param->getType()->getPointeeType();
+  clang::QualType oldPtr = param->getType();
+  clang::QualType newPtr = ctx.getPointerType(pointee.getUnqualifiedType());
+  param->setType(newPtr);
+  param->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(newPtr));
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    auto *expr = llvm::dyn_cast<clang::Expr>(stmt);
+    if (!expr)
+      continue;
+    if (refersTo(expr, param) || readsVar(expr, param)) {
+      expr->setType(newPtr);
+      continue;
+    }
+    if (auto *unary = llvm::dyn_cast<clang::UnaryOperator>(expr)) {
+      if (unary->getOpcode() == clang::UO_Deref &&
+          readsVar(unary->getSubExpr(), param))
+        unary->setType(pointee.getUnqualifiedType());
+      else if (unary->isIncrementDecrementOp() &&
+               refersTo(unary->getSubExpr(), param))
+        unary->setType(newPtr);
+    } else if (auto *subscript =
+                   llvm::dyn_cast<clang::ArraySubscriptExpr>(expr)) {
+      if (readsVar(subscript->getBase(), param))
+        subscript->setType(pointee.getUnqualifiedType());
+    } else if (auto *member = llvm::dyn_cast<clang::MemberExpr>(expr)) {
+      if (member->isArrow() && readsVar(member->getBase(), param))
+        member->setType(member->getMemberDecl()->getType());
+    } else if (auto *binary = llvm::dyn_cast<clang::BinaryOperator>(expr)) {
+      if (binary->getType() == oldPtr && (readsVar(binary->getLHS(), param) ||
+                                          readsVar(binary->getRHS(), param)))
+        binary->setType(newPtr);
+    }
+  }
+  const auto *proto = fn->getType()->castAs<clang::FunctionProtoType>();
+  std::vector<clang::QualType> params(proto->param_type_begin(),
+                                      proto->param_type_end());
+  params[index] = newPtr;
+  clang::QualType fnType = ctx.getFunctionType(proto->getReturnType(), params,
+                                               proto->getExtProtoInfo());
+  // A prototype ahead of the definition is declared the same way.
+  for (clang::FunctionDecl *redecl : fn->redecls()) {
+    redecl->setType(fnType);
+    clang::ParmVarDecl *declared = redecl->getParamDecl(index);
+    declared->setType(newPtr);
+    declared->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(newPtr));
+  }
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
+    const auto *caller = llvm::dyn_cast<clang::FunctionDecl>(decl);
+    if (!caller || !caller->hasBody())
+      continue;
+    for (clang::Stmt *stmt : statementsOf(caller)) {
+      auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+      if (!call || !call->getDirectCallee() ||
+          call->getDirectCallee()->getCanonicalDecl() != fn->getCanonicalDecl())
+        continue;
+      auto *decay = llvm::cast<clang::ImplicitCastExpr>(call->getCallee());
+      decay->setType(ctx.getPointerType(fnType));
+      llvm::cast<clang::DeclRefExpr>(decay->getSubExpr())->setType(fnType);
+      auto *arg = llvm::dyn_cast<clang::ImplicitCastExpr>(call->getArg(index));
+      if (arg && arg->getCastKind() == clang::CK_NoOp &&
+          arg->getSubExpr()->getType() == newPtr)
+        call->setArg(index, arg->getSubExpr());
+    }
+  }
+}
+
+/// byte-view-scalar.c, byte-view-aggregate.c: `print_hex`'s view is the
+/// mutable byte slice, beside `print_hex_const`'s shared one.
+void mutablePrintHex(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "print_hex", "p");
+}
+
+/// byte-view-array-domain.c: the same, and `print_chars`'s `char *a`.
+void mutableArrayDomainViews(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "print_hex", "p");
+  dropPointeeConst(ctx, "print_chars", "a");
+}
+
+/// borrow-bundle-scalarize.c: the bundle predicate takes `output_info *`.
+void mutableBundlePredicate(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "can_take_byte", "oi");
+}
+
+/// cursor-region-demand-mut-{literal,param}.c: `peek2(char *s)`.
+void mutablePeek2(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "peek2", "s");
+}
+
+/// deferred-mut-slice-index.c: `sink(char *p)`.
+void mutableSink(const ASTContext &ctx) { dropPointeeConst(ctx, "sink", "p"); }
+
+/// scalar-out-param-forward.c: `can_take(size_t, size_t *output_size)`.
+void mutableForwardedCursor(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "can_take", "output_size");
+}
+
 void uninitInBad(const ASTContext &ctx) { dropDataInitializer(ctx, "bad"); }
 
 void uninitInMain(const ASTContext &ctx) { dropDataInitializer(ctx, "main"); }
@@ -226,6 +389,28 @@ void appendEndToEndCases(std::vector<Case> &cases) {
       {"uninit-pointer-read-main", false, nullptr, {}, false, uninitInMain},
       {"goto-ladders", false, nullptr, {}, false, nullptr, gotoLadders},
       {"dispatch-chains", false, nullptr, {}, false, nullptr, dispatchChains},
+      {"shadowed-loop-locals", false, nullptr, {}, false, shadowedLoopLocals},
+      {"mutable-print-hex", false, nullptr, {}, false, mutablePrintHex},
+      {"mutable-array-domain-views",
+       false,
+       nullptr,
+       {},
+       false,
+       mutableArrayDomainViews},
+      {"mutable-bundle-predicate",
+       false,
+       nullptr,
+       {},
+       false,
+       mutableBundlePredicate},
+      {"mutable-peek2", false, nullptr, {}, false, mutablePeek2},
+      {"mutable-sink", false, nullptr, {}, false, mutableSink},
+      {"mutable-forwarded-cursor",
+       false,
+       nullptr,
+       {},
+       false,
+       mutableForwardedCursor},
   };
   cases.insert(cases.end(), endToEnd.begin(), endToEnd.end());
 }

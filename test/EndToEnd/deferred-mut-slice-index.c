@@ -33,16 +33,39 @@
 // borrow taken after its single initializing write. Both must keep their `mut`
 // -- E0384 and E0596 respectively if the narrowed test reaches too far.
 //
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+// The subject is sink's mutable `char *` slice parameter. Static analysis asks for that
+// parameter to point to const (c:S995), so this file is the program's
+// Sonar-clean TWIN, where it does, and emitrust-ast-probe's `mutable-sink`
+// mutation drops the pointee's const in the parsed clang AST (the
+// declaration, every use, the function type, and the qualification
+// conversion Sema put on each caller's argument). The changed unit goes
+// through emitrust-cc's own import, lowering, actor lift and crate
+// rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang's
+// build of the changed unit printed back as C, whose argc == 1 stdout is
+// also recorded in Inputs/deferred-mut-slice-index.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows the changed unit is the
+// tree clang builds from its C; ORIGINAL pins the changed signature.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust mutable-sink %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check mutable-sink %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c mutable-sink %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: static void sink(char *p) {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name deferred_mut_slice_index mutable-sink %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c mutable-sink %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.n0.out && %t.crate/target/release/deferred_mut_slice_index > %t.r0.out
 // RUN: diff %t.n0.out %t.r0.out
+// RUN: diff %S/Inputs/deferred-mut-slice-index.expected %t.n0.out
 // RUN: %t.native a > %t.n1.out && %t.crate/target/release/deferred_mut_slice_index a > %t.r1.out
 // RUN: diff %t.n1.out %t.r1.out
 // RUN: %t.native a b c d e > %t.n5.out && %t.crate/target/release/deferred_mut_slice_index a b c d e > %t.r5.out
 // RUN: diff %t.n5.out %t.r5.out
 //
-// RUN: emitrust-cc --emit=rust %s -o - | FileCheck %s
+// RUN: emitrust-ast-probe --emit=rust mutable-sink %s | FileCheck %s
 
 #include <stdio.h>
 
@@ -52,7 +75,7 @@ struct Buf {
 
 static long grow(unsigned long n) { return (long)(n % 5) + 1; }
 
-static void sink(char *p) { printf("[%d]\n", (int)p[0]); }
+static void sink(const char *p) { printf("[%d]\n", (int)p[0]); }
 
 static void bump(char *p, int n) {
   for (int i = 0; i < n; i++)
