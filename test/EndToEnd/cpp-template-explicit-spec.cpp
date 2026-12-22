@@ -38,8 +38,8 @@ struct Tag {
 template <>
 struct Tag<int> {
   int v;
-  int bonus;
-  explicit Tag(int x) : v(x), bonus(40) {}
+  int bonus = 40;
+  explicit Tag(int x) : v(x) {}
   int id() const { return v + bonus; }
 };
 

@@ -62,6 +62,7 @@ int rethrower(int x) {
       throw x + 2;
     r = x;
   } catch (int e) {
+    std::println("rethrowing {}", e);
     throw;
   }
   return r;

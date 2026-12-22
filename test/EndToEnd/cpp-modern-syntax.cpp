@@ -21,7 +21,7 @@ int main() {
   auto a = 5;
   decltype(a) b = a * 2;
   int local = 42;
-  int *p = nullptr;
+  const int *p = nullptr;
   int c1 = (p == nullptr) ? -1 : *p;
   p = &local;
   int c2 = (p == nullptr) ? -1 : *p;

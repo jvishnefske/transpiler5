@@ -28,11 +28,11 @@ int main(void) {
   std::pair<int, int> p(3, 40);
   p.first += 2;
   p.second = p.second + p.first;
-  std::pair<int, int> a = divmod(17, 5);
-  std::pair<int, int> b = divmod(23, 4);
+  auto [aq, ar] = divmod(17, 5);
+  auto [bq, br] = divmod(23, 4);
   std::pair<int, double> mixed(2, 0.5);
   mixed.second = mixed.second * 3.0 + mixed.first;
-  std::println("{} {} {} {} {} {} {} {:.2f}", p.first, p.second, a.first,
-         a.second, b.first, b.second, mixed.first, mixed.second);
+  std::println("{} {} {} {} {} {} {} {:.2f}", p.first, p.second, aq, ar,
+         bq, br, mixed.first, mixed.second);
   return 0;
 }

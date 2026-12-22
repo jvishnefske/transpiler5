@@ -22,8 +22,8 @@
 
 class Box {
 public:
-  Box() : lo(0), hi(0), flipped(false) {}
-  Box(int a, int b) : lo(a), hi(b), flipped(false) {}
+  Box() = default;
+  Box(int a, int b) : lo(a), hi(b) {}
   void widen(int d) {
     this->lo = this->lo - d;
     this->hi = this->hi + d;
@@ -34,9 +34,9 @@ public:
   int state() const { return this->flipped ? 1 : 0; }
 
 private:
-  int lo;
-  int hi;
-  bool flipped;
+  int lo = 0;
+  int hi = 0;
+  bool flipped = false;
 };
 
 int main(void) {
