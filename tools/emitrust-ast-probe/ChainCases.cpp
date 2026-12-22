@@ -408,8 +408,7 @@ void appendChainCases(std::vector<Case> &cases) {
        switchCase<64, kNestedLayout, SectionEnd::Break>, kSwitchTwin, true},
       // FR-198, the plain path (switch-fallthrough-ladder-chain.test).
       {"switch-decl-chain", false,
-       switchCase<40, kPlainLayout, SectionEnd::Fallthrough, true, false,
-                  true>,
+       switchCase<40, kPlainLayout, SectionEnd::Fallthrough, true, false, true>,
        kSwitchTwin, true},
       {"switch-label-chain", false,
        switchCase<40, kPlainLayout, SectionEnd::None, false, true, true>,
