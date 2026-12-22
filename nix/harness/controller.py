@@ -59,7 +59,7 @@ CLIPPY_EVAL = os.path.join(REPO, "nix", "clippy-eval", "clippy_eval.py")
 # never reads (which is how the ratchet came to compare 170 crates against a
 # 164-crate baseline).
 CLIPPY_BASELINE = os.path.join(
-    REPO, "nix", "clippy-eval", "clippy-baseline-epoch10.json"
+    REPO, "nix", "clippy-eval", "clippy-baseline-epoch11.json"
 )
 CHAMPION = os.path.join(HERE, "champion.json")
 CANDIDATE_JSON = ".candidate.json"

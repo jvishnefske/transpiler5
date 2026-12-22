@@ -1286,6 +1286,404 @@
           "last_changed": "bc673e2 2026-12-21 test(EndToEnd): declare loop counters in the for-init (c:S5955)"
         }
       ]
+    },
+    "10": {
+      "epoch_id": 10,
+      "closed_at": "2026-12-22T06:16:36",
+      "closed_at_rev": "c0d4d5aae4264a13024403c25c21ed2e0776bc32",
+      "reason": "drifted: the batch-E1 C++23 Sonar cleanup (sonar/t5-endtoend-cpp) edited pinned test/EndToEnd C++ sources",
+      "note": "superseded by epoch-11 (same population re-pinned at the edited bytes)",
+      "corpus_root": "test/EndToEnd",
+      "corpus_hash": "sha256:bf5da83c3f18ac01b0c97c9f519957c1d0f6855c2df89b80e8f2bc134ba002fd",
+      "file_count": 292,
+      "drifted": true,
+      "drifted_files": [
+        {
+          "path": "test/EndToEnd/cpp-basics.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-byvalue-struct.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-class-template.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-contained-member.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-conversion-function.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-copy-ctor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-copy-dtor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-ctor-overload.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-default-arg.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-defaulted-ctor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-derive-copy-fixpoint.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-destructor-deadstore.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-destructor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-devirt-base-pointer.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-dtor-field-init-fuse.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-dtor-loop-exit-order.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-branchy.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-narrow-underlying.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-scoped.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-u32-fixed-underlying.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-exceptions-drop.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-exceptions.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-free-overload.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-function-template.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-inheritance-drop.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-inheritance.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-init-statements.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-iostream.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-lambda-capture-range-for.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-chain.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-chains.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-global-arm.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-global.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-names.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-pointer-arg.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-methods-overload.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-methods.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-modern-syntax.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-namespace-camelcase.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-namespace-class-template.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-namespace-records.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-nsdmi.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-operator-copy-ctor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-operator-free.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-operator-friend.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-operator-member.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-references.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-rejected-class-no-trace.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-stl-combined.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-struct-pointer-methods.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-structured-bindings.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-template-explicit-spec.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-template-nttp.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-template-partial-spec.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "ba63b7de 2026-12-22 test(EndToEnd): mechanical C++ Sonar fixes (batch E1 + C++20 rules)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-this-fields.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-unused-assignment-allow.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/cpp-upcast-pointer.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/cpp-virtual-methods-values.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/late-init-moved-temp.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "caa005cf 2026-12-22 test(EndToEnd): destructor lines through noexcept functions; numbers; rule of five"
+        },
+        {
+          "path": "test/EndToEnd/prelude-shadow-box.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/stl-array.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-lambda.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-map.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/stl-methods.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-optional.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-pair.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "e8c583ae 2026-12-22 test(EndToEnd): manual C++ Sonar fixes (S3230, S5350, S6230, S6186, S6171, ...)"
+        },
+        {
+          "path": "test/EndToEnd/stl-ranged-for.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-string-self-append.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-string-view.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-string.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/stl-unique-ptr-deref-member.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/stl-unique-ptr.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/stl-variant.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-vector-double.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/stl-vector-element-member-write.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        },
+        {
+          "path": "test/EndToEnd/stl-vector-struct.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "09f84341 2026-12-22 test(EndToEnd): stale printf wording; a declared-only abs; a const namespace global"
+        },
+        {
+          "path": "test/EndToEnd/stl-vector.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
+        }
+      ]
     }
   }
 }

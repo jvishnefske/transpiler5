@@ -59,11 +59,13 @@ import epoch as epoch_mod  # noqa: E402  (the epoch/drift authority is shared)
 
 EMITRUST_CC = os.environ.get("EMITRUST_CC", "./build/tools/emitrust-cc")
 
-# The authoritative ratchet baseline. Pinned to epoch-10: epoch-9's population
-# of the union corpus test/EndToEnd x {.c,.cpp} re-pinned at the bytes the
-# batch-A Sonar cleanup (sonar/t5-endtoend-c) left (292 files, 109
-# exclusions; epoch-10.exclude.txt says why). Epoch-9 was CLOSED when that
-# cleanup edited 112 pinned tests. Epoch-9 was itself epoch-8's population
+# The authoritative ratchet baseline. Pinned to epoch-11: epoch-10's
+# population of the union corpus test/EndToEnd x {.c,.cpp} re-pinned at the
+# bytes the batch-E1 C++23 Sonar cleanup (sonar/t5-endtoend-cpp) left (292
+# files, 109 exclusions; epoch-11.exclude.txt says why). Epoch-10 was CLOSED
+# when that cleanup edited 77 pinned C++ tests. Epoch-10 was itself epoch-9's
+# population re-pinned at the bytes the batch-A Sonar cleanup
+# (sonar/t5-endtoend-c) left, after it edited 112 pinned tests. Epoch-9 was itself epoch-8's population
 # re-pinned at the bytes FR-292 (the C++23 foundation) left, after FR-292
 # moved the C++ oracles to -std=c++23, editing 77 pinned tests. Epoch-8 was
 # itself epoch-7's population re-pinned after the Sonar cleanup (sonar-te2e)
@@ -78,7 +80,7 @@ EMITRUST_CC = os.environ.get("EMITRUST_CC", "./build/tools/emitrust-cc")
 # name this same document -- this default, signals.py's DEFAULT_CLIPPY, and
 # controller.py's CLIPPY_BASELINE, which `--update`s and COMMITS it. If they
 # diverge, the controller commits a file the ratchet never reads.
-DEFAULT_BASELINE = os.path.join(HERE, "clippy-baseline-epoch10.json")
+DEFAULT_BASELINE = os.path.join(HERE, "clippy-baseline-epoch11.json")
 
 
 class PinError(Exception):
