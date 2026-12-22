@@ -16,12 +16,14 @@
 #ifndef RINGBUF_LIB_RING_HPP
 #define RINGBUF_LIB_RING_HPP
 
+#include <array>
+
 namespace ring {
 
 /// A fixed-capacity ring of 8 samples. `head` is the write cursor and `count`
 /// saturates at the capacity, so a full ring overwrites its oldest sample.
 struct Ring {
-  int data[8];
+  std::array<int, 8> data;
   int head;
   int count;
 };
