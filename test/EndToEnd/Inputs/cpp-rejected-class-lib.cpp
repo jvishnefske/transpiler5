@@ -27,7 +27,7 @@ static void c_dtor_line(int a0) noexcept { std::println("lib dtor C {}", a0); }
 struct C {
   int v;
   C() : v(1) {}
-  C(C &&o) : v(2) {}
+  C(C &&) noexcept : v(2) {}
   ~C();
 };
 

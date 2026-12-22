@@ -103,8 +103,8 @@ int main() {
     std::vector<unsigned char> bytes(4, 250);
     bytes[1] = 3;
     unsigned total = 0;
-    for (const unsigned char b : bytes) {
-        total += b;
+    for (const unsigned char byte : bytes) {
+        total += byte;
     }
     std::println("bytes total={}", total);
     return 0;
