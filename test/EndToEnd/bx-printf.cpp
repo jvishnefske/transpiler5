@@ -16,6 +16,7 @@
 // RUN: %t.crate/target/release/bx_printf > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <numbers>
 #include <print>
 
 double grow(double x, int times) {
@@ -35,11 +36,11 @@ int main() {
     std::println("[{}][{}][{:20}][{:<20}]", l, l, l, l);
     std::println("[{}][{:12}][{}][{:025}][{}][{:<8}][{}]", u, u, ul, ul, z, z, z);
     std::println("[{:.2f}][{:.1f}][{:.0f}][{:.0f}][{:.0f}][{:.3f}]", 0.125, 0.25, 2.5, 0.5, 1.5, 0.0005);
-    std::println("[{:f}][{:.10f}][{:.2f}][{:.2f}]", 3.14159265358979, 1.0 / 3.0, -0.0, -2.675);
+    std::println("[{:f}][{:.10f}][{:.2f}][{:.2f}]", std::numbers::pi, 1.0 / 3.0, -0.0, -2.675);
     std::println("[{:f}]", 1e300);
     const double big = grow(1e300, 9);
     std::println("[{:f}][{:.2f}][{:.1f}]", big, -big, big * 0.5);
-    std::printf("[%c%c%c][%s][%s]\n", 'b', 'x', 65 + 25, "lit", "with {braces} and %");
+    std::println("[{}{}{}][{}][{}]", 'b', 'x', static_cast<char>(65 + 25), "lit", "with {braces} and %");
     std::println("100% {{not a placeholder}} {{{{double}}}}");
     std::println("tab\there \"quoted\" back\\slash");
     return 0;

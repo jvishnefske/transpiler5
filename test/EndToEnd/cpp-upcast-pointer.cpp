@@ -60,6 +60,10 @@ struct Derived : Base {
   int tag() const { return 2; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void rb_dtor_line(int a0) noexcept { std::println("~RB {}", a0); }
+
 // A droppy base chain: the upcast binding must not disturb the
 // single-run drop at the derived object's scope exit.
 struct RB {
@@ -69,7 +73,7 @@ struct RB {
   explicit RB(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
-  ~RB() { std::println("~RB {}", x); }
+  ~RB() { rb_dtor_line(x); }
 };
 struct RD : RB {
   int y;

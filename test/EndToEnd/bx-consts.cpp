@@ -27,6 +27,7 @@
 #include <cstdio>
 
 #include "Inputs/bx-consts.h"
+#include <numbers>
 #include <print>
 
 const std::uint32_t kWrapAdd = 0xFFFFFFFFu + 2u;
@@ -35,7 +36,7 @@ const std::uint32_t kWrapNeg = 0u - 5u;
 const std::uint32_t kShl = 0xF0000001u << 4;
 const std::uint8_t kNarrow = 300;
 const std::int8_t kSigned = 200;
-static const double kSqrt2 = 1.414213562;
+static const double kSqrt2 = std::numbers::sqrt2;
 static const int kFixed = static_cast<int>(kSqrt2 * codec::kPrec);
 const std::size_t kLeft = std::size_t(1) << (codec::kMaxBits - std::size_t(9));
 constexpr int kRows = 12;
