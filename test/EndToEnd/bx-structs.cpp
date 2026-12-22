@@ -66,7 +66,10 @@ Shape make_shape(int k) {
     return s;
 }
 
-void show(const Shape s) {
+// The by-value parameter is show's own copy: the bump is not seen by the
+// caller (main prints s.name.hits again at the end).
+void show(Shape s) {
+    s.name.hits += 1U;
     std::println("{} o=({},{}) n={} hits={} shown={} scale={:.3f}", s.name.text.c_str(), s.origin.x,
                 s.origin.y, s.corners.size(), s.name.hits, static_cast<int>(s.name.shown), s.scale);
 }

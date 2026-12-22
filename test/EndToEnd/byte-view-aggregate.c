@@ -129,10 +129,14 @@ static packed_t make_packed(unsigned char lo, unsigned char hi,
 }
 
 // The corpus 036 shape: the struct is filled field by field (make_house)
-// and its bytes are viewed in the caller.
+// and its bytes are viewed in the caller, through the mutable view and the
+// shared one. (The shared view reads the house, not main's pair: a static
+// analyzer reads a byte of pair's individually assigned int as
+// uninitialized, c:S836, once print_hex's view is const in the twin.)
 static void driver(int floors) {
   house_t house = make_house(floors);
   print_hex((unsigned char *)&house, sizeof(house));
+  print_hex_const((const unsigned char *)&house, sizeof(house));
 }
 
 int main(int argc, char **argv) {
@@ -145,7 +149,6 @@ int main(int argc, char **argv) {
 
   pair = make_pair(0x11223344 + argc, -argc);
   print_hex((unsigned char *)&pair, sizeof(pair));
-  print_hex_const((const unsigned char *)&pair, sizeof(pair));
 
   point = make_point(0.5 * (double)argc, -1024.25 * (double)argc);
   print_hex((unsigned char *)&point, sizeof(point));
