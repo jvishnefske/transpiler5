@@ -14,8 +14,9 @@ runs it with no arguments (argc == 1, as under lit) and writes its stdout.
 The original program never exists as a file in the repo; it is held as the
 twin plus the mutation.
 
-    python3 scripts/ast-mutation-expected.py [--probe build/tools/emitrust-ast-probe] [--check]
+    python3 scripts/ast-mutation-expected.py [--check]
 
+It runs the probe of the repo's own build (build/tools/emitrust-ast-probe).
 --check compares instead of writing and exits non-zero on any difference.
 """
 
@@ -29,7 +30,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 E2E = ROOT / "test" / "EndToEnd"
-C11 = ["-std=c11", "-w"]
+PROBE = ROOT / "build" / "tools" / "emitrust-ast-probe"
+STD_C11 = "-std=c11"
+STD_CXX23 = "-std=c++23"
+C11 = [STD_C11, "-w"]
+C11_PLAIN = [STD_C11]
+C11_FALLTHROUGH = [STD_C11, "-Werror=implicit-fallthrough"]
+CXX23 = [STD_CXX23]
 
 # (mutation case, twin relative to test/EndToEnd, recording relative to
 # test/EndToEnd, clang flags of the old native RUN line[, stdin of the
@@ -57,174 +64,173 @@ ENTRIES: list[tuple] = [
         "goto-ladders",
         "goto-ladder-chain.c",
         "Inputs/goto-ladder-chain.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "dispatch-chains",
         "switch-dispatch-chain.c",
         "Inputs/switch-dispatch-chain.expected",
-        ["-std=c11", "-Werror=implicit-fallthrough"],
+        C11_FALLTHROUGH,
     ),
     (
         "shadowed-loop-locals",
         "label-hoist-reinit.c",
         "Inputs/label-hoist-reinit.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "mutable-print-hex",
         "byte-view-scalar.c",
         "Inputs/byte-view-scalar.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "mutable-print-hex",
         "byte-view-aggregate.c",
         "Inputs/byte-view-aggregate.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "mutable-array-domain-views",
         "byte-view-array-domain.c",
         "Inputs/byte-view-array-domain.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "mutable-bundle-predicate",
         "borrow-bundle-scalarize.c",
         "Inputs/borrow-bundle-scalarize.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "mutable-peek2",
         "cursor-region-demand-mut-literal.c",
         "Inputs/cursor-region-demand-mut-literal.expected",
-        ["-std=c11", "-w"],
+        C11,
     ),
     (
         "mutable-peek2",
         "cursor-region-demand-mut-param.c",
         "Inputs/cursor-region-demand-mut-param.expected",
-        ["-std=c11", "-w"],
+        C11,
     ),
     (
         "mutable-sink",
         "deferred-mut-slice-index.c",
         "Inputs/deferred-mut-slice-index.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "mutable-forwarded-cursor",
         "scalar-out-param-forward.c",
         "Inputs/scalar-out-param-forward.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
-    ("qualifiers-program", "qualifiers.c", "Inputs/qualifiers.expected", ["-std=c11"]),
+    ("qualifiers-program", "qualifiers.c", "Inputs/qualifiers.expected", C11_PLAIN),
     (
         "static-array-params",
         "array-params.c",
         "Inputs/array-params.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "decay-holder",
         "fnptr-void-local.c",
         "Inputs/fnptr-void-local.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
-    ("nested-ternary", "value-exprs.c", "Inputs/value-exprs.expected", ["-std=c11"]),
+    ("nested-ternary", "value-exprs.c", "Inputs/value-exprs.expected", C11_PLAIN),
     (
         "const-param-cursor",
         "param-cursor-return.c",
         "Inputs/param-cursor-return.expected",
-        ["-std=c11", "-w"],
+        C11,
     ),
     (
         "assign-in-condition",
         "strchr-cursor-walk.c",
         "Inputs/strchr-cursor-walk.expected",
-        ["-std=c11", "-w"],
+        C11,
         b"Aasdfaxxaasdxf",
     ),
     (
         "implicit-bool-arithmetic",
         "bool-to-floating.c",
         "Inputs/bool-to-floating.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "deref-literal",
         "compound-literals.c",
         "Inputs/compound-literals.expected",
-        ["-std=c11"],
+        C11_PLAIN,
     ),
     (
         "dispatch-shapes",
         "switch-dispatch.c",
         "Inputs/switch-dispatch.expected",
-        ["-std=c11", "-Werror=implicit-fallthrough"],
+        C11_FALLTHROUGH,
     ),
     (
         "dead-binding-duff",
         "dead-binding-impure-rhs.c",
         "Inputs/dead-binding-impure-rhs.expected",
-        ["-std=c11", "-Werror=implicit-fallthrough"],
+        C11_FALLTHROUGH,
     ),
     (
         "shadowed-derived-members",
         "cpp-upcast-pointer.cpp",
         "Inputs/cpp-upcast-pointer.expected",
-        ["-std=c++23"],
+        CXX23,
     ),
     (
         "hidden-der-tag",
         "cpp-devirt-base-pointer.cpp",
         "Inputs/cpp-devirt-base-pointer.expected",
-        ["-std=c++23"],
+        CXX23,
     ),
     (
         "scale-chain",
         "switch-fallthrough-ladder-scale.c",
         "Inputs/switch-fallthrough-ladder-scale.expected",
-        ["-std=c11", "-Werror=implicit-fallthrough"],
+        C11_FALLTHROUGH,
     ),
     (
         "ladder-defaults",
         "switch-fallthrough-ladder.c",
         "Inputs/switch-fallthrough-ladder.expected",
-        ["-std=c11", "-Werror=implicit-fallthrough"],
+        C11_FALLTHROUGH,
     ),
-    ("goto-shapes", "goto.c", "Inputs/goto.expected", ["-std=c11"]),
-    ("stmt-expr-goto", "stmt-expr.c", "Inputs/stmt-expr.expected", ["-std=c11", "-w"]),
+    ("goto-shapes", "goto.c", "Inputs/goto.expected", C11_PLAIN),
+    ("stmt-expr-goto", "stmt-expr.c", "Inputs/stmt-expr.expected", C11),
     (
         "namespace-enums",
         "cpp-namespace-enums.cpp",
         "Inputs/cpp-namespace-enums.expected",
-        ["-std=c++23"],
+        CXX23,
     ),
     (
         "branchy-mode",
         "cpp-enum-branchy.cpp",
         "Inputs/cpp-enum-branchy.expected",
-        ["-std=c++23"],
+        CXX23,
     ),
     (
         "narrow-enums",
         "cpp-enum-narrow-underlying.cpp",
         "Inputs/cpp-enum-narrow-underlying.expected",
-        ["-std=c++23"],
+        CXX23,
     ),
     (
         "unscoped-u32",
         "cpp-enum-u32-fixed-underlying.cpp",
         "Inputs/cpp-enum-u32-fixed-underlying.expected",
-        ["-std=c++23"],
+        CXX23,
     ),
 ]
 
 
 def native_stdout(
-    probe: str,
     case: str,
     twin: Path,
     flags: list[str],
@@ -234,7 +240,7 @@ def native_stdout(
     source = scratch / (twin.stem + ".orig" + twin.suffix)
     binary = scratch / (twin.stem + ".native")
     printed = subprocess.run(
-        [probe, "--emit=c", case, str(twin)], check=True, capture_output=True
+        [str(PROBE), "--emit=c", case, str(twin)], check=True, capture_output=True
     ).stdout
     source.write_bytes(printed)
     compiler = "clang++" if twin.suffix == ".cpp" else "clang"
@@ -246,16 +252,16 @@ def native_stdout(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--probe", default=str(ROOT / "build" / "tools" / "emitrust-ast-probe")
-    )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    if not PROBE.is_file():
+        print(f"error: build {PROBE.relative_to(ROOT)} first", file=sys.stderr)
+        return 2
     stale = 0
     with tempfile.TemporaryDirectory() as tmp:
         for case, twin_name, recording, flags, *stdin in ENTRIES:
             twin = E2E / twin_name
-            out = native_stdout(args.probe, case, twin, flags, Path(tmp), *stdin)
+            out = native_stdout(case, twin, flags, Path(tmp), *stdin)
             target = E2E / recording
             if args.check:
                 if not target.exists() or target.read_bytes() != out:
