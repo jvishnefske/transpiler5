@@ -35,13 +35,16 @@
 
 #include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void b_dtor_line(int a0) noexcept { std::println("~B {}", a0); }
 struct B {
   B(const B &) = delete;
   B &operator=(const B &) = delete;
   int x;
   explicit B(int v) : x(v) { std::println("ctor B {}", x); }
   int get() const { return x; }
-  ~B() { std::println("~B {}", x); }
+  ~B() { b_dtor_line(x); }
 };
 
 // One level, merely inheriting: no ~D, so only the base's drop runs.
@@ -51,14 +54,22 @@ struct D : B {
   int sum() const { return get() + y; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void e_dtor_line(int a0) noexcept { std::println("~E {}", a0); }
+
 // Derived WITH its own destructor: body first, then the base field.
 struct E : B {
   E(const E &) = delete;
   E &operator=(const E &) = delete;
   int z;
   E(int a, int b) : B(a), z(b) { std::println("ctor E {}", z); }
-  ~E() { std::println("~E {}", z); }
+  ~E() { e_dtor_line(z); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void a_dtor_line(int a0) noexcept { std::println("~A {}", a0); }
 
 // Three levels, the ONLY destructor at the root.
 struct A {
@@ -66,7 +77,7 @@ struct A {
   A &operator=(const A &) = delete;
   int a;
   explicit A(int v) : a(v) { std::println("ctor A {}", a); }
-  ~A() { std::println("~A {}", a); }
+  ~A() { a_dtor_line(a); }
 };
 struct Mid : A {
   int m;
@@ -77,30 +88,42 @@ struct Leaf : Mid {
   Leaf(int v, int w, int u) : Mid(v, w), l(u) {}
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void midd_dtor_line(int a0) noexcept { std::println("~M {}", a0); }
+
 // Mixed chain: a droppy middle over the droppy root, dtor-less leaf.
 struct MidD : A {
   MidD(const MidD &) = delete;
   MidD &operator=(const MidD &) = delete;
   int m;
   MidD(int v, int w) : A(v), m(w) {}
-  ~MidD() { std::println("~M {}", m); }
+  ~MidD() { midd_dtor_line(m); }
 };
 struct LeafM : MidD {
   int l;
   LeafM(int v, int w, int u) : MidD(v, w), l(u) {}
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void shape_dtor_line() noexcept { std::println("~Shape"); }
+
 // The empty droppy base, materialized.
 struct Shape {
   Shape(const Shape &) = delete;
   Shape() = default;
   Shape &operator=(const Shape &) = delete;
-  ~Shape() { std::println("~Shape"); }
+  ~Shape() { shape_dtor_line(); }
 };
 struct Circle : Shape {
   int r;
   explicit Circle(int v) : r(v) { std::println("ctor Circle {}", r); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void v_dtor_line(int a0) noexcept { std::println("~V {}", a0); }
 
 // Sole-virtual-destructor class as a value.
 struct V {
@@ -108,7 +131,7 @@ struct V {
   V &operator=(const V &) = delete;
   int id;
   explicit V(int i) : id(i) { std::println("ctor V {}", id); }
-  virtual ~V() { std::println("~V {}", id); }
+  virtual ~V() { v_dtor_line(id); }
 };
 
 static int one_level(int n) {

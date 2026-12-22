@@ -93,12 +93,15 @@ struct Plain {
   int twice() const { return p * 2; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void tracked_dtor_line(int a0, int a1) noexcept { std::println("drop {} {}", a0, a1); }
 struct Tracked : Plain {
   Tracked(const Tracked &) = delete;
   Tracked &operator=(const Tracked &) = delete;
   int t;
   Tracked(int a, int b) : Plain(a), t(b) {}
-  ~Tracked() { std::println("drop {} {}", p, t); }
+  ~Tracked() { tracked_dtor_line(p, t); }
 };
 
 int main(int argc, char **) {

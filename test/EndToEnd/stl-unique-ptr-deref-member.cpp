@@ -62,6 +62,10 @@ struct Inner {
   int y;
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
+
 // The destructor is load-bearing, not decoration: it makes `Node`
 // non-`Copy`, which is the only condition under which the non-arrow READ
 // half was rustc E0507.
@@ -72,8 +76,12 @@ struct Node {
   int tag;
   Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
   int get() const { return id; }
-  ~Node() { std::println("dtor {}", id); }
+  ~Node() { node_dtor_line(id); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void outer_dtor_line(int a0) noexcept { std::println("outer dtor {}", a0); }
 
 // Likewise non-`Copy`, and with a nested struct field and an array field
 // so the member/subscript projection chains have somewhere to go.
@@ -81,7 +89,7 @@ struct Outer {
   Inner a;
   int arr[4];
   int z;
-  ~Outer() { std::println("outer dtor {}", z); }
+  ~Outer() { outer_dtor_line(z); }
 };
 
 // Shared-reference callees. `const Node &` is served by the payload's

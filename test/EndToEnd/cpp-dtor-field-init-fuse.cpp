@@ -22,14 +22,21 @@
 
 #include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void s_dtor_line(int a0, int a1) noexcept { std::println("dtor {} {}", a0, a1); }
 struct S {
   S(const S &) = delete;
   S() = default;
   S &operator=(const S &) = delete;
   int a;
   int b;
-  ~S() { std::println("dtor {} {}", a, b); }
+  ~S() { s_dtor_line(a, b); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void p_dtor_line(int a0) noexcept { std::println("pdtor {}", a0); }
 
 // The partial-init object: its dtor prints only the assigned field (the
 // other stays unread -- indeterminate in native C++, zero in Rust).
@@ -39,7 +46,7 @@ struct P {
   P &operator=(const P &) = delete;
   int a;
   int b;
-  ~P() { std::println("pdtor {}", a); }
+  ~P() { p_dtor_line(a); }
 };
 
 struct M {

@@ -56,11 +56,17 @@ struct Tracer {
 
 Tracer factory(int x) { return Tracer(x); }
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
+
 // A payload with a PRINTING destructor -- the observable-drop leg.
 struct Node {
   int id;
   explicit Node(int i) : id(i) { std::println("ctor {}", id); }
-  ~Node() { std::println("dtor {}", id); }
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
+  ~Node() { node_dtor_line(id); }
 };
 
 struct Pod {

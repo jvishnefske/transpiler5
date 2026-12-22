@@ -50,12 +50,15 @@ struct CtorRead {
   int get() const { return v; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void dtorwrite_dtor_line(int a0, int a1) noexcept { std::println("dtor {} -> {}", a0, a1); }
 struct DtorWrite {
   DtorWrite(const DtorWrite &) = delete;
   DtorWrite &operator=(const DtorWrite &) = delete;
   int v;
   explicit DtorWrite(int x) : v(x) {}
-  ~DtorWrite() { g_dtor = g_dtor + v; std::println("dtor {} -> {}", v, g_dtor); }
+  ~DtorWrite() { g_dtor = g_dtor + v; dtorwrite_dtor_line(v, g_dtor); }
 };
 
 static void run_dtor(int n) {

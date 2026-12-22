@@ -65,6 +65,10 @@ struct S {
   virtual int f() { return 1 + k; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void rb_dtor_line(int a0) noexcept { std::println("~RB {}", a0); }
+
 // Droppy chain under a bound base pointer: the mutation through the
 // pointer must be visible in the destructor's output, and the drop must
 // run at the VALUE's scope exit (after "end"), exactly once.
@@ -75,7 +79,7 @@ struct RB {
   explicit RB(int i) : v(i) {}
   int get() const { return v; }
   void add(int d) { v += d; }
-  virtual ~RB() { std::println("~RB {}", v); }
+  virtual ~RB() { rb_dtor_line(v); }
 };
 struct RD : RB {
   explicit RD(int i) : RB(i) {}
