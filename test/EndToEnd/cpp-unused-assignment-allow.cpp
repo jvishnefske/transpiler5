@@ -43,10 +43,10 @@ struct Matcher {
     unsigned short match_maxlen = 0;
     unsigned short match_index = 0xFFFF;
     unsigned short len = 0;
-    unsigned char *const needlepoint = &buf[end];
+    const unsigned char *const needlepoint = &buf[end];
     short pos = idx[end];
     while (pos - (short)start >= 0) {
-      unsigned char *const pospoint = &buf[pos];
+      const unsigned char *const pospoint = &buf[pos];
       /* Dead on the `continue` path below, live on every other. */
       len = 0;
       if (pospoint[match_maxlen] != needlepoint[match_maxlen]) {

@@ -79,7 +79,7 @@ struct Der : Base {
 // The 00901 shape: virtual destructor AND a const virtual method.
 struct Shape {
   virtual int sides() const { return 0; }
-  virtual ~Shape() {}
+  virtual ~Shape() = default;
 };
 struct Tri : Shape {
   int sides() const override { return 3; }
