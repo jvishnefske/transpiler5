@@ -47,7 +47,7 @@ double risky(double x) {
 int main(int argc, char **) {
   double got = 0.0;
   // argc == 1 -> risky(1.0) throws 1.5; Tracer t must print "dtor 1"
-  // BEFORE the handler assigns and the printf below runs.
+  // BEFORE the handler assigns and the print below runs.
   try {
     got = risky((double)argc);
     got = got + 100.0;

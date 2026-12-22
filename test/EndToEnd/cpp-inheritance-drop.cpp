@@ -2,7 +2,7 @@
 // W2.26: polymorphic RAII, value-only subset -- transitive drop through
 // inheritance chains, end to end. THE oracle for the wave: the emitted
 // crate's stdout is diffed byte for byte against a `clang++ -std=c++23`
-// build of the identical source. Destructors printf(), so DROP ORDER is
+// build of the identical source. Destructors print, so DROP ORDER is
 // directly observable -- and drop order is the entire claim: a
 // merely-inheriting derived class emits NO `impl Drop` of its own, and
 // `~Base` must still run exactly once, at the same program point as C++,

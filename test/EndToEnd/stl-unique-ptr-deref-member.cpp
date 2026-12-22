@@ -43,7 +43,7 @@
 //    write made the Box mutable) -- so `arrow_nested` is a pin in its
 //    own right, not just a control.
 //  - DROP TIMING is unchanged by the widening: every payload here has a
-//    printf destructor and the dtor lines must stay in the same places.
+//    printing destructor and the dtor lines must stay in the same places.
 //
 // Every value derives from argc, so no constant folding can pre-compute
 // the answers and hide a miscompile behind a compile-clean crate. argv is

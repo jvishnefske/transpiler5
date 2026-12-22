@@ -8,7 +8,7 @@
 // byte for byte. Exercises: vector default ctor, push_back, size(),
 // operator[], at(), empty(), clear() alongside a string-literal-ctor
 // std::string with `+=` char, `+=` literal, length() (the sibling of the
-// already-tested size()), empty(), and c_str() fed straight to printf's
+// already-tested size()), empty(), and c_str() fed straight to a std::print
 // '%s'. Called twice with distinct seeds so the seed-dependent vector
 // values would surface a wiring bug as a diff mismatch.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build

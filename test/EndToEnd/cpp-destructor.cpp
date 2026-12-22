@@ -2,7 +2,7 @@
 // W2.17: user-declared destructors -> `impl Drop`, end to end. THE oracle
 // for the wave: the emitted crate's stdout is diffed byte for byte against
 // a `clang++ -std=c++23` build of the identical source. A destructor that
-// printf()s makes DROP ORDER directly observable, so this differential is
+// prints makes DROP ORDER directly observable, so this differential is
 // not vacuous -- it is the only thing that can see the reverse-declaration
 // order, the per-iteration loop-body drop, and the branch-body drop that
 // the wave claims to reproduce.

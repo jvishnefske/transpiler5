@@ -8,7 +8,7 @@
 // `emitRValue` to the initializer). Byte-matches the clang++-native build.
 // Only NSDMI-initialized fields are read (a field without an NSDMI would be
 // indeterminate in C++ and is deliberately not observed). main returns 0 and
-// reports via printf.
+// reports via std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
