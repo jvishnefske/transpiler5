@@ -2011,3 +2011,13 @@ title = "emitrust-bx: range-based for over a std::string by char copy (for (char
 summary = "Sonar (cpp:S5566) asks for a range-for where an index loop only reads s[i]; bx refused a range-for over a std::string (FR-294 recorded it missing). Now a char COPY is a Kernel ForEach over the string place (element i8, kernel:foreach_elem), Rust `for [mut] c in bx::bytes(&s)` (fixed helper: each byte as i8, exact under the String ASCII invariant), C++ `for ([const] char c : s)`; the body may not modify the string. A char& / const char& loop variable and bx::bytes(&mut s) stay located refusals (no safe borrow of a String byte as i8). Tests: test_fr295.py, test_fr251 row, RC29 rule example, EndToEnd/bx-strings.cpp. TRACTOR +0."
 blocked_by = []
 anchor = "FR-295 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
+
+[[items]]
+id = "FR-296"
+kind = "feature"
+status = "landed"
+size = "M"
+title = "emitrust-bx canonical C++ prints with std::print/println; cc std::array::fill and omitted std::array ctor members; bx iterator-pair std::ranges"
+summary = "Sonar batch W8 (test/BX, Driver, Project, RealWorld). FOUND: the subset is the image of the printer, which still printed printf, so std::println samples were not canonical; the printer now emits std::print/println (inverse of std_spec, %c as static_cast<char>, folded back on import). A refused argument under a std::format field added a second refusal; now only its own. <print> declares div/abs/time... and macros at global scope: typecheck refuses them (lists measured by scripts/bx-print-names.py). value_type strings, iterator-pair std::ranges overloads import as the classic call. emitrust-cc: std::array::fill on a scalar element (slice fill), an omitted std::array ctor member is its trivial default construction (nothing). RealWorld ringbuf-lib/tokenizer/shapes use std::array/std::span, outcomes unchanged. Left: three printf type-mismatch samples (std::format cannot mismatch). TRACTOR +0."
+blocked_by = []
+anchor = "FR-296 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
