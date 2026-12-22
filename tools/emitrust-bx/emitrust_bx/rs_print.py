@@ -720,7 +720,12 @@ class _Printer:
         t = self.ty(s.iterable, scope)
         it = self.recv(s.iterable, scope)
         inner = scope.child()
-        if s.mode == "copy":
+        if t == K.STRING:
+            # FR-295: `for (char c : s)`, each byte as a signed char
+            self.used.add("bytes")
+            it = self.bxp + "bytes(%s)" % self.borrow(s.iterable, scope, False)
+            inner.declare(s.var, K.I8, s.mutable)
+        elif s.mode == "copy":
             it += ".iter().copied()" if K.is_copy(t.elem) else ".iter().cloned()"
             inner.declare(s.var, t.elem, s.mutable)
         else:

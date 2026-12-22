@@ -4347,9 +4347,8 @@ class CxxImporter:
                 n, "range-based for over something other than a variable or element"
             )
         t = self.ty_of(it)
-        if t == K.STRING:
-            return self.rstmt(n, "range-based for over a std::string")
-        if not isinstance(t, K.VecT):
+        elem = K.foreach_elem(t)  # FR-295: a std::string's char too
+        if elem is None:
             return self.rstmt(n, _MSG_RANGE_FOR)
         vt, const, spelled = self.map_type(vd.get("type"))
         name = vd.get("name")
@@ -4357,13 +4356,19 @@ class CxxImporter:
             mode, mutable = ("mut" if vt.mutable else "ref"), False
         else:
             mode, mutable = "copy", not const
-        if vt is None or K.deref(vt) != t.elem:
+        if t == K.STRING and mode != "copy":
+            return self.rstmt(
+                n,
+                "range-based for over a std::string by reference (only a char copy, "
+                "`for (char c : s)`)",
+            )
+        if vt is None or K.deref(vt) != elem:
             return K.ResidualStmt(
                 "range-for variable of type '%s' over a %s" % (spelled, t), self.loc(vd)
             )
         saved = self.scope
         self.scope = saved.child()
-        self.scope.declare(name, vt if mode != "copy" else t.elem, mutable)
+        self.scope.declare(name, vt if mode != "copy" else elem, mutable)
         self.locals[vd["id"]] = name
         try:
             if body.get("kind") == "CompoundStmt":
