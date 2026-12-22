@@ -28,21 +28,42 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-E2E = ROOT / "test" / "EndToEnd" / "Inputs"
+E2E = ROOT / "test" / "EndToEnd"
+C11 = ["-std=c11", "-w"]
 
-# (mutation case, twin input relative to test/EndToEnd/Inputs, clang flags)
-ENTRIES: list[tuple[str, str, list[str]]] = [
-    ("uninit-pointer-read-bad", "uninit-pointer-read-panic-charptr.c", ["-std=c11", "-w"]),
-    ("uninit-pointer-read-bad", "uninit-pointer-read-panic-intptr.c", ["-std=c11", "-w"]),
-    ("uninit-pointer-read-main", "uninit-pointer-read-panic-guarded.c", ["-std=c11", "-w"]),
+# (mutation case, twin relative to test/EndToEnd, recording relative to
+# test/EndToEnd, clang flags of the old native RUN line)
+ENTRIES: list[tuple[str, str, str, list[str]]] = [
+    (
+        "uninit-pointer-read-bad",
+        "Inputs/uninit-pointer-read-panic-charptr.c",
+        "Inputs/uninit-pointer-read-panic-charptr.expected",
+        C11,
+    ),
+    (
+        "uninit-pointer-read-bad",
+        "Inputs/uninit-pointer-read-panic-intptr.c",
+        "Inputs/uninit-pointer-read-panic-intptr.expected",
+        C11,
+    ),
+    (
+        "uninit-pointer-read-main",
+        "Inputs/uninit-pointer-read-panic-guarded.c",
+        "Inputs/uninit-pointer-read-panic-guarded.expected",
+        C11,
+    ),
+    (
+        "goto-ladders",
+        "goto-ladder-chain.c",
+        "Inputs/goto-ladder-chain.expected",
+        ["-std=c11"],
+    ),
 ]
 
 
-def expected_path(twin: Path) -> Path:
-    return twin.with_suffix(".expected")
-
-
-def native_stdout(probe: str, case: str, twin: Path, flags: list[str], scratch: Path) -> bytes:
+def native_stdout(
+    probe: str, case: str, twin: Path, flags: list[str], scratch: Path
+) -> bytes:
     source = scratch / (twin.stem + ".orig.c")
     binary = scratch / (twin.stem + ".native")
     printed = subprocess.run(
@@ -55,15 +76,17 @@ def native_stdout(probe: str, case: str, twin: Path, flags: list[str], scratch: 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--probe", default=str(ROOT / "build" / "tools" / "emitrust-ast-probe"))
+    parser.add_argument(
+        "--probe", default=str(ROOT / "build" / "tools" / "emitrust-ast-probe")
+    )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     stale = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for case, name, flags in ENTRIES:
-            twin = E2E / name
+        for case, twin_name, recording, flags in ENTRIES:
+            twin = E2E / twin_name
             out = native_stdout(args.probe, case, twin, flags, Path(tmp))
-            target = expected_path(twin)
+            target = E2E / recording
             if args.check:
                 if not target.exists() or target.read_bytes() != out:
                     print(f"stale: {target.relative_to(ROOT)}", file=sys.stderr)
