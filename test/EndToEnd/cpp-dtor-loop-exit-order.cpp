@@ -102,6 +102,9 @@ static void switchBreakShape(int n) {
     case 1:
       std::println("case one");
       break;
+    case 2:
+      std::println("case two");
+      break;
     default:
       std::println("case other {}", i);
       break;
@@ -121,6 +124,8 @@ static int switchCaseReturnShape(int n) {
   for (int i = 0; i < n; ++i) {
     T a(i);
     switch (i) {
+    case 0:
+      break;
     case 1:
       return i + 5;
     default:

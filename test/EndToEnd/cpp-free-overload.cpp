@@ -24,7 +24,7 @@ int g(int x) { return x * 2; }
 double g(double x) { return x * 2.0; }
 
 double random_double() { return 0.5; }
-double random_double(double lo, double hi) { return lo + (hi - lo) / 4.0; }
+double random_double(double lo, double hi) { return (lo * 3.0 + hi) / 4.0; }
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */

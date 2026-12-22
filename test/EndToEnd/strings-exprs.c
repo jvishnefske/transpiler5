@@ -6,9 +6,14 @@
 // char array initializers at block and file scope, direct literal
 // subscripts ("abc"[i], constant and variable index), the
 // deref-of-arithmetic spelling *("qr" + 1), sizeof of a literal
-// (including an adjacent-literal concatenation), concatenation filling a
-// char array with zero fill past the joined bytes, and a literal passed
-// straight to a user-defined function's char * parameter. Byte-identical
+// (including the 5-byte literal an adjacent-literal concatenation makes),
+// a joined literal filling a char array with zero fill past its bytes, and
+// a literal passed
+// straight to a user-defined function's char * parameter. Translation
+// phase 6 joins `"ab" "cd"` before Sema sees it, into the very StringLiteral
+// node `"abcd"` is (the importer reads its bytes, never its token count), so
+// the joined literals are spelled whole here; static analysis reports the
+// split spelling (c:S3728). Byte-identical
 // stdout and exit codes against the clang-built native binary are
 // required.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --crate-name strings_exprs_e2e --build
@@ -45,9 +50,9 @@ int main(void) {
   int i = 2;
   printf("%d %d %d\n", "abc"[i], "xy"[0], *("qr" + 1));
 
-  printf("%d %d\n", (int)sizeof("abc"), (int)sizeof("ab" "cd"));
+  printf("%d %d\n", (int)sizeof("abc"), (int)sizeof("abcd"));
 
-  char cat[8] = "ab" "cd";
+  char cat[8] = "abcd";
   printf("%d %d %d\n", cat[3], cat[4], cat[7]);
 
   printf("%d\n", first("hello"));

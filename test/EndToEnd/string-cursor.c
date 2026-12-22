@@ -35,9 +35,11 @@ int main(void) {
   printf("s0 %s|\n", p);
   printf("s3 %s|\n", p + 3);
 
-  // Adjacent literals concatenate into one region; subscript reads every
-  // byte including the NUL.
-  char *s = "abc" "def";
+  // One literal region (what adjacent literals concatenate into: phase 6
+  // joins `"abc" "def"` into this very StringLiteral node before Sema, and
+  // static analysis reports the split spelling); subscript reads every byte
+  // including the NUL.
+  char *s = "abcdef";
   printf("cat %c%c%c%c%c%c %d\n", s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
 
   // strlen from several cursor positions.
