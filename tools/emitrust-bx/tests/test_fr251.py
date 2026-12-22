@@ -543,7 +543,7 @@ def test_cxx_rejections_are_located(tmp_path, body, expected):
 def test_cxx_includes_follow_use():
     p = prog(K.Let("a", VI, True, K.VecLit(K.I32, ())), K.Let("b", VI, False, V("a")))
     text = CP.cxx_print(K.Program((K.Func("main", (), K.UNIT, p.funcs()[0].body),)))
-    assert text.startswith("#include <cstdio>\n#include <utility>\n#include <vector>\n")
+    assert text.startswith("#include <print>\n#include <utility>\n#include <vector>\n")
     assert "const std::vector<int> b = std::move(a);" in text
 
 

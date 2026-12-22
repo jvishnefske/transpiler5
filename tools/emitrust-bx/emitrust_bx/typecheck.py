@@ -202,6 +202,7 @@ import math
 from dataclasses import fields, is_dataclass
 
 from . import kernel as K
+from . import print_names as PN
 
 
 # FR-284 (Rust surface): the f64 -> integer conversion
@@ -942,9 +943,23 @@ def ident_problem(name):
         return "identifier '%s' is a Rust keyword" % name
     if name in CXX_KEYWORDS:
         return "identifier '%s' is a C++ keyword" % name
-    if name in RESERVED:
+    if name in RESERVED or name in PN.PRINT_MACROS:
         return "identifier '%s' is reserved by the canonical spelling" % name
     return None
+
+
+def root_ident_problem(name):
+    """FR-292: why ``name`` cannot name a ROOT-namespace item (a free
+    function, a constant, a struct, a namespace), or None: the canonical
+    C++ includes <print>, which declares it at global scope (a local or a
+    member of the same name only shadows it)."""
+    p = ident_problem(name)
+    if p is None and name in PN.PRINT_GLOBALS:
+        return (
+            "identifier '%s' is declared at global scope by the canonical <print> include"
+            % name
+        )
+    return p
 
 
 class Scope:
@@ -2666,7 +2681,7 @@ class _Checker:
         bad_ns = set()
         for f in funcs + structs:
             for i, c in enumerate(f.ns):
-                p = ident_problem(c) or (
+                p = (root_ident_problem(c) if i == 0 else ident_problem(c)) or (
                     ("identifier '%s' names a Rust prelude type" % c)
                     if c in NS_RESERVED
                     else None
@@ -2681,7 +2696,7 @@ class _Checker:
             if f.name == "main" and f.ns:
                 self.err(f.loc, "function 'main' inside a namespace")
             elif f.name != "main":
-                p = ident_problem(f.name)
+                p = (root_ident_problem if not f.ns else ident_problem)(f.name)
                 if p:
                     self.err(f.loc, p)
             if f.ns + (f.name,) in ns_names:
@@ -2726,7 +2741,7 @@ class _Checker:
             if not isinstance(c, K.ConstItem):
                 continue
             self.ns = c.ns
-            p = ident_problem(c.name)
+            p = (root_ident_problem if not c.ns else ident_problem)(c.name)
             if p:
                 self.err(c.loc, p)
             if c.path in free_paths:
@@ -2827,7 +2842,7 @@ class _Checker:
             if sd.path in seen:
                 self.err(sd.loc, "struct '%s' defined twice" % sd.path)
             seen.add(sd.path)
-            p = ident_problem(sd.name) or (
+            p = (root_ident_problem if not sd.ns else ident_problem)(sd.name) or (
                 "identifier '%s' names a Rust prelude item" % sd.name
                 if sd.name in STRUCT_RESERVED
                 else None

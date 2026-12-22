@@ -45,7 +45,7 @@ CHECK-NEXT: fn main() {
 CHECK-NEXT:     print!("{} {} {}\n", crate::geo::area(3, 5), crate::geo::inner::twice(6), crate::color::scale(8));
 CHECK-NEXT:     print!("{} {}\n", scale(9), crate::geo::inner::depth());
 CHECK-NEXT: }
-CPP: #include <cstdio>
+CPP: #include <print>
 CPP-EMPTY:
 CPP-NEXT: namespace geo {
 CPP-NEXT: int scale(int x);
@@ -103,7 +103,7 @@ CPP-EMPTY:
 CPP-NEXT: }  // namespace color
 CPP-EMPTY:
 CPP-NEXT: int main() {
-CPP-NEXT:     std::printf("%d %d %d\n", ::geo::area(3, 5), ::geo::inner::twice(6), ::color::scale(8));
-CPP-NEXT:     std::printf("%d %d\n", scale(9), ::geo::inner::depth());
+CPP-NEXT:     std::println("{} {} {}", ::geo::area(3, 5), ::geo::inner::twice(6), ::color::scale(8));
+CPP-NEXT:     std::println("{} {}", scale(9), ::geo::inner::depth());
 CPP-NEXT:     return 0;
 CPP-NEXT: }

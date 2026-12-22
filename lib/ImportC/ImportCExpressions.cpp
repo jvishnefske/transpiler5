@@ -2760,7 +2760,7 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
       // (emitImplicitCopyAssign) -- so the residual VALUE use (`(a = b)`
       // consumed for its T& result) says what it is instead of borrowing
       // the omitted-member wording below.
-      if (methodCallee->isImplicit() &&
+      if (!methodCallee->isUserProvided() &&
           methodCallee->isCopyAssignmentOperator())
         return emitError(loc)
                << "unsupported: implicit copy assignment in value position";
@@ -4688,12 +4688,31 @@ CImporter::emitStlMemberCall(const clang::CXXMemberCallExpr *call) {
   auto receiverLValueType =
       llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
   // W2.7: a `std::array<T, N>` receiver maps to `!emitrust.array<NxT>`,
-  // not an opaque — its one recognized method is `size()`, a compile-time
+  // not an opaque — its recognized methods are `size()`, a compile-time
   // constant N (emitted index-typed, then cast to the call's declared
-  // C type, mirroring emitLenCall's cast convention below).
+  // C type, mirroring emitLenCall's cast convention below), and (FR-296)
+  // `fill(v)` on a scalar element: the slice method `fill(v)`, which
+  // assigns `v` to every one of the N elements exactly as std::array::fill
+  // does (a scalar is Copy, so no Clone impl is involved).
   if (receiverLValueType) {
     if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
             receiverLValueType.getValueType())) {
+      if (methodName == "fill" && call->getNumArgs() == 1) {
+        Type element = arrayType.getElementType();
+        if (!llvm::isa<IntegerType, FloatType>(element))
+          return emitError(loc) << "unsupported: std::array::fill of a "
+                                   "non-scalar element";
+        FailureOr<Value> value = emitRValue(call->getArg(0));
+        if (failed(value))
+          return failure();
+        if ((*value).getType() != element)
+          return emitError(loc)
+                 << "unsupported: std::array::fill argument type";
+        builder.create<emitrust::MethodCallOp>(loc, TypeRange(), *receiver,
+                                               builder.getStringAttr("fill"),
+                                               ValueRange{*value});
+        return Value();
+      }
       if (methodName != "size" || call->getNumArgs() != 0)
         return emitError(loc) << "unsupported: std::array::" << methodName
                               << " is not a recognized STL method";

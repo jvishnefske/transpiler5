@@ -584,8 +584,11 @@ const clang::CXXDestructorDecl *transitiveDestructor(clang::ASTContext &context,
       llvm::dyn_cast_or_null<clang::CXXRecordDecl>(type->getAsRecordDecl());
   if (!record || !record->hasDefinition())
     return nullptr;
+  // FR-293: a destructor explicitly defaulted into a TRIVIAL one is the
+  // implicit destructor under another spelling (mirrors the importer's
+  // `userDeclaredDestructor`).
   if (record->hasUserDeclaredDestructor())
-    return record->getDestructor();
+    return record->hasTrivialDestructor() ? nullptr : record->getDestructor();
   if (record->getNumBases() != 1)
     return nullptr;
   const clang::CXXBaseSpecifier &base = *record->bases_begin();
@@ -643,6 +646,9 @@ bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
   // left to double-tag.)
   if (record->isUnion())
     return false;
+  // FR-293: `~T() = default;` that is trivial needs no `impl Drop` at all.
+  if (destructor->isDefaulted() && record->hasTrivialDestructor())
+    return true;
   // An uncalled, undefined method is silently dropped from emission, so a
   // body-less destructor would emit no `impl Drop` at all.
   if (!destructor->hasBody())

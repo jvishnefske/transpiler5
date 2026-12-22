@@ -1,8 +1,14 @@
-"""Kernel -> canonical C++17 (FR-250).
+"""Kernel -> canonical C++23 (FR-250; FR-296 prints with C++23 std::print).
 
 Canonical choices (the ONLY spelling the printer emits):
 
-* `#include <cstdio>` is the single include; printf is `std::printf`.
+* `#include <print>` is the first include; a Print is `std::print(..)`, or
+  `std::println(..)` when its text ends in a newline (dropped from the
+  format), with `stderr` as the first argument for eprint (and then
+  `<cstdio>` among the includes).  The format string is the std::format
+  inverse of cxx_import's std_spec: `{}`, `{:W}` / `{:<W}` / `{:0W}` on
+  integers, `{:f}` / `{:.Nf}` on double; a %c argument is a char
+  (`static_cast<char>(n)` of an int); braces doubled.
 * types: char, unsigned char, int, long long, unsigned, unsigned long long,
   std::size_t, double, bool, void.
 * integer literals: `5`, `5LL`, `5U`, `5ULL`; an i8 literal is a char
@@ -26,7 +32,7 @@ Canonical choices (the ONLY spelling the printer emits):
 
 FR-251 rows:
 
-* includes: `<cstdio>`, then `<string>` / `<utility>` / `<vector>` exactly
+* includes: `<print>`, then `<string>` / `<utility>` / `<vector>` exactly
   when used (`<utility>` for std::move).
 * types `std::vector<T>`, `std::string`; reference parameters
   `const T& x` / `T& x`; range-for `for (T x : v)`, `for (const T x : v)`,
@@ -45,7 +51,8 @@ FR-251 rows:
 * `x.size()`, `x.empty()`, `v[i]`, `s[i]`, `s.substr(p, n)`,
   `std::to_string(x)`, `v.push_back(e);`, `v.pop_back();`, `x.clear();`,
   `v.resize(n, x);`, `s += t;`, `s.push_back(c);`, `++v[i];` for += 1,
-  `x.c_str()` as a printf %s argument.
+  a string place (a variable, member or element) as a std::print `{}`
+  argument, `x.c_str()` for any other string.
 
 FR-261 rows (pointers): `const T*` / `T*` parameters and locals (top-level
 const after the star: `T* const p`); `p[i]` (a literal index bare: `p[2]`),
@@ -730,16 +737,39 @@ class _Printer:
         self.emit(d, self.expr(s.expr, scope) + ";")
 
     def _print_seg(self, sg, scope):
-        """(format text, argument or None) for one Print segment."""
+        """(std::format text, argument or None) for one Print segment."""
         if isinstance(sg, K.Text):
-            return fmt.c_escape(sg.text, True), None
-        argty = K.STR if sg.kind == "s" else self.ty(sg.arg, scope)
-        text = fmt.c_spec_text(sg, argty)
-        if sg.kind == "s" and not isinstance(sg.arg, K.StrLit):
-            return text, self.member(sg.arg, scope) + "c_str()"
+            return fmt.std_escape(sg.text), None
+        if sg.kind == "s":
+            if isinstance(sg.arg, K.StrLit):
+                return "{}", self.expr(sg.arg, scope)
+            if self.is_place(sg.arg):
+                return "{}", self.expr(sg.arg, scope)
+            return "{}", self.member(sg.arg, scope) + "c_str()"
+        argty = self.ty(sg.arg, scope)
+        if sg.kind == "c":
+            # std::format prints a char as a character; the Kernel's %c
+            # argument is the promoted int (import folds the char back)
+            if (
+                isinstance(sg.arg, K.Cast)
+                and sg.arg.ty == K.I32
+                and self.ty(sg.arg.operand, scope) == K.I8
+            ):
+                return "{}", self.expr(sg.arg.operand, scope)
+            return "{}", "static_cast<char>(%s)" % self.expr(sg.arg, scope)
+        text = fmt.std_spec_text(sg, argty)
         return text, self.expr(sg.arg, scope)
 
+    def is_place(self, e):
+        """A named object std::format can take by reference: a variable,
+        a member, an element (never a temporary)."""
+        while isinstance(e, (K.Field, K.Index)):
+            e = e.base
+        return isinstance(e, K.Var) and e.name != "self"
+
     def _s_print(self, s, scope, d):
+        """C++23 `std::print` / `std::println` (FR-292); a trailing newline
+        is println's, stderr is the first argument."""
         text = []
         args = []
         for sg in s.segs:
@@ -747,12 +777,19 @@ class _Printer:
             text.append(t)
             if a is not None:
                 args.append(a)
+        body = "".join(text)
+        name = "print"
+        if body.endswith("\\n"):
+            name, body = "println", body[: -len("\\n")]
+        if s.err:
+            self.includes.add("cstdio")
         self.emit(
             d,
-            'std::%s"%s"%s);'
+            'std::%s(%s"%s"%s);'
             % (
-                "fprintf(stderr, " if s.err else "printf(",
-                "".join(text),
+                name,
+                "stderr, " if s.err else "",
+                body,
                 "".join(", " + a for a in args),
             ),
         )
@@ -1073,7 +1110,7 @@ def emit_nested(p, funcs, body, spaced):
 
 
 def cxx_print(program):
-    """Canonical C++17 source for a residual-free, well-formed program."""
+    """Canonical C++23 source for a residual-free, well-formed program."""
     if K.residuals(program, include_cascade=True):
         raise PrintError("program has residuals")
     errs = TC.check(program)
@@ -1111,5 +1148,5 @@ def cxx_print(program):
     if defs:
         p.lines.append("")
     emit_nested(p, defs, p.func, spaced=True)
-    head = ["#include <cstdio>"] + ["#include <%s>" % h for h in sorted(p.includes)]
+    head = ["#include <print>"] + ["#include <%s>" % h for h in sorted(p.includes)]
     return "\n".join(head + p.lines) + "\n"

@@ -7969,7 +7969,10 @@ LogicalResult CImporter::emitCallStmt(const clang::CallExpr *call) {
     if (opCall->getOperator() == clang::OO_Equal) {
       const auto *method = llvm::dyn_cast_or_null<clang::CXXMethodDecl>(
           opCall->getDirectCallee());
-      if (method && method->isImplicit() &&
+      // FR-293: `T &operator=(const T &) = default;` (the rule-of-five
+      // spelling) is the same compiler-defined memberwise assignment under
+      // a declaration, so "not user-provided" is the test, not "implicit".
+      if (method && !method->isUserProvided() &&
           method->isCopyAssignmentOperator() &&
           !method->getParent()->isLambda() &&
           !method->getParent()->isInStdNamespace())

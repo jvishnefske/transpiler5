@@ -75,7 +75,7 @@ CHECK-NEXT:     let mut back: usize = 6usize;
 CHECK-NEXT:     let s: i32 = Strided(&ints[..], std::slice::from_mut(&mut back), 7);
 CHECK-NEXT:     print!("{} {} {} {} {} {} {}\n", off as i32, buf[2usize] as i32, buf[5usize] as i32, ints[2usize], b, s, back as i32);
 CHECK-NEXT: }
-CPP: #include <cstdio>
+CPP: #include <print>
 CPP-NEXT: #include <vector>
 CPP-EMPTY:
 CPP-NEXT: int ValueMarker(int tag) {
@@ -138,6 +138,6 @@ CPP-NEXT:     std::size_t at = static_cast<std::size_t>(3);
 CPP-NEXT:     const int b = ReadByte(buf.data(), &at);
 CPP-NEXT:     std::size_t back = static_cast<std::size_t>(6);
 CPP-NEXT:     const int s = Strided(ints.data(), &back, 7);
-CPP-NEXT:     std::printf("%d %d %d %d %d %d %d\n", static_cast<int>(off), static_cast<int>(buf[static_cast<std::size_t>(2)]), static_cast<int>(buf[static_cast<std::size_t>(5)]), ints[static_cast<std::size_t>(2)], b, s, static_cast<int>(back));
+CPP-NEXT:     std::println("{} {} {} {} {} {} {}", static_cast<int>(off), static_cast<int>(buf[static_cast<std::size_t>(2)]), static_cast<int>(buf[static_cast<std::size_t>(5)]), ints[static_cast<std::size_t>(2)], b, s, static_cast<int>(back));
 CPP-NEXT:     return 0;
 CPP-NEXT: }

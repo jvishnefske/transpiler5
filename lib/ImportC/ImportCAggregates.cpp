@@ -1245,7 +1245,10 @@ userDeclaredDestructor(clang::ASTContext &context, clang::QualType type) {
   // A COMPILER-SYNTHESIZED destructor is not one: it has no body to import
   // and no observable effect, so every plain C struct (and every C++ class
   // without RAII) must keep answering "no" here.
-  if (!record->hasUserDeclaredDestructor())
+  // FR-293: neither is a destructor explicitly defaulted into a TRIVIAL one
+  // (`~T() = default;`, the rule-of-five spelling): the program has no
+  // destructor call to reproduce.
+  if (!record->hasUserDeclaredDestructor() || record->hasTrivialDestructor())
     return nullptr;
   return record->getDestructor();
 }
@@ -1444,6 +1447,11 @@ CImporter::checkCxxMemberShapes(const clang::CXXRecordDecl *cxxRecord) {
       // without a diagnostic. An out-of-line definition ELSEWHERE IN THIS
       // TU is fine: `hasBody` finds it across redeclarations, and the
       // FR-47 signature prepass leaves a stub the definition fills in.
+      // FR-293: a destructor explicitly defaulted into a TRIVIAL one has no
+      // body because it does nothing; it is the implicit destructor under
+      // another spelling and emits no `impl Drop`.
+      if (method->isDefaulted() && cxxRecord->hasTrivialDestructor())
+        continue;
       if (!method->hasBody())
         return emitError(methodLoc)
                << "unsupported: destructor with no definition in this "

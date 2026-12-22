@@ -681,8 +681,17 @@ emitrust.global const @const_fn_ptr : !emitrust.fn_ptr<() -> i32>
 // -----
 
 emitrust.func @method_call_non_struct(%arg0: i64) {
+  %v = emitrust.variable : !emitrust.lvalue<i32>
+  // expected-error @+1 {{receiver must be an lvalue of !emitrust.struct, !emitrust.opaque or !emitrust.array type}}
+  emitrust.method_call %v["get"] (%arg0) : (!emitrust.lvalue<i32>, i64) -> ()
+  emitrust.return
+}
+
+// -----
+
+emitrust.func @method_call_array_not_fill(%arg0: i64) {
   %v = emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
-  // expected-error @+1 {{receiver must be an lvalue of !emitrust.struct or !emitrust.opaque type}}
+  // expected-error @+1 {{an !emitrust.array receiver has only the method "fill", but got "get"}}
   emitrust.method_call %v["get"] (%arg0) : (!emitrust.lvalue<!emitrust.array<4xi32>>, i64) -> ()
   emitrust.return
 }

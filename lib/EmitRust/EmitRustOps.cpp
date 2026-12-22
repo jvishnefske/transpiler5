@@ -215,17 +215,21 @@ LogicalResult ImplOp::verify() {
 //===----------------------------------------------------------------------===//
 
 /// Verifies that the receiver is an lvalue wrapping a struct or opaque type
-/// (W2.3: the opaque case is the `Vec<T>`/`String` STL method-call surface),
-/// that the method name is non-empty, and that the call produces at most one
-/// result.
+/// (W2.3: the opaque case is the `Vec<T>`/`String` STL method-call surface)
+/// or an array (FR-296: std::array::fill, the slice method `fill`), that the
+/// method name is non-empty, and that the call produces at most one result.
 LogicalResult MethodCallOp::verify() {
   if (getMethod().empty())
     return emitOpError("method name must not be empty");
   Type valueType = cast<LValueType>(getReceiver().getType()).getValueType();
-  if (!isa<StructType, OpaqueType>(valueType))
-    return emitOpError("receiver must be an lvalue of !emitrust.struct or "
-                       "!emitrust.opaque type, but got ")
+  if (!isa<StructType, OpaqueType, ArrayType>(valueType))
+    return emitOpError("receiver must be an lvalue of !emitrust.struct, "
+                       "!emitrust.opaque or !emitrust.array type, but got ")
            << getReceiver().getType();
+  if (isa<ArrayType>(valueType) && getMethod() != "fill")
+    return emitOpError("an !emitrust.array receiver has only the method "
+                       "\"fill\", but got \"")
+           << getMethod() << "\"";
   if (getNumResults() > 1)
     return emitOpError("requires zero or exactly one result, but has ")
            << getNumResults();

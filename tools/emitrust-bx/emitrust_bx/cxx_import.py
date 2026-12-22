@@ -632,6 +632,9 @@ class _FileTracker:
             stack.extend(reversed(kids))
 
 
+_STD_STRING = ("std::string", "std::basic_string<char>", "string")
+
+
 class CxxImporter:
     def __init__(self, path, ast, source):
         self.path = path
@@ -2765,7 +2768,24 @@ class CxxImporter:
             return K.Spec("d", e, flags, width, None), None
         if kind == "f":
             return K.Spec("f", e, "", None, prec), None
-        return K.Spec("c", e), None
+        return self.char_spec(e), None
+
+    def char_spec(self, e):
+        """The Kernel %c Spec of promoted-int argument ``e``.  `%c` and
+        std::format's char presentation print the argument's low byte, so
+        `static_cast<char>(n)` promoted back to int is `n` itself: the fold
+        makes `std::print("{}", static_cast<char>(n))` -- the only way
+        std::format prints an int as a character -- and `printf("%c", n)` one
+        Kernel term (FR-292)."""
+        if (
+            isinstance(e, K.Cast)
+            and e.ty == K.I32
+            and isinstance(e.operand, K.Cast)
+            and e.operand.ty == K.I8
+            and self.ty_of(e.operand.operand) == K.I32
+        ):
+            return K.Spec("c", e.operand.operand)
+        return K.Spec("c", e)
 
     # ------------------------------------------------------ std::print
     def std_print_callee(self, n):
@@ -2867,12 +2887,19 @@ class CxxImporter:
             )
         if spelled in ("const char *", "char *") or spelled.startswith("char["):
             return self.std_spec_str(f, a)
-        if spelled in ("std::string", "std::basic_string<char>", "string"):
+        if spelled in _STD_STRING or desugared in _STD_STRING:
+            # (a `std::vector<std::string>` element is a `value_type`)
             return self.std_spec_str(f, a)
         e = self.expr(a)
         t = self.ty_of(e)
         if "char" in (spelled, desugared):
             return self.std_spec_char(f, a, e)
+        if t is None:
+            # an argument the importer already refused: its own located
+            # reason is the refusal, exactly as for a printf argument
+            return K.Spec(
+                "f" if f.type == "f" else "d", e, "", None, 6 if f.type == "f" else None
+            )
         if t in K.SMALL_INT:
             e, t = K.Cast(K.I32, e, getattr(e, "loc", None)), K.I32
         if t in K.ARITH_INT:
@@ -2909,7 +2936,7 @@ class CxxImporter:
             or f.zero
         ):
             return self.rstmt(a, "std::format char field '%s'" % f.spelling())
-        return K.Spec("c", K.Cast(K.I32, e, getattr(e, "loc", None)))
+        return self.char_spec(K.Cast(K.I32, e, getattr(e, "loc", None)))
 
     def std_spec_float(self, f, a, e):
         if f.width is not None or f.sign or f.alt or f.zero or f.align:
@@ -2936,9 +2963,9 @@ class CxxImporter:
         cs = self.c_str_base(a)
         if cs is not None:
             return K.Spec("s", self.borrowed(cs) if isinstance(cs, dict) else cs)
-        if a.get("valueCategory") == "lvalue" and "string" in (
-            self.qual(a.get("type")) or ""
-        ):
+        at = a.get("type") if isinstance(a.get("type"), dict) else {}
+        spelled = at.get("desugaredQualType") or self.qual(at) or ""
+        if a.get("valueCategory") == "lvalue" and "string" in spelled:
             return K.Spec("s", self.borrowed(a))
         return self.rstmt(
             a,
@@ -4781,6 +4808,14 @@ class CxxImporter:
             "range": n.get("range", {}),
             "referencedDecl": {"id": fid, "kind": "FunctionDecl", "name": name},
         }
+        rt = rng.get("type") if isinstance(rng.get("type"), dict) else {}
+        if "iterator" in (rt.get("desugaredQualType") or rt.get("qualType") or ""):
+            # FR-296: the iterator-pair overload `std::ranges::X(first, last,
+            # args..)` is the classic `std::X(first, last, args..)`, so its
+            # import (and its refusal of free iterators) is the classic call's
+            return dict(
+                n, kind="CallExpr", inner=[callee] + self.real_args({"inner": args[1:]})
+            )
         rest = self.real_args({"inner": args[2:]})
         return dict(
             n, kind="CallExpr", inner=[callee, member("begin"), member("end")] + rest
