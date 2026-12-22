@@ -102,13 +102,13 @@ private:
 // declared after it: both resolve only because of the signature prepass.
 class Order {
 public:
-  Order() : v_(0) { reset(); }
-  int start() { return later(); }
-  int later() { return v_; }
+  Order() { reset(); }
+  int start() const { return later(); }
+  int later() const { return v_; }
   void reset() { v_ = 7; }
 
 private:
-  int v_;
+  int v_ = 0;
 };
 
 int drive(void) {

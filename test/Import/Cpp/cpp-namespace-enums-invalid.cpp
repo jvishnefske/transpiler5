@@ -43,23 +43,23 @@
 // RUN: not emitrust-import-c %t/tu1.cpp %t/tu2.cpp 2>&1 | FileCheck %s --check-prefix=CROSSTU
 
 //--- nested.cpp
-struct S { enum E { A = 3, B = 4 }; int v; };
-enum E { X = 7, Y = 8 };
-int main() { S s; s.v = (int)S::A; return s.v + (int)X; }
+struct S { enum class E { A = 3, B = 4 }; int v; };
+enum class E { X = 7, Y = 8 };
+int main() { S s; s.v = 3; S::E se = S::E::A; E e = E::X; return se == S::E::A && e == E::X ? s.v : 0; }
 
 // NESTED: nested.cpp:1:12: error: unsupported: enum 'E' collides with the emitted name of a different enum in this translation unit
 
 //--- block.cpp
-enum E { A = 1 };
-int f() { enum E { A = 2 }; return (int)A; }
-int main() { return (int)A + f(); }
+enum class E { A = 1 };
+int f() { enum class E { A = 2 }; E e = E::A; return e == E::A ? 2 : 0; }
+int main() { E e = E::A; return e == E::A ? f() : 0; }
 
 // BLOCK: block.cpp:2:11: error: unsupported: enum 'E' collides with the emitted name of a different enum in this translation unit
 
 //--- casefold.cpp
-namespace Game { enum E { A = 1 }; }
-namespace game { enum E { A = 2 }; }
-int main() { return (int)Game::A + (int)game::A; }
+namespace Game { enum class E { A = 1 }; }
+namespace game { enum class E { A = 2 }; }
+int main() { Game::E g = Game::E::A; game::E h = game::E::A; return g == Game::E::A && h == game::E::A ? 3 : 0; }
 
 // CASEFOLD: casefold.cpp:2:18: error: unsupported: enum 'NsGameE' collides with the emitted name of a different enum in this translation unit
 
@@ -88,12 +88,12 @@ int main() { return (int)Game::A + (int)game::A; }
 // RECOVER: unimplemented!(
 
 //--- tu1.cpp
-namespace lib { enum Color { Red = 1, Green = 2 }; }
-int t1() { return (int)lib::Red; }
+namespace lib { enum class Color { Red = 1, Green = 2 }; }
+int t1() { lib::Color c = lib::Color::Red; return c == lib::Color::Red ? 1 : 0; }
 
 //--- tu2.cpp
-namespace lib { enum Color { Red = 1, Green = 3 }; }
-int t2() { return (int)lib::Green; }
+namespace lib { enum class Color { Red = 1, Green = 3 }; }
+int t2() { lib::Color c = lib::Color::Green; return c == lib::Color::Green ? 1 : 0; }
 
 // The cross-TU wording is retained where it is TRUE, and it now names the
 // emitted symbol, which is the key the dedup actually collided on.

@@ -25,7 +25,7 @@
 //   * size()/length() -> `.len()` then a cast to the call's own mapped
 //     type (`size_t` -> `ui64`), exactly like std::vector::size().
 //   * empty() -> `.is_empty()`.
-//   * `s.c_str()` fed DIRECTLY to printf's `%s` -> a shared borrow of the
+//   * `s.c_str()` fed DIRECTLY to std::println's `{}` (printf's `%s` twin) -> a shared borrow of the
 //     String place (`&s`), reusing the FILE*/%s machinery
 //     (`emitPrintfStringArg`) — c_str() is recognized in NO OTHER
 //     position (stl-invalid.cpp: a `c_str()` result assigned to a local is
@@ -35,7 +35,7 @@
 
 #include <string>
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int use_string(void) {
   std::string s = "hi";
@@ -45,7 +45,7 @@ int use_string(void) {
   s += " there";
   int n = s.size();
   int e = t.empty();
-  printf("%s\n", s.c_str());
+  std::println("{}", s.c_str());
   return n + e;
 }
 
@@ -81,6 +81,6 @@ int use_string(void) {
 // empty(): `.is_empty()` -> i1.
 // CHECK: emitrust.method_call %[[T]]["is_empty"] () : (!emitrust.lvalue<!emitrust.opaque<"String">>) -> i1
 
-// `s.c_str()` fed to printf '%s': a shared borrow of `s`, no helper call.
+// `s.c_str()` fed to std::println's '{}' (printf '%s'): a shared borrow of `s`, no helper call.
 // CHECK: %[[CSTRREF:.*]] = emitrust.addr_of %[[S]] : (!emitrust.lvalue<!emitrust.opaque<"String">>) -> !emitrust.ref<!emitrust.opaque<"String">>
 // CHECK: emitrust.call_opaque "println!"(%[[CSTRREF]])

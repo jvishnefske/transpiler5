@@ -89,7 +89,7 @@ int use(void) {
 int risky(void) {
   try {
     return 41;
-  } catch (...) {
-    return 0;
+  } catch (int e) {
+    return e;
   }
 }

@@ -11,37 +11,18 @@
 // FR-108's `ns_ns_` prefix and so must merge under the PREFIXED name),
 // and a class-template instantiation (W2.16's original case, previously
 // unpinned by any lit test).
-// RUN: split-file %s %t
-// RUN: emitrust-import-c %t/plain-a.cpp %t/plain-b.cpp | FileCheck %s --check-prefix=PLAIN
-// RUN: emitrust-import-c %t/plain-a.cpp %t/plain-b.cpp | FileCheck %s --check-prefix=PLAINFN
-// RUN: emitrust-import-c %t/ns-a.cpp %t/ns-b.cpp | FileCheck %s --check-prefix=NS
-// RUN: emitrust-import-c %t/ns-a.cpp %t/ns-b.cpp | FileCheck %s --check-prefix=NSFN
-// RUN: emitrust-import-c %t/tmpl-a.cpp %t/tmpl-b.cpp | FileCheck %s --check-prefix=TMPL
-// RUN: emitrust-import-c %t/tmpl-a.cpp %t/tmpl-b.cpp | FileCheck %s --check-prefix=TMPLFN
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/plain-a.cpp %S/Inputs/cpp-record-cross-tu-merge/plain-b.cpp | FileCheck %s --check-prefix=PLAIN
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/plain-a.cpp %S/Inputs/cpp-record-cross-tu-merge/plain-b.cpp | FileCheck %s --check-prefix=PLAINFN
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/ns-a.cpp %S/Inputs/cpp-record-cross-tu-merge/ns-b.cpp | FileCheck %s --check-prefix=NS
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/ns-a.cpp %S/Inputs/cpp-record-cross-tu-merge/ns-b.cpp | FileCheck %s --check-prefix=NSFN
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/tmpl-a.cpp %S/Inputs/cpp-record-cross-tu-merge/tmpl-b.cpp | FileCheck %s --check-prefix=TMPL
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/tmpl-a.cpp %S/Inputs/cpp-record-cross-tu-merge/tmpl-b.cpp | FileCheck %s --check-prefix=TMPLFN
 
-//--- plain.h
-#pragma once
-struct Box {
-  int v;
-  int get() const { return v; }
-};
+// Input file Inputs/cpp-record-cross-tu-merge/plain.h.
 
-//--- plain-a.cpp
-#include "plain.h"
-int from_a(int x) {
-  Box b;
-  b.v = x;
-  return b.get();
-}
+// Input file Inputs/cpp-record-cross-tu-merge/plain-a.cpp.
 
-//--- plain-b.cpp
-#include "plain.h"
-int from_a(int);
-int main(int argc, char **argv) {
-  Box b;
-  b.v = argc + 3;
-  return b.get() + from_a(argc);
-}
+// Input file Inputs/cpp-record-cross-tu-merge/plain-b.cpp.
 
 // One struct_def and one method body for the header's struct, however
 // many TUs included it.
@@ -50,31 +31,11 @@ int main(int argc, char **argv) {
 // PLAINFN-COUNT-1: func.func @Box_get
 // PLAINFN-NOT: func.func @Box_get
 
-//--- ns.h
-#pragma once
-namespace ns {
-struct Box {
-  int v;
-  int get() const { return v + 100; }
-};
-} // namespace ns
+// Input file Inputs/cpp-record-cross-tu-merge/ns.h.
 
-//--- ns-a.cpp
-#include "ns.h"
-int from_a(int x) {
-  ns::Box b;
-  b.v = x;
-  return b.get();
-}
+// Input file Inputs/cpp-record-cross-tu-merge/ns-a.cpp.
 
-//--- ns-b.cpp
-#include "ns.h"
-int from_a(int);
-int main(int argc, char **argv) {
-  ns::Box b;
-  b.v = argc + 3;
-  return b.get() + from_a(argc);
-}
+// Input file Inputs/cpp-record-cross-tu-merge/ns-b.cpp.
 
 // The merge happens under the FR-108 PREFIXED name; no bare `Box` is
 // emitted alongside it.
@@ -84,29 +45,11 @@ int main(int argc, char **argv) {
 // NSFN-COUNT-1: func.func @ns_ns_Box_get
 // NSFN-NOT: func.func @ns_ns_Box_get
 
-//--- tmpl.h
-#pragma once
-template <typename T>
-struct Box {
-  T v;
-  Box(T x) : v(x) {}
-  T get() const { return v; }
-};
+// Input file Inputs/cpp-record-cross-tu-merge/tmpl.h.
 
-//--- tmpl-a.cpp
-#include "tmpl.h"
-int from_a(int x) {
-  Box<int> b(x);
-  return b.get();
-}
+// Input file Inputs/cpp-record-cross-tu-merge/tmpl-a.cpp.
 
-//--- tmpl-b.cpp
-#include "tmpl.h"
-int from_a(int);
-int main(int argc, char **argv) {
-  Box<int> b(argc + 3);
-  return b.get() + from_a(argc);
-}
+// Input file Inputs/cpp-record-cross-tu-merge/tmpl-b.cpp.
 
 // Two TUs instantiating the SAME pattern at the SAME argument are one
 // emitted type; the same-TU clash guard must not see two decls here.
@@ -136,36 +79,16 @@ int main(int argc, char **argv) {
 //    specializations hash DIFFERENTLY, so this merge survives only
 //    because gate (a) exempts ClassTemplateSpecializationDecl from the
 //    ODR suffix -- this leg is the pin that keeps that exemption honest.
-// RUN: emitrust-import-c %t/drop-a.cpp %t/drop-b.cpp | FileCheck %s --check-prefix=DROPPY
-// RUN: emitrust-import-c %t/drop-a.cpp %t/drop-b.cpp | FileCheck %s --check-prefix=DROPPYFN
-// RUN: emitrust-import-c %t/twin-a.cpp %t/twin-b.cpp | FileCheck %s --check-prefix=TWIN
-// RUN: emitrust-import-c %t/alias-a.cpp %t/alias-b.cpp | FileCheck %s --check-prefix=ALIAS
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/drop-a.cpp %S/Inputs/cpp-record-cross-tu-merge/drop-b.cpp | FileCheck %s --check-prefix=DROPPY
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/drop-a.cpp %S/Inputs/cpp-record-cross-tu-merge/drop-b.cpp | FileCheck %s --check-prefix=DROPPYFN
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/twin-a.cpp %S/Inputs/cpp-record-cross-tu-merge/twin-b.cpp | FileCheck %s --check-prefix=TWIN
+// RUN: emitrust-import-c %S/Inputs/cpp-record-cross-tu-merge/alias-a.cpp %S/Inputs/cpp-record-cross-tu-merge/alias-b.cpp | FileCheck %s --check-prefix=ALIAS
 
-//--- drop.h
-#pragma once
-extern "C" int printf(const char *, ...);
-struct Keeper {
-  int v;
-  ~Keeper() { printf("keeper out %d\n", v); }
-  int get() const { return v; }
-};
+// Input file Inputs/cpp-record-cross-tu-merge/drop.h.
 
-//--- drop-a.cpp
-#include "drop.h"
-int use_k1(int x) {
-  Keeper k;
-  k.v = x + 3;
-  return k.get();
-}
+// Input file Inputs/cpp-record-cross-tu-merge/drop-a.cpp.
 
-//--- drop-b.cpp
-#include "drop.h"
-int use_k1(int);
-int main(int argc, char **argv) {
-  Keeper k;
-  k.v = argc + 8;
-  return k.get() + use_k1(argc);
-}
+// Input file Inputs/cpp-record-cross-tu-merge/drop-b.cpp.
 
 // One struct_def WITH the drop marker, one Drop body, one method body.
 // DROPPY-COUNT-1: emitrust.struct_def @Keeper ["v"] [i32] {{.*}}emitrust.has_drop}
@@ -175,57 +98,18 @@ int main(int argc, char **argv) {
 // DROPPYFN-COUNT-1: func.func @Keeper_get
 // DROPPYFN-NOT: func.func @Keeper_get
 
-//--- twin-a.cpp
-struct Twin {
-  int a;
-  int b;
-};
-int use_p1(int x) {
-  Twin t;
-  t.a = x;
-  t.b = x + 1;
-  return t.a + t.b;
-}
+// Input file Inputs/cpp-record-cross-tu-merge/twin-a.cpp.
 
-//--- twin-b.cpp
-struct Twin {
-  int a;
-  int b;
-};
-int use_p1(int);
-int main(int argc, char **argv) {
-  Twin t;
-  t.a = argc + 2;
-  t.b = argc + 3;
-  return t.a + t.b + use_p1(argc);
-}
+// Input file Inputs/cpp-record-cross-tu-merge/twin-b.cpp.
 
 // TWIN-COUNT-1: emitrust.struct_def @Twin ["a", "b"] [i32, i32]
 // TWIN-NOT: emitrust.struct_def @Twin
 
-//--- alias.h
-#pragma once
-template <typename T>
-struct Box {
-  T v;
-  Box(T x) : v(x) {}
-  T get() const { return v; }
-};
+// Input file Inputs/cpp-record-cross-tu-merge/alias.h.
 
-//--- alias-a.cpp
-#include "alias.h"
-int use_a(int x) {
-  Box<char> b((char)x);
-  return (int)b.get();
-}
+// Input file Inputs/cpp-record-cross-tu-merge/alias-a.cpp.
 
-//--- alias-b.cpp
-#include "alias.h"
-int use_a(int);
-int main(int argc, char **argv) {
-  Box<signed char> b((signed char)argc);
-  return (int)b.get() + use_a(argc);
-}
+// Input file Inputs/cpp-record-cross-tu-merge/alias-b.cpp.
 
 // ALIAS-COUNT-1: emitrust.struct_def @Box_i8 ["v"] [i8]
 // ALIAS-NOT: emitrust.struct_def @Box_i8

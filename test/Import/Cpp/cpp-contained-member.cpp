@@ -44,8 +44,17 @@ struct Vec2 {
   int sum() const { return x + y; }
 
   // Omitted: no identifier spelling to mangle, every use located-rejected.
-  int operator+(const Vec2 &o) const { return x + o.x; }
-  bool operator==(const Vec2 &o) const { return x == o.x && y == o.y; }
+  // (Compound assignments are outside W2.25's admitted operator table, so
+  // these two stay omitted.)
+  Vec2 &operator+=(const Vec2 &o) {
+    x += o.x;
+    return *this;
+  }
+  Vec2 &operator-=(const Vec2 &o) {
+    x -= o.x;
+    y -= o.y;
+    return *this;
+  }
 };
 
 union UOp {
@@ -54,7 +63,10 @@ union UOp {
   // The union path's named methods import; its operator is omitted exactly
   // like the struct path's.
   int get() const { return a; }
-  int operator+(int n) const { return a + n; }
+  UOp &operator+=(int n) {
+    a += n;
+    return *this;
+  }
 };
 
 int use(int n) {

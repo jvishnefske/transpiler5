@@ -1,11 +1,10 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/op-call.cpp 2>&1 | FileCheck %s --check-prefix=OPCALL
-// RUN: not emitrust-import-c %t/member-assign.cpp 2>&1 | FileCheck %s --check-prefix=MEMASSIGN
-// RUN: not emitrust-import-c %t/implicit-assign.cpp 2>&1 | FileCheck %s --check-prefix=IMPLASSIGN
-// RUN: not emitrust-import-c %t/explicit-spelling.cpp 2>&1 | FileCheck %s --check-prefix=EXPLICIT
-// RUN: not emitrust-import-c %t/body-fail-use.cpp 2>&1 | FileCheck %s --check-prefix=BODYUSE
-// RUN: not emitrust-import-c %t/static-fail-use.cpp 2>&1 | FileCheck %s --check-prefix=STATICUSE
-// RUN: not emitrust-import-c %t/copy-ctor.cpp 2>&1 | FileCheck %s --check-prefix=COPYCTOR
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/op-call.cpp 2>&1 | FileCheck %s --check-prefix=OPCALL
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/member-assign.cpp 2>&1 | FileCheck %s --check-prefix=MEMASSIGN
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/implicit-assign.cpp 2>&1 | FileCheck %s --check-prefix=IMPLASSIGN
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/explicit-spelling.cpp 2>&1 | FileCheck %s --check-prefix=EXPLICIT
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/body-fail-use.cpp 2>&1 | FileCheck %s --check-prefix=BODYUSE
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/static-fail-use.cpp 2>&1 | FileCheck %s --check-prefix=STATICUSE
+// RUN: not emitrust-import-c %S/Inputs/cpp-contained-member-invalid/copy-ctor.cpp 2>&1 | FileCheck %s --check-prefix=COPYCTOR
 
 // FR-112 located-rejection ledger for USES of an OMITTED MEMBER. Containment
 // (cpp-contained-member.cpp) keeps a class importable when a member-level
@@ -56,66 +55,19 @@
 // pins it) or the class-level gate (every other constructor shape,
 // exercised here through the non-const `P(P&)` copy ctor).
 
-//--- op-call.cpp
+// Input file Inputs/cpp-contained-member-invalid/op-call.cpp.
 // W2.25 moved this pin forward: by-value `operator+` now IMPORTS
 // (test/Import/Cpp/operator-overload.cpp), so the omitted-member channel
 // is pinned through `operator+=`, a kind outside the admitted table.
 // OPCALL: op-call.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to overloaded operator 'operator+=' omitted from class 'Vec2'
-struct Vec2 {
-  int x;
-  Vec2 &operator+=(const Vec2 &o) {
-    x = x + o.x;
-    return *this;
-  }
-};
-int use(int n) {
-  Vec2 a, b;
-  a.x = n;
-  b.x = n + 1;
-  a += b;
-  return a.x;
-}
 
-//--- member-assign.cpp
+// Input file Inputs/cpp-contained-member-invalid/member-assign.cpp.
 // MEMASSIGN: member-assign.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to overloaded operator 'operator=' omitted from class 'Inner'
-struct Inner {
-  int v;
-  Inner &operator=(const Inner &o) {
-    v = o.v + 1;
-    return *this;
-  }
-};
-int use(int n) {
-  Inner a, b;
-  a.v = n;
-  b.v = 0;
-  b = a;
-  return b.v;
-}
 
-//--- implicit-assign.cpp
+// Input file Inputs/cpp-contained-member-invalid/implicit-assign.cpp.
 // IMPLASSIGN: implicit-assign.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: implicit copy assignment of a class with non-scalar members
-struct Inner {
-  int v;
-  Inner &operator=(const Inner &o) {
-    v = o.v + 1;
-    return *this;
-  }
-};
-struct Outer {
-  Inner i;
-  int w;
-};
-int use(int n) {
-  Outer a, b;
-  a.i.v = n;
-  a.w = 1;
-  b.w = 2;
-  b = a;
-  return b.i.v + b.w;
-}
 
-//--- explicit-spelling.cpp
+// Input file Inputs/cpp-contained-member-invalid/explicit-spelling.cpp.
 // The explicit member-call spelling of an OMITTED operator keeps FR-117's
 // wording (raised in the member-call dispatch, ahead of the mangled lookup
 // that would otherwise leak the empty-base-name symbol `'Vec2_'`). W2.25:
@@ -123,57 +75,16 @@ int use(int n) {
 // (operator-overload.cpp pins `s1.operator==(s2)` positive), so the fence
 // is pinned through the non-admitted `operator+=`.
 // EXPLICIT: explicit-spelling.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: overloaded operator
-struct Vec2 {
-  int x;
-  Vec2 &operator+=(const Vec2 &o) {
-    x = x + o.x;
-    return *this;
-  }
-};
-int use(int n) {
-  Vec2 a, b;
-  a.x = n;
-  b.x = n + 1;
-  a.operator+=(b);
-  return a.x;
-}
 
-//--- body-fail-use.cpp
+// Input file Inputs/cpp-contained-member-invalid/body-fail-use.cpp.
 // The omission itself is a WARNING carrying the method's own per-construct
 // diagnostic (the class imports); the USE is the error.
 // BODYUSE: body-fail-use.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported pointer expression: CStyleCastExpr (omitted: method 'bad' of class 'C')
 // BODYUSE: body-fail-use.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to unimported method 'C_bad'
-struct C {
-  int v;
-  int bad() const { return *(int *)(long)v; }
-  int good() const { return v + 1; }
-};
-int use(int n) {
-  C c;
-  c.v = n;
-  return c.bad() + c.good();
-}
 
-//--- static-fail-use.cpp
+// Input file Inputs/cpp-contained-member-invalid/static-fail-use.cpp.
 // STATICUSE: static-fail-use.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported pointer expression: CStyleCastExpr (omitted: method 'helper' of class 'Calc')
 // STATICUSE: static-fail-use.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to unimported method 'Calc_helper'
-struct Calc {
-  static int helper(int n) { return *(int *)(long)n; }
-  int v;
-};
-int use(int n) { return Calc::helper(n); }
 
-//--- copy-ctor.cpp
+// Input file Inputs/cpp-contained-member-invalid/copy-ctor.cpp.
 // COPYCTOR: copy-ctor.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: copy constructor taking a non-const reference
-extern "C" int printf(const char *, ...);
-struct P {
-  int v;
-  P() : v(1) {}
-  P(P &o) : v(99) {}
-};
-int main() {
-  P a;
-  P b = a;
-  printf("%d %d\n", a.v, b.v);
-  return 0;
-}

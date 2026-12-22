@@ -34,22 +34,26 @@
 //    a moved-out temp never drops, which is what makes the copy+dtor
 //    interleaving correct by construction.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // CHECK-DAG: emitrust.struct_def @Tracer ["value"] [i32] {{.*}}emitrust.has_copy_ctor}
 struct Tracer {
   int value;
-  Tracer(int v) : value(v) {}
-  Tracer(const Tracer &other) : value(other.value) { printf("copy\n"); }
+  explicit Tracer(int v) : value(v) {}
+  Tracer(const Tracer &other) : value(other.value) { std::println("copy"); }
+  Tracer &operator=(const Tracer &other) = default;
+  ~Tracer() = default;
 };
 
 // A copy+dtor class carries BOTH markers (attr-dict prints alphabetically).
 // CHECK-DAG: emitrust.struct_def @Loud ["id"] [i32] {{.*}}emitrust.has_copy_ctor, emitrust.has_drop}
 struct Loud {
   int id;
-  Loud(int i) : id(i) { printf("ctor %d\n", id); }
-  Loud(const Loud &o) : id(o.id) { printf("copy %d\n", id); }
-  ~Loud() { printf("dtor %d\n", id); }
+  explicit Loud(int i) : id(i) { std::println("ctor {}", id); }
+  Loud(const Loud &o) : id(o.id) { std::println("copy {}", id); }
+  Loud &operator=(const Loud &o) = default;
+  ~Loud() { trace_drop_Loud(); }
+  void trace_drop_Loud() const noexcept { std::println("dtor {}", id); }
 };
 
 // A POD keeps its trivial whole-value copy AND -- new this wave -- the

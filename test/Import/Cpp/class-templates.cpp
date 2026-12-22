@@ -60,15 +60,13 @@
 #include <utility>
 #include <vector>
 
-extern "C" int printf(const char *, ...);
-
 // One type parameter, a constructor with a member-initializer list, a
 // const method and a mutating method: the whole W2.2 method surface,
 // reached through an instantiation instead of a hand-written class.
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v; }
   void bump(T d) { v = v + d; }
 };
@@ -114,21 +112,21 @@ struct Holder {
 
 // A by-value parameter, a reference parameter and a return type, all
 // naming instantiations.
-int sum_boxes(Box<int> x, Box<int> &y) { return x.get() + y.get(); }
+int sum_boxes(Box<int> x, const Box<int> &y) { return x.get() + y.get(); }
 
 Box<double> make_box(double d) {
-  Box<double> b(d);
+  Box b(d);
   return b;
 }
 
 int use(int n) {
-  Box<int> bi(n);
-  Box<double> bd(1.25);
+  Box bi(n);
+  Box bd(1.25);
   bi.bump(3);
   bd.bump(0.25);
-  Box<int> other(n + 1);
-  Pair2<int, double> p(n, 2.5);
-  Pair2<double, int> q(0.5, n);
+  Box other(n + 1);
+  Pair2 p(n, 2.5);
+  Pair2 q(0.5, n);
   Box<double> md = make_box(2.5);
   return bi.get() + (int)bd.get() + sum_boxes(bi, other) + p.first() +
          (int)q.first() + (int)md.get();
@@ -151,8 +149,8 @@ int use(int n) {
 int use_stl(int n) {
   std::vector<int> vi;
   vi.push_back(n);
-  std::pair<int, double> pr(n, 1.5);
-  return vi[0] + pr.first + (int)pr.second;
+  const auto [first, second] = std::pair(n, 1.5);
+  return vi[0] + first + (int)second;
 }
 
 // CHECK-DAG: emitrust.struct_def @Pair_i32_f64 ["first", "second"] [i32, f64]
@@ -183,7 +181,7 @@ int use_stl(int n) {
 template <int N>
 struct FixedW {
   int v;
-  int cap() { return N; }
+  int cap() const { return N; }
 };
 
 // CHECK-DAG: emitrust.struct_def @FixedW_v3 ["v"] [i32]
@@ -197,14 +195,14 @@ struct FixedW {
 template <typename T>
 struct TagW {
   T v;
-  int id() { return 1; }
+  int id() const { return 1; }
 };
 
 template <>
 struct TagW<int> {
   int v;
   int bonus;
-  int id() { return v + bonus; }
+  int id() const { return v + bonus; }
 };
 
 // CHECK-DAG: emitrust.struct_def @TagW_i32 ["v", "bonus"] [i32, i32]
@@ -218,13 +216,13 @@ struct TagW<int> {
 template <typename T>
 struct PW {
   int t;
-  int k() { return 1; }
+  int k() const { return 1; }
 };
 
 template <typename T>
 struct PW<T *> {
   T *p;
-  int k() { return 2; }
+  int k() const { return 2; }
 };
 
 // CHECK-DAG: emitrust.struct_def @PW_i32 ["t"] [i32]

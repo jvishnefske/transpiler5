@@ -53,10 +53,10 @@ int use(void) {
 // wording); FR-48 gives it its own wording without changing where or when
 // it fires.
 // REFMEMBER: ref-member.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: reference struct members are not yet supported
-int global_val = 3;
+const int global_val = 3;
 
 struct Holder {
-  int &r;
+  const int &r;
   int get() const { return r; }
 };
 

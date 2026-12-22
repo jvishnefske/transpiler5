@@ -1,8 +1,8 @@
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int x;
-  Base(int v) : x(v) {}
+  explicit Base(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
 };
@@ -25,14 +25,14 @@ struct Third : Derived {
 
 int main() {
   Derived d(3, 4);
-  printf("%d\n", d.sum());
-  printf("%d\n", d.scaled());
+  std::println("{}", d.sum());
+  std::println("{}", d.scaled());
   d.grow(2);
-  printf("%d %d\n", d.get(), d.y);
-  printf("%d\n", d.viaThis());
-  printf("%d\n", d.viaQualified());
+  std::println("{} {}", d.get(), d.y);
+  std::println("{}", d.viaThis());
+  std::println("{}", d.viaQualified());
   Third t(10, 20, 30);
-  printf("%d\n", t.total());
-  printf("%d\n", t.sum());
+  std::println("{}", t.total());
+  std::println("{}", t.sum());
   return 0;
 }

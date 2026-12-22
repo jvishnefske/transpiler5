@@ -14,7 +14,7 @@ int square(int side) {
   return side * side;
 }
 
-int base_area = 10;
+const int base_area = 10;
 
 namespace detail {
 int helper(int x) {
@@ -38,8 +38,6 @@ public:
 class Pair {
 public:
   int a;
-
-private:
   int b;
 };
 
@@ -87,7 +85,7 @@ int use_pair(void) {
 // outer-to-inner, composed for nested namespaces.
 // CHECK-LABEL: func.func @ns_shapes_square
 
-// CHECK: emitrust.global @ns_shapes_base_area
+// CHECK: emitrust.global const @ns_shapes_base_area
 
 // CHECK-LABEL: func.func @ns_shapes_ns_detail_helper
 

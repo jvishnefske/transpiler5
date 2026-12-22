@@ -34,7 +34,7 @@
 //    stays a located import rejection, pinned in
 //    derive-copy-fixpoint-invalid.cpp.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // CHECK-DAG: emitrust.struct_def @B ["tag"] [i32] {{.*}}emitrust.has_drop}
 struct B {
@@ -67,9 +67,11 @@ struct Pod {
 
 // CHECK-DAG: emitrust.struct_def @C ["v"] [i32] {{.*}}emitrust.has_copy_ctor}
 struct C {
-  int v;
-  C() : v(0) {}
+  int v = 0;
+  C() = default;
   C(const C &o) : v(o.v + 1) {}
+  C &operator=(const C &o) = default;
+  ~C() = default;
 };
 
 // Derived over a copy-ctor base: no attribute, non-Copy via the fixpoint.
@@ -93,7 +95,7 @@ int main(int argc, char **) {
   DC d;
   d.v = argc;
   d.extra = 4;
-  printf("%d %d %f %d %d\n", t.tag, t.mid, t.top, use_pod(p), d.v + d.extra);
+  std::println("{} {} {:f} {} {}", t.tag, t.mid, t.top, use_pod(p), d.v + d.extra);
   return 0;
 }
 

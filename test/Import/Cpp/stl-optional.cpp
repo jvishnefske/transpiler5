@@ -13,8 +13,6 @@
 // sides, both by value. value()/operator*/copy construction stay
 // located rejections (stl-invalid.cpp pins that frontier).
 
-extern "C" int printf(const char *, ...);
-
 #include <optional>
 
 // CHECK-LABEL: func.func @find_even
@@ -51,7 +49,7 @@ std::optional<int> find_even(int v) {
 int use_optional(void) {
   std::optional<int> a = find_even(8);
   std::optional<int> o;
-  int engaged = (int)a.has_value();
+  auto engaged = static_cast<int>(a.has_value());
   int value = a.value_or(-1);
   return engaged + value + (int)o.has_value();
 }

@@ -17,12 +17,14 @@
 //    SymbolTable, and the emitter resolves enum_defs through
 //    EnumDefOp::lookupFrom in the enclosing module's table (FR-84 pattern).
 
+#include <utility>
+
 enum class Color { Red, Green, Blue = 7 };
 enum class PT : unsigned char { A = 10, B = 45 };
 
 int direct() {
   Color c = Color::Green;
-  return static_cast<int>(c);
+  return std::to_underlying(c);
 }
 
 PT narrow(int v) {
@@ -34,9 +36,9 @@ PT narrow(int v) {
 class Holder {
 public:
   int n;
-  int method() {
-    Color c = static_cast<Color>(n);
-    return static_cast<int>(c);
+  int method() const {
+    auto c = static_cast<Color>(n);
+    return std::to_underlying(c);
   }
 };
 

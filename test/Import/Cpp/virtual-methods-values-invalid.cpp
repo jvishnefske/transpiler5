@@ -1,19 +1,18 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/ptr-param.cpp 2>&1 | FileCheck %s --check-prefix=PTRPARAM
-// RUN: not emitrust-import-c %t/implicit-this.cpp 2>&1 | FileCheck %s --check-prefix=THISCALL
-// RUN: not emitrust-import-c %t/ctor-body.cpp 2>&1 | FileCheck %s --check-prefix=CTORCALL
-// RUN: not emitrust-import-c %t/two-object-dynamic.cpp 2>&1 | FileCheck %s --check-prefix=TWOOBJ
-// RUN: not emitrust-import-c %t/exact-two-virtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTVIRT
-// RUN: not emitrust-import-c %t/exact-two-nonvirtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTNONV
-// RUN: not emitrust-import-c %t/global-object-virtual.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALVIRT
-// RUN: not emitrust-import-c %t/nullable-pointer.cpp 2>&1 | FileCheck %s --check-prefix=NULLABLEPTR
-// RUN: not emitrust-import-c %t/qualified-virtual-ptr.cpp 2>&1 | FileCheck %s --check-prefix=QUALPTR
-// RUN: not emitrust-import-c %t/sizeof-multi-virtual.cpp 2>&1 | FileCheck %s --check-prefix=SIZEOFMV
-// RUN: not emitrust-import-c %t/base-reference.cpp 2>&1 | FileCheck %s --check-prefix=BASEREF
-// RUN: not emitrust-import-c %t/new-delete.cpp 2>&1 | FileCheck %s --check-prefix=NEWDEL
-// RUN: not emitrust-import-c %t/box-receiver.cpp 2>&1 | FileCheck %s --check-prefix=BOXPTR
-// RUN: not emitrust-cc --emit=import %t/pure-qualified-call.cpp -o - 2>&1 | FileCheck %s --check-prefix=PUREUSE
-// RUN: not emitrust-import-c %t/abstract-value.cpp 2>&1 | FileCheck %s --check-prefix=ABSTRACT
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/ptr-param.cpp 2>&1 | FileCheck %s --check-prefix=PTRPARAM
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/implicit-this.cpp 2>&1 | FileCheck %s --check-prefix=THISCALL
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/ctor-body.cpp 2>&1 | FileCheck %s --check-prefix=CTORCALL
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/two-object-dynamic.cpp 2>&1 | FileCheck %s --check-prefix=TWOOBJ
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/exact-two-virtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTVIRT
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/exact-two-nonvirtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTNONV
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/global-object-virtual.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALVIRT
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/nullable-pointer.cpp 2>&1 | FileCheck %s --check-prefix=NULLABLEPTR
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/qualified-virtual-ptr.cpp 2>&1 | FileCheck %s --check-prefix=QUALPTR
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/sizeof-multi-virtual.cpp 2>&1 | FileCheck %s --check-prefix=SIZEOFMV
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/base-reference.cpp 2>&1 | FileCheck %s --check-prefix=BASEREF
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/new-delete.cpp 2>&1 | FileCheck %s --check-prefix=NEWDEL
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/box-receiver.cpp 2>&1 | FileCheck %s --check-prefix=BOXPTR
+// RUN: not emitrust-cc --emit=import %S/Inputs/virtual-methods-values-invalid/pure-qualified-call.cpp -o - 2>&1 | FileCheck %s --check-prefix=PUREUSE
+// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/abstract-value.cpp 2>&1 | FileCheck %s --check-prefix=ABSTRACT
 
 // W2.19a/W2.19b located-rejection ledger for virtual methods. W2.19a
 // admitted virtual methods on VALUES (static bind is exact: a value's
@@ -87,15 +86,10 @@
 //   VALUE, which is why admitting the abstract base as a base-as-field
 //   subobject is sound.
 
-//--- ptr-param.cpp
-struct B {
-  int k;
-  virtual int f() { return 1 + k; }
-};
+// Input file Inputs/virtual-methods-values-invalid/ptr-param.cpp.
 // PTRPARAM: ptr-param.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-int callit(B *p) { return p->f(); }
 
-//--- implicit-this.cpp
+// Input file Inputs/virtual-methods-values-invalid/implicit-this.cpp.
 // The MEASURED miscompile shape (native 3, unfenced image 1): `callf`'s
 // implicit-`this` receiver is a CXXThisExpr -- pointer-typed, so it takes
 // the same fence. Inside an ordinary METHOD body the failure rides the
@@ -104,21 +98,8 @@ int callit(B *p) { return p->f(); }
 // error.
 // THISCALL: implicit-this.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: virtual method call through a pointer (omitted: method 'callf' of class 'B')
 // THISCALL: implicit-this.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to unimported method 'B_callf'
-struct B {
-  int k;
-  virtual int f() { return 1 + k; }
-  int callf() { return f(); }
-};
-struct D : B {
-  int f() override { return 3 + k; }
-};
-int use() {
-  D d;
-  d.k = 0;
-  return d.callf();
-}
 
-//--- ctor-body.cpp
+// Input file Inputs/virtual-methods-values-invalid/ctor-body.cpp.
 // A virtual call inside a CONSTRUCTOR body: C++'s own semantics bind it
 // statically (the dynamic type IS the class under construction), so this
 // shape is semantically a future carve-out -- but it is REJECTED this
@@ -127,230 +108,39 @@ int use() {
 // pointer-shaped receiver alone. This is the explicit ctor rejection the
 // W2.19 spike record asked for.
 // CTORCALL: ctor-body.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-struct B {
-  int r;
-  virtual int f() { return 1; }
-  B() { r = f(); }
-};
-int use() {
-  B b;
-  return b.r;
-}
 
-//--- two-object-dynamic.cpp
-// THE soundness floor of devirtualization: one base pointer, two objects
-// of DIFFERENT dynamic types -- the case where resolving the call
-// against either object's type would miscompile the other path. The
-// relaxed peel admits BOTH bindings, so the wall is the planner's
-// multi-base uniformity check: derived objects viewed as the base are
-// not degenerate objects of the pointee type, so the JOIN rejection
-// names both objects and both sites (the W2.19 spike verified this
-// fence is what keeps the single-object devirt sound).
-struct A {
-  int a;
-  virtual int get() { return a; }
-};
-struct D1 : A {
-  int get() override { return a + 1; }
-};
-struct D2 : A {
-  int get() override { return a + 2; }
-};
-int use(int k) {
-  D1 d1;
-  d1.a = k;
-  D2 d2;
-  d2.a = k + 1;
+// Input file Inputs/virtual-methods-values-invalid/two-object-dynamic.cpp.
   // TWOOBJ: two-object-dynamic.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer 'p' would join objects 'd1' and 'd2' into one region
-  A *p = &d1;
-  if (k) p = &d2;
-  return p->get();
-}
 
-//--- exact-two-virtual.cpp
-// The exact-type twin of the soundness floor: two objects of ONE
-// polymorphic type. The dynamic types agree, so devirt would happen to
-// be right -- but the gate keys on the single-object REGION FACT, not on
-// type agreement, and a multi-bound pointer keeps the fence.
-struct S {
-  int k;
-  virtual int f() { return 1 + k; }
-};
-int use(int n) {
-  S a, b;
-  a.k = n;
-  b.k = n + 1;
-  S *p = &a;
-  if (n) p = &b;
+// Input file Inputs/virtual-methods-values-invalid/exact-two-virtual.cpp.
   // EXACTVIRT: exact-two-virtual.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-  return p->f();
-}
 
-//--- exact-two-nonvirtual.cpp
-// The NON-virtual sibling rides past the fence to the deref and keeps
-// the historical multi-object wording (struct-pointer-methods-invalid's
-// MULTIOBJ, unchanged for a polymorphic class).
-struct S {
-  int k;
-  virtual int f() { return 1 + k; }
-  int g() { return 2 + k; }
-};
-int use(int n) {
-  S a, b;
-  a.k = n;
-  b.k = n + 1;
-  S *p = &a;
-  if (n) p = &b;
+// Input file Inputs/virtual-methods-values-invalid/exact-two-nonvirtual.cpp.
   // EXACTNONV: exact-two-nonvirtual.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: dereference of a pointer bound to multiple objects with a non-scalar element type
-  return p->g();
-}
 
-//--- global-object-virtual.cpp
-// The GLOBAL-object channel is closed UPSTREAM of the fence: a
-// polymorphic class has a non-trivial default constructor (the vptr),
-// so no global of it imports at all -- the located rejection sits at
-// the global's own declaration and a pointer-to-global virtual call is
-// unreachable (the single-object devirt gate additionally requires a
-// LOCAL base, so if globals of polymorphic classes ever admit, the
-// fence below this pin takes over; the mutating sibling is GLOBALMUT
-// and global POINTERS stay out at the globals planner, GLOBALINIT --
-// both in struct-pointer-methods-invalid.cpp).
-struct S {
-  int k;
-  virtual int f() const { return 1 + k; }
-};
+// Input file Inputs/virtual-methods-values-invalid/global-object-virtual.cpp.
 // GLOBALVIRT: global-object-virtual.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: non-constant global initializer
-S g;
-int use(int n) {
-  S *p = &g;
-  return p->f() + n;
-}
 
-//--- nullable-pointer.cpp
-// A NULLABLE region (a null constant ever assigned): still one bound
-// object, but the devirt gate keys on the plain degenerate binding only
-// -- the Option-of-cursor shape keeps the fence (conservative; a null
-// deref is UB, so admitting it would be legal, but nothing measures it).
-struct S {
-  int k;
-  virtual int f() { return 1 + k; }
-};
-int use(int n) {
-  S s;
-  s.k = n;
-  S *p = &s;
-  if (n) p = 0;
+// Input file Inputs/virtual-methods-values-invalid/nullable-pointer.cpp.
   // NULLABLEPTR: nullable-pointer.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-  return p->f();
-}
 
-//--- qualified-virtual-ptr.cpp
-// A QUALIFIED call through a devirtualizable pointer: C++ binds
-// `p->A::get()` STATICALLY to A's body, so devirtualizing to D's
-// override would be a miscompile -- the gate skips qualified callees and
-// the fence holds. Deliberate over-reject: admitting the static bind is
-// a future carve-out, and this pin is what keeps it from flipping
-// silently.
-struct A {
-  int a;
-  virtual int get() { return a; }
-};
-struct D : A {
-  int c;
-  int get() override { return c; }
-};
-int use(int n) {
-  D d;
-  d.a = n;
-  d.c = n + 1;
-  A *p = &d;
+// Input file Inputs/virtual-methods-values-invalid/qualified-virtual-ptr.cpp.
   // QUALPTR: qualified-virtual-ptr.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-  return p->A::get();
-}
 
-//--- sizeof-multi-virtual.cpp
-struct V {
-  int id;
-  virtual int f() { return id; }
-  virtual int g() { return id + 1; }
-};
-int use(int n) {
-  V v;
-  v.id = n;
+// Input file Inputs/virtual-methods-values-invalid/sizeof-multi-virtual.cpp.
   // SIZEOFMV: sizeof-multi-virtual.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: sizeof/alignof of a polymorphic class
-  return (int)sizeof(V) + v.id;
-}
 
-//--- base-reference.cpp
-struct B {
-  int k;
-  virtual int f() { return 1 + k; }
-};
-struct D : B {
-  int f() override { return 3 + k; }
-};
+// Input file Inputs/virtual-methods-values-invalid/base-reference.cpp.
 // BASEREF: base-reference.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: reference types are not yet supported
-int use(int n) {
-  D d;
-  d.k = n;
-  B &r = d;
-  return r.f();
-}
 
-//--- new-delete.cpp
-struct S {
-  int k;
-  virtual int f() { return k; }
-};
+// Input file Inputs/virtual-methods-values-invalid/new-delete.cpp.
 // NEWDEL: new-delete.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer assigned a non-address value
-int use(int n) {
-  S *p = new S;
-  p->k = n;
-  int r = p->k;
-  delete p;
-  return r;
-}
 
-//--- box-receiver.cpp
-// The Box-payload spelling of the fence, plus the upcast initializer
-// that would break the same-T payload invariant rejecting on its own.
-#include <memory>
-struct B {
-  int k;
-  virtual int f() { return 1 + k; }
-};
-struct D : B {
-  int f() override { return 3 + k; }
-};
+// Input file Inputs/virtual-methods-values-invalid/box-receiver.cpp.
 // BOXPTR: box-receiver.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-int use() {
-  std::unique_ptr<B> p = std::make_unique<B>();
-  p->k = 2;
-  return p->f();
-}
 
-//--- pure-qualified-call.cpp
+// Input file Inputs/virtual-methods-values-invalid/pure-qualified-call.cpp.
 // PUREUSE: error: unsupported: function 'pure_f' is referenced but not defined in any translation unit
-struct Pure {
-  int x;
-  virtual int f() = 0;
-};
-struct Impl : Pure {
-  int f() override { return 5 + x; }
-};
-int use(int n) {
-  Impl i;
-  i.x = n;
-  return i.Pure::f();
-}
 
-//--- abstract-value.cpp
+// Input file Inputs/virtual-methods-values-invalid/abstract-value.cpp.
 // ABSTRACT: abstract-value.cpp:{{[0-9]+}}:{{[0-9]+}}: error: variable type 'Pure' is an abstract class
-struct Pure {
-  int x;
-  virtual int f() = 0;
-};
-int use() {
-  Pure p;
-  return 0;
-}

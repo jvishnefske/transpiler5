@@ -10,8 +10,6 @@
 // folding to the compile-time constant N (index-typed, cast to the call's
 // declared C type).
 
-extern "C" int printf(const char *, ...);
-
 #include <array>
 
 // CHECK-LABEL: func.func @sum_array

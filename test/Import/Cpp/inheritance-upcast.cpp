@@ -109,7 +109,7 @@ int use(int n) {
   // CHECK-NEXT: %[[EIF:.*]] = emitrust.member %[[EI1]]["a"]
   // CHECK-NEXT: arith.constant 0 : i32
   // CHECK-NEXT: emitrust.assign %[[EIF]] =
-  A *q = &e;
+  const A *q = &e;
   // CHECK: %[[E1:.*]] = emitrust.member %[[E]]["base"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.struct<"B">>
   // CHECK-NEXT: %[[E2:.*]] = emitrust.member %[[E1]]["base"] : (!emitrust.lvalue<!emitrust.struct<"B">>) -> !emitrust.lvalue<!emitrust.struct<"A">>
   // CHECK-NEXT: %[[E3:.*]] = emitrust.member %[[E2]]["a"]
@@ -117,7 +117,7 @@ int use(int n) {
   int t = q->a;
   Derived h;
   h.x = n; // the DERIVED `x`: member straight off `h`, no hop
-  Base *r = &h;
+  const Base *r = &h;
   // Name hiding binds STATICALLY: the pointer's viewed type picks
   // @Base_tag on the hopped subplace; the direct object call picks
   // @Derived_tag on the derived place, no hop.

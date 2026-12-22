@@ -3,9 +3,9 @@
 // Seeds the expected-pass manifest; a regression here means the vector
 // recognition path broke, not that the frontier moved. Two distinct seeds
 // so a wiring bug cannot hide behind a repeated literal.
-extern "C" int printf(const char *, ...);
 
 #include <vector>
+#include <print>
 
 int sum_vector(int seed) {
   std::vector<int> v;
@@ -23,6 +23,6 @@ int sum_vector(int seed) {
 }
 
 int main() {
-  printf("%d %d\n", sum_vector(5), sum_vector(9));
+  std::println("{} {}", sum_vector(5), sum_vector(9));
   return 0;
 }

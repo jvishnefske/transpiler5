@@ -58,8 +58,6 @@
 // placement: a function's suffix is appended after the snake_case base, a
 // record's before the UpperCamel rename.
 
-extern "C" int printf(const char *, ...);
-
 // One type parameter, three integer widths plus two floating widths: the
 // whole point of the wider table. `i`/`i` would fuse the first two.
 template <typename T>
@@ -225,7 +223,7 @@ int codeOf<int>(int v) {
 int use2(int n) {
   int a = ident<1>(n) + ident<2>(n);
   int b = addN<5>(n) + addN<-3>(n);
-  int c = (int)mulN<int, 3>(n);
+  auto c = static_cast<int>(mulN<int, 3>(n));
   int d = codeOf(n) + codeOf((char)n);
   return a + b + c + d;
 }

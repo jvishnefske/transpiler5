@@ -31,7 +31,7 @@
 // test/EndToEnd/cpp-exceptions.cpp byte-diffs the behavior; the frontier
 // around this subset is pinned in exceptions-invalid.cpp.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace deep {
 int inner(int x) {
@@ -52,7 +52,7 @@ int main() {
   } catch (int e) {
     caught = e;
   }
-  printf("%d %d\n", ok, caught);
+  std::println("{} {}", ok, caught);
   return 0;
 }
 

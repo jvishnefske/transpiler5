@@ -34,12 +34,12 @@
 //    `addr_of mut` + `emitrust.method_call` shape a nested member's
 //    constructor call already emits.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // CHECK: emitrust.struct_def @Base ["x"] [i32]
 struct Base {
   int x;
-  Base(int v) : x(v) {}
+  explicit Base(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
 };
@@ -150,7 +150,7 @@ int main() {
   Third t(10, 20, 30);
   Tagged g;
   g.v = 1;
-  printf("%d %d %d %d\n", d.sum(), d.viaThis(), t.total(), g.v);
+  std::println("{} {} {} {}", d.sum(), d.viaThis(), t.total(), g.v);
   return 0;
 }
 

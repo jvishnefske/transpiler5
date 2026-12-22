@@ -17,7 +17,7 @@
 // RUN: emitrust-import-c %s | FileCheck %s --check-prefix=NSBODY
 // RUN: emitrust-cc --emit=rust %s | FileCheck %s --check-prefix=RENAME
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Box {
   int v;
@@ -31,14 +31,12 @@ struct Box {
 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 struct Pt {
   int x;
   int get() const { return x + 5; }
 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
 namespace {
 struct Tally {
@@ -66,7 +64,7 @@ int main(int argc, char **argv) {
   t.n = argc;
   cfgns::Cfg c;
   c.v = argc;
-  printf("%d %d %d %d %d\n", g.get(), n.get(), p.get(), t.get(), c.v);
+  std::println("{} {} {} {} {}", g.get(), n.get(), p.get(), t.get(), c.v);
   return 0;
 }
 

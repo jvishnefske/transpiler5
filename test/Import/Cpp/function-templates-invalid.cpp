@@ -77,7 +77,7 @@ int use(void) {
 // differ only in the pack and collide.
 // VARNOPACK: variadic-no-pack-expr.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: variadic function template (template parameter pack)
 template <typename... Ts>
-int first(int a, Ts... ts) {
+int first(int a, Ts...) {
   return a;
 }
 
@@ -91,9 +91,9 @@ int use(void) {
 // has no such spelling — two distinct globals would both code `x` and
 // fuse — so the kind check keeps rejecting it with the W2.15 wording.
 // NTTPDECL: nttp-decl.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: non-type template argument in function template instantiation
-int g = 0;
+const int g = 0;
 
-template <int *P>
+template <const int *P>
 int readp(void) {
   return *P;
 }

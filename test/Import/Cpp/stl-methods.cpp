@@ -10,8 +10,6 @@
 // string push_back reuses operator+='s exact `push(c as char)` emission
 // (wrapCharFormat's ASCII policy), and clear mirrors the vector spelling.
 
-extern "C" int printf(const char *, ...);
-
 #include <vector>
 #include <string>
 
@@ -41,5 +39,5 @@ int string_grow(void) {
   s.push_back('y');
   int n = s.size();
   s.clear();
-  return n + s.empty();
+  return n + static_cast<int>(s.empty());
 }

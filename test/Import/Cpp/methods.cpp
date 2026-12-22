@@ -88,7 +88,7 @@
 class Counter {
 public:
   Counter() : value(0) {}
-  Counter(int start) : value(start) {}
+  explicit Counter(int start) : value(start) {}
   void inc(int d) { value = value + d; }
   int get() const { return value; }
   int get(int offset) const { return this->value + offset; }

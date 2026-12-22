@@ -28,7 +28,7 @@ int single(void) {
   int base = 30;
   auto add = [base](int x) { return base + x; };
   base = 99; // Frozen above: both calls must still add 30.
-  return add(4) + add(12);
+  return add(4) + add(12) + (base - 99);
 }
 
 // The lifted fn: module-level, capture parameter PREPENDED, both
