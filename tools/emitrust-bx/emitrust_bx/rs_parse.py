@@ -94,6 +94,7 @@ _EOF_BEFORE_BRACE = "expected `}`, found end of file"
 _RESTRICTED_PUB = "restricted visibility `pub(..)`"
 _ARITY_ERR = "`%s` with %d arguments"
 _BX_PUSH_BYTE = "bx::push_byte"
+_BX_BYTES = "bx::bytes"
 
 BIN_LEVELS = [
     {"||": "or"},
@@ -146,7 +147,7 @@ class _MStmt:
 class _Iter:
     """`v.iter()` & co (surface marker, only legal as a `for` iterable)."""
 
-    mode: str  # 'ref' 'mut' 'copied' 'cloned'
+    mode: str  # 'ref' 'mut' 'copied' 'cloned', 'bytes' (FR-295, bx::bytes)
     recv: object
     loc: Optional[Loc] = field(default=None, compare=False)
 
@@ -1031,7 +1032,7 @@ class _Parser:
         lo = self.cond_expr()
         if isinstance(lo, _Iter):
             body = self.block()
-            if lo.mode in ("copied", "cloned"):
+            if lo.mode in ("copied", "cloned", "bytes"):
                 return K.ForEach(var.text, mutable, "copy", lo.recv, body, t.loc)
             if mutable:
                 self.unsupported(t, "`for mut` over references")
@@ -1598,16 +1599,9 @@ class _Parser:
 
     def _bx_path_expr(self, t, m, path):
         if path in ("bx::count", "bx::count_if", "bx::transform", "bx::sort_by_less"):
-            # FR-253
-            args = self._bx_call_args(t, m, path, 2)
-            if m.text in ("count", "count_if"):
-                return K.Alg(m.text, args[0], (args[1],), t.loc)
-            kind = "sort_by" if m.text == "sort_by_less" else "transform"
-            return _MStmt(kind, args[0], (args[1],), t.loc)
-        if path == "bx::byte_at":
-            # FR-284: `s[i]` on a std::string, 0 at i == len like C++
-            args = self._bx_call_args(t, m, path, 2)
-            return K.ByteAt(args[0], args[1], t.loc)
+            return self._bx_algorithm(t, m, path)
+        if path in ("bx::byte_at", _BX_BYTES):
+            return self._bx_string_read(t, m, path)
         if path.startswith("bx::f64_to_") and m.text in fmt.F64_TO:
             # FR-284: static_cast<T>(double), panicking where C++ is undefined
             args = self._bx_call_args(t, m, path, 1)
@@ -1615,14 +1609,37 @@ class _Parser:
                 RUST_TYPES[m.text[len("f64_to_") :]], args[0], t.loc, "helper"
             )
         if path in ("bx::substr", "bx::substr_from", _BX_PUSH_BYTE):
-            want = 3 if path == "bx::substr" else 2
-            args = self._bx_call_args(t, m, path, want)
-            if path == _BX_PUSH_BYTE:
-                return _MStmt("push_byte", args[0], (args[1],), t.loc)
-            return K.Substr(
-                args[0], args[1], args[2] if len(args) == 3 else None, t.loc
-            )
+            return self._bx_string_edit(t, m, path)
         return None
+
+    def _bx_algorithm(self, t, m, path):
+        # FR-253
+        args = self._bx_call_args(t, m, path, 2)
+        if m.text in ("count", "count_if"):
+            return K.Alg(m.text, args[0], (args[1],), t.loc)
+        kind = "sort_by" if m.text == "sort_by_less" else "transform"
+        return _MStmt(kind, args[0], (args[1],), t.loc)
+
+    def _bx_string_read(self, t, m, path):
+        if path == "bx::byte_at":
+            # FR-284: `s[i]` on a std::string, 0 at i == len like C++
+            args = self._bx_call_args(t, m, path, 2)
+            return K.ByteAt(args[0], args[1], t.loc)
+        # FR-295: `for c in bx::bytes(&s)` <=> `for (char c : s)`; the
+        # borrow is the printer's (a reference variable goes bare)
+        (arg,) = self._bx_call_args(t, m, path, 1)
+        if isinstance(arg, K.Borrow):
+            if arg.mutable:
+                self.unsupported(m, "`bx::bytes(&mut ..)` (it reads the string)")
+            arg = arg.operand
+        return _Iter("bytes", arg, t.loc)
+
+    def _bx_string_edit(self, t, m, path):
+        want = 3 if path == "bx::substr" else 2
+        args = self._bx_call_args(t, m, path, want)
+        if path == _BX_PUSH_BYTE:
+            return _MStmt("push_byte", args[0], (args[1],), t.loc)
+        return K.Substr(args[0], args[1], args[2] if len(args) == 3 else None, t.loc)
 
     def path_expr(self, t):
         """`Vec::new()`, `String::new()`, `String::from("..")`, `bx::..`."""

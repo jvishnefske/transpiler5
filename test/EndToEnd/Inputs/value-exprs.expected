@@ -1,0 +1,16 @@
+ternary(0)=808
+ternary(1)=550
+nested(-5)=-1
+nested(0)=0
+nested(1)=1
+nested(100)=1
+nested(101)=2
+mixed0=2.500000 mixed1=3.000000
+comma=25
+values=685673
+sizes=8461
+dw(1)=11
+dw(6)=211
+dw(11)=451
+mixed_loop=12
+exit=1

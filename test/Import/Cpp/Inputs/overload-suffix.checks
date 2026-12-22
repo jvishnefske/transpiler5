@@ -1,0 +1,27 @@
+// CHECK-LABEL: func.func @g_i32(
+// CHECK-SAME: i32
+// CHECK-LABEL: func.func @g_d(
+// CHECK-SAME: f64
+// CHECK-LABEL: func.func @solo(
+// CHECK-LABEL: func.func @random_double()
+// CHECK-LABEL: func.func @random_double_d_d(
+// CHECK-LABEL: func.func @M_h_i(
+// CHECK-SAME: !emitrust.ref<!emitrust.struct<"M">>
+// CHECK-SAME: i32
+// CHECK-LABEL: func.func @M_h_color(
+// CHECK-SAME: !emitrust.enum<"Color">
+// CHECK-LABEL: func.func @S_ctor_dd(
+// CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"S">>
+// CHECK-SAME: f64, {{.*}}f64
+// CHECK-LABEL: func.func @S_ctor_rsrs(
+// CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"S">>
+// CHECK-SAME: !emitrust.ref<!emitrust.struct<"S">>
+// CHECK-SAME: !emitrust.ref<!emitrust.struct<"S">>
+// CHECK-LABEL: func.func @use_all
+// CHECK: call @g_i32(
+// CHECK: call @g_d(
+// CHECK: call @random_double()
+// CHECK: call @random_double_d_d(
+// CHECK: call @M_h_i(
+// CHECK: call @M_h_color(
+// CHECK: call @S_ctor_dd(

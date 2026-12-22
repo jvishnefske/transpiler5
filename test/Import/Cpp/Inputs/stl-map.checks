@@ -1,0 +1,81 @@
+// CHECK: emitrust.use "std::collections::BTreeMap"
+// CHECK: emitrust.use "std::collections::BTreeSet"
+// CHECK-LABEL: func.func @use_map
+// CHECK: %[[M:.*]] = emitrust.variable named "m" : !emitrust.lvalue<!emitrust.opaque<"BTreeMap<i32, i32>">>
+// CHECK: emitrust.call_opaque "BTreeMap::new"() : () -> !emitrust.opaque<"BTreeMap<i32, i32>">
+// CHECK: %[[R1:.*]] = emitrust.addr_of mut %[[M]] : {{.*}} -> !emitrust.mut_ref<!emitrust.opaque<"BTreeMap<i32, i32>">>
+// CHECK: %[[E1:.*]] = emitrust.call_opaque "std::collections::BTreeMap::entry"(%[[R1]], %{{.*}}) : {{.*}} -> !emitrust.opaque<"std::collections::btree_map::Entry<'_, i32, i32>">
+// CHECK: %[[S1:.*]] = emitrust.call_opaque "std::collections::btree_map::Entry::or_default"(%[[E1]]) : {{.*}} -> !emitrust.mut_ref<i32>
+// CHECK: %[[P1:.*]] = emitrust.deref %[[S1]] : (!emitrust.mut_ref<i32>) -> !emitrust.lvalue<i32>
+// CHECK: emitrust.assign %[[P1]] = %{{.*}} : !emitrust.lvalue<i32>
+// CHECK: %[[E2:.*]] = emitrust.call_opaque "std::collections::BTreeMap::entry"
+// CHECK: %[[S2:.*]] = emitrust.call_opaque "std::collections::btree_map::Entry::or_default"(%[[E2]])
+// CHECK: %[[P2:.*]] = emitrust.deref %[[S2]]
+// CHECK: %[[L2:.*]] = emitrust.load %[[P2]]
+// CHECK: %[[A2:.*]] = arith.addi %[[L2]], %{{.*}}
+// CHECK: emitrust.assign %[[P2]] = %[[A2]]
+// CHECK: %[[E3:.*]] = emitrust.call_opaque "std::collections::BTreeMap::entry"
+// CHECK: %[[S3:.*]] = emitrust.call_opaque "std::collections::btree_map::Entry::or_default"(%[[E3]])
+// CHECK: %[[P3:.*]] = emitrust.deref %[[S3]]
+// CHECK: emitrust.load %[[P3]]
+// CHECK: %[[N:.*]] = emitrust.method_call %[[M]]["len"] () : {{.*}} -> index
+// CHECK: emitrust.cast %[[N]] : index to ui64
+// CHECK: emitrust.method_call %[[M]]["is_empty"] () : {{.*}} -> i1
+// CHECK: %[[KC:.*]] = emitrust.variable : !emitrust.lvalue<i32>
+// CHECK: emitrust.assign %[[KC]] = %{{.*}}
+// CHECK: %[[KR:.*]] = emitrust.addr_of %[[KC]] : (!emitrust.lvalue<i32>) -> !emitrust.ref<i32>
+// CHECK: %[[HIT:.*]] = emitrust.method_call %[[M]]["contains_key"] (%[[KR]]) : {{.*}} -> i1
+// CHECK: emitrust.cast %[[HIT]] : i1 to ui64
+// CHECK: %[[MR:.*]] = emitrust.addr_of %[[M]] : {{.*}} -> !emitrust.ref<!emitrust.opaque<"BTreeMap<i32, i32>">>
+// CHECK: %[[AK:.*]] = emitrust.addr_of %{{.*}} : (!emitrust.lvalue<i32>) -> !emitrust.ref<i32>
+// CHECK: %[[IX:.*]] = emitrust.call_opaque "std::ops::Index::index"(%[[MR]], %[[AK]]) : {{.*}} -> !emitrust.ref<i32>
+// CHECK: %[[AP:.*]] = emitrust.deref %[[IX]] : (!emitrust.ref<i32>) -> !emitrust.lvalue<i32>
+// CHECK: emitrust.load %[[AP]]
+// CHECK: %[[EK:.*]] = emitrust.addr_of %{{.*}} : (!emitrust.lvalue<i32>) -> !emitrust.ref<i32>
+// CHECK: %[[HAD:.*]] = emitrust.method_call %[[M]]["contains_key"] (%[[EK]]) : {{.*}} -> i1
+// CHECK: emitrust.method_call %[[M]]["remove"] (%[[EK]]) : {{.*}} -> !emitrust.opaque<"Option<i32>">
+// CHECK: emitrust.cast %[[HAD]] : i1 to ui64
+// CHECK: %[[F:.*]] = emitrust.method_call %[[M]]["contains_key"] (%{{.*}}) : {{.*}} -> i1
+// CHECK: arith.extui %[[F]] : i1 to i32
+// CHECK: %[[G:.*]] = emitrust.method_call %[[M]]["contains_key"] (%{{.*}}) : {{.*}} -> i1
+// CHECK: %[[TRUE:.*]] = arith.constant true
+// CHECK: %[[NG:.*]] = arith.xori %[[G]], %[[TRUE]] : i1
+// CHECK: arith.extui %[[NG]] : i1 to i32
+// CHECK: emitrust.method_call %[[M]]["clear"] () : {{.*}} -> ()
+// CHECK-LABEL: func.func @use_set
+// CHECK: %[[S:.*]] = emitrust.variable named "s" : !emitrust.lvalue<!emitrust.opaque<"BTreeSet<i32>">>
+// CHECK: emitrust.call_opaque "BTreeSet::new"() : () -> !emitrust.opaque<"BTreeSet<i32>">
+// CHECK: emitrust.method_call %[[S]]["insert"] (%{{.*}}) : {{.*}} -> ()
+// CHECK: emitrust.method_call %[[S]]["len"] () : {{.*}} -> index
+// CHECK: emitrust.method_call %[[S]]["contains"] (%{{.*}}) : {{.*}} -> i1
+// CHECK: %[[SK:.*]] = emitrust.addr_of %{{.*}} : (!emitrust.lvalue<i32>) -> !emitrust.ref<i32>
+// CHECK: %[[SHAD:.*]] = emitrust.method_call %[[S]]["contains"] (%[[SK]]) : {{.*}} -> i1
+// CHECK: emitrust.method_call %[[S]]["remove"] (%[[SK]]) : {{.*}} -> i1
+// CHECK: emitrust.method_call %[[S]]["clear"] () : {{.*}} -> ()
+// CHECK-LABEL: func.func @iterate
+// CHECK: %[[MP:.*]] = emitrust.addr_of %{{.*}} : {{.*}} -> !emitrust.ref<!emitrust.opaque<"BTreeMap<i32, i32>">>
+// CHECK: %[[KS:.*]] = emitrust.call_opaque "std::collections::BTreeMap::keys"(%[[MP]]) : {{.*}} -> !emitrust.opaque<"std::collections::btree_map::Keys<'_, i32, i32>">
+// CHECK: %[[CL:.*]] = emitrust.call_opaque "std::iter::Iterator::cloned"(%[[KS]]) : {{.*}} -> !emitrust.opaque<"std::iter::Cloned<std::collections::btree_map::Keys<'_, i32, i32>>">
+// CHECK: %[[VEC:.*]] = emitrust.call_opaque "Vec::from_iter"(%[[CL]]) : {{.*}} -> !emitrust.opaque<"Vec<i32>">
+// CHECK: %[[SNAP:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.opaque<"Vec<i32>">>
+// CHECK: emitrust.assign %[[SNAP]] = %[[VEC]]
+// CHECK: emitrust.method_call %[[SNAP]]["len"] () : {{.*}} -> index
+// CHECK: %[[EL:.*]] = emitrust.subscript %[[SNAP]][%{{.*}}] : {{.*}} -> !emitrust.lvalue<i32>
+// CHECK: %[[KV:.*]] = emitrust.load %[[EL]]
+// CHECK: %[[KB:.*]] = emitrust.variable named "k" : !emitrust.lvalue<i32>
+// CHECK: emitrust.assign %[[KB]] = %[[KV]]
+// CHECK: %[[MR2:.*]] = emitrust.addr_of %{{.*}} : {{.*}} -> !emitrust.ref<!emitrust.opaque<"BTreeMap<i32, i32>">>
+// CHECK: %[[ER:.*]] = emitrust.addr_of %[[EL]] : (!emitrust.lvalue<i32>) -> !emitrust.ref<i32>
+// CHECK: %[[IV:.*]] = emitrust.call_opaque "std::ops::Index::index"(%[[MR2]], %[[ER]]) : {{.*}} -> !emitrust.ref<i32>
+// CHECK: %[[VP:.*]] = emitrust.deref %[[IV]] : (!emitrust.ref<i32>) -> !emitrust.lvalue<i32>
+// CHECK: %[[VV:.*]] = emitrust.load %[[VP]]
+// CHECK: %[[VB:.*]] = emitrust.variable named "v" : !emitrust.lvalue<i32>
+// CHECK: emitrust.assign %[[VB]] = %[[VV]]
+// CHECK: %[[SP:.*]] = emitrust.addr_of %{{.*}} : {{.*}} -> !emitrust.ref<!emitrust.opaque<"BTreeSet<i32>">>
+// CHECK: %[[SI:.*]] = emitrust.call_opaque "std::collections::BTreeSet::iter"(%[[SP]]) : {{.*}} -> !emitrust.opaque<"std::collections::btree_set::Iter<'_, i32>">
+// CHECK: %[[SC:.*]] = emitrust.call_opaque "std::iter::Iterator::cloned"(%[[SI]]) : {{.*}} -> !emitrust.opaque<"std::iter::Cloned<std::collections::btree_set::Iter<'_, i32>>">
+// CHECK: emitrust.call_opaque "Vec::from_iter"(%[[SC]]) : {{.*}} -> !emitrust.opaque<"Vec<i32>">
+// CHECK: emitrust.variable named "x" : !emitrust.lvalue<i32>
+// CHECK-LABEL: func.func @bump
+// CHECK: emitrust.call_opaque "std::collections::BTreeMap::entry"
+// CHECK: emitrust.call_opaque "std::collections::btree_map::Entry::or_default"

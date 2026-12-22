@@ -1684,6 +1684,189 @@
           "last_changed": "3cdff74f 2026-12-22 test(EndToEnd): C++ printf call sites -> std::print / std::println (cpp:S6494)"
         }
       ]
+    },
+    "11": {
+      "epoch_id": 11,
+      "closed_at": "2026-12-22T20:54:07",
+      "closed_at_rev": "5660085a8a6a86acb33ac11c1add7fd539fe431c",
+      "reason": "drifted: the test/EndToEnd batch-3 Sonar cleanup (sonar/t5-endtoend-3) edited pinned test/EndToEnd sources (Sonar-clean twins built into their originals by emitrust-ast-probe mutations, respellings)",
+      "note": "superseded by epoch-12 (same population, less two now-unmeasurable twins, re-pinned at the edited bytes)",
+      "corpus_root": "test/EndToEnd",
+      "corpus_hash": "sha256:abb8b2a47d9cf526ff3f145245d32a4eded317b2ad0fc63dd2361d003e660836",
+      "file_count": 292,
+      "drifted": true,
+      "drifted_files": [
+        {
+          "path": "test/EndToEnd/array-params.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        },
+        {
+          "path": "test/EndToEnd/bitfields-zeroextend.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/bool-to-floating.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        },
+        {
+          "path": "test/EndToEnd/borrow-bundle-scalarize.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b4971d62 2026-12-22 test(EndToEnd): shadowing and mutable pointer parameters come from AST mutations (c:S1117, c:S995)"
+        },
+        {
+          "path": "test/EndToEnd/compound-literals.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-devirt-base-pointer.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "6844cc33 2026-12-22 test(EndToEnd): `virtual ~Shape() = default;` and two read-only cursors to const (cpp:S3490, cpp:S5350)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-dtor-loop-exit-order.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-branchy.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "5e425dfa 2026-12-22 test(EndToEnd): the unscoped-enum twins convert with std::to_underlying; probe path cleanups (cpp:S7035, cpp:S6177, Sonar on tools/)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-narrow-underlying.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-enum-u32-fixed-underlying.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-free-overload.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/cpp-init-statements.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/cpp-unused-assignment-allow.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "6844cc33 2026-12-22 test(EndToEnd): `virtual ~Shape() = default;` and two read-only cursors to const (cpp:S3490, cpp:S5350)"
+        },
+        {
+          "path": "test/EndToEnd/cpp-upcast-pointer.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/cursor-region-demand-mut-literal.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b4971d62 2026-12-22 test(EndToEnd): shadowing and mutable pointer parameters come from AST mutations (c:S1117, c:S995)"
+        },
+        {
+          "path": "test/EndToEnd/cursor-region-demand-mut-param.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b4971d62 2026-12-22 test(EndToEnd): shadowing and mutable pointer parameters come from AST mutations (c:S1117, c:S995)"
+        },
+        {
+          "path": "test/EndToEnd/dead-binding-impure-rhs.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/deferred-mut-slice-index.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b4971d62 2026-12-22 test(EndToEnd): shadowing and mutable pointer parameters come from AST mutations (c:S1117, c:S995)"
+        },
+        {
+          "path": "test/EndToEnd/fnptr-void-local.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        },
+        {
+          "path": "test/EndToEnd/goto-ladder-chain.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3b980fd8 2026-12-22 test(EndToEnd): goto-ladder-chain's three long ladders come from the AST probe (c:S1065, c:S1479, c:S3776)"
+        },
+        {
+          "path": "test/EndToEnd/goto.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/label-hoist-reinit.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b4971d62 2026-12-22 test(EndToEnd): shadowing and mutable pointer parameters come from AST mutations (c:S1117, c:S995)"
+        },
+        {
+          "path": "test/EndToEnd/param-cursor-return.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        },
+        {
+          "path": "test/EndToEnd/qualifiers.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        },
+        {
+          "path": "test/EndToEnd/scalar-out-param-forward.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b4971d62 2026-12-22 test(EndToEnd): shadowing and mutable pointer parameters come from AST mutations (c:S1117, c:S995)"
+        },
+        {
+          "path": "test/EndToEnd/stmt-expr.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/string-cursor.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/strings-exprs.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/struct-long-arrays.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3310ed78 2026-12-22 test(EndToEnd): respell eight tests where the flagged spelling is not the subject"
+        },
+        {
+          "path": "test/EndToEnd/switch-dispatch-chain.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "6f3cbb2b 2026-12-22 test(EndToEnd): switch-dispatch-chain's three bodies come from the AST probe (c:S916, c:S1479, c:S3562)"
+        },
+        {
+          "path": "test/EndToEnd/switch-dispatch.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/switch-fallthrough-ladder-scale.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/switch-fallthrough-ladder.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "b7b610d4 2026-12-22 test(EndToEnd): the unscoped enums come from an AST mutation (cpp:S3642 x11)"
+        },
+        {
+          "path": "test/EndToEnd/value-exprs.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
+        }
+      ]
     }
   }
 }

@@ -2760,7 +2760,7 @@ FailureOr<Value> CImporter::emitCall(const clang::CallExpr *call) {
       // (emitImplicitCopyAssign) -- so the residual VALUE use (`(a = b)`
       // consumed for its T& result) says what it is instead of borrowing
       // the omitted-member wording below.
-      if (methodCallee->isImplicit() &&
+      if (!methodCallee->isUserProvided() &&
           methodCallee->isCopyAssignmentOperator())
         return emitError(loc)
                << "unsupported: implicit copy assignment in value position";

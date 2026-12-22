@@ -24,6 +24,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "../../lib/ImportC/CImporterInternal.h"
+#include "ProbeEndToEnd.h"
 #include "ProbeNodes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -206,6 +207,9 @@ void printShape(const clang::Stmt *stmt, unsigned depth,
     os << " '" << binary->getOpcodeStr() << "'";
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
     os << " '" << clang::UnaryOperator::getOpcodeStr(unary->getOpcode()) << "'";
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
+    os << " " << (member->isArrow() ? "->" : ".") << "'"
+       << member->getMemberDecl()->getName() << "'";
   if (const auto *label = llvm::dyn_cast<clang::LabelStmt>(stmt))
     os << " '" << label->getName() << "'";
   if (const auto *jump = llvm::dyn_cast<clang::GotoStmt>(stmt))
@@ -301,6 +305,7 @@ const std::vector<Case> &allCases() {
     appendChainCases(table);
     appendSwitchShapeCases(table);
     appendMutationCases(table);
+    appendEndToEndCases(table);
     return table;
   }();
   return cases;
@@ -512,26 +517,91 @@ int importCase(const Case &entry, const Options &options) {
 int usage() {
   llvm::errs()
       << "usage: emitrust-ast-probe [--shape | --recover | --twin] <case> "
-         "[input.c]\ncases:";
+         "[input.c]\n"
+         "       emitrust-ast-probe [--twin] --emit=rust|c|check <case> "
+         "input.c\n"
+         "       emitrust-ast-probe [--twin] --emit=crate -o <dir> "
+         "--crate-name <name> <case> input.c\ncases:";
   for (const Case &entry : allCases())
     llvm::errs() << " " << entry.name;
   llvm::errs() << "\n";
   return 2;
 }
 
+/// The `--emit=` spellings, in the order of EndToEndRequest::Kind's
+/// enumerators.
+constexpr std::array<llvm::StringLiteral, 4> kEmitKinds = {"rust", "crate", "c",
+                                                           "check"};
+
+/// The `--emit=` value, or false for an unknown one.
+bool parseEmitKind(llvm::StringRef value, EndToEndRequest::Kind &kind) {
+  for (size_t index = 0; index < kEmitKinds.size(); ++index)
+    if (value == kEmitKinds[index]) {
+      kind = static_cast<EndToEndRequest::Kind>(index);
+      return true;
+    }
+  return false;
+}
+
+/// The flags in front of the case name; false on an unknown or misplaced
+/// one. `args` keeps only the positional arguments.
+bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
+                bool &endToEnd, EndToEndRequest &request) {
+  while (!args.empty() && args.front().starts_with("-")) {
+    llvm::StringRef flag = args.front();
+    args.erase(args.begin());
+    if (flag == "--shape")
+      options.shape = true;
+    else if (flag == "--recover")
+      options.recover = true;
+    else if (flag == "--twin")
+      options.twin = true;
+    else if (flag.consume_front("--emit=")) {
+      endToEnd = true;
+      if (!parseEmitKind(flag, request.kind))
+        return false;
+    } else if ((flag == "-o" || flag == "--crate-name") && !args.empty()) {
+      (flag == "-o" ? request.output : request.crateName) = args.front();
+      args.erase(args.begin());
+    } else {
+      return false;
+    }
+  }
+  if (int modes = int(options.shape) + int(options.recover) + int(endToEnd);
+      modes > 1 || (options.twin && (options.shape || options.recover)))
+    return false;
+  request.twin = options.twin;
+  return request.kind != EndToEndRequest::Kind::Crate ||
+         (!request.output.empty() && !request.crateName.empty());
+}
+
 } // namespace
+
+std::string emitrust_probe::unitShape(const clang::ASTContext &ctx) {
+  return shapeOf(ctx);
+}
+
+std::vector<std::pair<std::string, std::string>>
+emitrust_probe::functionShapes(const clang::ASTContext &ctx) {
+  std::vector<std::pair<std::string, std::string>> shapes;
+  for (const clang::Decl *decl : ctx.getTranslationUnitDecl()->decls())
+    if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+        fn && fn->doesThisDeclarationHaveABody()) {
+      std::string text;
+      llvm::raw_string_ostream os(text);
+      printFunctionShape(fn, os);
+      shapes.emplace_back(fn->getNameAsString(), text);
+    }
+  return shapes;
+}
 
 int main(int argc, char **argv) {
   std::vector<llvm::StringRef> args(argv + 1, argv + argc);
   Options options;
-  if (!args.empty() && args.front().starts_with("--")) {
-    options.shape = args.front() == "--shape";
-    options.recover = args.front() == "--recover";
-    options.twin = args.front() == "--twin";
-    if (!options.shape && !options.recover && !options.twin)
-      return usage();
-    args.erase(args.begin());
-  }
+  bool endToEnd = false;
+  EndToEndRequest request;
+  if (!parseFlags(args, options, endToEnd, request))
+    return usage();
   if (args.empty() || args.size() > 2)
     return usage();
   const Case *entry = findCase(args.front());
@@ -539,6 +609,9 @@ int main(int argc, char **argv) {
     return usage();
   if (args.size() == 2)
     options.input = args[1];
+  request.input = options.input;
+  if (endToEnd)
+    return runEndToEnd(*entry, request);
   return options.shape ? checkShape(*entry, options.input)
                        : importCase(*entry, options);
 }

@@ -24,6 +24,23 @@
 
 namespace emitrust_probe {
 
+/// A case value as Sema folds it: a ConstantExpr over the literal, or over
+/// `-literal` for a negative value.
+inline clang::Expr *caseValue(const clang::ASTContext &ctx, int value,
+                              clang::SourceLocation loc) {
+  clang::Expr *operand = intLiteral(ctx, value < 0 ? -value : value, loc);
+  if (value < 0)
+    operand = clang::UnaryOperator::Create(
+        ctx, operand, clang::UO_Minus, ctx.IntTy, clang::VK_PRValue,
+        clang::OK_Ordinary, loc, /*CanOverflow=*/false,
+        clang::FPOptionsOverride());
+  return clang::ConstantExpr::Create(
+      ctx, operand,
+      clang::APValue(llvm::APSInt(
+          llvm::APInt(ctx.getIntWidth(ctx.IntTy), value, /*isSigned=*/true),
+          /*isUnsigned=*/false)));
+}
+
 /// Builds the statements of one C function in source order. Every statement
 /// the writer creates takes the next canvas line, so the order of the calls
 /// is the order of the lines; the column records the nesting depth.
@@ -36,8 +53,16 @@ public:
     fn = makeFunction(ctx, name, ctx.IntTy, types, params, next(0));
   }
 
+  /// Rewrites the body of `existing`, a function parsed from a test input
+  /// (EndToEndCases.cpp). There is no canvas: the statements it makes carry
+  /// no location, and `finish` replaces the parsed body.
+  Writer(clang::ASTContext &context, clang::FunctionDecl *existing)
+      : ctx(context), fn(existing), line(0), located(false) {}
+
   /// The location `depth` levels deep on the current line.
   clang::SourceLocation here(unsigned depth) const {
+    if (!located)
+      return {};
     const clang::SourceManager &sm = ctx.getSourceManager();
     return sm.translateLineCol(sm.getMainFileID(), line, 1 + 2 * depth);
   }
@@ -49,6 +74,8 @@ public:
   /// The location of the next statement, `depth` levels deep.
   clang::SourceLocation next(unsigned depth) {
     ++line;
+    if (!located)
+      return {};
     const clang::SourceManager &sm = ctx.getSourceManager();
     return sm.translateLineCol(sm.getMainFileID(), line, 1 + 2 * depth);
   }
@@ -99,31 +126,15 @@ public:
     return returns(ctx, readVar(ctx, var, loc), loc);
   }
 
-  /// A case value as Sema folds it: a ConstantExpr over the literal, or over
-  /// `-literal` for a negative value.
-  clang::Expr *caseValue(int value, clang::SourceLocation loc) {
-    clang::Expr *operand = intLiteral(ctx, value < 0 ? -value : value, loc);
-    if (value < 0)
-      operand = clang::UnaryOperator::Create(
-          ctx, operand, clang::UO_Minus, ctx.IntTy, clang::VK_PRValue,
-          clang::OK_Ordinary, loc, /*CanOverflow=*/false,
-          clang::FPOptionsOverride());
-    return clang::ConstantExpr::Create(
-        ctx, operand,
-        clang::APValue(llvm::APSInt(
-            llvm::APInt(ctx.getIntWidth(ctx.IntTy), value, /*isSigned=*/true),
-            /*isUnsigned=*/false)));
-  }
-
   /// `case <value>:`, or the GNU range `case <value> ... <high>:` when
   /// `high` differs from `value`; its statement is set by the caller.
   clang::CaseStmt *caseLabel(int value, clang::SourceLocation loc) {
     return caseRange(value, value, loc);
   }
   clang::CaseStmt *caseRange(int value, int high, clang::SourceLocation loc) {
-    clang::Expr *rhs = high == value ? nullptr : caseValue(high, loc);
+    clang::Expr *rhs = high == value ? nullptr : caseValue(ctx, high, loc);
     clang::CaseStmt *label =
-        clang::CaseStmt::Create(ctx, caseValue(value, loc), rhs, loc,
+        clang::CaseStmt::Create(ctx, caseValue(ctx, value, loc), rhs, loc,
                                 rhs ? loc : clang::SourceLocation(), loc);
     cases.push_back(label);
     return label;
@@ -307,6 +318,9 @@ private:
   unsigned line;
   llvm::SmallVector<clang::SwitchCase *, 64> cases;
   llvm::SmallVector<clang::LabelDecl *, 64> labels;
+  /// Whether statements take canvas lines (false when rewriting a parsed
+  /// function).
+  bool located = true;
 };
 
 } // namespace emitrust_probe

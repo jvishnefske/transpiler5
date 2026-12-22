@@ -1,0 +1,17 @@
+init 1 2
+swap 2 1
+member -6
+subscript -9
+deref 11
+arg 296
+ret 21 -21
+walk 20 30
+write 77
+ptrstruct 42 -50
+loop 600
+slicearg 613
+rebind 12
+rebind 340
+nested 8 -9 10
+designated 0 0 5 0
+chars hi tail 0

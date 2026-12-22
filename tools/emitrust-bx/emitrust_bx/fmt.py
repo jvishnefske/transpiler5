@@ -105,6 +105,19 @@ BX_HELPERS = {
         "        s.as_bytes()[i] as i8\n"
         "    }\n"
     ),
+    # FR-295.  `for (char c : s)`: the string's bytes, each as C++'s
+    # (signed) char -- exact under the String ASCII invariant, like byte_at.
+    # The body cannot modify `s` (typecheck's range-for alias check), so a
+    # copy of the bytes is what the C++ loop reads.
+    "bytes": (
+        "    pub fn bytes(s: &str) -> Vec<i8> {\n"
+        "        let mut out: Vec<i8> = Vec::new();\n"
+        "        for b in s.as_bytes().iter() {\n"
+        "            out.push(*b as i8);\n"
+        "        }\n"
+        "        out\n"
+        "    }\n"
+    ),
     # std::string::substr(pos, n): n is clamped to size() - pos; pos >
     # size() throws std::out_of_range in C++ (an uncaught exception
     # terminates, exit 134) -- the helper panics (exit 101): both loud,
@@ -342,6 +355,7 @@ BX_ORDER = (
     "chr",
     "push_byte",
     "byte_at",
+    "bytes",
     "substr",
     "substr_from",
     "count",
