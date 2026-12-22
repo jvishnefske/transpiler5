@@ -116,7 +116,7 @@ void span(const Point &a, const Point &b, Point &lo, Point &hi) {
 
 class Acc {
 public:
-  Acc() : sum_(0), n_(0) {}
+  Acc() = default;
 
   // A METHOD taking `const T&`: the receiver borrow and the argument borrow
   // are live at the same call.
@@ -140,8 +140,8 @@ public:
   int n() const { return n_; }
 
 private:
-  int sum_;
-  int n_;
+  int sum_ = 0;
+  int n_ = 0;
 };
 
 int main(void) {

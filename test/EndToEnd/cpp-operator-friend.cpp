@@ -54,9 +54,7 @@ struct V {
     r.y = a.y * t + 1;
     return r;
   }
-  friend bool operator==(const V &a, const V &b) {
-    return a.x == b.x && a.y == b.y;
-  }
+  friend bool operator==(const V &, const V &) = default;
 };
 
 int main(int argc, char **) {

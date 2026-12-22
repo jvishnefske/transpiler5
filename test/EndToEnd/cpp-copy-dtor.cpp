@@ -27,11 +27,15 @@
 
 #include <print>
 
+// std::println may throw (a failed write), and a destructor must not: the
+// destructor's line goes through a noexcept function.
+static void dtor_line(int id) noexcept { std::println("dtor {}", id); }
+
 struct Loud {
   int id;
   explicit Loud(int i) : id(i) { std::println("ctor {}", id); }
   Loud(const Loud &o) : id(o.id + 100) { std::println("copy {}->{}", o.id, id); }
-  ~Loud() { std::println("dtor {}", id); }
+  ~Loud() { dtor_line(id); }
 };
 
 Loud two_ret(int pick, int x) {

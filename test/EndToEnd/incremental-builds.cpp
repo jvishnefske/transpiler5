@@ -44,7 +44,7 @@ public:
   int seed;
 };
 
-class Derived : Base {
+class Derived : private Base {
 public:
   int extra;
 };

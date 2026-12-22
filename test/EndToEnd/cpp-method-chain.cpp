@@ -40,7 +40,7 @@ class Runs {
 public:
   // Constructor calling a method declared later: the ordinary way such a
   // class is written, and unsupported before FR-47.
-  Runs() : state_(0), run_(0), words_(0), longest_(0), banked_(0) { reset(); }
+  Runs() { reset(); }
 
   void feed(int kind) {
     if (kind == state_ && kind != 0) {
@@ -97,18 +97,18 @@ public:
   }
 
 private:
-  int state_;
-  int run_;
-  int words_;
-  int longest_;
-  int banked_;
+  int state_ = 0;
+  int run_ = 0;
+  int words_ = 0;
+  int longest_ = 0;
+  int banked_ = 0;
 };
 
 // A three-deep implicit-`this` chain, each level declared AFTER its
 // caller, so every edge needs the signature prepass.
 class Chain {
 public:
-  Chain() : n_(1) {}
+  Chain() = default;
   int top() { return mid() + 1000; }
   int mid() { return bottom() + 100; }
   int bottom() {
@@ -118,7 +118,7 @@ public:
   int n() const { return n_; }
 
 private:
-  int n_;
+  int n_ = 1;
 };
 
 int main(void) {

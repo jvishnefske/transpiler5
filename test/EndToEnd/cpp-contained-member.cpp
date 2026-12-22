@@ -30,13 +30,13 @@
 #include <print>
 
 struct Vec2 {
-  int x;
-  int y;
-  Vec2() : x(0), y(0) {}
+  int x = 0;
+  int y = 0;
+  Vec2() = default;
   void set(int a, int b) { x = a; y = b; }
   int sum() const { return x + y; }
   // Omitted silently: non-identifier DeclarationName.
-  bool operator==(const Vec2 &o) const { return x == o.x && y == o.y; }
+  bool operator==(const Vec2 &) const = default;
   // Omitted loudly: the body fails on the pointer cast.
   int bad() const { return *(int *)(long)x; }
 };

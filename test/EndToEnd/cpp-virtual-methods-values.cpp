@@ -47,7 +47,7 @@ struct Mid : Base {
 };
 
 struct Leaf : Mid {
-  int calc() override final { return extra * 10; }
+  int calc() final { return extra * 10; }
   int fixed() override { return 7 + seed; }
 };
 

@@ -21,17 +21,12 @@
 #include <print>
 
 struct P {
-  int a;
-  int b;
-  P() {
-    a = 0;
-    b = 0;
+  int a = 0;
+  int b = 0;
+  P() = default;
+  P(const P &o) : a(o.a + 1), b(o.b) {
   }
-  P(const P &o) {
-    a = o.a + 1;
-    b = o.b;
-  }
-  bool operator==(const P &o) const { return a == o.a && b == o.b; }
+  bool operator==(const P &) const = default;
   bool operator<(const P &o) const { return a < o.a; }
 };
 

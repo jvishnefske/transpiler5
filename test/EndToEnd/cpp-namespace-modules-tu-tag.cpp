@@ -26,42 +26,20 @@
 // the diff legs are the oracle, because a symbol collision that rustc happens
 // to accept is exactly what compile-only evidence cannot see.
 //
-// RUN: split-file %s %t
-// RUN: emitrust-cc --emit=rust --namespace-modules %t/a.cpp %t/b.cpp %t/main.cpp | FileCheck %s --check-prefix=MOD
-// RUN: emitrust-cc --emit=rust %t/a.cpp %t/b.cpp %t/main.cpp | FileCheck %s --check-prefix=FLAT
-// RUN: emitrust-cc --emit=crate --namespace-modules %t/a.cpp %t/b.cpp %t/main.cpp -o %t.mod --crate-name nsmod_tu_on --build
-// RUN: emitrust-cc --emit=crate %t/a.cpp %t/b.cpp %t/main.cpp -o %t.flat --crate-name nsmod_tu_off --build
-// RUN: clang++ -std=c++23 %t/a.cpp %t/b.cpp %t/main.cpp -o %t.native
+// RUN: emitrust-cc --emit=rust --namespace-modules %S/Inputs/cpp-namespace-modules-tu-tag/a.cpp %S/Inputs/cpp-namespace-modules-tu-tag/b.cpp %S/Inputs/cpp-namespace-modules-tu-tag/main.cpp | FileCheck %s --check-prefix=MOD
+// RUN: emitrust-cc --emit=rust %S/Inputs/cpp-namespace-modules-tu-tag/a.cpp %S/Inputs/cpp-namespace-modules-tu-tag/b.cpp %S/Inputs/cpp-namespace-modules-tu-tag/main.cpp | FileCheck %s --check-prefix=FLAT
+// RUN: emitrust-cc --emit=crate --namespace-modules %S/Inputs/cpp-namespace-modules-tu-tag/a.cpp %S/Inputs/cpp-namespace-modules-tu-tag/b.cpp %S/Inputs/cpp-namespace-modules-tu-tag/main.cpp -o %t.mod --crate-name nsmod_tu_on --build
+// RUN: emitrust-cc --emit=crate %S/Inputs/cpp-namespace-modules-tu-tag/a.cpp %S/Inputs/cpp-namespace-modules-tu-tag/b.cpp %S/Inputs/cpp-namespace-modules-tu-tag/main.cpp -o %t.flat --crate-name nsmod_tu_off --build
+// RUN: clang++ -std=c++23 %S/Inputs/cpp-namespace-modules-tu-tag/a.cpp %S/Inputs/cpp-namespace-modules-tu-tag/b.cpp %S/Inputs/cpp-namespace-modules-tu-tag/main.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.mod/target/release/nsmod_tu_on > %t.mod.out
 // RUN: %t.flat/target/release/nsmod_tu_off > %t.flat.out
 // RUN: diff %t.native.out %t.mod.out
 // RUN: diff %t.native.out %t.flat.out
 
-//--- a.cpp
-namespace ns {
-static int helper(int v) { return v + 1; }
-static int bias = 5;
-int from_a(int v) { return helper(v) * 100 + bias; }
-} // namespace ns
-
-//--- b.cpp
-namespace ns {
-static int helper(int v) { return v * 7; }
-static int bias = 9;
-int from_b(int v) { return helper(v) * 100 + bias; }
-} // namespace ns
-
-//--- main.cpp
-#include <print>
-namespace ns {
-int from_a(int);
-int from_b(int);
-} // namespace ns
-int main(int argc, char **argv) {
-  std::println("{} {}", ns::from_a(argc), ns::from_b(argc));
-  return 0;
-}
+// The three translation units live in Inputs/cpp-namespace-modules-tu-tag/:
+// a.cpp and b.cpp each define the file-static `ns::helper` / `ns::bias`,
+// main.cpp prints both entry points.
 
 // The tag rides the LEAF, inside one shared `mod ns`.
 // MOD:      mod ns {
