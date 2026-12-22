@@ -45,6 +45,28 @@
 // separate change; the current behavior is pinned below so it cannot drift
 // unnoticed.
 
+// The names.c and actor.c legs (their RUN lines sit here, ahead of the parts,
+// so that split-file writes each part as C code only):
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/names.c -o %t.cabi 2>%t.cabi.err
+// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=NAMES
+
+// Nothing exports the bare `main`, nothing exports the keyword's C spelling,
+// and an internal-linkage function is not exported under any spelling.
+// RUN: not grep 'export_name = "main"' %t.cabi/src/lib.rs
+// RUN: not grep 'export_name = "match"' %t.cabi/src/lib.rs
+// RUN: not grep 'export_name = "Helper"' %t.cabi/src/lib.rs
+
+// THE BYTE-IDENTITY GUARD. The flag is OFF by default, so the whole feature
+// must be invisible without it -- and the attribute the importer now carries
+// is IR metadata only, never emitted text.
+// RUN: emitrust-cc --emit=crate --crate-type=lib %t/names.c -o %t.plain
+// RUN: not grep no_mangle %t.plain/src/lib.rs
+// RUN: not grep export_name %t.plain/src/lib.rs
+// RUN: not grep 'extern "C"' %t.plain/src/lib.rs
+
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>/dev/null
+// RUN: cat %t.actor/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=ACTOR
+
 //--- names.c
 static unsigned short Base[8] = {3, 5, 7, 11, 13, 17, 19, 23};
 
@@ -69,23 +91,6 @@ int Visible(int x) { return Helper(x); }
 // A library crate's `main`: `c_main` in every mode, and NOT `main`.
 int main(void) { return SPX_add(1, 2) + Visible(3) + (int)Base[0]; }
 
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/names.c -o %t.cabi 2>%t.cabi.err
-// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=NAMES
-
-// Nothing exports the bare `main`, nothing exports the keyword's C spelling,
-// and an internal-linkage function is not exported under any spelling.
-// RUN: not grep 'export_name = "main"' %t.cabi/src/lib.rs
-// RUN: not grep 'export_name = "match"' %t.cabi/src/lib.rs
-// RUN: not grep 'export_name = "Helper"' %t.cabi/src/lib.rs
-
-// THE BYTE-IDENTITY GUARD. The flag is OFF by default, so the whole feature
-// must be invisible without it -- and the attribute the importer now carries
-// is IR metadata only, never emitted text.
-// RUN: emitrust-cc --emit=crate --crate-type=lib %t/names.c -o %t.plain
-// RUN: not grep no_mangle %t.plain/src/lib.rs
-// RUN: not grep export_name %t.plain/src/lib.rs
-// RUN: not grep 'extern "C"' %t.plain/src/lib.rs
-
 //--- actor.c
 // The FR-179 actor-wrapper path: the same defect, a different emission site.
 // `SPX_bump` and `peek` share one lifted owner, so the pair also pins that
@@ -96,9 +101,6 @@ static unsigned short Base[8] = {3, 5, 7, 11, 13, 17, 19, 23};
 int SPX_bump(int by) { counter = counter + by; return counter; }
 int peek(void) { return counter; }
 unsigned short SPX_lookup(int i) { return Base[i & 7]; }
-
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>/dev/null
-// RUN: cat %t.actor/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=ACTOR
 
 //--- fold-a.c
 int SPX_alpha(int x) { return x * 2; }
