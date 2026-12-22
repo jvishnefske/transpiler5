@@ -2,7 +2,7 @@
 // (`if (init; cond)`), the else branch also reading the init variable, so
 // a desugar that scopes the variable to the then-branch only would
 // miscompile, not merely reject.
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int classify(int v) {
   if (int doubled = v * 2; doubled > 10) {
@@ -13,6 +13,6 @@ int classify(int v) {
 }
 
 int main() {
-  printf("%d %d\n", classify(7), classify(3));
+  std::println("{} {}", classify(7), classify(3));
   return 0;
 }

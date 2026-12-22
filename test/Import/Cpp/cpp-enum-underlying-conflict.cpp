@@ -1,7 +1,6 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/width1.cpp %t/width2.cpp 2>&1 | FileCheck %s --check-prefix=WIDTH
-// RUN: not emitrust-import-c %t/sign1.cpp %t/sign2.cpp 2>&1 | FileCheck %s --check-prefix=SIGN
-// RUN: emitrust-import-c %t/same1.cpp %t/same2.cpp | FileCheck %s --check-prefix=SAME
+// RUN: not emitrust-import-c %S/Inputs/cpp-enum-underlying-conflict/width1.cpp %S/Inputs/cpp-enum-underlying-conflict/width2.cpp 2>&1 | FileCheck %s --check-prefix=WIDTH
+// RUN: not emitrust-import-c %S/Inputs/cpp-enum-underlying-conflict/sign1.cpp %S/Inputs/cpp-enum-underlying-conflict/sign2.cpp 2>&1 | FileCheck %s --check-prefix=SIGN
+// RUN: emitrust-import-c %S/Inputs/cpp-enum-underlying-conflict/same1.cpp %S/Inputs/cpp-enum-underlying-conflict/same2.cpp | FileCheck %s --check-prefix=SAME
 
 // FR-166 closes a LATENT hole in the cross-TU enum dedup key. The key is
 // built from `name=value;` pairs only, on the since-falsified premise that
@@ -27,29 +26,17 @@
 // WIDTH: width2.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of enum 'E' with a different shape in another translation unit
 // SIGN: sign2.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of enum 'G' with a different shape in another translation unit
 
-//--- width1.cpp
-enum E : int { A = 1, B = 2 };
-int f1(void) { E e = A; return (int)e; }
+// Input file Inputs/cpp-enum-underlying-conflict/width1.cpp.
 
-//--- width2.cpp
-enum E : long long { A = 1, B = 2 };
-int f2(void) { E e = B; return (int)e; }
+// Input file Inputs/cpp-enum-underlying-conflict/width2.cpp.
 
-//--- sign1.cpp
-enum G : int { GA = 1, GB = 2 };
-int g1(void) { G e = GA; return (int)e; }
+// Input file Inputs/cpp-enum-underlying-conflict/sign1.cpp.
 
-//--- sign2.cpp
-enum G : unsigned int { GA = 1, GB = 2 };
-int g2(void) { G e = GB; return (int)e; }
+// Input file Inputs/cpp-enum-underlying-conflict/sign2.cpp.
 
-//--- same1.cpp
-enum H : unsigned int { HA = 1, HB = 2 };
-int h1(void) { H e = HA; return (int)e; }
+// Input file Inputs/cpp-enum-underlying-conflict/same1.cpp.
 
-//--- same2.cpp
-enum H : unsigned int { HA = 1, HB = 2 };
-int h2(void) { H e = HB; return (int)e; }
+// Input file Inputs/cpp-enum-underlying-conflict/same2.cpp.
 
 // SAME: emitrust.enum_def @H ["HA", "HB"] [1, 2] {unsigned_underlying}
 // SAME-NOT: emitrust.enum_def @H

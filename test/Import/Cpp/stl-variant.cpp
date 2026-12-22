@@ -22,8 +22,6 @@
 // holds_alternative, visit, get<index>, and valueless_by_exception
 // stay located rejections (stl-invalid.cpp pins that frontier).
 
-extern "C" int printf(const char *, ...);
-
 #include <variant>
 
 // CHECK-LABEL: func.func @use_variant

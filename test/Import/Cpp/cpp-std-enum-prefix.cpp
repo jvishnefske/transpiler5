@@ -22,16 +22,19 @@
 // RUN: emitrust-import-c %s | FileCheck %s --check-prefix=PRESERVED
 
 #include <limits>
+#include <print>
+#include <utility>
 
-extern "C" int printf(const char *, ...);
+// A hand-written enum whose C spelling matches the library's exactly
+// (scoped, with the unsigned storage an unscoped `{ user_only = 41 }`
+// would get).
+enum class float_round_style : unsigned { user_only = 41 };
 
-// A hand-written enum whose C spelling matches the library's exactly.
-enum float_round_style { user_only = 41 };
-
-int main(int argc, char **argv) {
+int main(int argc, char **) {
   std::float_round_style lib = std::round_toward_zero;
-  float_round_style mine = user_only;
-  printf("%d %d\n", (int)lib + argc, (int)mine + argc);
+  float_round_style mine = float_round_style::user_only;
+  std::println("{} {}", std::to_underlying(lib) + argc,
+               std::to_underlying(mine) + static_cast<unsigned>(argc));
   return 0;
 }
 

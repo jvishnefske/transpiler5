@@ -35,31 +35,19 @@
 // qualified-owner guard has): `void Ctor()` collides only in the mode
 // where the idiomatic rename exists to fold it.
 
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/clash.cpp 2>&1 | FileCheck %s --check-prefix=CLASH
-// RUN: not emitrust-cc --emit=rust %t/fold-clash.cpp 2>&1 | FileCheck %s --check-prefix=FOLD
-// RUN: emitrust-import-c %t/fold-clash.cpp 2>&1 | FileCheck %s --check-prefix=NOFOLD
-// RUN: emitrust-import-c %t/ctor-only.cpp 2>&1 | FileCheck %s --check-prefix=CTORONLY
-// RUN: emitrust-import-c %t/overload-split.cpp 2>&1 | FileCheck %s --check-prefix=SPLIT
+// RUN: not emitrust-import-c %S/Inputs/cpp-ctor-name-clash-invalid/clash.cpp 2>&1 | FileCheck %s --check-prefix=CLASH
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-ctor-name-clash-invalid/fold-clash.cpp 2>&1 | FileCheck %s --check-prefix=FOLD
+// RUN: emitrust-import-c %S/Inputs/cpp-ctor-name-clash-invalid/fold-clash.cpp 2>&1 | FileCheck %s --check-prefix=NOFOLD
+// RUN: emitrust-import-c %S/Inputs/cpp-ctor-name-clash-invalid/ctor-only.cpp 2>&1 | FileCheck %s --check-prefix=CTORONLY
+// RUN: emitrust-import-c %S/Inputs/cpp-ctor-name-clash-invalid/overload-split.cpp 2>&1 | FileCheck %s --check-prefix=SPLIT
 
-//--- clash.cpp
+// Input file Inputs/cpp-ctor-name-clash-invalid/clash.cpp.
 // The signature-EQUAL pairing, which is the silent-merge shape: `S()` and
 // `void ctor()` both map to `(&mut S) -> ()` under the one symbol
 // `S_ctor`. Rejected at the constructor.
 // CLASH: clash.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: constructor collides with the member function 'ctor'
-extern "C" int printf(const char *, ...);
-struct S {
-  int v;
-  S() : v(1) {}
-  void ctor() { printf("manual %d\n", v); }
-};
-int use(void) {
-  S s;
-  s.ctor();
-  return s.v;
-}
 
-//--- fold-clash.cpp
+// Input file Inputs/cpp-ctor-name-clash-invalid/fold-clash.cpp.
 // The rename-only half: `Ctor` and the constructor's `ctor` are distinct
 // spellings that the idiomatic rename folds onto one symbol, so the clash
 // exists in `emitrust-cc`'s mode and NOT in the importer's verbatim one.
@@ -69,36 +57,14 @@ int use(void) {
 // NOFOLD-NOT: error
 // NOFOLD-DAG: func.func @S_ctor(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>, %{{.*}}: i32)
 // NOFOLD-DAG: func.func @S_Ctor(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>)
-extern "C" int printf(const char *, ...);
-struct S {
-  int v;
-  S(int i) : v(i) {}
-  void Ctor() { printf("manual %d\n", v); }
-};
-int use(void) {
-  S s(1);
-  s.Ctor();
-  return s.v;
-}
 
-//--- ctor-only.cpp
+// Input file Inputs/cpp-ctor-name-clash-invalid/ctor-only.cpp.
 // No constructor at all: `ctor` is an ordinary member and owns the symbol.
 // Nothing to collide with, so nothing is rejected.
 // CTORONLY-NOT: error
 // CTORONLY: func.func @S_ctor(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>) attributes {emitrust.method_of = "S", emitrust.method_rust_name = "ctor"}
-extern "C" int printf(const char *, ...);
-struct S {
-  int v;
-  void ctor() { printf("manual %d\n", v); }
-};
-int use(void) {
-  S s;
-  s.v = 1;
-  s.ctor();
-  return s.v;
-}
 
-//--- overload-split.cpp
+// Input file Inputs/cpp-ctor-name-clash-invalid/overload-split.cpp.
 // Two constructors form a genuine overload set, so BOTH take FR-114
 // suffixes (`S_ctor_i`, `S_ctor_d`) and neither lands on the bare
 // `S_ctor` the member owns. The guard compares suffixed spellings, so it
@@ -108,15 +74,3 @@ int use(void) {
 // SPLIT-DAG: func.func @S_ctor_i(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>, %{{.*}}: i32)
 // SPLIT-DAG: func.func @S_ctor_d(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>, %{{.*}}: f64)
 // SPLIT-DAG: func.func @S_ctor(%{{.*}}: !emitrust.mut_ref<!emitrust.struct<"S">>) attributes {emitrust.method_of = "S", emitrust.method_rust_name = "ctor"}
-extern "C" int printf(const char *, ...);
-struct S {
-  int v;
-  S(int i) : v(i) {}
-  S(double d) : v((int)d) {}
-  void ctor() { printf("manual %d\n", v); }
-};
-int use(void) {
-  S s(1);
-  s.ctor();
-  return s.v;
-}

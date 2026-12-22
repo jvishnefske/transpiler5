@@ -96,7 +96,10 @@ void write_point(Point &p) { p.x = 3; }
 class Accum {
 public:
   void add(const int &v) { total_ = total_ + v; }
-  void take(Point &p) { p.y = total_; }
+  void take(Point &p) {
+    p.y = total_;
+    total_ += p.x;
+  }
   int total() const { return total_; }
 
 private:

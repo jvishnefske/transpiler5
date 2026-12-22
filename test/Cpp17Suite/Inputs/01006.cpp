@@ -28,6 +28,9 @@
 //    inserted 1, 3, 2, then 1 (compound), then 4 (default-insert) on
 //    purpose, so an insertion-ordered container would print a different
 //    permutation.
+//  - membership is the C++20 contains(k) (Rust contains_key / contains); the
+//    printed labels keep their historical count/find names so the reference
+//    output is unchanged.
 //  - std::set::insert ignores a duplicate (s.insert(9) twice leaves
 //    size 3), matching BTreeSet::insert exactly.
 //
@@ -44,10 +47,10 @@ int main(int argc, char **) {
   int r = m[3];
   int miss = m[99];
   std::cout << "r=" << r << " miss=" << miss << " size=" << (int)m.size() << "\n";
-  std::cout << "count2=" << (int)m.count(2) << " count77=" << (int)m.count(77) << "\n";
+  std::cout << "count2=" << (int)m.contains(2) << " count77=" << (int)m.contains(77) << "\n";
   std::cout << "at2=" << m.at(2) << "\n";
   std::cout << "erase99=" << (int)m.erase(99) << " erase77=" << (int)m.erase(77) << "\n";
-  std::cout << "find4=" << (int)(m.find(4) != m.end()) << " find77=" << (int)(m.find(77) != m.end()) << "\n";
+  std::cout << "find4=" << (int)m.contains(4) << " find77=" << (int)m.contains(77) << "\n";
   for (auto [k, v] : m) std::cout << "kv " << k << "=" << v << "\n";
   std::cout << "empty=" << (int)m.empty() << "\n";
   m.clear();
@@ -58,7 +61,7 @@ int main(int argc, char **) {
   s.insert(2);
   s.insert(9);
   s.insert(5 * argc);
-  std::cout << "ssize=" << (int)s.size() << " has2=" << (int)s.count(2) << " has7=" << (int)s.count(7) << "\n";
+  std::cout << "ssize=" << (int)s.size() << " has2=" << (int)s.contains(2) << " has7=" << (int)s.contains(7) << "\n";
   for (int x : s) std::cout << "s " << x << "\n";
   s.erase(2);
   std::cout << "after=" << (int)s.size() << "\n";

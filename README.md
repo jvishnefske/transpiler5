@@ -142,9 +142,9 @@ STL recognition covers `std::vector<T>`, `std::string`, `std::array<T, N>`,
 `std::unique_ptr<T>` → `Box<T>` with `std::make_unique`, and `std::cout`/`std::cerr` `<<`
 chains → `print!`/`eprint!`.
 
-The in-repo C++17 feature corpus (`test/Cpp17Suite/`) is complete: 35 of 35 transpile,
-build, and match their clang-built reference byte for byte, with 0 quarantined
-miscompiles.
+The in-repo C++17 feature corpus (`test/Cpp17Suite/`, written and built as C++23) is
+complete: 35 of 35 transpile, build, and match their clang-built reference byte for
+byte, with 0 quarantined miscompiles.
 
 ### Rejected with located diagnostics — not miscompiled
 

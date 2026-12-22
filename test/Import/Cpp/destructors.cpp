@@ -35,14 +35,17 @@
 // `drop` cannot collide) and NOTHING in the subset ever calls a
 // destructor, so there are no call sites to rewrite.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // CHECK-DAG: emitrust.struct_def @Tracer ["id"] [i32] {{.*}}emitrust.has_drop}
 struct Tracer {
   int id;
-  Tracer(int i) : id(i) { printf("ctor %d\n", id); }
-  void bump(int d) { id += d; printf("bump %d\n", id); }
-  ~Tracer() { printf("dtor %d\n", id); }
+  explicit Tracer(int i) : id(i) { std::println("ctor {}", id); }
+  void bump(int d) { id += d; std::println("bump {}", id); }
+  ~Tracer() { trace_drop_Tracer(); }
+  Tracer(const Tracer &) = delete;
+  Tracer &operator=(const Tracer &) = delete;
+  void trace_drop_Tracer() const noexcept { std::println("dtor {}", id); }
 };
 
 // A field-less RAII guard: the classic shape. It still gets a real
@@ -51,8 +54,11 @@ struct Tracer {
 // guard idiom is representable.
 // CHECK-DAG: emitrust.struct_def @Guard [] [] {{.*}}emitrust.has_drop}
 struct Guard {
-  Guard() { printf("guard ctor\n"); }
-  ~Guard() { printf("guard dtor\n"); }
+  Guard() { std::println("guard ctor"); }
+  ~Guard() { trace_drop_Guard(); }
+  Guard(const Guard &) = delete;
+  Guard &operator=(const Guard &) = delete;
+  void trace_drop_Guard() const noexcept { std::println("guard dtor"); }
 };
 
 // The raw import carries the PRE-rename spellings (`emitrust-cc` folds
@@ -73,8 +79,12 @@ struct Guard {
 // CHECK-DAG: func.func @Manual_dtor({{.*}}) attributes {emitrust.drop_impl, emitrust.method_of = "Manual"}
 struct Manual {
   int id;
-  void drop() { printf("manual %d\n", id); }
-  ~Manual() { printf("manual dtor %d\n", id); }
+  void drop() { std::println("manual {}", id); }
+  ~Manual() { trace_drop_Manual(); }
+  Manual() = default;
+  Manual(const Manual &) = delete;
+  Manual &operator=(const Manual &) = delete;
+  void trace_drop_Manual() const noexcept { std::println("manual dtor {}", id); }
 };
 
 int main(void) {
@@ -84,7 +94,7 @@ int main(void) {
   Manual m;
   m.id = 3;
   m.drop();
-  printf("end %d\n", a.id);
+  std::println("end {}", a.id);
   return 0;
 }
 
@@ -95,15 +105,23 @@ int main(void) {
 // RUST-NEXT: struct Tracer {
 // RUST: #[derive(Clone, Default)]
 // RUST-NEXT: struct Guard {}
+// Each destructor prints through a `noexcept` helper (an exception
+// escaping a destructor terminates either way; cpp:S1048 asks for the
+// helper), so the drop body is the helper call and the helper holds the
+// print.
 // RUST: impl Tracer {
 // RUST: fn ctor(&mut self, i: i32) {
 // RUST: fn bump(&mut self, d: i32) {
+// RUST: fn trace_drop_tracer(&self) {
+// RUST-NEXT: println!("dtor {}", self.id);
 // RUST: impl Drop for Tracer {
 // RUST-NEXT: fn drop(&mut self) {
-// RUST-NEXT: println!("dtor {}", self.id);
+// RUST-NEXT: self.trace_drop_tracer();
+// RUST: fn trace_drop_guard(&self) {
+// RUST-NEXT: println!("guard dtor");
 // RUST: impl Drop for Guard {
 // RUST-NEXT: fn drop(&mut self) {
-// RUST-NEXT: println!("guard dtor");
+// RUST-NEXT: self.trace_drop_guard();
 // The user `drop` and the destructor coexist as two distinct items --
 // and FR-110 makes them SPELLING-collide on purpose: the user method's
 // module symbol stays `manual_drop`, but its printed in-impl name strips
@@ -113,9 +131,11 @@ int main(void) {
 // test/EndToEnd/cpp-method-names.cpp), never a silent misbinding.
 // RUST: impl Manual {
 // RUST-NEXT: fn drop(&mut self) {
+// RUST: fn trace_drop_manual(&self) {
+// RUST-NEXT: println!("manual dtor {}", self.id);
 // RUST: impl Drop for Manual {
 // RUST-NEXT: fn drop(&mut self) {
-// RUST-NEXT: println!("manual dtor {}", self.id);
+// RUST-NEXT: self.trace_drop_manual();
 
 // The destructor never renders under its module symbol, and never as an
 // inherent method: the whole point of the rename is that `r_dtor`/

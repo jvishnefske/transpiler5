@@ -25,7 +25,9 @@ struct S {
   // The constructor's member-initializer list reads the global.
   // CHECK-LABEL: func.func @S_ctor
   // CHECK: emitrust.global_load @g : i32
-  S(int x) : v(x + g) {}
+  explicit S(int x) : v(x + g) {}
+  S(const S &) = delete;
+  S &operator=(const S &) = delete;
   // A const method reading it.
   // CHECK-LABEL: func.func @S_peek
   // CHECK: emitrust.global_load @g : i32
@@ -34,7 +36,7 @@ struct S {
   // CHECK-LABEL: func.func @S_stir
   // CHECK: emitrust.global_load @w : i32
   // CHECK: emitrust.global_store %{{.*}}, @w : i32
-  void stir() { w = w + v; }
+  void stir() const { w = w + v; }
   // A destructor body writing it (W2.17).
   // CHECK-LABEL: func.func @S_dtor
   // CHECK: emitrust.global_store %{{.*}}, @w : i32

@@ -83,7 +83,11 @@ int use(void) {
 // REFARG: this-ref-arg.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to unimported method 'Node_self_merge'
 class Node {
 public:
-  int merge(Node &other) { return v + other.v; }
+  int merge(Node &other) {
+    v += other.v;
+    other.v = 0;
+    return v;
+  }
   int self_merge() { return merge(*this); }
   int v;
 };

@@ -66,7 +66,8 @@ struct Counter {
   void bump(int d) { n += d; }
 };
 int use(int k) {
-  Counter a, b;
+  Counter a;
+  Counter b;
   a.n = k;
   b.n = k + 1;
   Counter *p = &a;
@@ -118,9 +119,9 @@ int use(int k) {
 //--- global-upcast-init.cpp
 struct A { int a; int geta() const { return a; } };
 struct D : A { int y; };
-D d;
+D gd;
 // GLOBALINIT: global-upcast-init.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer type does not match its target object
-A *gp = &d;
+A *gp = &gd;
 int use(int k) { return gp->geta() + k; }
 
 //--- empty-base-upcast.cpp
@@ -137,7 +138,7 @@ int use(int k) {
 //--- base-param.cpp
 struct A { int a; int geta() const { return a; } };
 struct D : A { int y; };
-static int reads(A *p) { return p->geta(); }
+static int reads(const A *p) { return p->geta(); }
 int use(int k) {
   D d; d.a = k;
   // BASEPARAM: base-param.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: argument type does not match the pointer parameter

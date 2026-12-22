@@ -1,9 +1,9 @@
 // Cpp17Suite 00102: day-one PASS -- std::string usage inside the W2.3
 // subset (literal ctor, += char, += literal, length/size, empty, c_str fed
-// straight to printf's %s).
-extern "C" int printf(const char *, ...);
+// straight to std::println's {}, the twin of printf's %s).
 
 #include <string>
+#include <print>
 
 int main() {
   std::string s = "cpp17";
@@ -12,6 +12,6 @@ int main() {
   int len = s.length();
   int sz = s.size();
   int em = s.empty();
-  printf("%s len=%d size=%d empty=%d\n", s.c_str(), len, sz, em);
+  std::println("{} len={} size={} empty={}", s.c_str(), len, sz, em);
   return 0;
 }

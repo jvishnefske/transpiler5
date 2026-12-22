@@ -29,21 +29,24 @@
 //    `std::ops::Deref::deref` + `emitrust.deref`, because
 //    `emitrust.member` requires a StructType lvalue and `emitrust.deref`
 //    only accepts a ref/mut_ref. READS take the SHARED borrow (two `&mut`
-//    borrows of one Box live at once — two field reads in one printf —
+//    borrows of one Box live at once — two field reads in one std::println —
 //    is rustc E0499) and only the three WRITE positions take
 //    `DerefMut::deref_mut`.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 #include <memory>
 
 struct Node {
   int id;
   int tag;
-  Node(int i, int t) : id(i), tag(t) { printf("ctor %d/%d\n", id, tag); }
+  Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
   void bump(int d) { id += d; }
   int get() const { return id; }
-  ~Node() { printf("dtor %d\n", id); }
+  ~Node() { trace_drop_Node(); }
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
+  void trace_drop_Node() const noexcept { std::println("dtor {}", id); }
 };
 
 // CHECK-LABEL: func.func @use_scalar
@@ -90,7 +93,7 @@ int use_zero(void) {
 // CHECK: emitrust.assign %[[P]] = %[[PB]] : !emitrust.lvalue<!emitrust.opaque<"Box<Node>">>
 // CHECK: emitrust.method_call %[[P]]["Node_ctor"] (%{{.*}}, %{{.*}}) : (!emitrust.lvalue<!emitrust.opaque<"Box<Node>">>, i32, i32) -> ()
 // `p->field` reads: the SHARED borrow refined into a struct place, then
-// an ordinary member projection. Two of them live at once in one printf.
+// an ordinary member projection. Two of them live at once in one std::println.
 // CHECK: %[[FR:.*]] = emitrust.addr_of %[[P]] : (!emitrust.lvalue<!emitrust.opaque<"Box<Node>">>) -> !emitrust.ref<!emitrust.opaque<"Box<Node>">>
 // CHECK: %[[FD:.*]] = emitrust.call_opaque "std::ops::Deref::deref"(%[[FR]]) : (!emitrust.ref<!emitrust.opaque<"Box<Node>">>) -> !emitrust.ref<!emitrust.struct<"Node">>
 // CHECK: %[[FP:.*]] = emitrust.deref %[[FD]] : (!emitrust.ref<!emitrust.struct<"Node">>) -> !emitrust.lvalue<!emitrust.struct<"Node">>
@@ -108,7 +111,7 @@ int use_zero(void) {
 // CHECK: emitrust.assign %[[WM]] = %{{.*}} : !emitrust.lvalue<i32>
 int use_struct(int seed) {
   auto p = std::make_unique<Node>(seed + 10, seed);
-  printf("field=%d tag=%d\n", p->id, p->tag);
+  std::println("field={} tag={}", p->id, p->tag);
   p->bump(2);
   int got = p->get();
   (*p).bump(3);

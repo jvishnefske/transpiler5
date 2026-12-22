@@ -1,0 +1,10 @@
+// CHECK-LABEL: func.func @empty_chains
+// CHECK-NOT: emitrust.call_opaque
+// CHECK: return
+// CHECK-LABEL: func.func @endl_residue
+// CHECK: emitrust.call_opaque "eprintln!"() {args = []} : () -> ()
+// CHECK: emitrust.call_opaque "println!"() {args = []} : () -> ()
+// NOBARE-NOT: emitrust.call_opaque "eprint!"() {args = []}
+// NOBARE-NOT: emitrust.call_opaque "print!"() {args = []}
+// NOBARE-NOT: emitrust.call_opaque "eprintln!"() {args = [""]}
+// NOBARE-NOT: emitrust.call_opaque "println!"() {args = [""]}

@@ -1,4 +1,4 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/overload-suffix.checks
 
 // FR-114: overloaded FREE functions and same-arity overloaded CONSTRUCTORS
 // get distinguishing symbols instead of colliding on one emitted name.
@@ -50,46 +50,31 @@
 // FR-114 spike (small mirror fix, separate increment). The symbol and
 // signature are what FR-114 owns, and they are pinned below.
 
-extern "C" int printf(const char *, ...);
-
 // -- 1: the free pair -----------------------------------------------------
 int g(int x) { return x * 2; }
 double g(double x) { return x * 2.0; }
 
-// CHECK-LABEL: func.func @g_i32(
-// CHECK-SAME: i32
-// CHECK-LABEL: func.func @g_d(
-// CHECK-SAME: f64
-
 // A sole (non-overloaded) function keeps the bare name despite having
 // parameters: no overload set, no suffix.
 int solo(int x) { return x + 1; }
-// CHECK-LABEL: func.func @solo(
 
 // -- 2: zero-param overload keeps the bare name ---------------------------
 double random_double() { return 0.5; }
 double random_double(double lo, double hi) { return lo + hi; }
-// CHECK-LABEL: func.func @random_double()
-// CHECK-LABEL: func.func @random_double_d_d(
 
 // -- 4: enum carve-out on the member path ---------------------------------
-enum Color { Red, Green };
+enum class Color { Red, Green };
 
 class M {
 public:
   int t;
-  int h(int x) { return t + x; }
-  int h(Color c) {
-    if (c == Red)
+  int h(int x) const { return t + x; }
+  int h(Color c) const {
+    if (c == Color::Red)
       return t;
     return 0;
   }
 };
-// CHECK-LABEL: func.func @M_h_i(
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"M">>
-// CHECK-SAME: i32
-// CHECK-LABEL: func.func @M_h_color(
-// CHECK-SAME: !emitrust.enum<"Color">
 
 // -- 3: the motivating constructor pair -----------------------------------
 class S {
@@ -99,13 +84,6 @@ public:
   S(double x, double y) : a(x), b(y) {}
   S(const S &p, const S &q) : a(p.a), b(q.b) {}
 };
-// CHECK-LABEL: func.func @S_ctor_dd(
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"S">>
-// CHECK-SAME: f64, {{.*}}f64
-// CHECK-LABEL: func.func @S_ctor_rsrs(
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.struct<"S">>
-// CHECK-SAME: !emitrust.ref<!emitrust.struct<"S">>
-// CHECK-SAME: !emitrust.ref<!emitrust.struct<"S">>
 
 // -- call sites resolve to the suffixed symbols ---------------------------
 int use_all(int seed) {
@@ -116,15 +94,7 @@ int use_all(int seed) {
   M m;
   m.t = seed;
   int hi = m.h(seed);
-  int hc = m.h(Red);
+  int hc = m.h(Color::Red);
   S s(r2, d);
   return a + hi + hc + (int)s.a;
 }
-// CHECK-LABEL: func.func @use_all
-// CHECK: call @g_i32(
-// CHECK: call @g_d(
-// CHECK: call @random_double()
-// CHECK: call @random_double_d_d(
-// CHECK: call @M_h_i(
-// CHECK: call @M_h_color(
-// CHECK: call @S_ctor_dd(

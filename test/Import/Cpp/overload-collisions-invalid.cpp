@@ -50,8 +50,8 @@ long g(long x) { return x + 1; }
 long long g(long long x) { return x + 2; }
 
 //--- free-fnptr.cpp
-void cb_i(int) {}
-void cb_d(double) {}
+void cb_i(int) { /* only its address is taken */ }
+void cb_d(double) { /* only its address is taken */ }
 int g(void (*f)(int)) { f(1); return 1; }
 // FREEFNPTR: free-fnptr.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: C++ overload set for 'g' maps two overloads onto one emitted symbol 'g_px' (parameter types not distinguishable in the overload suffix)
 int g(void (*f)(double)) { f(2.0); return 2; }
@@ -60,14 +60,14 @@ int g(void (*f)(double)) { f(2.0); return 2; }
 class M {
 public:
   int t;
-  int h(int x) { return t + x; }
-  long h(long x) { return t - x; }
+  int h(int x) const { return t + x; }
+  long h(long x) const { return t - x; }
 };
 class N {
 public:
   int t;
-  int h(int x) { return t + x; }
-  unsigned h(unsigned x) { return x; }
+  int h(int x) const { return t + x; }
+  unsigned h(unsigned x) const { return x; }
 };
 int use(void) {
   M m;
@@ -86,9 +86,9 @@ int use(void) {
 class S {
 public:
   long v;
-  S(long x) : v(x) {}
+  explicit S(long x) : v(x) {}
   // CTORI64: ctor-i64.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: C++ overload set for 'S' maps two overloads onto one emitted symbol 'S_ctor_i' (parameter types not distinguishable in the overload suffix)
-  S(long long x) : v((long)x) {}
+  explicit S(long long x) : v((long)x) {}
 };
 
 //--- member-alias.cpp
@@ -99,9 +99,9 @@ struct I { int v; };
 class K {
 public:
   int t;
-  int h(A a, Bi b) { return t + a.v + b.v; }
+  int h(A a, Bi b) const { return t + a.v + b.v; }
   // MEMALIAS: member-alias.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: C++ overload set for 'h' maps two overloads onto one emitted symbol 'K_h_abi' (parameter types not distinguishable in the overload suffix) (omitted: method 'h' of class 'K')
-  int h(Ab a, I b) { return t - a.v - b.v; }
+  int h(Ab a, I b) const { return t - a.v - b.v; }
 };
 int use(void) {
   K k;

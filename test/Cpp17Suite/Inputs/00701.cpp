@@ -1,9 +1,9 @@
 // Cpp17Suite 00701: task-007 target -- ranged-for by value over a
 // DeclRefExpr vector range, no mutation of the range in the body (the
 // conservative shape task-007's desugar supports first).
-extern "C" int printf(const char *, ...);
 
 #include <vector>
+#include <print>
 
 int main() {
   std::vector<int> v;
@@ -14,6 +14,6 @@ int main() {
   for (int x : v) {
     total += x;
   }
-  printf("%d\n", total);
+  std::println("{}", total);
   return 0;
 }

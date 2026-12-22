@@ -88,11 +88,11 @@ int use(Base2 *b) {
 // TRYCATCH: try-catch.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to unimported method 'Risky_attempt'
 class Risky {
 public:
-  int attempt(int x) {
+  int attempt(int x) const {
     try {
       return x;
-    } catch (...) {
-      return 0;
+    } catch (int e) {
+      return e;
     }
   }
 };
@@ -110,7 +110,7 @@ int use(void) {
 // THROW: throw.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: call to unimported method 'Thrower_risky'
 class Thrower {
 public:
-  int risky(int x) {
+  int risky(int x) const {
     if (x < 0) {
       throw x;
     }
@@ -160,11 +160,11 @@ int use(void) {
 // stored in an object whose lifetime is unrelated to the referent's, so
 // the emitted struct would need a lifetime parameter nothing can infer.
 // REFMEMBER: refmember.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: reference struct members are not yet supported
-int global_val = 3;
+const int global_val = 3;
 
 struct Holder {
-  int &r;
-  int get() { return r; }
+  const int &r;
+  int get() const { return r; }
 };
 
 int use(void) {

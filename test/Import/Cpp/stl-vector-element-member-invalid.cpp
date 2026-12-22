@@ -1,9 +1,8 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/array-at.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYAT
-// RUN: not emitrust-import-c %t/array-front.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYFRONT
-// RUN: not emitrust-import-c %t/array-back.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYBACK
-// RUN: not emitrust-import-c %t/array-at-read.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYATREAD
-// RUN: not emitrust-import-c %t/map-struct-value.cpp 2>&1 | FileCheck %s --check-prefix=MAPSTRUCT
+// RUN: not emitrust-import-c %S/Inputs/stl-vector-element-member-invalid/array-at.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYAT
+// RUN: not emitrust-import-c %S/Inputs/stl-vector-element-member-invalid/array-front.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYFRONT
+// RUN: not emitrust-import-c %S/Inputs/stl-vector-element-member-invalid/array-back.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYBACK
+// RUN: not emitrust-import-c %S/Inputs/stl-vector-element-member-invalid/array-at-read.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYATREAD
+// RUN: not emitrust-import-c %S/Inputs/stl-vector-element-member-invalid/map-struct-value.cpp 2>&1 | FileCheck %s --check-prefix=MAPSTRUCT
 
 // FR-196: THE FRONTIER OF THE ELEMENT-PLACE MEMBER WRITE, PINNED AS
 // LOCATED REJECTIONS.
@@ -41,42 +40,21 @@
 // change with its own consumers (test/RealWorld's bucket table) and is
 // deliberately NOT bundled into a codegen fix.
 
-//--- array-at.cpp
-#include <array>
+// Input file Inputs/stl-vector-element-member-invalid/array-at.cpp.
 // ARRAYAT: array-at.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: member call receiver is not a recognized std::vector
-struct P {
-  int x;
-};
-void use(std::array<P, 2> &a, int n) { a.at(1).x = n; }
 
-//--- array-front.cpp
-#include <array>
+// Input file Inputs/stl-vector-element-member-invalid/array-front.cpp.
 // ARRAYFRONT: array-front.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: member call receiver is not a recognized std::vector
-struct P {
-  int x;
-};
-void use(std::array<P, 2> &a, int n) { a.front().x = n; }
 
-//--- array-back.cpp
-#include <array>
+// Input file Inputs/stl-vector-element-member-invalid/array-back.cpp.
 // ARRAYBACK: array-back.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: member call receiver is not a recognized std::vector
-struct P {
-  int x;
-};
-void use(std::array<P, 2> &a, int n) { a.back().x = n; }
 
-//--- array-at-read.cpp
-#include <array>
+// Input file Inputs/stl-vector-element-member-invalid/array-at-read.cpp.
 // The READ spelling rejects at the same place as the write: neither half
 // may reach emission on a receiver with no resolvable element place.
 // ARRAYATREAD: array-at-read.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: member call receiver is not a recognized std::vector
-struct P {
-  int x;
-};
-int use(std::array<P, 2> &a) { return a.at(1).x; }
 
-//--- map-struct-value.cpp
-#include <map>
+// Input file Inputs/stl-vector-element-member-invalid/map-struct-value.cpp.
 // `m[k].f = v` over a std::map is the map-entry place, and FR-196's
 // predicate admits `operator[]` on any std class -- but a struct VALUE
 // type is outside the recognized map value set, so the rejection lands
@@ -84,10 +62,3 @@ int use(std::array<P, 2> &a) { return a.at(1).x; }
 // widening the map value set later is forced to decide about this shape
 // on purpose.
 // MAPSTRUCT: map-struct-value.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: std::map value type 'struct P' is not in the supported value set
-struct P {
-  int x;
-};
-void use(int n) {
-  std::map<int, P> m;
-  m[1].x = n;
-}

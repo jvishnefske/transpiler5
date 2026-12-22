@@ -47,11 +47,11 @@
 struct Chain {
   int v;
   // Caller first: imports cleanly against the callee's pass-1 stub.
-  int lead(int n) { return bad(n) + 1; }
+  int lead(int n) const { return bad(n) + 1; }
   // Callee fails in pass 2 (unsupported pointer cast).
-  int bad(int n) { return *(int *)(long)n; }
+  int bad(int n) const { return *(int *)(long)n; }
   // Untouched sibling: must survive every fixpoint round.
-  int good(int n) { return v + n + 3; }
+  int good(int n) const { return v + n + 3; }
 };
 int use(int n) {
   Chain c;
@@ -67,14 +67,14 @@ int use(int n) {
 // INSTDIAG: instance.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: call to unimported method 'Chain_bad' (omitted: method 'lead' of class 'Chain')
 
 // RUST: impl Chain {
-// RUST: pub fn good(&mut self, n: i32) -> i32 {
+// RUST: pub fn good(&self, n: i32) -> i32 {
 
 //--- static.cpp
 struct SChain {
   int v;
-  int lead(int n) { return helper(n) + 1; }
+  int lead(int n) const { return helper(n) + 1; }
   static int helper(int n) { return *(int *)(long)n; }
-  int good(int n) { return v + n + 4; }
+  int good(int n) const { return v + n + 4; }
 };
 int use(int n) {
   SChain s;

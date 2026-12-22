@@ -42,8 +42,8 @@ struct C {
   void set(int n) { v = n; }
 
   // Both omitted.
-  operator int() const { return v; }
-  operator long() const { return v + 1; }
+  explicit operator int() const { return v; }
+  explicit operator long() const { return v + 1; }
 };
 
 int use(int n) {

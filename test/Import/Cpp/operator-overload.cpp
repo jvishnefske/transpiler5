@@ -33,7 +33,7 @@
 //    that the IDENTIFIER siblings' suffixes are byte-identical to what
 //    they were when the operator was an empty-named omission (M_get_i /
 //    M_get_b, methods.cpp's frozen codes), and that a synthesized base
-//    (`op_lt`) never joins an identifier set.
+//    (`op_index`) never joins an identifier set.
 //
 // 4. CALL ROUTING: operator syntax (`a + b`, `s1 == s2`, `s1[4]`, `s1(3)`,
 //    `-s1`, `!c`) and the EXPLICIT member spelling (`s1.operator==(s2)`)
@@ -41,17 +41,17 @@
 //    carries the `emitrust.method_call` marker exactly like a named
 //    method call.
 
-extern "C" int printf(const char *, ...);
-
 // -- free operators: the vec3 shape ---------------------------------------
+// The binary ones are hidden friends (FR-123: a friend DEFINED inline
+// imports exactly as its namespace-scope spelling does, byte for byte).
 struct V {
   int x;
   int y;
+  friend V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; r.y = a.y + b.y; return r; }
+  friend V operator*(const V &a, int t) { V r; r.x = a.x * t; r.y = a.y * t; return r; }
+  friend V operator*(int t, const V &a) { V r; r.x = t * a.x; r.y = t * a.y; return r; }
+  friend V operator*(const V &a, const V &b) { V r; r.x = a.x * b.x; r.y = a.y * b.y; return r; }
 };
-V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; r.y = a.y + b.y; return r; }
-V operator*(const V &a, int t) { V r; r.x = a.x * t; r.y = a.y * t; return r; }
-V operator*(int t, const V &a) { V r; r.x = t * a.x; r.y = t * a.y; return r; }
-V operator*(const V &a, const V &b) { V r; r.x = a.x * b.x; r.y = a.y * b.y; return r; }
 bool operator!(const V &a) { return a.x == 0 && a.y == 0; }
 
 // CHECK-LABEL: func.func @op_add(
@@ -65,10 +65,19 @@ bool operator!(const V &a) { return a.x == 0 && a.y == 0; }
 // CHECK-SAME: -> i1
 
 // -- member operators, out-of-line def, overload set, unary ----------------
+// `cache` is not part of the value, so operator== is not the defaulted
+// comparison, and operator!= takes an `int` (C++20 already rewrites
+// `s1 != s2` as `!(s1 == s2)`; a same-typed operator!= would be dead).
 struct S {
   int a;
+  int cache;
   bool operator==(const S &o) const;
-  bool operator!=(const S &o) const { return !(*this == o); }
+  bool operator!=(int v) const {
+    S o;
+    o.a = v;
+    o.cache = 0;
+    return !(*this == o);
+  }
   int operator[](int i) const { return a + i; }
   int operator()(int i) const { return a * i; }
   int operator()(int i, int j) const { return a * i + j; }
@@ -95,12 +104,12 @@ struct M {
   int t;
   int get(int x) const { return t + x; }
   int get(bool f) const { return f ? t : 0; }
-  bool operator<(const M &o) const { return t < o.t; }
+  int operator[](int i) const { return t + i; }
 };
 
 // CHECK-LABEL: func.func @M_get_i(
 // CHECK-LABEL: func.func @M_get_b(
-// CHECK-LABEL: func.func @M_op_lt(
+// CHECK-LABEL: func.func @M_op_index(
 
 int use(int n) {
   V u; u.x = n; u.y = 2;
@@ -111,7 +120,7 @@ int use(int n) {
   S s1; s1.a = n;
   S s2; s2.a = n + 1;
   int e1 = (s1 == s2) ? 1 : 0;
-  int e2 = (s1 != s2) ? 1 : 0;
+  int e2 = (s1 != s2.a) ? 1 : 0;
   int e3 = s1[4];
   int e4 = s1(3);
   int e5 = s1(3, 9);
@@ -119,7 +128,7 @@ int use(int n) {
   S neg = -s1;
   M m1; m1.t = n;
   M m2; m2.t = n + 2;
-  int e7 = (m1 < m2) ? 1 : 0;
+  int e7 = (m1[1] < m2[1]) ? 1 : 0;
   int e8 = m1.get(3) + m2.get(true);
   return c.x + d.y + nz + e1 + e2 + e3 + e4 + e5 + e6 + e7 + e8 + neg.a;
 }
@@ -142,6 +151,6 @@ int use(int n) {
 // CHECK: call @S_op_call_ii({{.*}}) {emitrust.method_call}
 // CHECK: call @S_op_eq({{.*}}) {emitrust.method_call}
 // CHECK: call @S_op_sub({{.*}}) {emitrust.method_call}
-// CHECK: call @M_op_lt({{.*}}) {emitrust.method_call}
+// CHECK: call @M_op_index({{.*}}) {emitrust.method_call}
 // CHECK: call @M_get_i({{.*}}) {emitrust.method_call}
 // CHECK: call @M_get_b({{.*}}) {emitrust.method_call}

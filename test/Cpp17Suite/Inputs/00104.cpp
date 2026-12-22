@@ -3,7 +3,7 @@
 // and an explicitly defaulted default ctor next to a user ctor. Only
 // NSDMI-initialized fields of `p` are read (an uninitialized field would
 // be indeterminate in C++ and the diff meaningless).
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace geo {
 struct Point {
@@ -17,7 +17,7 @@ int scale(int v) { return v * 10; }
 
 struct Tagged {
   int id;
-  Tagged(int v) { id = v; }
+  explicit Tagged(int v) : id(v) {}
   Tagged() = default;
 };
 
@@ -25,6 +25,6 @@ int main() {
   geo::Point p;
   p.x += 1;
   Tagged t(7);
-  printf("%d %d %d\n", p.x, p.y, geo::detail::scale(t.id));
+  std::println("{} {} {}", p.x, p.y, geo::detail::scale(t.id));
   return 0;
 }

@@ -9,8 +9,6 @@
 // gets its own cell (the EndToEnd leg, cpp-init-statements.cpp, pins the
 // emitted Rust uniquifying such names as r/r_1/r_2).
 
-extern "C" int printf(const char *, ...);
-
 int f(int v) { return v - 1; }
 
 // CHECK-LABEL: func.func @if_init
@@ -53,6 +51,8 @@ int switch_init(int v) {
   switch (int r = v % 3; r) {
   case 0:
     return 100 + r;
+  case 1:
+    return 200 + r;
   default:
     return 300 + r;
   }

@@ -38,7 +38,11 @@
 // operator-overload.cpp pins the positive half), so every REJECTING shape
 // in this file uses a kind OUTSIDE the table (`<<`, `>>`, a literal
 // operator) — the guard itself, its recovery drop, and its ledger tag are
-// unchanged for everything the wave did not admit.
+// unchanged for everything the wave did not admit. The namespace-scope
+// operators take a scoped enum operand: an operator over a CLASS operand
+// belongs inside the class as a hidden friend (cpp:S2807), which is the
+// FRIEND/FRIENDBAD half below, while an enum has no friends, so the
+// top-level FunctionDecl this file exists for stays the natural spelling.
 //
 // FR-123 moved the pin forward AGAIN, in the FRIEND sections below: a
 // friend function DEFINED INLINE in a class never reached the guard at
@@ -48,7 +52,7 @@
 // silently omitted.
 
 //--- strict.cpp
-// The 2-line silent shape: exactly ONE free operator over an admitted
+// The 2-line silent shape: exactly ONE free operator beside an admitted
 // class used to emit `func.func @<<INVALID EMPTY SYMBOL>>` and exit 0.
 // Now: located error at the declaration, no module printed. (`<<` is a
 // non-admitted kind — W2.25 flipped the original `operator+` positive.)
@@ -56,7 +60,8 @@
 struct A {
   int v;
 };
-int operator<<(A a, int b) { return a.v << b; }
+enum class Shift : int { By = 1 };
+int operator<<(Shift s, int b) { return s == Shift::By ? b * 2 : b; }
 
 //--- twoops.cpp
 // TWO free operators used to collide in the FR-108 cross-TU guard and leak
@@ -67,8 +72,9 @@ int operator<<(A a, int b) { return a.v << b; }
 struct A {
   int v;
 };
-int operator<<(A a, int b) { return a.v << b; }
-int operator>>(A a, int b) { return a.v >> b; }
+enum class Shift : int { By = 1 };
+int operator<<(Shift s, int b) { return s == Shift::By ? b * 2 : b; }
+int operator>>(Shift s, int b) { return s == Shift::By ? b / 2 : b; }
 
 //--- litop.cpp
 // A literal operator (operator""_kb) is the same non-identifier
@@ -92,8 +98,9 @@ int main(void) { return (int)2_kb; }
 struct A {
   int v;
 };
-int operator<<(A a, int b) { return a.v << b; }
-int use(A a) { return a << 5; }
+enum class Shift : int { By = 1 };
+int operator<<(Shift s, int b) { return s == Shift::By ? b * 2 : b; }
+int use(A a) { return Shift::By << a.v; }
 int main(void) {
   A a;
   a.v = 1;

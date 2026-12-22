@@ -25,7 +25,7 @@
 // test/EndToEnd/cpp-virtual-methods-values.cpp and corpus entry
 // test/Cpp17Suite/Inputs/01009.cpp.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // The vptr the native layout carries is deliberately NOT materialized:
 // the struct_def holds the data members only. The layout divergence is
@@ -34,10 +34,10 @@ extern "C" int printf(const char *, ...);
 // CHECK: emitrust.struct_def @Animal ["legs"] [i32]
 struct Animal {
   int legs;
-  Animal(int l) : legs(l) {}
+  explicit Animal(int l) : legs(l) {}
   virtual int noise() { return 100 + legs; }
   virtual int weight() { return 10 + legs; }
-  int tag() { return legs * 7; }
+  int tag() const { return legs * 7; }
 };
 
 // CHECK: emitrust.struct_def @Dog ["base", "bark"] [!emitrust.struct<"Animal">, i32]
@@ -49,8 +49,8 @@ struct Dog : Animal {
 
 // CHECK: emitrust.struct_def @Puppy ["base"] [!emitrust.struct<"Dog">]
 struct Puppy : Dog {
-  Puppy(int l, int b) : Dog(l, b) {}
-  int noise() override final { return 300 + bark; }
+  explicit Puppy(int b) : Dog(1, b) {}
+  int noise() final { return 300 + bark; }
   int weight() override { return 3 + legs; }
 };
 
@@ -95,11 +95,12 @@ struct Impl : Pure {
 // two-projection flattening, unchanged by the wave.
 // CHECK: %[[PB:.*]] = emitrust.member %[[P:.*]]["base"] : (!emitrust.lvalue<!emitrust.struct<"Puppy">>) -> !emitrust.lvalue<!emitrust.struct<"Dog">>
 // CHECK-NEXT: %[[PBB:.*]] = emitrust.member %[[PB]]["base"] : (!emitrust.lvalue<!emitrust.struct<"Dog">>) -> !emitrust.lvalue<!emitrust.struct<"Animal">>
-// CHECK-NEXT: %[[PBBREF:.*]] = emitrust.addr_of mut %[[PBB]]
+// (`tag` is const, so the receiver is the shared borrow.)
+// CHECK-NEXT: %[[PBBREF:.*]] = emitrust.addr_of %[[PBB]]
 // CHECK-NEXT: call @Animal_tag(%[[PBBREF]]) {emitrust.method_call}
 int calls(int n) {
   Dog d(n, n + 1);
-  Puppy p(n + 2, n + 3);
+  Puppy p(n + 3);
   int r = d.noise() + d.weight();
   r += p.noise() + p.weight();
   r += p.tag();
@@ -130,6 +131,6 @@ int pure_value(int n) {
 // RUST-NOT: trait
 // RUST-NOT: Box
 int main() {
-  printf("%d %d\n", calls(3), pure_value(4));
+  std::println("{} {}", calls(3), pure_value(4));
   return 0;
 }

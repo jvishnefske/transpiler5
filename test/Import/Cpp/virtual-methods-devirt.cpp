@@ -40,21 +40,21 @@
 // The byte-diff oracle is test/EndToEnd/cpp-devirt-base-pointer.cpp and
 // corpus entry test/Cpp17Suite/Inputs/00901.cpp.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // CHECK: emitrust.struct_def @Base ["seed"] [i32]
 struct Base {
   int seed;
   virtual int calc() { return seed * 2; }
   virtual int fixed() { return 40 + seed; }
-  int tag() { return 100 + seed; }
+  int tag() const { return 100 + seed; }
 };
 
 // CHECK: emitrust.struct_def @Der ["base", "extra"] [!emitrust.struct<"Base">, i32]
 struct Der : Base {
   int extra;
   int calc() override { return seed + extra; }
-  int tag() { return 200 + seed; }
+  int tag() const { return 200 + seed; }
 };
 
 // The legD4 shape: one base pointer, all three resolution rules. The
@@ -75,7 +75,8 @@ struct Der : Base {
 // Non-virtual through the SAME pointer: static bind to the pointer's
 // static pointee (Base::tag, not Der::tag) through the same hop chain.
 // CHECK: %[[DB2:.*]] = emitrust.member %[[D]]["base"]
-// CHECK-NEXT: %[[DB2REF:.*]] = emitrust.addr_of mut %[[DB2]]
+// (`tag` is const, so the receiver is the shared borrow.)
+// CHECK-NEXT: %[[DB2REF:.*]] = emitrust.addr_of %[[DB2]]
 // CHECK-NEXT: call @Base_tag(%[[DB2REF]]) {emitrust.method_call}
 // CHECK-NOT: @Der_tag(
 int through_base(int n) {
@@ -129,7 +130,7 @@ int derived_ptr(int n) {
   D2 d2;
   d2.a = n;
   d2.c = n + 1;
-  D2 *pd = &d2;
+  const D2 *pd = &d2;
   return pd->geta() + d2.c;
 }
 
@@ -142,13 +143,16 @@ int derived_ptr(int n) {
 // for V` below).
 struct V {
   int id;
-  V(int i) : id(i) {}
+  explicit V(int i) : id(i) {}
   int get() const { return id; }
-  virtual ~V() { printf("~V %d\n", id); }
+  virtual ~V() { trace_drop_V(); }
+  V(const V &) = delete;
+  V &operator=(const V &) = delete;
+  void trace_drop_V() const noexcept { std::println("~V {}", id); }
 };
 struct W : V {
   int w;
-  W(int i) : V(i), w(i + 1) {}
+  explicit W(int i) : V(i), w(i + 1) {}
 };
 // CHECK-LABEL: func.func @dtor_chain(
 // CHECK: %[[WB:.*]] = emitrust.member %{{.*}}["base"] : (!emitrust.lvalue<!emitrust.struct<"W">>) -> !emitrust.lvalue<!emitrust.struct<"V">>
@@ -156,7 +160,7 @@ struct W : V {
 // CHECK-NEXT: call @V_get(%[[WBREF]]) {emitrust.method_call}
 int dtor_chain(int n) {
   W obj(n);
-  V *pv = &obj;
+  const V *pv = &obj;
   return pv->get();
 }
 
@@ -175,7 +179,7 @@ int dtor_chain(int n) {
 // RUST-NOT: trait
 // RUST-NOT: Box
 int main() {
-  printf("%d %d %d %d\n", through_base(3), same_type(4), derived_ptr(5),
+  std::println("{} {} {} {}", through_base(3), same_type(4), derived_ptr(5),
          dtor_chain(6));
   return 0;
 }

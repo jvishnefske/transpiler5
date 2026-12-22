@@ -1,0 +1,40 @@
+// CHECK-LABEL: func.func @literal_only
+// CHECK: emitrust.call_opaque "println!"() {args = ["a{{[{][{][}][}]}}b"]}
+// CHECK-LABEL: func.func @bare_endl
+// CHECK: emitrust.call_opaque "println!"() {args = []}
+// CHECK-LABEL: func.func @no_newline_tail
+// CHECK: emitrust.call_opaque "print!"(%{{.*}}) {args = ["tail:{}", 0 : index]}
+// CHECK-LABEL: func.func @integers
+// CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) {args = ["{} {} {} {} {} {}", 0 : index, 1 : index, 2 : index, 3 : index, 4 : index, 5 : index]} : (i16, ui16, i32, ui32, i64, ui64) -> ()
+// CHECK-LABEL: func.func @booleans
+// CHECK: %[[B:.*]] = arith.extui %{{.*}} : i1 to i32
+// CHECK: emitrust.call_opaque "println!"(%[[B]]) {args = ["{}", 0 : index]}
+// CHECK-LABEL: func.func @floats
+// CHECK: %[[D:.*]] = emitrust.call_opaque "__emitrust_fmt_float"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (f64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+// CHECK: %[[W:.*]] = arith.extf %{{.*}} : f32 to f64
+// CHECK: %[[F:.*]] = emitrust.call_opaque "__emitrust_fmt_float"(%[[W]], %{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (f64, i32, i32, i32, i32) -> !emitrust.opaque<"String">
+// CHECK: emitrust.call_opaque "println!"(%[[D]], %[[F]]) {args = ["{} {}", 0 : index, 1 : index]}
+// CHECK-LABEL: func.func @chars
+// CHECK: emitrust.call_opaque "print!"() {args = ["c="]}
+// CHECK: emitrust.call_opaque "__emitrust_byte_out"(%{{.*}}) : (i8) -> ()
+// CHECK: emitrust.call_opaque "print!"() {args = [" sc="]}
+// CHECK: emitrust.call_opaque "__emitrust_byte_out"(%{{.*}}) : (i8) -> ()
+// CHECK: emitrust.call_opaque "print!"() {args = [" uc="]}
+// CHECK: emitrust.call_opaque "__emitrust_byte_out"(%{{.*}}) : (i8) -> ()
+// CHECK: emitrust.call_opaque "println!"() {args = []}
+// CHECK-LABEL: func.func @strings
+// CHECK: %[[R:.*]] = emitrust.addr_of %{{.*}} : (!emitrust.lvalue<!emitrust.opaque<"String">>) -> !emitrust.ref<!emitrust.opaque<"String">>
+// CHECK: emitrust.call_opaque "println!"(%[[R]]) {args = ["s={}", 0 : index]}
+// CHECK-LABEL: func.func @side_effecting_operands
+// CHECK: emitrust.call_opaque "print!"() {args = ["seq:"]}
+// CHECK: %[[B1:.*]] = call @bump
+// CHECK: emitrust.call_opaque "print!"(%[[B1]]) {args = ["{},", 0 : index]}
+// CHECK: %[[B2:.*]] = call @bump
+// CHECK: emitrust.call_opaque "print!"(%[[B2]]) {args = ["{},", 0 : index]}
+// CHECK: %[[B3:.*]] = call @bump
+// CHECK: emitrust.call_opaque "println!"(%[[B3]]) {args = ["{}", 0 : index]}
+// CHECK-LABEL: func.func @errors
+// CHECK: emitrust.call_opaque "eprintln!"(%{{.*}}) {args = ["err {}", 0 : index]}
+// CHECK: emitrust.call_opaque "eprint!"() {args = ["b="]}
+// CHECK: emitrust.call_opaque "__emitrust_byte_err"(%{{.*}}) : (i8) -> ()
+// CHECK: emitrust.call_opaque "eprintln!"() {args = []}
