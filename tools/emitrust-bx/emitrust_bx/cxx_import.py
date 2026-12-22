@@ -3978,6 +3978,8 @@ class CxxImporter:
                     else self.consume(args[0], rt.elem)
                 )
                 return K.Push(recv, v, L)
+            if name == "emplace_back":
+                return self.emplace_back(n, recv, rt.elem, args, L)
             if name == "pop_back" and not args:
                 return K.Pop(recv, L)
             if name == "clear" and not args:
@@ -3999,6 +4001,37 @@ class CxxImporter:
         if isinstance(e, K.ResidualExpr):
             return K.ResidualStmt(e.reason, e.loc)
         return self.rstmt(n, _MSG_NO_EFFECT_EXPR)
+
+    def emplace_back(self, n, recv, el, args, L):
+        """FR-294: `v.emplace_back(args..)` constructs the element in place
+        from forwarded arguments, which carry no conversion node; the rows
+        whose construction is one the subset already spells are the
+        push_back of that value: a std::string from a string literal or a
+        std::string, a std::vector<T>(count, value), or an argument already
+        of the element type."""
+        if el == K.STRING and len(args) == 1:
+            v, bad = self.literal_value(args[0])
+            if bad is not None:
+                return K.ResidualStmt(bad.reason, bad.loc)
+            if v is not None:
+                return K.Push(recv, K.StrFrom(v, self.loc(args[0])), L)
+        if isinstance(el, K.VecT) and len(args) == 2:
+            count = self.expr(args[0])
+            if self.ty_of(count) in K.ARITH_INT and self.ty_of(count) != K.USIZE:
+                # the forwarded count converts to size_type in the constructor
+                count = K.Cast(K.USIZE, count, self.loc(args[0]))
+            fill = K.VecFill(self.copied(args[1], el.elem), count, self.loc(n))
+            return K.Push(recv, fill, L)
+        if len(args) == 1:
+            a = self.strip_tmp(args[0])
+            if self.map_type(a.get("type"))[0] == el:
+                v = self.copied(a, el) if K.is_copy(el) else self.consume(a, el)
+                return K.Push(recv, v, L)
+        return self.rstmt(
+            n,
+            "std::vector::emplace_back constructing its element from %d argument(s)"
+            % len(args),
+        )
 
     def str_operand(self, a, allow_lit):
         v, bad = self.literal_value(a)
