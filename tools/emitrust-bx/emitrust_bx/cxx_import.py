@@ -226,6 +226,23 @@ RANGES_ALGORITHMS = (
     "max_element",
     "min_element",
 )
+# C++20 <numbers>: the double each std::numbers constant is (correctly
+# rounded, [numbers.syn]); repr() is the shortest spelling of that double
+STD_NUMBERS = {
+    "e": 2.718281828459045,
+    "log2e": 1.4426950408889634,
+    "log10e": 0.4342944819032518,
+    "pi": 3.141592653589793,
+    "inv_pi": 0.3183098861837907,
+    "inv_sqrtpi": 0.5641895835477563,
+    "ln2": 0.6931471805599453,
+    "ln10": 2.302585092994046,
+    "sqrt2": 1.4142135623730951,
+    "sqrt3": 1.7320508075688772,
+    "inv_sqrt3": 0.5773502691896257,
+    "egamma": 0.5772156649015329,
+    "phi": 1.618033988749895,
+}
 _BX_RANGES_CONTAINS = "BxRangesContains"  # a desugared std::ranges::contains
 _OP_NE = "operator!="
 _OP_SPACESHIP = "operator<=>"
@@ -3026,6 +3043,8 @@ class CxxImporter:
             rk = rd.get("kind")
             if rk == "VarDecl" and rd.get("id") in self.const_ids:
                 return K.ConstRef(self.const_ids[rd["id"]], L)
+            if rk == "VarDecl" and rd.get("id") in self.std_numbers():
+                return K.FloatLit(self.std_numbers()[rd["id"]], L)
             if rk == "VarDecl":
                 return self.rexpr(n, _MSG_GLOBAL_VAR)
             if rk == "EnumConstantDecl":
@@ -4613,6 +4632,35 @@ class CxxImporter:
                         )
             self._std = out
         return self._std
+
+    def std_numbers(self):
+        """FR-292: {id: Rust f64 literal} of the C++20 <numbers> double
+        constants (`std::numbers::pi` ...) declared in a header: each is a
+        correctly rounded double, so its shortest round-trip spelling IS the
+        value (Python's repr of the same double)."""
+        if getattr(self, "_numbers", None) is None:
+            out = {}
+            for n in self.ast.get("inner", []):
+                if (
+                    n.get("kind") != "NamespaceDecl"
+                    or n.get("name") != "std"
+                    or self.decl_main.get(n.get("id"), True)
+                ):
+                    continue
+                for ns in n.get("inner", []):
+                    if ns.get("kind") != "NamespaceDecl" or ns.get("name") != "numbers":
+                        continue
+                    for v in ns.get("inner", []):
+                        name = v.get("name")
+                        spelled = (v.get("type") or {}).get("qualType", "")
+                        if (
+                            v.get("kind") == "VarDecl"
+                            and name in STD_NUMBERS
+                            and spelled.replace("const ", "") == "double"
+                        ):
+                            out[v.get("id")] = repr(STD_NUMBERS[name])
+            self._numbers = out
+        return self._numbers
 
     def std_function_id(self, name):
         """The id of the function (template) ``name`` declared directly in

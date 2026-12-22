@@ -166,7 +166,7 @@ def arg_kind(arg):
         return spelled, 8
     if spelled in ("float", "double"):
         return "float", 64
-    if re.fullmatch(r"char (\*|\[\d+\])", spelled):
+    if re.fullmatch(r"char ?(\*|\[\d+\])", spelled):
         return "string", 0
     raise Kept("argument of type '%s'" % spelled)
 
