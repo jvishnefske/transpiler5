@@ -20,10 +20,8 @@
 // `struct inner` decl is the merged one and `struct wrap` is the record whose
 // member needs the memo.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
-// RUN:   %S/Inputs/c-abi-exports-structs-multi-tu-lib.c %s -o %t.cabi \
-// RUN:   2>%t.cabi.err
-// RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %S/Inputs/c-abi-exports-structs-multi-tu-lib.c %s -o %t.cabi 2>%t.cabi.err
+// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-structs-multi-tu.c.checks --check-prefix=CABI
 //
 // Not one refusal: the driver's per-file progress lines are all that reaches
 // stderr, and neither export is reported blocked.
@@ -44,24 +42,7 @@ struct wrap {
   int k;
 };
 
-int wrap_sum(struct wrap *w) { return w->in.a + w->in.b + w->k; }
-
-// CABI:      #[repr(C)]
-// CABI-NEXT: #[derive(Clone, Copy, Default)]
-// CABI-NEXT: pub struct Inner {
-// CABI:      const _: () = assert!(core::mem::size_of::<Inner>() == 8);
-// CABI:      #[repr(C)]
-// CABI-NEXT: #[derive(Clone, Copy, Default)]
-// CABI-NEXT: pub struct Wrap {
-// CABI-NEXT:     pub in_: Inner,
-// CABI-NEXT:     pub k: i32,
-// CABI-NEXT: }
-// CABI-NEXT: const _: () = assert!(core::mem::size_of::<Wrap>() == 12);
-// CABI-NEXT: const _: () = assert!(core::mem::align_of::<Wrap>() == 4);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Wrap, in_) == 0);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Wrap, k) == 8);
-// CABI:      #[export_name = "inner_sum"]
-// CABI:      #[export_name = "wrap_sum"]
+int wrap_sum(const struct wrap *w) { return w->in.a + w->in.b + w->k; }
 
 // COUNT:      1
 // COUNT-NEXT: 2

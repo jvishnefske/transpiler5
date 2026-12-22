@@ -7,10 +7,10 @@
 // NEAR-IN-SUBSET member of the corpus: everything here is a construct the
 // W2.0 wave landed, so it measures whether the supported subset actually
 // composes on a realistic multi-TU program rather than on a feature fixture.
-#include <cstdio>
 
 #include "fixed.hpp"
 #include "stats.hpp"
+#include <print>
 
 extern "C" int scaled_reading(int i);
 
@@ -25,7 +25,7 @@ int main(void) {
   int spread_q = stats::spread(&a);
   int scaled = fixed::mul(mean_q, fixed::from_int(3));
 
-  printf("n=%d mean=%d spread=%d tripled=%d\n", a.count,
+  std::println("n={} mean={} spread={} tripled={}", a.count,
          fixed::to_int_round(mean_q), fixed::to_int_round(spread_q),
          fixed::to_int_round(scaled));
   return 0;

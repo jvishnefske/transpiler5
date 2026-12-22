@@ -118,6 +118,9 @@ int use(int d) {
 //--- dtor.cpp
 struct Res {
   int n;
+  Res() = default;
+  Res(const Res &) = delete;
+  Res &operator=(const Res &) = delete;
   ~Res() { n = 0; }
 };
 

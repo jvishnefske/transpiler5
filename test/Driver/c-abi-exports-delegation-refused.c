@@ -15,13 +15,13 @@
 //   types)
 //
 // which is factually true and completely uninformative. It names neither the
-// delegation nor the pointee-kind rule. `int outer(Ctx *c)` is a signature
-// with nothing wrong with it, and the sibling `inner(Ctx *c)` -- the SAME
+// delegation nor the pointee-kind rule. `int outer(const Ctx *c)` is a signature
+// with nothing wrong with it, and the sibling `inner(const Ctx *c)` -- the SAME
 // signature -- exports. The person reading that has been told to fix a
 // signature that is not the problem.
 //
 // THE DIFFERENTIAL, and it is the whole point: three functions of the
-// IDENTICAL C signature `int f(Ctx *)`, differing only in what the body does
+// IDENTICAL C signature `int f(const Ctx *)`, differing only in what the body does
 // with the pointer.
 //
 //   `inner`  member access only         -> `&mut Ctx`,   EXPORTED
@@ -75,18 +75,18 @@ typedef struct Ctx {
 
 // The helper. Its own parameter is a plain scalar reference; nothing here is
 // wrong either, which is the point -- the refusal is a property of the PAIR.
-static int helper(Ctx *c) { return c->a + c->b; }
+static int helper(const Ctx *c) { return c->a + c->b; }
 
 // CABI-DAG: pub unsafe extern "C" fn __emitrust_cabi_inner(c: *mut Ctx) -> i32
-int inner(Ctx *c) { return c->a * 2; }
+int inner(const Ctx *c) { return c->a * 2; }
 
 // The delegating facade. Same signature as `inner`, refused.
 // WARN: c-abi-exports-delegation-refused.c:[[#@LINE+2]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'outer': its parameter 'c' is a slice rather than a reference because the body forwards the whole pointer to 'helper', and forwarding keeps a reference only for an arithmetic pointee; a slice is a two-register fat pointer with no C spelling; it stays a plain 'pub fn' and is not reachable by dlsym
 // WARN: c-abi-exports-delegation-refused.c:[[#@LINE+1]]:{{[0-9]+}}: note: the forwarding call is here; pass the helper what it actually needs, or give it a pointee the forwarding analysis tracks, and the parameter stays a reference
-int outer(Ctx *c) { return helper(c); }
+int outer(const Ctx *c) { return helper(c); }
 
 // CABI-DAG: pub unsafe extern "C" fn __emitrust_cabi_solo(c: *mut Ctx) -> i32
-int solo(Ctx *c) { return c->b - 1; }
+int solo(const Ctx *c) { return c->b - 1; }
 
 // THE REGRESSION GUARD, and it matters more than the new text. Genuinely
 // unscalar signatures keep FR-139's sentence VERBATIM -- none of these is
@@ -104,10 +104,9 @@ int by_value(struct hasptr h) { return h.n; }
 // FR-138's unchanged sentence. Nothing delegates it, so no note is attached
 // and none of the new words appear.
 // WARN-DAG: c-abi-exports-delegation-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'walks': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int walks(int *p, int n) {
+int walks(const int *p, int n) {
   int s = 0;
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     s += p[i];
   return s;
 }
@@ -119,7 +118,7 @@ int walks(int *p, int n) {
 // that is not the sole reason is never surfaced, and this function keeps
 // FR-139's sentence with no note attached.
 // WARN-DAG: c-abi-exports-delegation-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'both': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int both(Ctx *c) { return helper(c) + c[1].a; }
+int both(const Ctx *c) { return helper(c) + c[1].a; }
 
 // Not one word of the new wording may reach a function whose slice it does
 // not explain, and no second note may appear anywhere in the stream.

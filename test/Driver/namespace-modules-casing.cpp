@@ -27,42 +27,21 @@
 // The BUILD run is what proves the cover sufficient rather than plausible;
 // `--emit=rust` alone cannot see a denied lint.
 //
-// RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=RENAME
-// RUN: emitrust-cc --emit=rust --preserve-c-names --namespace-modules %s \
-// RUN:   | FileCheck %s --check-prefix=VERBATIM
+// RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %S/Inputs/namespace-modules-casing.cpp.checks --check-prefix=RENAME
+// RUN: emitrust-cc --emit=rust --preserve-c-names --namespace-modules %s | FileCheck %S/Inputs/namespace-modules-casing.cpp.checks --check-prefix=VERBATIM
 // RUN: emitrust-cc --emit=crate --build --namespace-modules %s -o %t.crate
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
-namespace Game {
-namespace Input {
+namespace Game::Input {
 int Poll(int v) { return v + 1; }
-} // namespace Input
-} // namespace Game
+} // namespace Game::Input
 
 namespace a__b {
 int f(int v) { return v * 2; }
 } // namespace a__b
 
 int main(int argc, char **argv) {
-  printf("%d %d\n", Game::Input::Poll(argc), a__b::f(argc));
+  std::println("{} {}", Game::Input::Poll(argc), a__b::f(argc));
   return 0;
 }
-
-// RENAME:          let v1: i32 = crate::game::input::poll(argc);
-// RENAME-NEXT:     let v2: i32 = crate::a__b::f(argc);
-// The snake-folded segments need no cover...
-// RENAME:      mod game {
-// RENAME-NEXT:     pub(crate) mod input {
-// RENAME-NEXT:         pub(crate) fn poll(v: i32) -> i32 {
-// ...the doubled underscore, which the fold cannot remove, does.
-// RENAME:      #[allow(non_snake_case)]
-// RENAME-NEXT: mod a__b {
-// RENAME-NEXT:     pub(crate) fn f(v: i32) -> i32 {
-
-// VERBATIM:        let v1: i32 = crate::Game::Input::Poll(argc);
-// VERBATIM:    #[allow(non_snake_case)]
-// VERBATIM-NEXT: mod Game {
-// VERBATIM-NEXT:     #[allow(non_snake_case)]
-// VERBATIM-NEXT:     pub(crate) mod Input {
-// VERBATIM-NEXT:         pub(crate) fn Poll(v: i32) -> i32 {

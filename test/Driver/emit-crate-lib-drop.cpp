@@ -10,13 +10,16 @@
 // RUN: emitrust-cc --emit=crate --crate-type=lib %s -o %t.lib
 // RUN: cat %t.lib/src/lib.rs | FileCheck %s
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct R {
   int id;
-  explicit R(int i) : id(i) { printf("ctor %d\n", id); }
+  explicit R(int i) : id(i) { std::println("ctor {}", id); }
   int get() const { return id; }
-  ~R() { printf("dtor %d\n", id); }
+  R(const R &) = delete;
+  R &operator=(const R &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~R() { say_bye(id); }
 };
 
 int use_it(int n) {

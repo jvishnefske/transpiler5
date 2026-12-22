@@ -12,10 +12,9 @@
 // MEMBER stays refused (its receiver is synthesized and its symbol is not a
 // name C ever had), which c-abi-exports-actor-cxx.cpp pins.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s \
-// RUN:   -o %t.cabi 2>%t.cabi.err
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s -o %t.cabi 2>%t.cabi.err
 // RUN: not grep . %t.cabi.err
-// RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
+// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-struct-const-ref.cpp.checks --check-prefix=CABI
 //
 // A const reference is a SHARED borrow: the wrapper must not fabricate a
 // mutable one out of it.
@@ -24,9 +23,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib %s -o %t.plain 2>%t.plain.err
 // RUN: not grep . %t.plain.err
-// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs \
-// RUN:   | grep -v '^#\[repr(C)\]$' \
-// RUN:   | grep -v '^const _: () = assert!' > %t.cabi.stripped
+// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs | grep -v '^#\[repr(C)\]$' | grep -v '^const _: () = assert!' > %t.cabi.stripped
 // RUN: diff %t.plain/src/lib.rs %t.cabi.stripped
 
 struct P {
@@ -35,19 +32,3 @@ struct P {
 };
 
 extern "C" int psum(const P &p) { return p.x + p.y; }
-
-// CABI:      #[repr(C)]
-// CABI-NEXT: #[derive(Clone, Copy, Default)]
-// CABI-NEXT: pub struct P {
-// CABI-NEXT:     pub x: i32,
-// CABI-NEXT:     pub y: i32,
-// CABI-NEXT: }
-// CABI-NEXT: const _: () = assert!(core::mem::size_of::<P>() == 8);
-// CABI-NEXT: const _: () = assert!(core::mem::align_of::<P>() == 4);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(P, x) == 0);
-// CABI-NEXT: const _: () = assert!(core::mem::offset_of!(P, y) == 4);
-// CABI-NEXT: pub fn psum(p: &P) -> i32 {
-// CABI:      #[export_name = "psum"]
-// CABI-NEXT: pub unsafe extern "C" fn __emitrust_cabi_psum(p: *const P) -> i32 {
-// CABI-NEXT:     psum(&*p)
-// CABI-NEXT: }

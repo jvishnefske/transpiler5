@@ -30,9 +30,9 @@ void blocked_a(void);
 void blocked_b(void);
 
 /// Signature-level Red, hence NOT stubbable: its callers go Red.
-int wide(struct Held *h);
+int wide(const struct Held *h);
 
 /// Green in both units.
-int plain_value(struct Plain *p);
+int plain_value(const struct Plain *p);
 
 #endif

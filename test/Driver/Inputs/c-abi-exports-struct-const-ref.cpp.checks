@@ -1,0 +1,18 @@
+Checks for ../c-abi-exports-struct-const-ref.cpp, kept here so that the FileCheck patterns are not read as
+source code.
+
+CABI:      #[repr(C)]
+CABI-NEXT: #[derive(Clone, Copy, Default)]
+CABI-NEXT: pub struct P {
+CABI-NEXT:     pub x: i32,
+CABI-NEXT:     pub y: i32,
+CABI-NEXT: }
+CABI-NEXT: const _: () = assert!(core::mem::size_of::<P>() == 8);
+CABI-NEXT: const _: () = assert!(core::mem::align_of::<P>() == 4);
+CABI-NEXT: const _: () = assert!(core::mem::offset_of!(P, x) == 0);
+CABI-NEXT: const _: () = assert!(core::mem::offset_of!(P, y) == 4);
+CABI-NEXT: pub fn psum(p: &P) -> i32 {
+CABI:      #[export_name = "psum"]
+CABI-NEXT: pub unsafe extern "C" fn __emitrust_cabi_psum(p: *const P) -> i32 {
+CABI-NEXT:     psum(&*p)
+CABI-NEXT: }

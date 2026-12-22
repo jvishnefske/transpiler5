@@ -21,19 +21,22 @@
 // pipeline would otherwise report three stages later.
 // RUN: not emitrust-cc --emit=rust %s -o - 2>&1 | FileCheck %s
 
-#include <cstdio>
+#include <print>
 
 struct R {
   int id;
-  explicit R(int i) : id(i) { printf("ctor %d\n", id); }
-  ~R() { printf("dtor %d\n", id); }
+  explicit R(int i) : id(i) { std::println("ctor {}", id); }
+  R(const R &) = delete;
+  R &operator=(const R &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~R() { say_bye(id); }
 };
 
 int f(int n) {
   for (;;) {
     // CHECK: loop-escaping-place-drop-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: error: unsupported: local 'r' has a destructor, is declared inside a loop body, and escapes the loop
     R r(n);
-    printf("body %d\n", r.id);
+    std::println("body {}", r.id);
     n++;
     if (n > 3)
       return r.id;
@@ -49,6 +52,6 @@ int f(int n) {
 // CHECK-NOT: failed to legalize operation 'scf.while'
 
 int main() {
-  printf("%d\n", f(1));
+  std::println("{}", f(1));
   return 0;
 }

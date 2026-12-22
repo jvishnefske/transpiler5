@@ -104,14 +104,14 @@ union word { unsigned int u; float f; };
 struct tagged { int tag; union word w; };
 
 // WARN-DAG: c-abi-exports-structs-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'tagged_tag': it takes a pointer to 'Tagged', whose layout model is not ABI-faithful (the member 'w', whose own type is not ABI-faithful (a C union, modeled as a single-arm slot or an opaque byte blob of alignment 1)); it stays a plain 'pub fn' and is not reachable by dlsym
-int tagged_tag(struct tagged *t, int d) { return t->tag + d; }
+int tagged_tag(const struct tagged *t, int d) { return t->tag + d; }
 
 // Both pointees are perfectly faithful. The cap is STRUCTURAL: it is the
 // aliasing a C caller is allowed to do, not anything about the layout.
 struct pt { int x; int y; };
 
 // WARN-DAG: c-abi-exports-structs-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'pt_mix': it takes 2 pointer arguments; a C caller may legally alias them, and two &mut references built from aliased pointers miscompile (measured); it stays a plain 'pub fn' and is not reachable by dlsym
-int pt_mix(struct pt *a, struct pt *b) {
+int pt_mix(struct pt *a, const struct pt *b) {
   a->x = b->y;
   return a->x;
 }
@@ -120,8 +120,7 @@ int pt_mix(struct pt *a, struct pt *b) {
 // WARN-DAG: c-abi-exports-structs-refused.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'sum_bytes': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
 int sum_bytes(const unsigned char *p, int n) {
   int s = 0;
-  int i;
-  for (i = 0; i < n; ++i)
+  for (int i = 0; i < n; ++i)
     s += p[i];
   return s;
 }

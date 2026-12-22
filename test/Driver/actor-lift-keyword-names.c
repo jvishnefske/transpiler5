@@ -27,8 +27,7 @@
 // --implicit-check-not=thread_local proves both lowerings actually fired
 // (a demotion back to the thread-local form would hide the mangle rather
 // than exercise it).
-// RUN: emitrust-cc --emit=rust %s -o - \
-// RUN:   | FileCheck %s --implicit-check-not=thread_local
+// RUN: emitrust-cc --emit=rust %s -o - | FileCheck %S/Inputs/actor-lift-keyword-names.c.checks --implicit-check-not=thread_local
 
 int printf(const char *, ...);
 
@@ -56,32 +55,3 @@ int main(int argc, char **argv) {
   printf("actor  %d %d %d %d\n", match, type, total, b);
   return 0;
 }
-
-// The lifted actor's field declarations: keywords mangled, `total` verbatim.
-// CHECK:      struct MatchActor {
-// CHECK-NEXT:     match_: i32,
-// CHECK-NEXT:     total: i32,
-// CHECK-NEXT:     type_: i32,
-// CHECK-NEXT: }
-
-// The arm body reaches the fields through the mangled spellings.
-// CHECK:      fn bump(&mut self, n: i32) -> i32 {
-// CHECK-NEXT:     self.match_ += n;
-// CHECK-NEXT:     self.type_ += n * 2i32;
-// CHECK-NEXT:     self.total += self.match_ + self.type_;
-// CHECK-NEXT:     self.match_ + self.type_ + self.total
-
-// The driver constructs the actor with the mangled field names and binds
-// each demoted global as a named local -- keywords mangled, `plain`
-// verbatim.
-// CHECK:      fn c_main(argc: i32) -> i32 {
-// CHECK-NEXT:     let mut match_actor: MatchActor = MatchActor { match_: 7i32, total: 1000i32, type_: 13i32, };
-// CHECK-NEXT:     let mut loop_: i32 = 11;
-// CHECK-NEXT:     let mut plain: i32 = 100;
-// CHECK-NEXT:     let mut pub_: i32 = 5;
-// CHECK-NEXT:     pub_ += argc;
-// CHECK-NEXT:     loop_ += argc * 3i32;
-// CHECK-NEXT:     plain += argc * 5i32;
-
-// The driver's reads of the actor fields carry the mangle too.
-// CHECK:      println!("actor  {} {} {} {}", match_actor.match_, match_actor.type_, match_actor.total, b);
