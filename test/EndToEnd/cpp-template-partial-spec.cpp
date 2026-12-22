@@ -17,7 +17,7 @@
 // RUN: %t.crate/target/release/cpp_template_partial_spec > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct W {
@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
   a4.data[0] = seed + 6;
   a4.data[3] = seed + 7;
   a5.hits = seed + 8;
-  printf("%d %d %d %d %d %d %d %d\n", w1.k(seed), w2.k(seed), w3.k(seed),
+  std::println("{} {} {} {} {} {} {} {}", w1.k(seed), w2.k(seed), w3.k(seed),
          p1.m(), p2.m(), a4.tag() + a4.data[0] + a4.data[3], a5.tag(),
          (int)sizeof(a4.data) / (int)sizeof(a4.data[0]));
   return 0;

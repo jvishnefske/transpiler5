@@ -22,7 +22,7 @@
 // RUN: %t.crate/target/release/cpp_namespace_records > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Box {
   int v;
@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
   t.n = seed + 4;
   cfgns::Cfg c;
   c.v = seed * 11;
-  printf("%d %d %d %d %d\n", g.get(), n.get(), p.get(), t.get(), c.v);
-  printf("%d\n", sum_boxes(g, n));
+  std::println("{} {} {} {} {}", g.get(), n.get(), p.get(), t.get(), c.v);
+  std::println("{}", sum_boxes(g, n));
   return 0;
 }

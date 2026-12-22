@@ -15,7 +15,7 @@
 // runs implicitly at scope exit; there is no call node to reject), so the
 // class-level undo -- and this byte-diff's original premise -- still has a
 // live body-failure channel to pin.
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // Class-level gate: a MOVE constructor (the pre-W2.23 copy-ctor specimen
 // is admitted now; the gate and its wording are unchanged). Rejected inside
@@ -27,7 +27,7 @@ struct C {
   ~C();
 };
 
-C::~C() { printf("lib dtor C %d\n", v); }
+C::~C() { std::println("lib dtor C {}", v); }
 
 // Body-level failure that survives FR-112 containment: an unsupported
 // pointer expression inside the DESTRUCTOR. No class-level predicate can
@@ -36,5 +36,5 @@ C::~C() { printf("lib dtor C %d\n", v); }
 struct D {
   int w;
   D() : w(1) {}
-  ~D() { printf("lib dtor D %d\n", *(int *)(long)w); }
+  ~D() { std::println("lib dtor D {}", *(int *)(long)w); }
 };

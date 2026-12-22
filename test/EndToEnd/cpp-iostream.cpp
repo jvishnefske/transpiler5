@@ -44,14 +44,14 @@
 
 #include <iostream>
 #include <string>
+#include <print>
 
-extern "C" int printf(const char *, ...);
 
 // A chain operand that WRITES to stdout itself: the ordering oracle.
 static int trace = 0;
 int bump(int k) {
   trace = trace * 10 + k;
-  printf("<b%d>", k);
+  std::print("<b{}>", k);
   return trace;
 }
 

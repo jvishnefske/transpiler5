@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 void bump(int& x, const long long& by) {
     x += static_cast<int>(by);
@@ -90,33 +91,33 @@ int main() {
     const long long by = 32;
     bump(a, by);
     bump(a, -5);
-    std::printf("a=%d\n", a);
+    std::println("a={}", a);
     std::vector<int> v = {3, -1, 4, 1, -5};
-    std::printf("sum=%lld max=%d\n", sum(v), max_of(v));
+    std::println("sum={} max={}", sum(v), max_of(v));
     add_all(v, 7);
-    std::printf("sum=%lld max=%d\n", sum(v), max_of(v));
+    std::println("sum={} max={}", sum(v), max_of(v));
     twice(v, -2);
-    std::printf("sum=%lld max=%d n=%zu back=%d\n", sum(v), max_of(v), v.size(), v.back());
+    std::println("sum={} max={} n={} back={}", sum(v), max_of(v), v.size(), v.back());
     bump(v[1], 1000);
-    std::printf("v1=%d\n", v[1]);
+    std::println("v1={}", v[1]);
     std::vector<int> w = {8, 6};
     add_all(w, 2);
-    std::printf("w=%lld v=%lld\n", sum(w), sum(v));
+    std::println("w={} v={}", sum(w), sum(v));
     std::string name = "core";
     const std::string l = "[[";
     decorate(name, l, "]]");
     decorate(name, "<", ">");
-    std::printf("%s %zu\n", name.c_str(), name.size());
+    std::println("{} {}", name.c_str(), name.size());
     std::vector<std::string> words = {"red", "green", "blue"};
-    std::printf("%zu %s\n", total_len(words), joined(words).c_str());
+    std::println("{} {}", total_len(words), joined(words).c_str());
     shout(words);
-    std::printf("%zu %s %s\n", total_len(words), joined(words).c_str(), words[2].c_str());
+    std::println("{} {} {}", total_len(words), joined(words).c_str(), words[2].c_str());
     int hits = 0;
     for (const std::string& x : words) {
         if (x.size() > 4) {
             ++hits;
         }
     }
-    std::printf("hits=%d\n", hits);
+    std::println("hits={}", hits);
     return 0;
 }

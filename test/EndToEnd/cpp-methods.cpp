@@ -19,7 +19,7 @@
 // RUN: %t.crate/target/release/cpp_methods > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class Counter {
 public:
@@ -58,6 +58,6 @@ int main(void) {
   int s1 = ad.sum(1);
   int s2 = ad.sum(1, 2);
 
-  printf("a=%d b=%d o=%d c2=%d s1=%d s2=%d\n", a, b, o, c2v, s1, s2);
+  std::println("a={} b={} o={} c2={} s1={} s2={}", a, b, o, c2v, s1, s2);
   return 0;
 }

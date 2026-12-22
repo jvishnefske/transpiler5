@@ -21,6 +21,7 @@
 // RUN: not grep -q unsafe %t.crate/src/main.rs
 #include <cstddef>
 #include <cstdio>
+#include <print>
 
 #define ZEXPORT
 #define local static
@@ -50,7 +51,7 @@ local unsigned bi_reverse(unsigned code, int len) {
 }
 
 int main() {
-    std::printf("%lu %lu %lu %lu\n", compressBound(0), compressBound(1000), compressBound(123456789), compressBound(0xffffffffffffffffUL));
-    std::printf("%u %u %u %u\n", bi_reverse(13u, 4), bi_reverse(1u, 1), bi_reverse(4095u, 12), bi_reverse(0xabcdu, 15));
+    std::println("{} {} {} {}", compressBound(0), compressBound(1000), compressBound(123456789), compressBound(0xffffffffffffffffUL));
+    std::println("{} {} {} {}", bi_reverse(13u, 4), bi_reverse(1u, 1), bi_reverse(4095u, 12), bi_reverse(0xabcdu, 15));
     return 0;
 }

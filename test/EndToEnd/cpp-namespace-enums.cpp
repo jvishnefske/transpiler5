@@ -29,7 +29,7 @@
 // RUN: %t.crate/target/release/cpp_namespace_enums > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 enum Color { Blue = 1, Black = 2 };
 
@@ -78,11 +78,11 @@ int main(int argc, char **argv) {
   cfgns::Cfg c = cfgns::CfgOn;
   p::E pe = p::A;
   q::E qe = q::A;
-  printf("%d %d %d %d %d %d %d\n", (int)g * seed, (int)n * seed, (int)d * seed,
+  std::println("{} {} {} {} {} {} {}", (int)g * seed, (int)n * seed, (int)d * seed,
          (int)h * seed, (int)c * seed, (int)pe * seed, (int)qe * seed);
-  printf("%d\n", widen(g, n) + seed);
+  std::println("{}", widen(g, n) + seed);
   // A merge of `p::E` into `q::E` (or the reverse) would make this compare
   // equal; two distinct types with distinct constants makes it 6 != 7.
-  printf("%d\n", ((int)pe == (int)qe ? 0 : 1) * seed);
+  std::println("{}", ((int)pe == (int)qe ? 0 : 1) * seed);
   return 0;
 }

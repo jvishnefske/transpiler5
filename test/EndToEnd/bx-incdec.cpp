@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 void StoreU16(std::uint32_t val, std::size_t& offset, std::vector<std::uint8_t>& dst) {
     dst[offset++] = static_cast<std::uint8_t>(val >> 8);
@@ -78,10 +79,10 @@ int main() {
     std::size_t r = 0;
     std::uint32_t x = ReadU16(buf, r);
     std::uint32_t y = ReadU16(buf, r);
-    std::printf("%u %u %d %d\n", x, y, static_cast<int>(w), static_cast<int>(r));
-    std::printf("%d %d\n", countdown(5), countdown(0));
-    std::printf("%lld %lld\n", counters(7LL, 3U), counters(-12LL, 0U));
-    std::printf("%d %d\n", static_cast<int>(wrap(0) % 100000), static_cast<int>(wrap(9)));
-    std::printf("%d %d\n", args(5, true), args(8, false));
+    std::println("{} {} {} {}", x, y, static_cast<int>(w), static_cast<int>(r));
+    std::println("{} {}", countdown(5), countdown(0));
+    std::println("{} {}", counters(7LL, 3U), counters(-12LL, 0U));
+    std::println("{} {}", static_cast<int>(wrap(0) % 100000), static_cast<int>(wrap(9)));
+    std::println("{} {}", args(5, true), args(8, false));
     return 0;
 }

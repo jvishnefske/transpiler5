@@ -16,6 +16,7 @@
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <vector>
+#include <print>
 
 namespace {
 
@@ -73,6 +74,6 @@ int main() {
     Tally t = {0, 0};
     const int a = codec::decode(5, t);
     const int b = codec::decode(12, t);
-    std::printf("%d %d hits=%d misses=%d\n", a, b, t.hits, t.misses);
+    std::println("{} {} hits={} misses={}", a, b, t.hits, t.misses);
     return 0;
 }

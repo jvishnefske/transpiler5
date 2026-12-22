@@ -11,7 +11,7 @@
 // RUN: %t.crate/target/release/cpp_modern_syntax > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int inc(int x) noexcept {
   return x + 1;
@@ -26,6 +26,6 @@ int main() {
   p = &local;
   int c2 = (p == nullptr) ? -1 : *p;
   auto sum = a + b + inc(a);
-  printf("%d %d %d %d %d\n", a, b, sum, c1, c2);
+  std::println("{} {} {} {} {}", a, b, sum, c1, c2);
   return 0;
 }

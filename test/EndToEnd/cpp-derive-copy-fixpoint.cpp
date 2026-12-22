@@ -26,7 +26,7 @@
 // RUN: %t.crate/target/release/cpp_derive_copy_fixpoint > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct B {
   int tag;
@@ -51,6 +51,6 @@ int main(int argc, char **) {
   Pod p;
   p.a = argc;
   p.b = 3;
-  printf("%d %f %d\n", d.tag, d.weight, use_pod(p));
+  std::println("{} {:f} {}", d.tag, d.weight, use_pod(p));
   return 0;
 }

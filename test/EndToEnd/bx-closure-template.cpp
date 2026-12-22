@@ -16,6 +16,7 @@
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <vector>
+#include <print>
 
 template <typename F>
 int fold(const F& f, const std::vector<int>& v, int init) {
@@ -54,7 +55,7 @@ int pipeline(int seed) {
     std::vector<int> v = {4, 1, 9, 2};
     int r1 = fold(weigh, v, 1);
     int r2 = fold(weigh, v, 2);
-    std::printf("fold: %d %d\n", r1, r2);
+    std::println("fold: {} {}", r1, r2);
     return r1 - r2;
 }
 
@@ -68,12 +69,12 @@ int counters(int seed) {
     int k = seed;
     auto tick = [k](int i) mutable {
         k = k + i * 100;
-        std::printf("tick: k=%d\n", k);
+        std::println("tick: k={}", k);
     };
     repeat(tick, 3);
     int more = twice_more(tick, seed);
     tick(7);
-    std::printf("counters: seen=%d k=%d more=%d\n", seen, k, more);
+    std::println("counters: seen={} k={} more={}", seen, k, more);
     return seen;
 }
 
@@ -83,7 +84,7 @@ long long scaled(long long m) {
     };
     long long a = ops::apply_ll(mul, 5LL);
     long long b = ops::apply_ll(mul, 50LL);
-    std::printf("scaled: %lld %lld\n", a, b);
+    std::println("scaled: {} {}", a, b);
     return a + b;
 }
 
@@ -91,6 +92,6 @@ int main() {
     int p = pipeline(23);
     int c = counters(5);
     long long s = scaled(3LL);
-    std::printf("main: %d %d %lld\n", p, c, s);
+    std::println("main: {} {} {}", p, c, s);
     return 0;
 }

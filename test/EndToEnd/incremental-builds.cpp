@@ -24,7 +24,7 @@
 // RUN: not emitrust-cc --emit=crate %s -o %t.strict.crate 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=STRICT
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // --- In subset: a plain record and a free function over it.
 struct Counter {
@@ -62,7 +62,7 @@ int &pick(Counter &c) { return c.n; }
 int main(void) {
   Counter c;
   c.n = total(20, 22);
-  printf("n=%d\n", c.n);
+  std::println("n={}", c.n);
   return c.n;
 }
 

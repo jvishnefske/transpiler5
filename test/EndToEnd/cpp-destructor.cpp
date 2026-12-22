@@ -25,20 +25,20 @@
 // RUN: %t.crate/target/release/cpp_destructor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct R {
   int id;
-  R(int i) : id(i) { printf("ctor %d\n", id); }
-  void bump(int d) { id += d; printf("bump -> %d\n", id); }
+  R(int i) : id(i) { std::println("ctor {}", id); }
+  void bump(int d) { id += d; std::println("bump -> {}", id); }
   int get() const { return id; }
-  ~R() { printf("dtor %d\n", id); }
+  ~R() { std::println("dtor {}", id); }
 };
 
 // A field-less guard: no data, pure RAII.
 struct Guard {
-  Guard() { printf("guard ctor\n"); }
-  ~Guard() { printf("guard dtor\n"); }
+  Guard() { std::println("guard ctor"); }
+  ~Guard() { std::println("guard dtor"); }
 };
 
 // A destructor DEFINED OUT OF LINE, in this same translation unit: the
@@ -46,7 +46,7 @@ struct Guard {
 // the top-level walk then fills in when it reaches `Outl::~Outl()`.
 struct Outl {
   int id;
-  Outl(int i) : id(i) { printf("outl ctor %d\n", id); }
+  Outl(int i) : id(i) { std::println("outl ctor {}", id); }
   ~Outl();
 };
 
@@ -56,16 +56,16 @@ struct Outl {
 // silently lost. Both must be callable/observable here.
 struct Manual {
   int id;
-  Manual(int i) : id(i) { printf("manual ctor %d\n", id); }
-  void drop() { printf("manual drop %d\n", id); }
-  ~Manual() { printf("manual dtor %d\n", id); }
+  Manual(int i) : id(i) { std::println("manual ctor {}", id); }
+  void drop() { std::println("manual drop {}", id); }
+  ~Manual() { std::println("manual dtor {}", id); }
 };
 
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) { printf("box ctor %d\n", (int)v); }
-  ~Box() { printf("box dtor %d\n", (int)v); }
+  Box(T x) : v(x) { std::println("box ctor {}", (int)v); }
+  ~Box() { std::println("box dtor {}", (int)v); }
 };
 
 // Reverse-declaration-order drop of three function-scope locals, plus a
@@ -81,11 +81,11 @@ static int scoped(int n) {
   }
   R d(n + 20);
   d.bump(3);
-  printf("scoped end %d\n", a.get() + b.get() + d.get());
+  std::println("scoped end {}", a.get() + b.get() + d.get());
   return a.get() + b.get() + d.get();
 }
 
-Outl::~Outl() { printf("outl dtor %d\n", id); }
+Outl::~Outl() { std::println("outl dtor {}", id); }
 
 // A destructor-carrying object reached BY REFERENCE: a borrow never moves,
 // so the callee must not drop it and the caller must.
@@ -130,6 +130,6 @@ int main(int argc, char **argv) {
   int lk = look(seen);
   Box<int> bi(argc + 7);
   Box<long> bl(argc + 8);
-  printf("s=%d e=%d br=%d lk=%d bi=%d bl=%d\n", s, e, br, lk, bi.v, (int)bl.v);
+  std::println("s={} e={} br={} lk={} bi={} bl={}", s, e, br, lk, bi.v, (int)bl.v);
   return 0;
 }

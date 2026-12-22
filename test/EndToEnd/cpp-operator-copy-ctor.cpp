@@ -18,7 +18,7 @@
 // RUN: %t.crate/target/release/cpp_operator_copy_ctor seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct P {
   int a;
@@ -44,6 +44,6 @@ int main(int argc, char **) {
   const P *same = &q; /* a second name for q */
   int e2 = (q == *same) ? 3 : 4;
   int e3 = (p < q) ? 5 : 6;
-  printf("%d %d %d %d %d\n", p.a, q.a, e1, e2, e3);
+  std::println("{} {} {} {} {}", p.a, q.a, e1, e2, e3);
   return 0;
 }

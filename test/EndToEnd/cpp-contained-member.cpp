@@ -27,7 +27,7 @@
 // RUN: %t.crate/target/release/cpp_contained_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Vec2 {
   int x;
@@ -44,10 +44,10 @@ struct Vec2 {
 int main(int argc, char **argv) {
   Vec2 v;
   v.set(argc, argc * 2 + 1);
-  printf("sum=%d\n", v.sum());
+  std::println("sum={}", v.sum());
   Vec2 w;
   w.set(v.sum(), argc);
-  printf("x=%d y=%d\n", w.x, w.y);
+  std::println("x={} y={}", w.x, w.y);
   return 0;
 }
 

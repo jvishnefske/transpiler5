@@ -28,11 +28,11 @@
 // RUN: %t.crate/target/release/cpp_destructor_deadstore > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct R {
   int id;
-  ~R() { printf("dtor %d\n", id); }
+  ~R() { std::println("dtor {}", id); }
 };
 
 int main(int argc, char **argv) {
@@ -42,6 +42,6 @@ int main(int argc, char **argv) {
     R b;
     b.id = argc + 40; // ditto, inside a branch body
   }
-  printf("hi %d\n", argc);
+  std::println("hi {}", argc);
   return 0;
 }

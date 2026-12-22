@@ -38,7 +38,7 @@
 // RUN: %t.crate/target/release/cpp_upcast_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct A {
   int a;
@@ -67,7 +67,7 @@ struct RB {
   RB(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
-  ~RB() { printf("~RB %d\n", x); }
+  ~RB() { std::println("~RB {}", x); }
 };
 struct RD : RB {
   int y;
@@ -80,31 +80,31 @@ int main(int argc, char **) {
   d.b = argc + 1;
   A *p = &d;
   p->adda(2); // mutating base method through Base*
-  printf("f=%d m=%d d=%d\n", p->a, p->geta(), d.b);
+  std::println("f={} m={} d={}", p->a, p->geta(), d.b);
   p->a += 3; // inherited field write through Base*
-  printf("w=%d\n", d.a);
+  std::println("w={}", d.a);
   C e;
   e.a = argc;
   e.b = 2;
   e.c = 3;
   A *q = &e; // two-level chain: one cast node, two recomputed hops
   q->adda(4);
-  printf("2l=%d %d\n", q->a, q->geta());
+  std::println("2l={} {}", q->a, q->geta());
   C *pc = &e; // DERIVED-typed pointer, inherited access (DERIVEDPTR flip)
   pc->adda(8);
-  printf("dp=%d %d %d\n", pc->a, pc->geta(), pc->c);
-  printf("t=%d %d\n", p->tag(), q->tag());
+  std::println("dp={} {} {}", pc->a, pc->geta(), pc->c);
+  std::println("t={} {}", p->tag(), q->tag());
   Derived h;
   h.Base::x = argc;
   h.x = argc + 10;
   Base *r = &h;
-  printf("h=%d %d\n", r->tag(), h.tag()); // name hiding: 1 then 2
-  printf("sf=%d %d\n", r->x, h.x);        // shadowed field: base then derived
+  std::println("h={} {}", r->tag(), h.tag()); // name hiding: 1 then 2
+  std::println("sf={} {}", r->x, h.x);        // shadowed field: base then derived
   r->x += 5;                              // write must land on Base::x
-  printf("sw=%d %d\n", h.Base::x, h.x);
+  std::println("sw={} {}", h.Base::x, h.x);
   RD rd(argc);
   RB *rp = &rd;
   rp->bump(2);
-  printf("r=%d\n", rp->get());
+  std::println("r={}", rp->get());
   return 0; // ~RB runs here, exactly once, with the +2 visible
 }

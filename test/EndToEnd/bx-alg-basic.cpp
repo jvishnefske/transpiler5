@@ -21,6 +21,7 @@
 #include <numeric>
 #include <string>
 #include <vector>
+#include <print>
 
 std::vector<int> make(int n, int seed, int range) {
     std::vector<int> v;
@@ -34,34 +35,34 @@ std::vector<int> make(int n, int seed, int range) {
 
 void show(const std::vector<int>& v) {
     for (int x : v) {
-        std::printf(" %d", x);
+        std::print(" {}", x);
     }
-    std::printf("\n");
+    std::println("");
 }
 
 void sorts(int seed) {
     std::vector<int> v = make(23, seed, 40);
     std::sort(v.begin(), v.end());
-    std::printf("sort:");
+    std::print("sort:");
     show(v);
     std::vector<int> w = make(9, seed + 1, 7);
     std::stable_sort(w.begin(), w.end());
     std::reverse(w.begin(), w.end());
-    std::printf("stable+reverse:");
+    std::print("stable+reverse:");
     show(w);
     std::vector<unsigned> u = {4000000000U, 3U, static_cast<unsigned>(seed), 17U};
     std::sort(u.begin(), u.end());
-    std::printf("unsigned: %u %u %u %u\n", u[0], u[1], u[2], u[3]);
+    std::println("unsigned: {} {} {} {}", u[0], u[1], u[2], u[3]);
     std::vector<std::string> s = {"pear", "apple", "fig", "apple pie", "Zed"};
     std::sort(s.begin(), s.end());
     std::reverse(s.begin(), s.end());
     for (const std::string& t : s) {
-        std::printf("[%s]", t.c_str());
+        std::print("[{}]", t.c_str());
     }
-    std::printf("\n");
+    std::println("");
     std::vector<char> c = {'q', 'a', 'z', 'a', 'm'};
     std::stable_sort(c.begin(), c.end());
-    std::printf("chars: %c%c%c%c%c\n", c[0], c[1], c[2], c[3], c[4]);
+    std::println("chars: {}{}{}{}{}", c[0], c[1], c[2], c[3], c[4]);
 }
 
 void fills(int seed) {
@@ -69,12 +70,12 @@ void fills(int seed) {
     std::fill(big.begin(), big.end(), 7);
     long long first = big[0] + big[4];
     std::fill(big.begin(), big.end(), seed);
-    std::printf("fill: %lld %lld %lld\n", first, big[0], big[2]);
+    std::println("fill: {} {} {}", first, big[0], big[2]);
     std::vector<std::string> names(3, std::string("x"));
     std::string who = "bo";
     std::fill(names.begin(), names.end(), who);
     names[1] += "b";
-    std::printf("fill strings: %s %s %s %s\n", names[0].c_str(), names[1].c_str(), names[2].c_str(), who.c_str());
+    std::println("fill strings: {} {} {} {}", names[0].c_str(), names[1].c_str(), names[2].c_str(), who.c_str());
 }
 
 void searches(int seed) {
@@ -85,7 +86,7 @@ void searches(int seed) {
             hits += 1;
         }
         long long c = std::count(v.begin(), v.end(), k);
-        std::printf("%lld", c);
+        std::print("{}", c);
     }
     bool absent = std::find(v.begin(), v.end(), 99) == v.end();
     std::vector<long long> big = {5LL, -5LL, 5LL};
@@ -93,7 +94,7 @@ void searches(int seed) {
     std::vector<std::string> s = {"a", "b", "a"};
     std::string a = "a";
     bool has = std::find(s.begin(), s.end(), a) != s.end();
-    std::printf("\nfind: %d %d %lld %lld %d\n", hits, absent, fives, std::count(s.begin(), s.end(), a), has);
+    std::println("\nfind: {} {} {} {} {}", hits, static_cast<int>(absent), fives, std::count(s.begin(), s.end(), a), static_cast<int>(has));
 }
 
 void sums(int seed) {
@@ -110,7 +111,7 @@ void sums(int seed) {
     double mixed = std::accumulate(v.begin(), v.end(), 0.25);
     std::vector<unsigned char> bytes = {200, 100, 255};
     int bsum = std::accumulate(bytes.begin(), bytes.end(), 0);
-    std::printf("sum: %d %lld %u %.3f %.1f %.1f %.2f %d\n", s, wide, wrapped, dd, zero, neg, mixed, bsum);
+    std::println("sum: {} {} {} {:.3f} {:.1f} {:.1f} {:.2f} {}", s, wide, wrapped, dd, zero, neg, mixed, bsum);
 }
 
 void extremes(int seed) {
@@ -122,7 +123,7 @@ void extremes(int seed) {
     int m = std::max(hi, seed) - std::min(lo, -seed);
     long long big = std::max(static_cast<long long>(hi) * 1000000LL, 5LL);
     std::size_t sz = std::min(v.size(), static_cast<std::size_t>(4));
-    std::printf("extremes: %d %d %llu %d %lld %zu\n", hi, lo, top, m, big, sz);
+    std::println("extremes: {} {} {} {} {} {}", hi, lo, top, m, big, sz);
 }
 
 int main() {

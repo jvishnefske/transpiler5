@@ -18,7 +18,7 @@
 // RUN: %t.crate/target/release/cpp_free_overload > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int g(int x) { return x * 2; }
 double g(double x) { return x * 2.0; }
@@ -30,9 +30,9 @@ int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
   int a = g(seed);              /* g_i32: 2 */
   double d = g(seed * 2.0);     /* g_d: 4 */
-  printf("%d %g\n", a, d);
+  std::println("{} {:g}", a, d);
   double r0 = random_double();          /* 0.5 */
   double r2 = random_double(r0, d + seed); /* 0.5 + 4.5*0.25 = 1.625 */
-  printf("%g %g\n", r0, r2);
+  std::println("{:g} {:g}", r0, r2);
   return 0;
 }

@@ -29,7 +29,7 @@
 // RUN: %t.crate/target/release/cpp_inheritance > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int x;
@@ -96,32 +96,32 @@ struct Plain {
 struct Tracked : Plain {
   int t;
   Tracked(int a, int b) : Plain(a), t(b) {}
-  ~Tracked() { printf("drop %d %d\n", p, t); }
+  ~Tracked() { std::println("drop {} {}", p, t); }
 };
 
 int main(int argc, char **) {
   Derived d(argc + 2, argc * 4);
-  printf("%d\n", d.sum());
-  printf("%d\n", d.scaled());
+  std::println("{}", d.sum());
+  std::println("{}", d.scaled());
   d.grow(argc + 1);
-  printf("%d %d\n", d.get(), d.y);
-  printf("%d\n", d.viaThis());
-  printf("%d\n", d.viaQualified());
+  std::println("{} {}", d.get(), d.y);
+  std::println("{}", d.viaThis());
+  std::println("{}", d.viaQualified());
   Third t(argc * 10, argc * 20, argc * 30);
-  printf("%d\n", t.total());
-  printf("%d\n", t.sum());
+  std::println("{}", t.total());
+  std::println("{}", t.sum());
 
   Holder h;
   h.extra = argc * 5;
-  printf("%d %d\n", h.seed() + argc, h.s + h.extra);
+  std::println("{} {}", h.seed() + argc, h.s + h.extra);
 
   NsdmiDerived nd;
   nd.tail += argc;
-  printf("%d %d\n", nd.n * argc, nd.tail);
+  std::println("{} {}", nd.n * argc, nd.tail);
 
   Tracked first(argc, argc * 2);
   Tracked second(argc * 3, argc * 4);
-  printf("%d %d\n", first.twice(), second.twice());
-  printf("end\n");
+  std::println("{} {}", first.twice(), second.twice());
+  std::println("end");
   return 0;
 }

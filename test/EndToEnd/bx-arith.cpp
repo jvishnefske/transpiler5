@@ -17,6 +17,7 @@
 // RUN: %t.crate/target/release/bx_arith > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 int poly(int x, int a, int b, int c) {
     return (a * x + b) * x + c;
@@ -50,20 +51,20 @@ long long widen_sum(int a, char c, unsigned char uc, bool b) {
 }
 
 int main() {
-    std::printf("poly %d %d %d\n", poly(3, 2, -5, 7), poly(-4, 1, 9, -2), poly(11, -3, 4, 13));
-    std::printf("divmod %lld %lld %lld %lld\n", divmods(-17, 5), divmods(17, -5), divmods(-17, -5),
+    std::println("poly {} {} {}", poly(3, 2, -5, 7), poly(-4, 1, 9, -2), poly(11, -3, 4, 13));
+    std::println("divmod {} {} {} {}", divmods(-17, 5), divmods(17, -5), divmods(-17, -5),
                 divmods(123456789012LL, 997));
-    std::printf("shift %d %d %d\n", shifts(13, 2), shifts(1000, 5), shifts(77, 0));
-    std::printf("bits %d %d\n", bits(23130, 4080), bits(-9, 300));
-    std::printf("narrow %d %d %d %d\n", narrow(200), narrow(-300), narrow(65), narrow(383));
-    std::printf("trunc %d %d %d\n", trunc_toward_zero(-3.99), trunc_toward_zero(7.5), trunc_toward_zero(-0.25));
-    std::printf("widen %lld %lld\n", widen_sum(-12, 'x', 250, true), widen_sum(40000, -7, 3, false));
+    std::println("shift {} {} {}", shifts(13, 2), shifts(1000, 5), shifts(77, 0));
+    std::println("bits {} {}", bits(23130, 4080), bits(-9, 300));
+    std::println("narrow {} {} {} {}", static_cast<int>(narrow(200)), static_cast<int>(narrow(-300)), static_cast<int>(narrow(65)), static_cast<int>(narrow(383)));
+    std::println("trunc {} {} {}", trunc_toward_zero(-3.99), trunc_toward_zero(7.5), trunc_toward_zero(-0.25));
+    std::println("widen {} {}", widen_sum(-12, 'x', 250, true), widen_sum(40000, -7, 3, false));
     int t = 0;
     int k = 1;
     while (k < 30) {
         t += k * k - k / 3;
         k += 2;
     }
-    std::printf("loop %d %d\n", t, -t % 7);
+    std::println("loop {} {}", t, -t % 7);
     return 0;
 }

@@ -25,13 +25,13 @@
 // RUN: %t.crate/target/release/cpp_copy_dtor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Loud {
   int id;
-  Loud(int i) : id(i) { printf("ctor %d\n", id); }
-  Loud(const Loud &o) : id(o.id + 100) { printf("copy %d->%d\n", o.id, id); }
-  ~Loud() { printf("dtor %d\n", id); }
+  Loud(int i) : id(i) { std::println("ctor {}", id); }
+  Loud(const Loud &o) : id(o.id + 100) { std::println("copy {}->{}", o.id, id); }
+  ~Loud() { std::println("dtor {}", id); }
 };
 
 Loud two_ret(int pick, int x) {
@@ -51,12 +51,12 @@ int main(int argc, char **argv) {
   // construction and t's.
   if (argc > 0) {
     Loud c = b;
-    printf("inner %d\n", c.id);
+    std::println("inner {}", c.id);
   }
   Loud t = two_ret(argc, argc + 10);
-  printf("got %d\n", t.id);
+  std::println("got {}", t.id);
   Loud m(argc + 50);
   m = a;
-  printf("assigned %d\n", m.id);
+  std::println("assigned {}", m.id);
   return 0;
 }

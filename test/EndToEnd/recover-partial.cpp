@@ -28,7 +28,7 @@
 // RUN: not emitrust-cc --emit=crate %s -o %t.strict.crate 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=STRICT
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // --- In subset: a class with a constructor, a mutating method and a const
 // --- method, and a free function. All of this must survive intact.
@@ -62,8 +62,8 @@ int main() {
   Accum a(4);
   a.add(triple(5));
   a.add(2);
-  printf("total=%d\n", a.get());
-  printf("triple=%d\n", triple(7));
+  std::println("total={}", a.get());
+  std::println("triple={}", triple(7));
   return 0;
 }
 

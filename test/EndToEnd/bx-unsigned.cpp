@@ -15,6 +15,7 @@
 // RUN: %t.crate/target/release/bx_unsigned > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 unsigned fnv1a_step(unsigned h, unsigned char b) {
     h ^= b;
@@ -50,18 +51,18 @@ int main() {
     for (int i = 0; i < 6; ++i) {
         h = fnv1a_step(h, static_cast<unsigned char>(i * 37 + 11));
     }
-    std::printf("fnv %u\n", h);
-    std::printf("mix %llu %llu\n", splitmix(1ull), splitmix(18446744073709551615ull));
+    std::println("fnv {}", h);
+    std::println("mix {} {}", splitmix(1ull), splitmix(18446744073709551615ull));
     unsigned u = 3u;
     u -= 10u;
     unsigned neg = 0u - u;
-    std::printf("wrap %u %u %u %u\n", u, neg, ~neg, u * 4000000000u);
-    std::printf("tri %zu %zu\n", tri(10), tri(1000));
-    std::printf("rotl %u %u\n", rotl(2882400001u, 4u), rotl(305419896u, 31u));
-    std::printf("divmod %u %u %llu\n", 4000000000u / 7u, 4000000000u % 7u, 18446744073709551615ull / 3ull);
-    std::printf("promote %d %d\n", promote(10, 250), promote(255, 1));
+    std::println("wrap {} {} {} {}", u, neg, ~neg, u * 4000000000u);
+    std::println("tri {} {}", tri(10), tri(1000));
+    std::println("rotl {} {}", rotl(2882400001u, 4u), rotl(305419896u, 31u));
+    std::println("divmod {} {} {}", 4000000000u / 7u, 4000000000u % 7u, 18446744073709551615ull / 3ull);
+    std::println("promote {} {}", promote(10, 250), promote(255, 1));
     std::size_t z = 0;
     --z;
-    std::printf("size %zu %zu\n", z, z / 2);
+    std::println("size {} {}", z, z / 2);
     return 0;
 }

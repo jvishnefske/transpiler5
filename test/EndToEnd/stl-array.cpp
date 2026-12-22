@@ -14,9 +14,9 @@
 // RUN: %t.crate/target/release/stl_array > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <array>
+#include <print>
 
 int mix(int seed) {
   std::array<int, 4> a = {seed, seed * 2, seed + 9, 1};
@@ -29,6 +29,6 @@ int mix(int seed) {
 int main(void) {
   std::array<double, 3> d = {1.5, 2.25, 4.0};
   d[1] = d[1] * 2.0 + d[0];
-  printf("%.2f %.2f %d %d\n", d[1], d[0] + d[1] + d[2], mix(3), mix(6));
+  std::println("{:.2f} {:.2f} {} {}", d[1], d[0] + d[1] + d[2], mix(3), mix(6));
   return 0;
 }

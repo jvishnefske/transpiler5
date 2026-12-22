@@ -35,7 +35,7 @@
 // RUN: diff %t.native.out %t.rust.out
 // RUN: diff %t.native.err %t.rust.err
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int level1(int x) {
   if (x < 2)
@@ -77,7 +77,7 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = e;
   }
-  printf("A %d %d\n", ok, caught);
+  std::println("A {} {}", ok, caught);
 
   // Leg B: depth 3, throw taken at the bottom (argc - 1 == 0 for the
   // standard run); the pending ok assignment must NOT happen, so ok keeps
@@ -87,7 +87,7 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = e;
   }
-  printf("B %d %d\n", ok, caught);
+  std::println("B {} {}", ok, caught);
 
   // Leg C: throw from inside a loop in a try; ok keeps the partial sum.
   try {
@@ -100,7 +100,7 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = caught + e;
   }
-  printf("C %d %d\n", ok, caught);
+  std::println("C {} {}", ok, caught);
 
   // Leg D: namespaced thrower, statement position, catch(...) discards.
   try {
@@ -109,7 +109,7 @@ int main(int argc, char **) {
   } catch (...) {
     caught = caught + 1000;
   }
-  printf("D %d %d\n", ok, caught);
+  std::println("D {} {}", ok, caught);
 
   // Leg E: rethrow inside a catch, caught again here.
   try {
@@ -117,7 +117,7 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = e;
   }
-  printf("E %d %d\n", ok, caught);
+  std::println("E {} {}", ok, caught);
 
   return 0;
 }

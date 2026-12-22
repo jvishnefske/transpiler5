@@ -33,7 +33,7 @@
 // CHECK-NEXT:     {{^}}    fn scan(
 // CHECK-NOT:      allow(unused_assignments)
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 static unsigned char buf[64];
 static short idx[32];
@@ -64,7 +64,7 @@ struct Matcher {
       }
       pos = idx[pos];
     }
-    printf("maxlen=%u index=%u\n", match_maxlen, match_index);
+    std::println("maxlen={} index={}", match_maxlen, match_index);
     return match_index;
   }
 };
@@ -76,8 +76,8 @@ int main(int argc, char **argv) {
   for (i = 0; i < 32; i++) idx[i] = (short)(i - argc * 3);
   Matcher m;
   m.maxlen = 8;
-  printf("r=%u\n", m.scan(0, (unsigned short)(16 + argc)));
+  std::println("r={}", m.scan(0, (unsigned short)(16 + argc)));
   m.maxlen = 4;
-  printf("r=%u\n", m.scan(1, (unsigned short)(20 - argc)));
+  std::println("r={}", m.scan(1, (unsigned short)(20 - argc)));
   return 0;
 }

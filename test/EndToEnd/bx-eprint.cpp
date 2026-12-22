@@ -18,9 +18,10 @@
 // RUN: test -s %t.native.err
 // RUN: not grep -q unsafe %t.crate/src/main.rs
 #include <cstdio>
+#include <print>
 
 int report(int code, unsigned line) {
-    std::fprintf(stderr, "error %d at line %u\n", code, line);
+    std::println(stderr, "error {} at line {}", code, line);
     return code;
 }
 
@@ -29,7 +30,7 @@ int step(int x) {
         report(x, 10U * static_cast<unsigned>(x));
         return -1;
     }
-    std::printf("step %d\n", x);
+    std::println("step {}", x);
     return x * 2;
 }
 
@@ -42,6 +43,6 @@ int main() {
         }
     }
     std::fprintf(stderr, "total=%d big=%lld c=%c s=%s f=%.3f w=[%5d]\n", total, 4000000000LL, 'q', "lit", 2.5, 42);
-    std::printf("total %d\n", total);
+    std::println("total {}", total);
     return 0;
 }

@@ -29,7 +29,7 @@
 // RUN: %t.crate/target/release/cpp_method_chain > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // A character-at-a-time run classifier: the distilled shape of the
 // `tokenizer` RealWorld project, whose `feed` calls a bare `finish()`.
@@ -129,18 +129,18 @@ int main(void) {
   r.feed_star(0);
   r.feed_pair(2, 2);
   r.finish();
-  printf("words=%d longest=%d score=%d\n", r.words(), r.longest(), r.score());
+  std::println("words={} longest={} score={}", r.words(), r.longest(), r.score());
 
   r.bank();
-  printf("banked=%d\n", r.banked());
-  printf("countdown=%d\n", r.countdown(4));
+  std::println("banked={}", r.banked());
+  std::println("countdown={}", r.countdown(4));
 
   r.reset();
-  printf("after reset: words=%d longest=%d banked=%d\n", r.words(),
+  std::println("after reset: words={} longest={} banked={}", r.words(),
          r.longest(), r.banked());
 
   Chain c;
-  printf("chain=%d n=%d\n", c.top(), c.n());
-  printf("chain again=%d n=%d\n", c.top(), c.n());
+  std::println("chain={} n={}", c.top(), c.n());
+  std::println("chain again={} n={}", c.top(), c.n());
   return 0;
 }

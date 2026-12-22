@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 struct Tally {
     int count;
@@ -42,7 +43,7 @@ std::size_t grow(int seed) {
     std::size_t a = push(3);
     std::size_t b = push(5);
     std::size_t c = push(8);
-    std::printf("grow: %zu %zu %zu last=%d first=%d\n", a, b, c, v[v.size() - 1], v[0]);
+    std::println("grow: {} {} {} last={} first={}", a, b, c, v[v.size() - 1], v[0]);
     return v.size();
 }
 
@@ -56,7 +57,7 @@ int text(int n) {
     };
     app('x', n);
     app('y', n + 1);
-    std::printf("text: %s (%zu)\n", s.c_str(), s.size());
+    std::println("text: {} ({})", s.c_str(), s.size());
     return static_cast<int>(s.size());
 }
 
@@ -68,7 +69,7 @@ long long stats(int a, int b) {
     };
     feed(a);
     feed(b);
-    std::printf("stats: count=%d sum=%lld mean=%lld\n", t.count, t.sum, t.mean());
+    std::println("stats: count={} sum={} mean={}", t.count, t.sum, t.mean());
     return t.sum;
 }
 
@@ -78,7 +79,7 @@ int owned_copy(int seed) {
     auto peek = [w, name](std::size_t i) -> int {
         return w[i] * 100 + static_cast<int>(name.size());
     };
-    std::printf("owned: %d %d %d\n", peek(0), peek(1), peek(2));
+    std::println("owned: {} {} {}", peek(0), peek(1), peek(2));
     return peek(2);
 }
 
@@ -94,7 +95,7 @@ int owned_mutable(int seed) {
     };
     int a = acc(10);
     int b = acc(20);
-    std::printf("owned_mutable: %d %d\n", a, b);
+    std::println("owned_mutable: {} {}", a, b);
     return b;
 }
 
@@ -117,7 +118,7 @@ int elements(int seed) {
         twice();
         twice();
     }
-    std::printf("elements: %d %d %d\n", xs[0], xs[1], xs[2]);
+    std::println("elements: {} {} {}", xs[0], xs[1], xs[2]);
     return xs[2];
 }
 
@@ -128,6 +129,6 @@ int main() {
     int o = owned_copy(6);
     int m = owned_mutable(3);
     int e = elements(5);
-    std::printf("main: %zu %d %lld %d %d %d\n", g, t, s, o, m, e);
+    std::println("main: {} {} {} {} {} {}", g, t, s, o, m, e);
     return 0;
 }

@@ -55,7 +55,7 @@
 // RUN: diff %t.native.out %t.mod.out
 // RUN: diff %t.native.out %t.flat.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct RootPair {
   int a;
@@ -74,7 +74,7 @@ struct Vec {
 };
 struct Trace {
   int id;
-  ~Trace() { printf("dtor %d\n", id); }
+  ~Trace() { std::println("dtor {}", id); }
 };
 int twice(int v) { calls = calls + 1; return v * 2; }
 int pure(RootPair p) { return root_add(p.a, p.b) * 11; }
@@ -109,10 +109,10 @@ int main(int argc, char **argv) {
   RootPair pair;
   pair.a = seed * 2;
   pair.b = seed * 6;
-  printf("%d %d %d %d %d %d %d %d\n", v.len2(), geo::twice(seed),
+  std::println("{} {} {} {} {} {} {} {}", v.len2(), geo::twice(seed),
          geo::inner::thrice(seed), geo::quad(seed), geo::pure(pair), hidden(seed),
          outer::mid::deep::five(pair), flat(seed));
-  printf("calls %d\n", geo::calls);
+  std::println("calls {}", geo::calls);
   return 0;
 }
 

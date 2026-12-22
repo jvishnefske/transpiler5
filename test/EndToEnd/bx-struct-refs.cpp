@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 struct Tree {
     int value;
@@ -79,17 +80,17 @@ int main() {
     Tree root = {100, {}};
     root.adopt(mid);
     root.adopt(leaf);
-    std::printf("sum=%d depth=%d kids=%zu\n", root.sum(), depth(root), root.kids.size());
+    std::println("sum={} depth={} kids={}", root.sum(), depth(root), root.kids.size());
     bump_all(root, 1);
     bump_all(root.kids[0], 10);
-    std::printf("sum=%d leaf=%d k0=%d\n", root.sum(), leaf.value, root.kids[0].value);
+    std::println("sum={} leaf={} k0={}", root.sum(), leaf.value, root.kids[0].value);
     for (std::size_t i = 0; i < root.kids.size(); ++i) {
         root.kids[i].value = root.kids[i].value * 2 + static_cast<int>(i);
     }
-    std::printf("after loop sum=%d\n", root.sum());
+    std::println("after loop sum={}", root.sum());
     Tree spare = {7, {}};
     spare.reset(mid);
-    std::printf("spare=%d/%zu mid=%d\n", spare.value, spare.kids.size(), mid.value);
+    std::println("spare={}/{} mid={}", spare.value, spare.kids.size(), mid.value);
     Account acc = {std::string("ann"), 50LL, 0U};
     deposit(acc, 25LL);
     deposit(acc, -5LL);
@@ -108,7 +109,7 @@ int main() {
     }
     Account last = acc;
     last = book[1];
-    std::printf("%s %lld %u | %s %lld | all=%lld | %s %u\n", acc.owner.c_str(), acc.balance, acc.ops,
+    std::println("{} {} {} | {} {} | all={} | {} {}", acc.owner.c_str(), acc.balance, acc.ops,
                 copy.owner.c_str(), worth(copy), all, last.owner.c_str(), book[0].ops);
     return 0;
 }

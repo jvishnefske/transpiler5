@@ -28,7 +28,7 @@
 // RUN: %t.crate/target/release/cpp_method_global > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int g_read = 7;
 int g_write = 0;
@@ -53,7 +53,7 @@ struct CtorRead {
 struct DtorWrite {
   int v;
   DtorWrite(int x) : v(x) {}
-  ~DtorWrite() { g_dtor = g_dtor + v; printf("dtor %d -> %d\n", v, g_dtor); }
+  ~DtorWrite() { g_dtor = g_dtor + v; std::println("dtor {} -> {}", v, g_dtor); }
 };
 
 static void run_dtor(int n) {
@@ -85,7 +85,7 @@ int main(int argc, char **) {
   W<long> wl(argc + 4);
   Both b(argc);
   g_both = g_both + argc;
-  printf("a=%d write=%d c=%d dtor=%d wi=%d wl=%d b=%d both=%d\n", a, g_write,
+  std::println("a={} write={} c={} dtor={} wi={} wl={} b={} both={}", a, g_write,
          c.get(), g_dtor, wi.peek(), (int)wl.peek(), b.peek(), g_both);
   return 0;
 }
