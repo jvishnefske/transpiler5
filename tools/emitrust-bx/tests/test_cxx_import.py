@@ -11,6 +11,7 @@ import shutil
 import pytest
 
 from emitrust_bx import cli
+from emitrust_bx import cxx_print as CP
 from emitrust_bx import kernel as K
 
 pytestmark = pytest.mark.skipif(
@@ -59,6 +60,33 @@ def test_printf_spellings_are_one_kernel(tmp_path):
         'extern "C" int printf(const char *, ...);\nint main() {\n    printf("%d %lld\\n", 1, 2LL);\n    return 0;\n}\n',
     )
     assert a == b == c
+
+
+def test_printf_and_std_print_are_one_kernel(tmp_path):
+    # FR-292: the printf rows and their std::format twins (the canonical
+    # C++23 spelling) import as ONE Kernel term, and both print back as the
+    # canonical std::println (test/BX/Roundtrip/printf.cpp pins the rows)
+    old = ok(
+        tmp_path,
+        "#include <cstdio>\nint main() {\n    int i = -4;\n    long n = 5;\n"
+        "    unsigned long z = 6;\n    char c = 'q';\n"
+        '    printf("%i|%-3d|%04d %ld %lu %c %.6f %s 100%%\\n", i, i, i, n, z, c, 2.5, "s");\n'
+        "    return 0;\n}\n",
+    )
+    new = ok(
+        tmp_path,
+        "#include <print>\nint main() {\n    int i = -4;\n    long n = 5;\n"
+        "    unsigned long z = 6;\n    char c = 'q';\n"
+        '    std::println("{:d}|{:<3}|{:04} {} {:d} {:c} {:.6f} {} 100%", i, i, i, n, z, c, 2.5, "s");\n'
+        "    return 0;\n}\n",
+    )
+    assert old == new
+    text = CP.cxx_print(new)
+    assert text.startswith("#include <print>\n")
+    assert (
+        '    std::println("{}|{:<3}|{:04} {} {} {} {:f} {} 100%", i, i, i, n, z, c, 2.5, "s");\n'
+        in text
+    )
 
 
 def test_user_printf_is_not_libc(tmp_path):

@@ -1,5 +1,5 @@
 // trap: bounds -- p[2] past the end of the allocation is undefined in C++; Rust panics.
-#include <cstdio>
+#include <print>
 #include <vector>
 
 int at(const int* p, std::size_t i) {
@@ -8,6 +8,6 @@ int at(const int* p, std::size_t i) {
 
 int main() {
     std::vector v = {1, 2, 3};
-    std::printf("%d\n", at(v.data() + 1, 2));
+    std::println("{}", at(v.data() + 1, 2));
     return 0;
 }

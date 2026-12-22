@@ -1,5 +1,5 @@
 // trap: bounds -- a negative pointer index.
-#include <cstdio>
+#include <print>
 #include <vector>
 
 int at(const int* p, int i) {
@@ -8,6 +8,6 @@ int at(const int* p, int i) {
 
 int main() {
     std::vector v = {1, 2, 3};
-    std::printf("%d\n", at(v.data() + 1, -1));
+    std::println("{}", at(v.data() + 1, -1));
     return 0;
 }

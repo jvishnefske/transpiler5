@@ -38,14 +38,14 @@ REPO = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-CANON = """#include <cstdio>
+CANON = """#include <print>
 
 int add(int a, int b) {
     return a + b;
 }
 
 int main() {
-    std::printf("%d\\n", add(1, 2));
+    std::println("{}", add(1, 2));
     return 0;
 }
 """
@@ -377,9 +377,9 @@ def test_f64_helper_of_a_non_float_operand_is_refused():
 @needs_clang
 def test_cpp_float_to_int_imports_as_the_helper_and_round_trips(tmp_path):
     src = (
-        "#include <cstdio>\n\nint main() {\n    double d = 2.75;\n"
+        "#include <print>\n\nint main() {\n    double d = 2.75;\n"
         "    int t = static_cast<int>(d);\n"
-        '    std::printf("%d\\n", t);\n    return 0;\n}\n'
+        '    std::println("{}", t);\n    return 0;\n}\n'
     )
     prog, errs = cli.load_cpp(write(tmp_path, src), "clang++")
     assert errs == []
@@ -390,10 +390,10 @@ def test_cpp_float_to_int_imports_as_the_helper_and_round_trips(tmp_path):
 @needs_clang
 def test_cpp_pop_back_and_string_index_round_trip(tmp_path):
     src = (
-        "#include <cstdio>\n#include <string>\n#include <vector>\n\nint main() {\n"
+        "#include <print>\n#include <string>\n#include <vector>\n\nint main() {\n"
         "    std::vector<int> v;\n    v.push_back(1);\n    v.pop_back();\n"
         '    std::string s = "ab";\n'
-        '    std::printf("%zu %d\\n", v.size(), static_cast<int>(s[s.size()]));\n'
+        '    std::println("{} {}", v.size(), static_cast<int>(s[s.size()]));\n'
         "    return 0;\n}\n"
     )
     p = write(tmp_path, src)
@@ -491,9 +491,9 @@ def test_validator_classifies_one_accepted_one_refused_and_one_ub(tmp_path):
     (d / "good.cpp").write_text(CANON)
     (d / "refused.cpp").write_text(CANON.replace("return 0;", "return 3;"))
     (d / "ub.cpp").write_text(
-        "#include <cstdio>\n#include <vector>\n\nint main() {\n"
+        "#include <print>\n#include <vector>\n\nint main() {\n"
         "    std::vector<int> v;\n    v.pop_back();\n"
-        '    std::printf("%zu\\n", v.size());\n    return 0;\n}\n'
+        '    std::println("{}", v.size());\n    return 0;\n}\n'
     )
     work = str(tmp_path / "w")
     os.makedirs(work)

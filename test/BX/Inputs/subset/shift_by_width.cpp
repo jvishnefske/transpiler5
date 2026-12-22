@@ -2,7 +2,7 @@
 // in Rust with overflow checks on, so the count is guarded below the width
 // (the defined form); the panic is pinned from the Rust side by
 // rs_shift_by_width.rs.
-#include <cstdio>
+#include <print>
 
 unsigned shl(unsigned a, unsigned s) {
     if (s >= 32u) {
@@ -12,6 +12,6 @@ unsigned shl(unsigned a, unsigned s) {
 }
 
 int main() {
-    std::printf("%u\n", shl(1u, 32u));
+    std::println("{}", shl(1u, 32u));
     return 0;
 }

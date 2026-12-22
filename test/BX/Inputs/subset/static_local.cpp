@@ -1,5 +1,5 @@
 // trap: state -- a function-local `static` keeps its value across calls. charybdis's own miscompile made it a per-call local.
-#include <cstdio>
+#include <print>
 
 int next() {
     static int n = 0;
@@ -10,6 +10,6 @@ int next() {
 int main() {
     const int a = next();
     const int b = next();
-    std::printf("%d %d\n", a, b);
+    std::println("{} {}", a, b);
     return 0;
 }

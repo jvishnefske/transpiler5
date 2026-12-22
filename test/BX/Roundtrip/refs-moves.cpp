@@ -69,7 +69,7 @@
 // CHECK-NEXT:     names.push(s);
 // CHECK-NEXT:     print!("{} {} {} {} {}\n", k, w, all.len(), copy_of(&v).len(), names.len());
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <string>
 // CPP-NEXT: #include <utility>
 // CPP-NEXT: #include <vector>
@@ -128,7 +128,7 @@
 // CPP-NEXT:     std::string s = "x";
 // CPP-NEXT:     names.push_back(s);
 // CPP-NEXT:     names.push_back(std::move(s));
-// CPP-NEXT:     std::printf("%d %lld %zu %zu %zu\n", k, w, all.size(), copy_of(v).size(), names.size());
+// CPP-NEXT:     std::println("{} {} {} {} {}", k, w, all.size(), copy_of(v).size(), names.size());
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 #include <string>

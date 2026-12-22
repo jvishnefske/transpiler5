@@ -62,7 +62,7 @@
 // CHECK-NEXT:     print!("{} {} {} {}\n", d, p, log.len(), zero());
 // CHECK-NEXT: }
 //
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
 // CPP-NEXT: namespace calc {
@@ -109,7 +109,7 @@
 // CPP-NEXT:     auto zero = []() -> unsigned long long {
 // CPP-NEXT:         return 0ULL;
 // CPP-NEXT:     };
-// CPP-NEXT:     std::printf("%d %d %zu %llu\n", d, p, log.size(), zero());
+// CPP-NEXT:     std::println("{} {} {} {}", d, p, log.size(), zero());
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 mod calc {

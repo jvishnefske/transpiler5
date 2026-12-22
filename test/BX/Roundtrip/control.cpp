@@ -106,7 +106,7 @@ int main() {
 // CHECK-NEXT:     print!("{} {} {}\n", total, w, is_even(10) as i32);
 // CHECK-NEXT: }
 
-// CPP: #include <cstdio>
+// CPP: #include <print>
 // CPP-EMPTY:
 // CPP-NEXT: bool is_odd(int n);
 // CPP-EMPTY:
@@ -146,7 +146,7 @@ int main() {
 // CPP-NEXT:         total += classify(i - 4);
 // CPP-NEXT:     }
 // CPP-NEXT:     for (std::size_t k = static_cast<std::size_t>(0); k < static_cast<std::size_t>(4); ++k) {
-// CPP-NEXT:         std::printf("%zu ", k);
+// CPP-NEXT:         std::print("{} ", k);
 // CPP-NEXT:     }
 // CPP-NEXT:     int w = 100;
 // CPP-NEXT:     while (true) {
@@ -155,6 +155,6 @@ int main() {
 // CPP-NEXT:             break;
 // CPP-NEXT:         }
 // CPP-NEXT:     }
-// CPP-NEXT:     std::printf("%d %d %d\n", total, w, static_cast<int>(is_even(10)));
+// CPP-NEXT:     std::println("{} {} {}", total, w, static_cast<int>(is_even(10)));
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }

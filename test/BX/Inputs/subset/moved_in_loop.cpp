@@ -1,5 +1,5 @@
 // trap: moved-from -- std::move inside a loop of a variable declared outside it.
-#include <cstdio>
+#include <print>
 #include <utility>
 #include <vector>
 
@@ -13,6 +13,6 @@ int main() {
     for (int i = 0; i < 2; ++i) {
         n += eat(std::move(v));
     }
-    std::printf("%zu\n", n);
+    std::println("{}", n);
     return 0;
 }

@@ -1,9 +1,9 @@
 // trap: uninitialized -- a declaration without an initializer, assigned before use.
-#include <cstdio>
+#include <print>
 
 int main() {
     int x;
     x = 5;
-    std::printf("%d\n", x);
+    std::println("{}", x);
     return 0;
 }

@@ -1,5 +1,5 @@
 // trap: null -- `p == nullptr`: the subset has no null pointer. Scylla erased the test (R-NULL).
-#include <cstdio>
+#include <print>
 
 int get(const int* p) {
     if (p == nullptr) {
@@ -10,6 +10,6 @@ int get(const int* p) {
 
 int main() {
     int x = 5;
-    std::printf("%d %d\n", get(&x), get(nullptr));
+    std::println("{} {}", get(&x), get(nullptr));
     return 0;
 }

@@ -31,7 +31,7 @@ CHECK-NEXT:         assert!(b < 128, "bx::chr: printf %c of a non-ASCII byte is 
 CHECK-NEXT:         b as char
 CHECK-NEXT:     }
 CHECK-NEXT: }
-CPP: #include <cstdio>
+CPP: #include <print>
 CPP-EMPTY:
 CPP-NEXT: int main() {
 CPP-NEXT:     int i = -42;
@@ -41,9 +41,9 @@ CPP-NEXT:     unsigned long long ul = 18446744073709551615ULL;
 CPP-NEXT:     std::size_t z = static_cast<std::size_t>(99);
 CPP-NEXT:     double d = 2.5;
 CPP-NEXT:     char c = 'q';
-CPP-NEXT:     std::printf("%d|%5d|%-5d|%05d|%d\n", i, i, i, i, i);
-CPP-NEXT:     std::printf("%lld %lld %u %llu %zu %zu\n", l, l, u, ul, z, z);
-CPP-NEXT:     std::printf("%f %.0f %.2f %f\n", d, d, d, d);
-CPP-NEXT:     std::printf("%c %s {braces} 100%%\n", static_cast<int>(c), "str");
+CPP-NEXT:     std::println("{}|{:5}|{:<5}|{:05}|{}", i, i, i, i, i);
+CPP-NEXT:     std::println("{} {} {} {} {} {}", l, l, u, ul, z, z);
+CPP-NEXT:     std::println("{:f} {:.0f} {:.2f} {:f}", d, d, d, d);
+CPP-NEXT:     std::println("{} {} {{[{][{]}}braces{{[}][}]}} 100%", c, "str");
 CPP-NEXT:     return 0;
 CPP-NEXT: }

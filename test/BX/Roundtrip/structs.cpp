@@ -108,7 +108,7 @@
 // CHECK-NEXT:      let w: i64 = g.weight(&g.nodes[2usize]);
 // CHECK-NEXT:      print!("{} {} {} {} {} {}\n", pen.count(), p.x, p.y, r.y, pen.animals[1usize].walks() as i32, w);
 // CHECK-NEXT:  }
-// CPP:         #include <cstdio>
+// CPP:         #include <print>
 // CPP-NEXT:    #include <string>
 // CPP-NEXT:    #include <utility>
 // CPP-NEXT:    #include <vector>
@@ -208,7 +208,7 @@
 // CPP-NEXT:        Graph g = {std::vector<Node>{Node{5}, Node{6}}};
 // CPP-NEXT:        g.nodes.push_back(Node{7});
 // CPP-NEXT:        const long long w = g.weight(g.nodes[static_cast<std::size_t>(2)]);
-// CPP-NEXT:        std::printf("%d %d %d %d %d %lld\n", pen.count(), p.x, p.y, r.y, static_cast<int>(pen.animals[static_cast<std::size_t>(1)].walks()), w);
+// CPP-NEXT:        std::println("{} {} {} {} {} {}", pen.count(), p.x, p.y, r.y, static_cast<int>(pen.animals[static_cast<std::size_t>(1)].walks()), w);
 // CPP-NEXT:        return 0;
 // CPP-NEXT:    }
 #include <string>

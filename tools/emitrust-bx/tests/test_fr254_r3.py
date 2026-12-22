@@ -172,7 +172,7 @@ def test_compound_declaration_call_argument_and_post_decrement(tmp_path):
         "int b = d[*p];",
         "--*p;",
         "*out = b;",
-        'std::printf("%d\\n", d[*p]);',
+        'std::println("{}", d[*p]);',
         "++*p;",
     ]
 
