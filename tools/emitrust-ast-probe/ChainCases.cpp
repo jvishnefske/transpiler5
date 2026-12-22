@@ -389,29 +389,33 @@ std::string chainCanvas() {
 }
 
 void appendChainCases(std::vector<Case> &cases) {
+  constexpr Layout kDuffLayout = Layout::Duff;
+  constexpr Layout kNestedLayout = Layout::Nested;
+  constexpr Layout kPlainLayout = Layout::Plain;
+  constexpr Layout kPrefixLayout = Layout::Prefix;
   const std::vector<Case> chains = {
       // FR-207, the dispatch path (switch-dispatch-chain.test).
       {"switch-nested-chain", false,
-       switchCase<33, Layout::Nested, SectionEnd::Fallthrough>, kSwitchTwin,
+       switchCase<33, kNestedLayout, SectionEnd::Fallthrough>, kSwitchTwin,
        true},
       {"switch-duff-chain", false,
-       switchCase<33, Layout::Duff, SectionEnd::None>, kSwitchTwin, true},
+       switchCase<33, kDuffLayout, SectionEnd::None>, kSwitchTwin, true},
       {"switch-prefix-chain", false,
-       switchCase<33, Layout::Prefix, SectionEnd::None>, kSwitchTwin, true},
+       switchCase<33, kPrefixLayout, SectionEnd::None>, kSwitchTwin, true},
       {"switch-nested-at-limit", false,
-       switchCase<32, Layout::Nested, SectionEnd::None>, kSwitchTwin, true},
+       switchCase<32, kNestedLayout, SectionEnd::None>, kSwitchTwin, true},
       {"switch-nested-wide", false,
-       switchCase<64, Layout::Nested, SectionEnd::Break>, kSwitchTwin, true},
+       switchCase<64, kNestedLayout, SectionEnd::Break>, kSwitchTwin, true},
       // FR-198, the plain path (switch-fallthrough-ladder-chain.test).
       {"switch-decl-chain", false,
-       switchCase<40, Layout::Plain, SectionEnd::Fallthrough, true, false,
+       switchCase<40, kPlainLayout, SectionEnd::Fallthrough, true, false,
                   true>,
        kSwitchTwin, true},
       {"switch-label-chain", false,
-       switchCase<40, Layout::Plain, SectionEnd::None, false, true, true>,
+       switchCase<40, kPlainLayout, SectionEnd::None, false, true, true>,
        kSwitchTwin, true},
       {"switch-decl-at-limit", false,
-       switchCase<31, Layout::Plain, SectionEnd::None, true, false, true>,
+       switchCase<31, kPlainLayout, SectionEnd::None, true, false, true>,
        kSwitchTwin, true},
       // The goto ladder (goto-ladder-chain.test).
       {"goto-chain", false, gotoCase<33, Entry::Switch>, kGotoTwin, true},
