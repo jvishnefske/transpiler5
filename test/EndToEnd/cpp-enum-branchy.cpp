@@ -16,10 +16,13 @@
 // every spelling of an unscoped enum (cpp:S3642), so this file is the
 // program's Sonar-clean TWIN, with scoped enums and qualified enumerators,
 // and emitrust-ast-probe's `branchy-mode` mutation unscopes them in the parsed clang
-// AST: the declaration (and, where the original names no underlying type,
+// AST (its function keeps the twin's `using enum Mode;`, legal over an
+// unscoped enum too): the declaration (and, where the original names no underlying type,
 // the integer type, promotion type and enumerator values Sema gives an
-// unfixed enum), every enumerator reference, and the integral promotion of
-// every operand of the enum's type. The changed unit goes through
+// unfixed enum), every enumerator reference, every `std::to_underlying(e)`
+// (the original's `(int)e`; static analysis asks for to_underlying on an
+// enum class, cpp:S7035), and the integral promotion of every operand of
+// the enum's type. The changed unit goes through
 // emitrust-cc's own import, lowering, actor lift and crate rendering
 // (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
 // the changed unit printed back as C++, whose first run's stdout is also
@@ -64,16 +67,18 @@ static Align parse_align(char c) {
 
 // The scf.if shape: unscoped enum, branchy early returns.
 static Mode parse_mode(int n) {
-  if (n > 4) return Mode::AUTO_M;
-  if (n > 1) return Mode::ON;
-  return Mode::OFF;
+  using enum Mode;
+  if (n > 4) return AUTO_M;
+  if (n > 1) return ON;
+  return OFF;
 }
 
 int main(int argc, char **argv) {
   std::println("a {}", std::to_underlying(parse_align((char)('<' + argc - 1))));
   std::println("a2 {}", std::to_underlying(parse_align((char)('^' + argc - 1))));
   std::println("a3 {}", std::to_underlying(parse_align((char)('x' + argc))));
-  std::println("m {} {} {}", (int)parse_mode(argc), (int)parse_mode(argc + 3),
-         (int)parse_mode(argc - 1));
+  std::println("m {} {} {}", std::to_underlying(parse_mode(argc)),
+               std::to_underlying(parse_mode(argc + 3)),
+               std::to_underlying(parse_mode(argc - 1)));
   return 0;
 }

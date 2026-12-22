@@ -528,19 +528,19 @@ int usage() {
   return 2;
 }
 
+/// The `--emit=` spellings, in the order of EndToEndRequest::Kind's
+/// enumerators.
+constexpr std::array<llvm::StringLiteral, 4> kEmitKinds = {"rust", "crate", "c",
+                                                           "check"};
+
 /// The `--emit=` value, or false for an unknown one.
 bool parseEmitKind(llvm::StringRef value, EndToEndRequest::Kind &kind) {
-  if (value == "rust")
-    kind = EndToEndRequest::Kind::Rust;
-  else if (value == "crate")
-    kind = EndToEndRequest::Kind::Crate;
-  else if (value == "c")
-    kind = EndToEndRequest::Kind::C;
-  else if (value == "check")
-    kind = EndToEndRequest::Kind::Check;
-  else
-    return false;
-  return true;
+  for (size_t index = 0; index < kEmitKinds.size(); ++index)
+    if (value == kEmitKinds[index]) {
+      kind = static_cast<EndToEndRequest::Kind>(index);
+      return true;
+    }
+  return false;
 }
 
 /// The flags in front of the case name; false on an unknown or misplaced
@@ -567,8 +567,8 @@ bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
       return false;
     }
   }
-  int modes = int(options.shape) + int(options.recover) + int(endToEnd);
-  if (modes > 1 || (options.twin && (options.shape || options.recover)))
+  if (int modes = int(options.shape) + int(options.recover) + int(endToEnd);
+      modes > 1 || (options.twin && (options.shape || options.recover)))
     return false;
   request.twin = options.twin;
   return request.kind != EndToEndRequest::Kind::Crate ||

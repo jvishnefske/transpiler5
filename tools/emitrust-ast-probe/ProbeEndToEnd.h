@@ -18,6 +18,7 @@ namespace emitrust_probe {
 
 /// What `--emit=<kind>` asked for.
 struct EndToEndRequest {
+  /// (emitrust-ast-probe.cpp's kEmitKinds spells them in this order.)
   enum class Kind { Rust, Crate, C, Check };
   Kind kind = Kind::Rust;
   /// Leave the input unchanged (the twin), instead of applying the case.

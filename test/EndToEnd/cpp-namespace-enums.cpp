@@ -30,8 +30,10 @@
 // and emitrust-ast-probe's `namespace-enums` mutation unscopes them in the parsed clang
 // AST: the declaration (and, where the original names no underlying type,
 // the integer type, promotion type and enumerator values Sema gives an
-// unfixed enum), every enumerator reference, and the integral promotion of
-// every operand of the enum's type. The changed unit goes through
+// unfixed enum), every enumerator reference, every `std::to_underlying(e)`
+// (the original's `(int)e`; static analysis asks for to_underlying on an
+// enum class, cpp:S7035), and the integral promotion of every operand of
+// the enum's type. The changed unit goes through
 // emitrust-cc's own import, lowering, actor lift and crate rendering
 // (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
 // the changed unit printed back as C++, whose first run's stdout is also
@@ -63,6 +65,7 @@
 // RUN: diff %S/Inputs/cpp-namespace-enums.expected %t.native.out
 
 #include <print>
+#include <utility>
 
 enum class Color { Blue = 1, Black = 2 };
 
@@ -92,7 +95,9 @@ namespace q {
 enum class E { A = 7 };
 } // namespace q
 
-static int widen(Color g, ns::Color n) { return (int)g * 100 + (int)n; }
+static int widen(Color g, ns::Color n) {
+  return std::to_underlying(g) * 100 + std::to_underlying(n);
+}
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
@@ -109,11 +114,14 @@ int main(int argc, char **argv) {
   cfgns::Cfg c = cfgns::Cfg::CfgOn;
   p::E pe = p::E::A;
   q::E qe = q::E::A;
-  std::println("{} {} {} {} {} {} {}", (int)g * seed, (int)n * seed, (int)d * seed,
-         (int)h * seed, (int)c * seed, (int)pe * seed, (int)qe * seed);
+  std::println("{} {} {} {} {} {} {}", std::to_underlying(g) * seed,
+               std::to_underlying(n) * seed, std::to_underlying(d) * seed,
+               std::to_underlying(h) * seed, std::to_underlying(c) * seed,
+               std::to_underlying(pe) * seed, std::to_underlying(qe) * seed);
   std::println("{}", widen(g, n) + seed);
   // A merge of `p::E` into `q::E` (or the reverse) would make this compare
   // equal; two distinct types with distinct constants makes it 6 != 7.
-  std::println("{}", ((int)pe == (int)qe ? 0 : 1) * seed);
+  std::println("{}",
+               (std::to_underlying(pe) == std::to_underlying(qe) ? 0 : 1) * seed);
   return 0;
 }

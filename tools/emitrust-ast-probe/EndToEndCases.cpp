@@ -13,11 +13,13 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/Expr.h"
+#include "clang/AST/ExprCXX.h"
 #include "clang/AST/NestedNameSpecifier.h"
 #include "clang/AST/Stmt.h"
 
 #include "llvm/ADT/Twine.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -312,44 +314,91 @@ bool readsVar(const clang::Expr *expr, const clang::VarDecl *var) {
 /// `->`, pointer arithmetic), the function's type and the callers. A caller
 /// that passed a `T *` had Sema's qualification conversion (a NoOp cast to
 /// `const T *`) on the argument, which the original call does not have.
+/// A dereference of `param` reads the unqualified `pointee`; an increment
+/// or decrement of it has the new pointer type.
+void retypeUnary(clang::UnaryOperator *unary, const clang::ParmVarDecl *param,
+                 clang::QualType pointee, clang::QualType newPtr) {
+  if (unary->getOpcode() == clang::UO_Deref &&
+      readsVar(unary->getSubExpr(), param))
+    unary->setType(pointee);
+  else if (unary->isIncrementDecrementOp() &&
+           refersTo(unary->getSubExpr(), param))
+    unary->setType(newPtr);
+}
+
+/// The pointer `param` (the old type `oldPtr`, now `newPtr` to an
+/// unqualified `pointee`) is retyped at every expression of `fn` the
+/// pointee's qualifier reaches.
+void retypeParamUses(const clang::FunctionDecl *fn,
+                     const clang::ParmVarDecl *param, clang::QualType pointee,
+                     clang::QualType oldPtr, clang::QualType newPtr) {
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    auto *expr = llvm::dyn_cast<clang::Expr>(stmt);
+    if (!expr)
+      continue;
+    if (refersTo(expr, param) || readsVar(expr, param))
+      expr->setType(newPtr);
+    else if (auto *unary = llvm::dyn_cast<clang::UnaryOperator>(expr))
+      retypeUnary(unary, param, pointee, newPtr);
+    else if (auto *subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(expr);
+             subscript && readsVar(subscript->getBase(), param))
+      subscript->setType(pointee);
+    else if (auto *member = llvm::dyn_cast<clang::MemberExpr>(expr);
+             member && member->isArrow() && readsVar(member->getBase(), param))
+      member->setType(member->getMemberDecl()->getType());
+    else if (auto *binary = llvm::dyn_cast<clang::BinaryOperator>(expr);
+             binary && binary->getType() == oldPtr &&
+             (readsVar(binary->getLHS(), param) ||
+              readsVar(binary->getRHS(), param)))
+      binary->setType(newPtr);
+  }
+}
+
+/// Every call of `fn` in the unit names the new function type `fnType`, and
+/// its argument `index` loses the qualification conversion to the old
+/// pointer type (a NoOp cast from `newPtr`).
+void retargetCallers(const ASTContext &ctx, const clang::FunctionDecl *fn,
+                     unsigned index, clang::QualType fnType,
+                     clang::QualType newPtr) {
+  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
+    const auto *caller = llvm::dyn_cast<clang::FunctionDecl>(decl);
+    if (!caller || !caller->hasBody())
+      continue;
+    for (clang::Stmt *stmt : statementsOf(caller)) {
+      auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+      if (!call || !call->getDirectCallee() ||
+          call->getDirectCallee()->getCanonicalDecl() != fn->getCanonicalDecl())
+        continue;
+      auto *decay = llvm::cast<clang::ImplicitCastExpr>(call->getCallee());
+      decay->setType(ctx.getPointerType(fnType));
+      llvm::cast<clang::DeclRefExpr>(decay->getSubExpr())->setType(fnType);
+      if (auto *arg =
+              llvm::dyn_cast<clang::ImplicitCastExpr>(call->getArg(index));
+          arg && arg->getCastKind() == clang::CK_NoOp &&
+          arg->getSubExpr()->getType() == newPtr)
+        call->setArg(index, arg->getSubExpr());
+    }
+  }
+}
+
+/// `fn`'s parameter `name`, declared `const T *` in the twin, becomes the
+/// original's `T *`: the declaration, every use and every place the
+/// pointee's qualifier reaches (a dereference, a subscript, a member through
+/// `->`, pointer arithmetic), the function's type and the callers. A caller
+/// that passed a `T *` had Sema's qualification conversion (a NoOp cast to
+/// `const T *`) on the argument, which the original call does not have.
 void dropPointeeConst(const ASTContext &ctx, llvm::StringRef fnName,
                       llvm::StringRef name) {
   clang::FunctionDecl *fn = findFunction(ctx, fnName);
   auto *param = llvm::cast<clang::ParmVarDecl>(findVar(fn, name));
   unsigned index = param->getFunctionScopeIndex();
-  clang::QualType pointee = param->getType()->getPointeeType();
+  clang::QualType pointee =
+      param->getType()->getPointeeType().getUnqualifiedType();
   clang::QualType oldPtr = param->getType();
-  clang::QualType newPtr = ctx.getPointerType(pointee.getUnqualifiedType());
+  clang::QualType newPtr = ctx.getPointerType(pointee);
   param->setType(newPtr);
   param->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(newPtr));
-  for (clang::Stmt *stmt : statementsOf(fn)) {
-    auto *expr = llvm::dyn_cast<clang::Expr>(stmt);
-    if (!expr)
-      continue;
-    if (refersTo(expr, param) || readsVar(expr, param)) {
-      expr->setType(newPtr);
-      continue;
-    }
-    if (auto *unary = llvm::dyn_cast<clang::UnaryOperator>(expr)) {
-      if (unary->getOpcode() == clang::UO_Deref &&
-          readsVar(unary->getSubExpr(), param))
-        unary->setType(pointee.getUnqualifiedType());
-      else if (unary->isIncrementDecrementOp() &&
-               refersTo(unary->getSubExpr(), param))
-        unary->setType(newPtr);
-    } else if (auto *subscript =
-                   llvm::dyn_cast<clang::ArraySubscriptExpr>(expr)) {
-      if (readsVar(subscript->getBase(), param))
-        subscript->setType(pointee.getUnqualifiedType());
-    } else if (auto *member = llvm::dyn_cast<clang::MemberExpr>(expr)) {
-      if (member->isArrow() && readsVar(member->getBase(), param))
-        member->setType(member->getMemberDecl()->getType());
-    } else if (auto *binary = llvm::dyn_cast<clang::BinaryOperator>(expr)) {
-      if (binary->getType() == oldPtr && (readsVar(binary->getLHS(), param) ||
-                                          readsVar(binary->getRHS(), param)))
-        binary->setType(newPtr);
-    }
-  }
+  retypeParamUses(fn, param, pointee, oldPtr, newPtr);
   const auto *proto = fn->getType()->castAs<clang::FunctionProtoType>();
   std::vector<clang::QualType> params(proto->param_type_begin(),
                                       proto->param_type_end());
@@ -363,24 +412,7 @@ void dropPointeeConst(const ASTContext &ctx, llvm::StringRef fnName,
     declared->setType(newPtr);
     declared->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(newPtr));
   }
-  for (clang::Decl *decl : ctx.getTranslationUnitDecl()->decls()) {
-    const auto *caller = llvm::dyn_cast<clang::FunctionDecl>(decl);
-    if (!caller || !caller->hasBody())
-      continue;
-    for (clang::Stmt *stmt : statementsOf(caller)) {
-      auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
-      if (!call || !call->getDirectCallee() ||
-          call->getDirectCallee()->getCanonicalDecl() != fn->getCanonicalDecl())
-        continue;
-      auto *decay = llvm::cast<clang::ImplicitCastExpr>(call->getCallee());
-      decay->setType(ctx.getPointerType(fnType));
-      llvm::cast<clang::DeclRefExpr>(decay->getSubExpr())->setType(fnType);
-      auto *arg = llvm::dyn_cast<clang::ImplicitCastExpr>(call->getArg(index));
-      if (arg && arg->getCastKind() == clang::CK_NoOp &&
-          arg->getSubExpr()->getType() == newPtr)
-        call->setArg(index, arg->getSubExpr());
-    }
-  }
+  retargetCallers(ctx, fn, index, fnType, newPtr);
 }
 
 /// byte-view-scalar.c, byte-view-aggregate.c: `print_hex`'s view is the
@@ -429,8 +461,8 @@ void inlineLocal(const ASTContext &ctx, llvm::StringRef fnName,
   unsigned reads = 0;
   for (clang::Stmt *stmt : statementsOf(fn))
     for (clang::Stmt *&child : stmt->children()) {
-      auto *read = llvm::dyn_cast_or_null<clang::Expr>(child);
-      if (!read || !readsVar(read, var))
+      if (const auto *read = llvm::dyn_cast_or_null<clang::Expr>(child);
+          !read || !readsVar(read, var))
         continue;
       child = new (ctx) clang::ParenExpr({}, {}, init);
       ++reads;
@@ -538,8 +570,7 @@ void sinkDuffLabels(ASTContext &ctx, llvm::StringRef fnName) {
   std::vector<clang::Stmt *> body;
   unsigned index = 0;
   for (clang::Stmt *stmt : sections->body()) {
-    unsigned section = index / per;
-    if (section != 0 && index % per == 0)
+    if (unsigned section = index / per; section != 0 && index % per == 0)
       appendLabelled(w, body, static_cast<int>(8 - section), stmt, true);
     else
       body.push_back(stmt);
@@ -558,12 +589,15 @@ void deadBindingDuff(ASTContext &ctx) {
   Writer w(ctx, fn);
   clang::VarDecl *last = nullptr;
   clang::Stmt *decl = w.local("last", 0, 1, last);
-  for (clang::Stmt *stmt : statementsOf(fn))
-    if (auto *loop = llvm::dyn_cast<clang::DoStmt>(stmt))
-      for (clang::Stmt *&item :
-           llvm::cast<clang::CompoundStmt>(loop->getBody())->body())
-        if (auto *call = llvm::dyn_cast<clang::CallExpr>(item))
-          item = w.assign(last, call, {});
+  for (clang::Stmt *stmt : statementsOf(fn)) {
+    auto *loop = llvm::dyn_cast<clang::DoStmt>(stmt);
+    if (!loop)
+      continue;
+    for (clang::Stmt *&item :
+         llvm::cast<clang::CompoundStmt>(loop->getBody())->body())
+      if (auto *call = llvm::dyn_cast<clang::CallExpr>(item))
+        item = w.assign(last, call, {});
+  }
   auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
   std::vector<clang::Stmt *> items(body->body_begin(), body->body_end());
   items.insert(items.begin() + 2, decl);
@@ -580,8 +614,8 @@ void labelsInIfArms(Writer &w, const clang::FunctionDecl *fn) {
     auto *branch = llvm::dyn_cast<clang::IfStmt>(stmt);
     if (!branch)
       continue;
-    std::pair<clang::Stmt *, int> arms[] = {{branch->getThen(), -1},
-                                            {branch->getElse(), 2}};
+    const std::array<std::pair<clang::Stmt *, int>, 2> arms = {
+        {{branch->getThen(), -1}, {branch->getElse(), 2}}};
     for (auto [arm, value] : arms) {
       auto *block = llvm::cast<clang::CompoundStmt>(arm);
       std::vector<clang::Stmt *> items;
@@ -666,6 +700,8 @@ void labelInLoop(ASTContext &ctx, clang::FunctionDecl *fn) {
   for (clang::Stmt *stmt : statementsOf(fn))
     if (auto *candidate = llvm::dyn_cast<clang::ForStmt>(stmt))
       loop = candidate;
+  if (!loop)
+    llvm::report_fatal_error("no for statement in 'case_in_loop_break'");
   auto *init = llvm::cast<clang::DeclStmt>(loop->getInit());
   auto *k = llvm::cast<clang::VarDecl>(init->getSingleDecl());
   clang::Expr *zero = k->getInit();
@@ -822,19 +858,13 @@ clang::EnumDecl *findEnum(const clang::DeclContext *dc, llvm::StringRef name) {
   return nullptr;
 }
 
-/// The twin's `enum class <name>` becomes the original's unscoped `enum
-/// <name>`: the declaration, every enumerator reference (`E::K` becomes
-/// `K`, `ns::E::K` becomes `ns::K`), and every comparison or arithmetic
-/// operand of the enum's type, which an unscoped enum's integral promotion
-/// converts to its promotion type as Sema does.
-/// With `fixed` false the original names no underlying type, so the
-/// enum's integer type is the one Sema picks (C++: `unsigned int` for
-/// non-negative enumerators that fit, promoting to `int`) and the
-/// enumerators' values carry its signedness.
-void unscopeEnum(ASTContext &ctx, llvm::StringRef name, bool fixed) {
-  clang::EnumDecl *decl = findEnum(ctx.getTranslationUnitDecl(), name);
-  if (!decl)
-    llvm::report_fatal_error(llvm::Twine("no enum '") + name + "'");
+/// Makes `decl` unscoped and returns its promotion type. With `fixed` false
+/// the original names no underlying type, so the enum's integer type is the
+/// one Sema picks (C++: `unsigned int` for non-negative enumerators that
+/// fit, promoting to `int`) and the enumerators' values carry its
+/// signedness.
+clang::QualType makeUnscoped(const ASTContext &ctx, clang::EnumDecl *decl,
+                             bool fixed) {
   decl->setScoped(false);
   decl->setScopedUsingClassTag(false);
   clang::QualType promoted;
@@ -852,50 +882,124 @@ void unscopeEnum(ASTContext &ctx, llvm::StringRef name, bool fixed) {
     promoted =
         decl->getNumPositiveBits() == width ? ctx.UnsignedIntTy : ctx.IntTy;
     for (clang::EnumConstantDecl *constant : decl->enumerators()) {
-      llvm::APSInt value = constant->getInitVal();
-      constant->setInitVal(ctx, llvm::APSInt(value.extOrTrunc(width),
-                                             /*isUnsigned=*/true));
+      llvm::APSInt value = constant->getInitVal().extOrTrunc(width);
+      value.setIsUnsigned(true);
+      constant->setInitVal(ctx, value);
     }
   }
   decl->setPromotionType(promoted);
+  return promoted;
+}
+
+/// `E::K` (or `ns::E::K`) naming an enumerator of `decl` becomes `K` (or
+/// `ns::K`); null when `expr` is no such reference.
+clang::Expr *unqualifiedEnumerator(ASTContext &ctx, const clang::EnumDecl *decl,
+                                   clang::Stmt *expr) {
+  auto *use = llvm::dyn_cast_or_null<clang::DeclRefExpr>(expr);
+  if (!use || !use->hasQualifier())
+    return nullptr;
+  if (const auto *constant =
+          llvm::dyn_cast<clang::EnumConstantDecl>(use->getDecl());
+      !constant || constant->getDeclContext() != decl)
+    return nullptr;
+  clang::NestedNameSpecifierLoc qualifier;
+  if (clang::NestedNameSpecifier *outer = use->getQualifier()->getPrefix()) {
+    clang::NestedNameSpecifierLocBuilder builder;
+    builder.MakeTrivial(ctx, outer, clang::SourceRange());
+    qualifier = builder.getWithLocInContext(ctx);
+  }
+  return clang::DeclRefExpr::Create(
+      ctx, qualifier, clang::SourceLocation(), use->getDecl(),
+      /*RefersToEnclosingVariableOrCapture=*/false, clang::SourceLocation(),
+      use->getType(), use->getValueKind());
+}
+
+/// `std::to_underlying(e)` over a value of `enumType` -- the twin's
+/// spelling of the conversion -- becomes the original's C-style cast
+/// `(int)e` to the same type; null when `expr` is no such call.
+clang::Expr *castInsteadOfToUnderlying(const ASTContext &ctx,
+                                       clang::QualType enumType,
+                                       clang::Stmt *expr) {
+  auto *call = llvm::dyn_cast_or_null<clang::CallExpr>(expr);
+  if (!call || call->getNumArgs() != 1)
+    return nullptr;
+  if (const auto *callee =
+          llvm::dyn_cast_or_null<clang::FunctionDecl>(call->getCalleeDecl());
+      !callee || !callee->isInStdNamespace() || !callee->getIdentifier() ||
+      callee->getName() != "to_underlying" ||
+      !ctx.hasSameUnqualifiedType(call->getArg(0)->getType(), enumType))
+    return nullptr;
+  // Sema converts an unscoped enum operand of a C-style cast by its
+  // integral conversion first; the cast itself is then a no-op.
+  clang::QualType target = call->getType().getCanonicalType();
+  return clang::CStyleCastExpr::Create(
+      ctx, target, clang::VK_PRValue, clang::CK_NoOp,
+      implicitCast(ctx, target, clang::CK_IntegralCast, call->getArg(0)),
+      /*BasePath=*/nullptr, clang::FPOptionsOverride(),
+      ctx.getTrivialTypeSourceInfo(target), clang::SourceLocation(),
+      clang::SourceLocation());
+}
+
+/// Each comparison or arithmetic operand of `enumType` in `binary` is
+/// converted to `promoted`, as an unscoped enum's integral promotion is.
+void promoteEnumOperands(const ASTContext &ctx, clang::BinaryOperator *binary,
+                         clang::QualType enumType, clang::QualType promoted) {
+  if (binary->isAssignmentOp() || binary->isCommaOp())
+    return;
+  if (ctx.hasSameUnqualifiedType(binary->getLHS()->getType(), enumType))
+    binary->setLHS(
+        implicitCast(ctx, promoted, clang::CK_IntegralCast, binary->getLHS()));
+  if (ctx.hasSameUnqualifiedType(binary->getRHS()->getType(), enumType))
+    binary->setRHS(
+        implicitCast(ctx, promoted, clang::CK_IntegralCast, binary->getRHS()));
+}
+
+/// One child of `parent` under unscopeEnum: an enumerator reference of
+/// `decl` loses its enum qualifier; with `cCasts`, a `std::to_underlying`
+/// of the enum becomes the original's C-style cast.
+void unscopeUse(ASTContext &ctx, const clang::EnumDecl *decl, bool cCasts,
+                clang::Stmt *parent, clang::Stmt *&child) {
+  if (clang::Expr *bare = unqualifiedEnumerator(ctx, decl, child)) {
+    child = bare;
+    return;
+  }
+  if (!cCasts)
+    return;
+  clang::Expr *cast =
+      castInsteadOfToUnderlying(ctx, ctx.getEnumType(decl), child);
+  if (!cast)
+    return;
+  child = cast;
+  // A temporary materialized from the call (a forwarded print argument)
+  // now holds the cast's type.
+  if (auto *temporary = llvm::dyn_cast<clang::MaterializeTemporaryExpr>(parent))
+    temporary->setType(cast->getType());
+}
+
+/// The twin's `enum class <name>` becomes the original's unscoped `enum
+/// <name>`: the declaration (makeUnscoped), every enumerator reference
+/// (`E::K` becomes `K`, `ns::E::K` becomes `ns::K`), every
+/// `std::to_underlying(e)` where the original wrote `(int)e` (`cCasts`:
+/// the twin's to_underlying stands for the original's C-style cast), and
+/// every comparison
+/// or arithmetic operand of the enum's type, which an unscoped enum's
+/// integral promotion converts to its promotion type as Sema does.
+void unscopeEnum(ASTContext &ctx, llvm::StringRef name, bool fixed,
+                 bool cCasts) {
+  clang::EnumDecl *decl = findEnum(ctx.getTranslationUnitDecl(), name);
+  if (!decl)
+    llvm::report_fatal_error(llvm::Twine("no enum '") + name + "'");
+  clang::QualType promoted = makeUnscoped(ctx, decl, fixed);
   clang::QualType enumType = ctx.getEnumType(decl);
-  auto isEnumOperand = [&](const clang::Expr *expr) {
-    return ctx.hasSameUnqualifiedType(expr->getType(), enumType);
-  };
   for (clang::Decl *top : ctx.getTranslationUnitDecl()->decls()) {
     const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(top);
     if (!fn || !fn->doesThisDeclarationHaveABody())
       continue;
     for (clang::Stmt *stmt : statementsOf(fn)) {
-      if (auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt);
-          binary && !binary->isAssignmentOp() && !binary->isCommaOp()) {
-        if (isEnumOperand(binary->getLHS()))
-          binary->setLHS(implicitCast(ctx, promoted, clang::CK_IntegralCast,
-                                      binary->getLHS()));
-        if (isEnumOperand(binary->getRHS()))
-          binary->setRHS(implicitCast(ctx, promoted, clang::CK_IntegralCast,
-                                      binary->getRHS()));
-      }
-      for (clang::Stmt *&child : stmt->children()) {
-        auto *use = llvm::dyn_cast_or_null<clang::DeclRefExpr>(child);
-        const auto *constant =
-            use ? llvm::dyn_cast<clang::EnumConstantDecl>(use->getDecl())
-                : nullptr;
-        if (!constant || constant->getDeclContext() != decl ||
-            !use->hasQualifier())
-          continue;
-        clang::NestedNameSpecifierLoc qualifier;
-        if (clang::NestedNameSpecifier *outer =
-                use->getQualifier()->getPrefix()) {
-          clang::NestedNameSpecifierLocBuilder builder;
-          builder.MakeTrivial(ctx, outer, clang::SourceRange());
-          qualifier = builder.getWithLocInContext(ctx);
-        }
-        child = clang::DeclRefExpr::Create(
-            ctx, qualifier, clang::SourceLocation(), use->getDecl(),
-            /*RefersToEnclosingVariableOrCapture=*/false,
-            clang::SourceLocation(), use->getType(), use->getValueKind());
-      }
+      if (auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
+        promoteEnumOperands(ctx, binary, enumType, promoted);
+      for (clang::Stmt *&child : stmt->children())
+        unscopeUse(ctx, decl, cCasts, stmt, child);
     }
   }
 }
@@ -905,21 +1009,25 @@ void namespaceEnums(ASTContext &ctx) {
   for (llvm::StringRef name :
        {"Color", "ns::Color", "a::b::Depth", "(anonymous namespace)::Hidden",
         "cfgns::Cfg", "p::E", "q::E"})
-    unscopeEnum(ctx, name, /*fixed=*/false);
+    unscopeEnum(ctx, name, /*fixed=*/false, /*cCasts=*/true);
 }
 
 /// cpp-enum-branchy.cpp: Mode, beside the scoped Align.
-void branchyMode(ASTContext &ctx) { unscopeEnum(ctx, "Mode", /*fixed=*/false); }
+void branchyMode(ASTContext &ctx) {
+  unscopeEnum(ctx, "Mode", /*fixed=*/false, /*cCasts=*/true);
+}
 
 /// cpp-enum-narrow-underlying.cpp: PT and SB, unscoped with narrow fixed
 /// underlying types.
 void narrowEnums(ASTContext &ctx) {
-  unscopeEnum(ctx, "PT", /*fixed=*/true);
-  unscopeEnum(ctx, "SB", /*fixed=*/true);
+  unscopeEnum(ctx, "PT", /*fixed=*/true, /*cCasts=*/false);
+  unscopeEnum(ctx, "SB", /*fixed=*/true, /*cCasts=*/false);
 }
 
 /// cpp-enum-u32-fixed-underlying.cpp: Un, beside the scoped Big and Sg.
-void unscopedU32(ASTContext &ctx) { unscopeEnum(ctx, "Un", /*fixed=*/true); }
+void unscopedU32(ASTContext &ctx) {
+  unscopeEnum(ctx, "Un", /*fixed=*/true, /*cCasts=*/false);
+}
 
 void uninitInBad(const ASTContext &ctx) { dropDataInitializer(ctx, "bad"); }
 

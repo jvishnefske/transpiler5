@@ -103,6 +103,18 @@ std::string includeLines(llvm::StringRef path) {
   return text;
 }
 
+/// Appends the qualified name of each enum a `using enum` in `stmt` (a
+/// declaration statement) names, in order.
+void appendUsingEnumNames(const clang::Stmt *stmt,
+                          std::vector<std::string> &names) {
+  const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
+  if (!declStmt)
+    return;
+  for (const clang::Decl *inner : declStmt->decls())
+    if (const auto *usingEnum = llvm::dyn_cast<clang::UsingEnumDecl>(inner))
+      names.push_back(usingEnum->getEnumDecl()->getQualifiedNameAsString());
+}
+
 /// clang's declaration printer writes a `using enum` declaration inside a
 /// function body as `using enum 0x<address>;`. Each one in `decl`'s text,
 /// in order, is spelled with the qualified name of the enum it names.
@@ -111,12 +123,7 @@ std::string spellUsingEnums(const clang::Decl *decl, llvm::StringRef text) {
   if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
       fn && fn->doesThisDeclarationHaveABody())
     for (const clang::Stmt *stmt : statementsOf(fn))
-      if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-        for (const clang::Decl *inner : declStmt->decls())
-          if (const auto *usingEnum =
-                  llvm::dyn_cast<clang::UsingEnumDecl>(inner))
-            names.push_back(
-                usingEnum->getEnumDecl()->getQualifiedNameAsString());
+      appendUsingEnumNames(stmt, names);
   std::string out;
   llvm::StringRef rest = text;
   for (const std::string &name : names) {
@@ -169,10 +176,10 @@ std::unique_ptr<clang::ASTUnit> parseLikeDriver(const std::string &path) {
   std::vector<std::string> sources;
   std::string databaseError;
   mlir::emitrust::ProjectParseError firstClangError;
-  int status = mlir::emitrust::buildProjectASTs({path}, /*extraClangArgs=*/{},
-                                                /*compdb=*/"", asts, sources,
-                                                databaseError, firstClangError);
-  if (status != 0 || asts.size() != 1 || !asts.front() ||
+  if (int status = mlir::emitrust::buildProjectASTs(
+          {path}, /*extraClangArgs=*/{},
+          /*compdb=*/"", asts, sources, databaseError, firstClangError);
+      status != 0 || asts.size() != 1 || !asts.front() ||
       asts.front()->getDiagnostics().hasErrorOccurred()) {
     llvm::errs() << "error: cannot parse '" << path << "'\n";
     return nullptr;
@@ -184,7 +191,7 @@ std::unique_ptr<clang::ASTUnit> parseLikeDriver(const std::string &path) {
 /// what an importer reads of it -- scoped, fixed, integer and promotion
 /// types, and each enumerator's value with its signedness.
 void enumShapes(const clang::DeclContext *dc,
-                std::map<std::string, std::string> &out) {
+                std::map<std::string, std::string, std::less<>> &out) {
   for (const clang::Decl *decl : dc->decls()) {
     if (const auto *ed = llvm::dyn_cast<clang::EnumDecl>(decl);
         ed && ed->isThisDeclarationADefinition()) {
@@ -229,7 +236,8 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
   std::unique_ptr<clang::ASTUnit> twin = parseLikeDriver(input.str());
   if (!reparsed || !twin)
     return 1;
-  std::map<std::string, std::string> before, after;
+  std::map<std::string, std::string, std::less<>> before;
+  std::map<std::string, std::string, std::less<>> after;
   for (auto &[name, shape] : functionShapes(twin->getASTContext()))
     before[name] = shape;
   for (auto &[name, shape] : functionShapes(reparsed->getASTContext()))
@@ -244,7 +252,9 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
       same = false;
     }
   }
-  std::map<std::string, std::string> enumsBefore, enumsBuilt, enumsAfter;
+  std::map<std::string, std::string, std::less<>> enumsBefore;
+  std::map<std::string, std::string, std::less<>> enumsBuilt;
+  std::map<std::string, std::string, std::less<>> enumsAfter;
   enumShapes(twin->getASTContext().getTranslationUnitDecl(), enumsBefore);
   enumShapes(ctx.getTranslationUnitDecl(), enumsBuilt);
   enumShapes(reparsed->getASTContext().getTranslationUnitDecl(), enumsAfter);
@@ -265,7 +275,7 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
 /// The default actor lift, as emitrust-cc runs it on the source path: the
 /// plan is a pure function of the FR-40 item graph, certified and attached
 /// by the driver, and the lift pass rewrites only what is attributed.
-mlir::LogicalResult runActorLift(mlir::ModuleOp module,
+mlir::LogicalResult runActorLift(mlir::ModuleOp moduleOp,
                                  mlir::MLIRContext &context,
                                  clang::ASTUnit *unit, llvm::StringRef input) {
   mlir::FailureOr<mlir::emitrust::ItemGraph> graph =
@@ -281,7 +291,7 @@ mlir::LogicalResult runActorLift(mlir::ModuleOp module,
   for (const std::string &note : plan.notes)
     llvm::errs() << "warning: actor plan: " << note << "\n";
   emitrustcc::ActorLiftAttachment attachment =
-      emitrustcc::attachActorLiftAttributes(module, *graph, plan,
+      emitrustcc::attachActorLiftAttributes(moduleOp, *graph, plan,
                                             /*preserveCNames=*/false);
   for (const emitrustcc::ActorLiftDemotion &demotion : attachment.demotions)
     llvm::errs() << "warning: actor plan: demoted " << demotion.actor << ": "
@@ -290,7 +300,7 @@ mlir::LogicalResult runActorLift(mlir::ModuleOp module,
     return mlir::success();
   mlir::PassManager pm(&context, mlir::ModuleOp::getOperationName());
   pm.addPass(mlir::emitrust::createEmitRustActorLift());
-  return pm.run(module);
+  return pm.run(moduleOp);
 }
 
 mlir::LogicalResult writeFile(llvm::StringRef path, llvm::StringRef content) {
@@ -306,7 +316,7 @@ mlir::LogicalResult writeFile(llvm::StringRef path, llvm::StringRef content) {
 }
 
 /// Writes Cargo.toml and the crate root under `dir`, as emitCrate does.
-mlir::LogicalResult writeCrate(mlir::ModuleOp module,
+mlir::LogicalResult writeCrate(mlir::ModuleOp moduleOp,
                                const EndToEndRequest &request,
                                emitrustcc::CrateType type,
                                llvm::StringRef root) {
@@ -322,7 +332,7 @@ mlir::LogicalResult writeCrate(mlir::ModuleOp module,
   llvm::SmallString<256> rootPath(srcDir);
   llvm::sys::path::append(rootPath, emitrustcc::crateRootFileName(type));
   std::string toml = emitrustcc::renderCargoToml(
-      request.crateName, type, emitrustcc::hasAsyncActorRuntime(module),
+      request.crateName, type, emitrustcc::hasAsyncActorRuntime(moduleOp),
       /*cAbiExports=*/false);
   if (mlir::failed(writeFile(tomlPath, toml)))
     return mlir::failure();
