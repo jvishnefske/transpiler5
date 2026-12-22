@@ -1,0 +1,203 @@
+nested -3 0
+nested -2 0
+nested -1 0
+nested 0 215
+nested 1 214
+nested 2 206
+nested 3 204
+nested 4 195
+nested 5 192
+nested 6 182
+nested 7 178
+nested 8 167
+nested 9 162
+nested 10 150
+nested 11 144
+nested 12 131
+nested 13 124
+nested 14 123
+nested 15 115
+nested 16 113
+nested 17 104
+nested 18 101
+nested 19 91
+nested 20 87
+nested 21 76
+nested 22 71
+nested 23 59
+nested 24 53
+nested 25 40
+nested 26 33
+nested 27 32
+nested 28 24
+nested 29 22
+nested 30 13
+nested 31 10
+nested 32 0
+nested 33 0
+nested 34 0
+nested 35 0
+duff -3 1 -7
+duff -3 2 -7
+duff -3 3 -7
+duff -3 4 -7
+duff -2 1 -7
+duff -2 2 -7
+duff -2 3 -7
+duff -2 4 -7
+duff -1 1 -7
+duff -1 2 -7
+duff -1 3 -7
+duff -1 4 -7
+duff 0 1 99
+duff 0 2 198
+duff 0 3 297
+duff 0 4 396
+duff 1 1 98
+duff 1 2 197
+duff 1 3 296
+duff 1 4 395
+duff 2 1 92
+duff 2 2 191
+duff 2 3 290
+duff 2 4 389
+duff 3 1 81
+duff 3 2 180
+duff 3 3 279
+duff 3 4 378
+duff 4 1 76
+duff 4 2 175
+duff 4 3 274
+duff 4 4 373
+duff 5 1 66
+duff 5 2 165
+duff 5 3 264
+duff 5 4 363
+duff 6 1 62
+duff 6 2 161
+duff 6 3 260
+duff 6 4 359
+duff 7 1 53
+duff 7 2 152
+duff 7 3 251
+duff 7 4 350
+duff 8 1 50
+duff 8 2 149
+duff 8 3 248
+duff 8 4 347
+duff 9 1 42
+duff 9 2 141
+duff 9 3 240
+duff 9 4 339
+duff 10 1 40
+duff 10 2 139
+duff 10 3 238
+duff 10 4 337
+duff 11 1 33
+duff 11 2 132
+duff 11 3 231
+duff 11 4 330
+duff 12 1 32
+duff 12 2 131
+duff 12 3 230
+duff 12 4 329
+duff 13 1 26
+duff 13 2 125
+duff 13 3 224
+duff 13 4 323
+duff 14 1 15
+duff 14 2 114
+duff 14 3 213
+duff 14 4 312
+duff 15 1 10
+duff 15 2 109
+duff 15 3 208
+duff 15 4 307
+duff 16 1 -7
+duff 16 2 -7
+duff 16 3 -7
+duff 16 4 -7
+duff 17 1 -7
+duff 17 2 -7
+duff 17 3 -7
+duff 17 4 -7
+duff 18 1 -7
+duff 18 2 -7
+duff 18 3 -7
+duff 18 4 -7
+duff 19 1 -7
+duff 19 2 -7
+duff 19 3 -7
+duff 19 4 -7
+wide -3 0
+wide -2 0
+wide -1 0
+wide 0 1
+wide 1 4
+wide 2 7
+wide 3 10
+wide 4 13
+wide 5 16
+wide 6 2
+wide 7 5
+wide 8 8
+wide 9 11
+wide 10 14
+wide 11 17
+wide 12 3
+wide 13 6
+wide 14 9
+wide 15 12
+wide 16 15
+wide 17 1
+wide 18 4
+wide 19 7
+wide 20 10
+wide 21 13
+wide 22 16
+wide 23 2
+wide 24 5
+wide 25 8
+wide 26 11
+wide 27 14
+wide 28 17
+wide 29 3
+wide 30 6
+wide 31 9
+wide 32 12
+wide 33 15
+wide 34 1
+wide 35 4
+wide 36 7
+wide 37 10
+wide 38 13
+wide 39 16
+wide 40 2
+wide 41 5
+wide 42 8
+wide 43 11
+wide 44 14
+wide 45 17
+wide 46 3
+wide 47 6
+wide 48 9
+wide 49 12
+wide 50 15
+wide 51 1
+wide 52 4
+wide 53 7
+wide 54 10
+wide 55 13
+wide 56 16
+wide 57 2
+wide 58 5
+wide 59 8
+wide 60 11
+wide 61 14
+wide 62 17
+wide 63 3
+wide 64 0
+wide 65 0
+wide 66 0
+wide 67 0
+total 17009

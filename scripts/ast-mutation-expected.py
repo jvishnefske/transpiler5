@@ -58,6 +58,12 @@ ENTRIES: list[tuple[str, str, str, list[str]]] = [
         "Inputs/goto-ladder-chain.expected",
         ["-std=c11"],
     ),
+    (
+        "dispatch-chains",
+        "switch-dispatch-chain.c",
+        "Inputs/switch-dispatch-chain.expected",
+        ["-std=c11", "-Werror=implicit-fallthrough"],
+    ),
 ]
 
 
