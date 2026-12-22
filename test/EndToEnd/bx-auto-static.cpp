@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 struct Pair {
     int a;
@@ -93,12 +94,12 @@ int loops(std::vector<int>& xs) {
 }
 
 int main() {
-    std::printf("%d %d %d %d %d\n", drop(10), Box(20), vec(30), clone(4), vec(clone(2)));
-    std::vector<int> xs = {3, 11, 26};
-    std::printf("%d\n", tally::total(xs));
+    std::println("{} {} {} {} {}", drop(10), Box(20), vec(30), clone(4), vec(clone(2)));
+    std::vector xs = {3, 11, 26};
+    std::println("{}", tally::total(xs));
     std::vector<std::uint8_t> v = {9, 201};
-    std::printf("%d %d\n", autos(v, 41), autos(std::vector<std::uint8_t>{3, 4, 5}, -6));
+    std::println("{} {}", autos(v, 41), autos(std::vector<std::uint8_t>{3, 4, 5}, -6));
     int r = loops(xs);
-    std::printf("%d %d %d %d\n", r, xs[0], xs[1], xs[2]);
+    std::println("{} {} {} {}", r, xs[0], xs[1], xs[2]);
     return 0;
 }

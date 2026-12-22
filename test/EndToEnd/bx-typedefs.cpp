@@ -19,11 +19,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 std::uint32_t Fnv(const std::vector<std::uint8_t>& data) {
     std::uint32_t h = 2166136261U;
-    for (std::size_t i = 0; i < data.size(); ++i) {
-        h = (h ^ data[i]) * 16777619U;
+    for (const std::uint8_t b : data) {
+        h = (h ^ b) * 16777619U;
     }
     return h;
 }
@@ -49,10 +50,10 @@ std::uint64_t Mix64(std::uint64_t x, std::int64_t y) {
 
 std::int64_t Grid(std::vector<std::vector<std::uint16_t>>& g, std::ptrdiff_t bias) {
     std::int64_t s = bias;
-    for (std::size_t r = 0; r < g.size(); ++r) {
-        for (std::size_t c = 0; c < g[r].size(); ++c) {
-            g[r][c] = static_cast<std::uint16_t>(g[r][c] + 1);
-            s = s * 7 + g[r][c];
+    for (std::vector<std::uint16_t>& row : g) {
+        for (std::uint16_t& cell : row) {
+            cell = static_cast<std::uint16_t>(cell + 1);
+            s = s * 7 + cell;
         }
     }
     return s;
@@ -60,13 +61,13 @@ std::int64_t Grid(std::vector<std::vector<std::uint16_t>>& g, std::ptrdiff_t bia
 
 int main() {
     std::vector<std::uint8_t> d = {104, 105, 255, 0, 33};
-    std::printf("%u %u\n", Fnv(d), Fnv(std::vector<std::uint8_t>{1, 2, 3}));
-    std::printf("%d %d %d\n", AddWrap(65530, 9), AddWrap(1000, 2345), MulPromoted(181, 179));
-    std::printf("%d %d %d\n", Narrow(-40000), Narrow(70001), Narrow(-7));
-    std::printf("%llu %llu\n", static_cast<unsigned long long>(Mix64(12345ULL, -3)),
+    std::println("{} {}", Fnv(d), Fnv(std::vector<std::uint8_t>{1, 2, 3}));
+    std::println("{} {} {}", AddWrap(65530, 9), AddWrap(1000, 2345), MulPromoted(181, 179));
+    std::println("{} {} {}", Narrow(-40000), Narrow(70001), Narrow(-7));
+    std::println("{} {}", static_cast<unsigned long long>(Mix64(12345ULL, -3)),
                 static_cast<unsigned long long>(Mix64(18446744073709551615ULL, 99)));
     std::vector<std::vector<std::uint16_t>> g = {{65535, 2}, {300, 41, 7}};
     std::int64_t gs = Grid(g, -5);
-    std::printf("%lld %d %d\n", static_cast<long long>(gs), g[0][0], g[1][2]);
+    std::println("{} {} {}", static_cast<long long>(gs), g[0][0], g[1][2]);
     return 0;
 }

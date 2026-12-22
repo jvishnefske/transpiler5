@@ -16,12 +16,12 @@
 // RUN: %t.crate/target/release/cpp_class_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v; }
   void bump(T d) { v = v + d; }
 };
@@ -39,19 +39,19 @@ int sum_boxes(Box<int> x, Box<int> &y) { return x.get() + y.get(); }
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
-  Box<int> bi(seed + 6);
-  Box<long> bl((long)seed * 1000000000L);
-  Box<double> bd(1.25 * seed);
-  Box<float> bf(0.5f * seed);
-  Box<char> bc((char)(64 + seed));
+  Box bi(seed + 6);
+  Box bl((long)seed * 1000000000L);
+  Box bd(1.25 * seed);
+  Box bf(0.5f * seed);
+  Box bc((char)(64 + seed));
   bi.bump(seed + 2);
   bd.bump(0.25 * seed);
-  Pair2<int, double> p(seed + 4, 2.5 * seed);
-  Pair2<double, int> q(0.5 * seed, seed + 9);
-  Box<int> other(seed + 11);
-  printf("%d %ld %.4f %.4f %d %d %.4f %.4f %d\n", bi.get(), bl.get(), bd.get(),
+  Pair2 p(seed + 4, 2.5 * seed);
+  Pair2 q(0.5 * seed, seed + 9);
+  Box other(seed + 11);
+  std::println("{} {} {:.4f} {:.4f} {} {} {:.4f} {:.4f} {}", bi.get(), bl.get(), bd.get(),
          (double)bf.get(), (int)bc.get(), p.first(), p.second(), q.first(),
          q.second());
-  printf("%d\n", sum_boxes(bi, other));
+  std::println("{}", sum_boxes(bi, other));
   return 0;
 }

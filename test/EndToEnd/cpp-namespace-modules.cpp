@@ -45,8 +45,7 @@
 //     spelling by the MOD leg and as behavior by the diff.
 //
 // RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=MOD
-// RUN: emitrust-cc --emit=crate --namespace-modules %s -o %t.mod \
-// RUN:   --crate-name nsmod_on --build
+// RUN: emitrust-cc --emit=crate --namespace-modules %s -o %t.mod --crate-name nsmod_on --build
 // RUN: emitrust-cc --emit=crate %s -o %t.flat --crate-name nsmod_off --build
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
@@ -55,7 +54,7 @@
 // RUN: diff %t.native.out %t.mod.out
 // RUN: diff %t.native.out %t.flat.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct RootPair {
   int a;
@@ -73,8 +72,11 @@ struct Vec {
   void scale(int k) { x = x * k; y = y * k; }
 };
 struct Trace {
+  Trace(const Trace &) = delete;
+  Trace() = default;
+  Trace &operator=(const Trace &) = delete;
   int id;
-  ~Trace() { printf("dtor %d\n", id); }
+  ~Trace() { std::println("dtor {}", id); }
 };
 int twice(int v) { calls = calls + 1; return v * 2; }
 int pure(RootPair p) { return root_add(p.a, p.b) * 11; }
@@ -94,9 +96,9 @@ namespace {
 int hidden(int v) { return v - 1; }
 } // namespace
 
-namespace outer { namespace mid { namespace deep {
+namespace outer::mid::deep {
 int five(RootPair p) { return root_add(p.a, p.b) + 5; }
-} } }
+} // namespace outer::mid::deep
 
 int main(int argc, char **argv) {
   int seed = argc;
@@ -109,10 +111,10 @@ int main(int argc, char **argv) {
   RootPair pair;
   pair.a = seed * 2;
   pair.b = seed * 6;
-  printf("%d %d %d %d %d %d %d %d\n", v.len2(), geo::twice(seed),
+  std::println("{} {} {} {} {} {} {} {}", v.len2(), geo::twice(seed),
          geo::inner::thrice(seed), geo::quad(seed), geo::pure(pair), hidden(seed),
          outer::mid::deep::five(pair), flat(seed));
-  printf("calls %d\n", geo::calls);
+  std::println("calls {}", geo::calls);
   return 0;
 }
 

@@ -21,6 +21,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 int next(std::vector<int>& log, int v) {
     log.push_back(v);
@@ -56,24 +57,24 @@ Pair swap_pair(const Pair& p) {
 int main() {
     Pair p(3, 9);
     Pair q{20, 30};
-    Pair r = Pair(-4, 4);
+    auto r = Pair(-4, 4);
     Pair s = swap_pair(Pair(7, 70));
-    std::printf("%d %d | %d %d | %d %d | %d %d\n", p.first, p.second, q.first, q.second, r.first, r.second,
+    std::println("{} {} | {} {} | {} {} | {} {}", p.first, p.second, q.first, q.second, r.first, r.second,
                 s.first, s.second);
     Named n(std::string("bolt"), std::string("b2"), 6LL);
-    Named m = Named(std::string("nut"), std::string("n2"), -2LL);
-    std::printf("%s/%s %lld %s/%s %lld\n", n.name.c_str(), n.copy.c_str(), n.score(), m.name.c_str(),
+    auto m = Named(std::string("nut"), std::string("n2"), -2LL);
+    std::println("{}/{} {} {}/{} {}", n.name.c_str(), n.copy.c_str(), n.score(), m.name.c_str(),
                 m.copy.c_str(), m.score());
     std::vector<int> log;
     Logged l(log, p);
-    Logged k = Logged(log, Pair(8, 80));
-    std::printf("%d %d %d %d log=%zu:%d,%d\n", l.a, l.b, k.a, k.b, log.size(), log[0], log[1]);
+    auto k = Logged(log, Pair(8, 80));
+    std::println("{} {} {} {} log={}:{},{}", l.a, l.b, k.a, k.b, log.size(), log[0], log[1]);
     std::vector<Pair> ps = {p, Pair(1, 2)};
     ps.push_back(Pair(11, 12));
     int acc = 0;
     for (const Pair& x : ps) {
         acc = acc * 7 + x.first - x.second;
     }
-    std::printf("acc=%d\n", acc);
+    std::println("acc={}", acc);
     return 0;
 }

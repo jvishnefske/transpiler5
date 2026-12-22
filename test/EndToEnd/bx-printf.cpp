@@ -16,6 +16,7 @@
 // RUN: %t.crate/target/release/bx_printf > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 double grow(double x, int times) {
     for (int i = 0; i < times; ++i) {
@@ -28,18 +29,18 @@ int main() {
     const int i = -42;
     const long long l = -1234567890123LL;
     const unsigned u = 4294967295u;
-    const unsigned long long ul = 18446744073709551615ull;
+    const unsigned long long ul = 18446744073709551615ULL;
     const std::size_t z = 31337;
-    std::printf("[%d][%5d][%-5d][%05d][%i][%3d]\n", i, i, i, i, i, 12345);
-    std::printf("[%lld][%ld][%20lld][%-20lld]\n", l, l, l, l);
-    std::printf("[%u][%12u][%llu][%025llu][%zu][%-8zu][%lu]\n", u, u, ul, ul, z, z, z);
-    std::printf("[%.2f][%.1f][%.0f][%.0f][%.0f][%.3f]\n", 0.125, 0.25, 2.5, 0.5, 1.5, 0.0005);
-    std::printf("[%f][%.10f][%.2f][%.2f]\n", 3.14159265358979, 1.0 / 3.0, -0.0, -2.675);
-    std::printf("[%f]\n", 1e300);
+    std::println("[{}][{:5}][{:<5}][{:05}][{}][{:3}]", i, i, i, i, i, 12345);
+    std::println("[{}][{}][{:20}][{:<20}]", l, l, l, l);
+    std::println("[{}][{:12}][{}][{:025}][{}][{:<8}][{}]", u, u, ul, ul, z, z, z);
+    std::println("[{:.2f}][{:.1f}][{:.0f}][{:.0f}][{:.0f}][{:.3f}]", 0.125, 0.25, 2.5, 0.5, 1.5, 0.0005);
+    std::println("[{:f}][{:.10f}][{:.2f}][{:.2f}]", 3.14159265358979, 1.0 / 3.0, -0.0, -2.675);
+    std::println("[{:f}]", 1e300);
     const double big = grow(1e300, 9);
-    std::printf("[%f][%.2f][%.1f]\n", big, -big, big * 0.5);
+    std::println("[{:f}][{:.2f}][{:.1f}]", big, -big, big * 0.5);
     std::printf("[%c%c%c][%s][%s]\n", 'b', 'x', 65 + 25, "lit", "with {braces} and %");
-    std::printf("100%% {not a placeholder} {{double}}\n");
-    std::printf("tab\there \"quoted\" back\\slash\n");
+    std::println("100% {{not a placeholder}} {{{{double}}}}");
+    std::println("tab\there \"quoted\" back\\slash");
     return 0;
 }

@@ -23,7 +23,7 @@
 // RUN: %t.crate/target/release/cpp_template_nttp > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <int N>
 int addN(int x) {
@@ -50,7 +50,7 @@ T mulN(T x) {
 template <int A, int B>
 struct Duo {
   int pad;
-  int mix() { return A * 100 + B; }
+  int mix() const { return A * 100 + B; }
 };
 
 template <int R, int C>
@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
   d1203.pad = seed;
   int s23 = g23.fill(seed + 10);
   int s32 = g32.fill(seed + 20);
-  printf("%d %d %d %d %d %d %ld %d %d %d %d %d\n", addN<7>(seed),
+  std::println("{} {} {} {} {} {} {} {} {} {} {} {}", addN<7>(seed),
          addN<-3>(seed), pick<true>(seed + 1, seed + 2),
          pick<false>(seed + 1, seed + 2), chr<'A'>(seed),
          (int)mulN<int, 3>(seed + 4), mulN<long, 3>((long)seed + 5), s23, s32,

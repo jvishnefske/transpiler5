@@ -15,10 +15,10 @@
 // RUN: %t.crate/target/release/cpp_structured_bindings > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <utility>
 #include <array>
+#include <print>
 
 struct Dim {
   int w;
@@ -35,14 +35,14 @@ int main(void) {
   d.h = 5;
   auto [w, h] = d;
   w = w + 100;
-  printf("%d %d %d %d\n", w, h, d.w, d.h);
+  std::println("{} {} {} {}", w, h, d.w, d.h);
 
   auto [q, r] = divmod(23, 5);
-  printf("%d %d\n", q, r);
+  std::println("{} {}", q, r);
 
   std::array<int, 3> a = {7, 21, 35};
   auto [x, y, z] = a;
   z = z - 30;
-  printf("%d %d %d %d\n", x, y, z, a[2]);
+  std::println("{} {} {} {}", x, y, z, a[2]);
   return 0;
 }

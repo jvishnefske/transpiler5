@@ -14,9 +14,9 @@
 // RUN: %t.crate/target/release/stl_vector > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <vector>
+#include <print>
 
 int use_vector(int seed) {
   std::vector<int> v;
@@ -36,6 +36,6 @@ int use_vector(int seed) {
 int main(void) {
   int a = use_vector(7);
   int b = use_vector(11);
-  printf("%d %d\n", a, b);
+  std::println("{} {}", a, b);
   return 0;
 }

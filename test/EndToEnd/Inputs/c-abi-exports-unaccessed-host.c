@@ -16,12 +16,7 @@
 #include <stdlib.h>
 
 #include "c-abi-exports-unaccessed-types.h"
-
-static void (*initialize_hash_function)(spx_ctx *);
-static int (*untouched)(const unsigned char *);
-static int (*trail)(unsigned char *, int);
-static int (*lead)(int, unsigned char *);
-
+#include "c-abi-exports-unaccessed-host-syms.h"
 #include "c-abi-exports-unaccessed-driver.h"
 
 static void *must_sym(void *handle, const char *name) {

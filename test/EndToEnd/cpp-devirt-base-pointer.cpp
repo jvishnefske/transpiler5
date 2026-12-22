@@ -36,19 +36,19 @@
 // RUN: %t.crate/target/release/cpp_devirt_base_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int seed;
   virtual int calc() { return seed * 2; }
   virtual int fixed() { return 40 + seed; }
-  int tag() { return 100 + seed; }
+  int tag() const { return 100 + seed; }
 };
 
 struct Der : Base {
   int extra;
   int calc() override { return seed + extra; }
-  int tag() { return 200 + seed; }
+  int tag() const { return 200 + seed; }
 };
 
 // The 00901 shape: virtual destructor AND a const virtual method.
@@ -69,14 +69,16 @@ struct S {
 // pointer must be visible in the destructor's output, and the drop must
 // run at the VALUE's scope exit (after "end"), exactly once.
 struct RB {
+  RB(const RB &) = delete;
+  RB &operator=(const RB &) = delete;
   int v;
-  RB(int i) : v(i) {}
+  explicit RB(int i) : v(i) {}
   int get() const { return v; }
   void add(int d) { v += d; }
-  virtual ~RB() { printf("~RB %d\n", v); }
+  virtual ~RB() { std::println("~RB {}", v); }
 };
 struct RD : RB {
-  RD(int i) : RB(i) {}
+  explicit RD(int i) : RB(i) {}
 };
 
 int main(int argc, char **) {
@@ -86,21 +88,21 @@ int main(int argc, char **) {
   Base *p = &d;
   // Virtual-by-dynamic-type vs non-virtual-by-static-type through the
   // SAME pointer, with the value call's Der::tag answer beside it.
-  printf("%d %d %d %d\n", p->calc(), p->fixed(), p->tag(), d.tag());
+  std::println("{} {} {} {}", p->calc(), p->fixed(), p->tag(), d.tag());
 
   Tri t;
   Shape *s = &t;
-  printf("%d %d\n", s->sides(), t.sides());
+  std::println("{} {}", s->sides(), t.sides());
 
   S sv;
   sv.k = argc + 4;
   S *q = &sv;
-  printf("%d %d\n", q->f(), (*q).f());
+  std::println("{} {}", q->f(), (*q).f());
 
   RD rd(argc + 7);
   RB *pr = &rd;
   pr->add(argc);
-  printf("%d\n", pr->get());
-  printf("end\n");
+  std::println("{}", pr->get());
+  std::println("end");
   return 0;
 }

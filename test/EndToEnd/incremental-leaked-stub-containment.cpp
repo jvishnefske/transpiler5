@@ -14,14 +14,13 @@
 //
 // Every printed value derives from argc, so constant folding cannot
 // pre-compute the answers and hide a miscompile behind a clean build.
-// RUN: emitrust-cc --emit=crate --incremental %s -o %t.crate --build \
-// RUN:   2>%t.err
+// RUN: emitrust-cc --emit=crate --incremental %s -o %t.crate --build 2>%t.err
 // RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/incremental_leaked_stub_containment > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename F> struct BasicFp {
   F f;
@@ -51,8 +50,8 @@ int healthy(int a, int b) { return a * b + 7; }
 
 int main(int argc, char **) {
   int s = argc; // 1 on a bare run, but the compiler cannot know that.
-  printf("healthy=%d\n", healthy(s + 5, s + 6));
-  printf("sum=%d\n", healthy(s, s + 1) + healthy(s + 2, s + 3));
-  printf("mix=%d\n", healthy(s * 3, 9 - s) - healthy(s, s));
+  std::println("healthy={}", healthy(s + 5, s + 6));
+  std::println("sum={}", healthy(s, s + 1) + healthy(s + 2, s + 3));
+  std::println("mix={}", healthy(s * 3, 9 - s) - healthy(s, s));
   return 0;
 }

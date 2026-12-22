@@ -39,11 +39,11 @@
 // RUN: %t.crate/target/release/cpp_struct_pointer_methods > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Counter {
   int n;
-  Counter(int v) : n(v) {}
+  explicit Counter(int v) : n(v) {}
   int get() const { return n; }
   void bump(int d) { n += d; }
 };
@@ -56,7 +56,7 @@ struct Cell {
 Cell gcell;
 
 // Const method through a CONST pointer parameter: shared borrow deref.
-static void via_const_param(const Counter *p) { printf("cp=%d\n", p->get()); }
+static void via_const_param(const Counter *p) { std::println("cp={}", p->get()); }
 
 // The two parameter shapes that used to misfire together: a MUTATING
 // call through the parameter, with the E0502 self-derived argument, and
@@ -64,21 +64,21 @@ static void via_const_param(const Counter *p) { printf("cp=%d\n", p->get()); }
 // gap's exact trigger).
 static void via_mut_param(Counter *p) {
   p->bump(p->get());
-  printf("mp=%d\n", p->get());
+  std::println("mp={}", p->get());
 }
 
 int main(int argc, char **) {
   Counter c(argc);
   Counter *p = &c;
   p->bump(p->get());          // local mutating receiver, E0502 shape
-  printf("l=%d\n", p->get()); // local const receiver
+  std::println("l={}", p->get()); // local const receiver
   (*p).bump(2);               // the (*p).m() spelling
-  printf("s=%d\n", (*p).get());
+  std::println("s={}", (*p).get());
   via_const_param(&c);
   via_mut_param(&c);
-  printf("c=%d\n", c.n); // the mutations really landed on `c`
+  std::println("c={}", c.n); // the mutations really landed on `c`
   gcell.v = argc + 40;
   Cell *gp = &gcell;
-  printf("g=%d\n", gp->get()); // const method through a global's pointer
+  std::println("g={}", gp->get()); // const method through a global's pointer
   return 0;
 }

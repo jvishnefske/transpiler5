@@ -11,6 +11,7 @@
 // RUN: %t.crate/target/release/bx_floats > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 double newton_sqrt(double v, int iters) {
     double x = v;
@@ -39,10 +40,10 @@ double mean3(int a, long long b, double c) {
 }
 
 int main() {
-    std::printf("sqrt %.12f %.12f %.6f\n", newton_sqrt(2.0, 6), newton_sqrt(10.0, 8), newton_sqrt(1e6, 30));
-    std::printf("pi %.10f %.15f\n", leibniz(1000), leibniz(12345));
-    std::printf("cents %lld %lld %lld\n", to_cents(19.99), to_cents(-0.07), to_cents(123456.789));
-    std::printf("mean %f %f\n", mean3(1, 2, 3.5), mean3(-7, 9000000000LL, 0.125));
+    std::println("sqrt {:.12f} {:.12f} {:.6f}", newton_sqrt(2.0, 6), newton_sqrt(10.0, 8), newton_sqrt(1e6, 30));
+    std::println("pi {:.10f} {:.15f}", leibniz(1000), leibniz(12345));
+    std::println("cents {} {} {}", to_cents(19.99), to_cents(-0.07), to_cents(123456.789));
+    std::println("mean {:f} {:f}", mean3(1, 2, 3.5), mean3(-7, 9000000000LL, 0.125));
     double x = 1.0;
     int n = 0;
     while (x > 1e-9) {
@@ -50,6 +51,6 @@ int main() {
         n++;
     }
     bool small = x < 1e-9;
-    std::printf("third %d %.20f %d\n", n, x, small);
+    std::println("third {} {:.20f} {}", n, x, static_cast<int>(small));
     return 0;
 }

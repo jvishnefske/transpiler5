@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 struct Tally {
     int count;
@@ -77,26 +78,26 @@ int main() {
     int r = 0;
     const bool ok = DivMod(47, 5, &q, &r);
     const bool bad = DivMod(3, 0, &q, &r);
-    std::printf("%d %d %d %d\n", static_cast<int>(ok), static_cast<int>(bad), q, r);
-    std::vector<int> xs = {4, -9, 16, 25, 3};
+    std::println("{} {} {} {}", static_cast<int>(ok), static_cast<int>(bad), q, r);
+    std::vector xs = {4, -9, 16, 25, 3};
     double mean = 0.0;
     bool neg = true;
     Stats(xs.data(), xs.size(), &mean, &neg);
-    std::printf("%.3f %d\n", mean, static_cast<int>(neg));
+    std::println("{:.3f} {}", mean, static_cast<int>(neg));
     Stats(&xs[2], 3, &mean, &neg);
-    std::printf("%.3f %d max=%d max1=%d\n", mean, static_cast<int>(neg), MaxOf(xs.data(), 5), MaxOf(&xs[1], 3));
-    std::vector<int> got = {100};
+    std::println("{:.3f} {} max={} max1={}", mean, static_cast<int>(neg), MaxOf(xs.data(), 5), MaxOf(&xs[1], 3));
+    std::vector got = {100};
     std::string log = "L";
     Collect(&got, &log, 7);
     Collect(&got, &log, 12);
-    std::printf("%zu %d %d %s\n", got.size(), got[0], got[2], log.c_str());
+    std::println("{} {} {} {}", got.size(), got[0], got[2], log.c_str());
     std::vector<Tally> ps = {{1, 0.5}, {2, 1.5}};
-    std::vector<unsigned> hits(4, 1U);
+    std::vector hits(4, 1U);
     Count(&ps[1].count, hits.data(), 3U);
     Count(&ps[0].count, hits.data() + 1, 0U);
-    std::printf("%d %d %u %u %u\n", ps[0].count, ps[1].count, hits[0], hits[1], hits[3]);
-    std::vector<int> table = {10, 20, 30, 40};
+    std::println("{} {} {} {} {}", ps[0].count, ps[1].count, hits[0], hits[1], hits[3]);
+    std::vector table = {10, 20, 30, 40};
     const unsigned char key = 2;
-    std::printf("%d %d\n", Lookup(table.data(), key), Lookup(table.data() + 1, 2));
+    std::println("{} {}", Lookup(table.data(), key), Lookup(table.data() + 1, 2));
     return 0;
 }

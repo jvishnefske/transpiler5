@@ -17,12 +17,12 @@
 // RUN: %t.crate/target/release/cpp_method_chains > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class Acc {
 public:
   Acc() : value_(0) {}
-  Acc(int start) : value_(start) {}
+  explicit Acc(int start) : value_(start) {}
   void add(int x) { value_ = value_ + x; }
   int add(int x, int y) {
     value_ = value_ + x + y;
@@ -49,6 +49,6 @@ int main(void) {
 
   int av = a.value(); // 58
 
-  printf("av=%d r=%d bv=%d\n", av, r, bv);
+  std::println("av={} r={} bv={}", av, r, bv);
   return 0;
 }

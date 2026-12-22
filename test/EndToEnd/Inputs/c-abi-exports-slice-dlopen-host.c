@@ -16,12 +16,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-static unsigned (*hdr_bitrate)(const unsigned char *);
-static int (*byte_pick)(const unsigned char *, int);
-static int (*lead_scalar)(int, const unsigned char *);
-static unsigned (*bump_read)(const unsigned char *);
-
+#include "c-abi-exports-slice-dlopen-host-syms.h"
 #include "c-abi-exports-slice-dlopen-driver.h"
 
 static void *must_sym(void *handle, const char *name) {

@@ -19,9 +19,12 @@
    disagreement visible rather than merely possible. */
 
 static void run_driver(int seed) {
-  vec2 a, b, s;
+  vec2 a;
+  vec2 b;
+  vec2 s;
   struct wide w;
-  struct big g, h;
+  struct big g;
+  struct big h;
   struct tflac t;
   struct span sp;
   int rc;

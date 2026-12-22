@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 void Reverse(std::uint8_t* v, std::size_t start, std::size_t end) {
     end = end - 1;
@@ -110,15 +111,15 @@ int main() {
             first = 11;
         }
         WriteZeros(first, &ts, tree.data(), extra.data());
-        std::printf("%zu:%zu:", reps, ts);
+        std::print("{}:{}:", reps, ts);
         for (std::size_t i = 0; i < ts; ++i) {
-            std::printf("%d/%d ", static_cast<int>(tree[i]), static_cast<int>(extra[i]));
+            std::print("{}/{} ", static_cast<int>(tree[i]), static_cast<int>(extra[i]));
         }
-        std::printf("\n");
+        std::println("");
         reps += 9;
     }
     std::vector<std::uint8_t> bytes = {5, 4, 3, 2, 1, 250, 251};
-    std::printf("walk=%u half=%u none=%u\n", Walk(bytes.data(), bytes.size()), Walk(bytes.data() + 3, 4),
+    std::println("walk={} half={} none={}", Walk(bytes.data(), bytes.size()), Walk(bytes.data() + 3, 4),
                 Walk(bytes.data() + bytes.size(), 0));
     std::vector<long long> big(12, 0);
     {
@@ -127,9 +128,9 @@ int main() {
         w += 6;
         Fill(w, 2, 9);
     }
-    std::printf("big=%lld %lld %lld %lld\n", big[2], big[6], big[8], big[9]);
-    std::printf("stride=%lld %lld\n", Stride(big.data(), 3, 2), Stride(big.data() + 4, 2, 3));
-    std::vector<int> ws = {3, 1, 4, 1, 5};
-    std::printf("weighted=%d %d\n", Weighted(ws.data(), 5), Weighted(ws.data() + 2, 3));
+    std::println("big={} {} {} {}", big[2], big[6], big[8], big[9]);
+    std::println("stride={} {}", Stride(big.data(), 3, 2), Stride(big.data() + 4, 2, 3));
+    std::vector ws = {3, 1, 4, 1, 5};
+    std::println("weighted={} {}", Weighted(ws.data(), 5), Weighted(ws.data() + 2, 3));
     return 0;
 }

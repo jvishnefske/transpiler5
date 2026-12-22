@@ -14,6 +14,7 @@
 // RUN: %t.crate/target/release/bx_ns_reopen > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 int twice(int x) {
     return x * 2;
@@ -61,8 +62,8 @@ using namespace calc;
 namespace cf = calc::fmt;
 
 int main() {
-    std::printf("%d %d\n", calc::early(3), calc::late(4));
-    std::printf("%d %d %d\n", ::twice(5), unrelated(6), cf::width(11));
-    std::printf("%d %d\n", late(8), offset(9));
+    std::println("{} {}", calc::early(3), calc::late(4));
+    std::println("{} {} {}", ::twice(5), unrelated(6), cf::width(11));
+    std::println("{} {}", late(8), offset(9));
     return 0;
 }

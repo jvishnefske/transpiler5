@@ -16,10 +16,10 @@
 // RUN: %t.crate/target/release/stl_ranged_for > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <vector>
 #include <array>
+#include <print>
 
 int sum_scaled(int seed) {
   std::vector<int> v;
@@ -58,7 +58,7 @@ int main(void) {
   for (int x : a) {
     arr_total += x * 2;
   }
-  printf("%d %d %d %d %d %d\n", v[0], v[3], picked, arr_total,
+  std::println("{} {} {} {} {} {}", v[0], v[3], picked, arr_total,
          sum_scaled(2), sum_scaled(9));
   return 0;
 }

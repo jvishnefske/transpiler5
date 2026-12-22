@@ -21,6 +21,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 struct Point {
     int x;
@@ -66,7 +67,7 @@ Shape make_shape(int k) {
 }
 
 void show(const Shape s) {
-    std::printf("%s o=(%d,%lld) n=%zu hits=%u shown=%d scale=%.3f\n", s.name.text.c_str(), s.origin.x,
+    std::println("{} o=({},{}) n={} hits={} shown={} scale={:.3f}", s.name.text.c_str(), s.origin.x,
                 s.origin.y, s.corners.size(), s.name.hits, static_cast<int>(s.name.shown), s.scale);
 }
 
@@ -74,10 +75,10 @@ int main() {
     Point p = {3, -7LL};
     Point q{11, 13LL};
     Point r = shifted(p, 5);
-    std::printf("p=(%d,%lld) q=(%d,%lld) r=(%d,%lld)\n", p.x, p.y, q.x, q.y, r.x, r.y);
+    std::println("p=({},{}) q=({},{}) r=({},{})", p.x, p.y, q.x, q.y, r.x, r.y);
     Point copy = q;
     copy.x = 99;
-    std::printf("copy is independent: %d %d\n", q.x, copy.x);
+    std::println("copy is independent: {} {}", q.x, copy.x);
     Shape s = make_shape(4);
     Shape t = s;
     t.corners[1].x = 40;
@@ -87,7 +88,7 @@ int main() {
     t.origin.y += 1000LL;
     show(s);
     show(t);
-    std::printf("area2 s=%lld t=%lld\n", area2(s), area2(t));
+    std::println("area2 s={} t={}", area2(s), area2(t));
     std::vector<Shape> all = {s, make_shape(6)};
     all.push_back(t);
     all[2].name.shown = !all[2].name.shown;
@@ -97,13 +98,13 @@ int main() {
     long long total = 0LL;
     for (const Shape& x : all) {
         total += area2(x) + x.origin.y;
-        std::printf("%s:%zu ", x.name.text.c_str(), x.corners.size());
+        std::print("{}:{} ", x.name.text.c_str(), x.corners.size());
     }
-    std::printf("\ntotal=%lld\n", total);
+    std::println("\ntotal={}", total);
     for (Shape& x : all) {
         x.name.hits += 7U;
         x.origin.x -= 1;
     }
-    std::printf("%u %d %u\n", all[0].name.hits, all[3].origin.x, s.name.hits);
+    std::println("{} {} {}", all[0].name.hits, all[3].origin.x, s.name.hits);
     return 0;
 }

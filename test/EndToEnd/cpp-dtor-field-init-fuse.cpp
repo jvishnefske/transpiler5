@@ -20,29 +20,35 @@
 // RUN: %t.crate/target/release/cpp_dtor_field_init_fuse > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct S {
+  S(const S &) = delete;
+  S() = default;
+  S &operator=(const S &) = delete;
   int a;
   int b;
-  ~S() { printf("dtor %d %d\n", a, b); }
+  ~S() { std::println("dtor {} {}", a, b); }
 };
 
 // The partial-init object: its dtor prints only the assigned field (the
 // other stays unread -- indeterminate in native C++, zero in Rust).
 struct P {
+  P(const P &) = delete;
+  P() = default;
+  P &operator=(const P &) = delete;
   int a;
   int b;
-  ~P() { printf("pdtor %d\n", a); }
+  ~P() { std::println("pdtor {}", a); }
 };
 
 struct M {
   int base;
-  int make(int x) {
+  int make(int x) const {
     S u; // all-fields droppy fuse inside an impl-method body
     u.a = x;
     u.b = x + base;
-    printf("made %d %d\n", u.a, u.b);
+    std::println("made {} {}", u.a, u.b);
     return u.a + u.b;
   }
 };
@@ -51,13 +57,13 @@ int main(int argc, char **argv) {
   S s; // all fields assigned: fuses base-free
   s.a = argc;
   s.b = argc + 1;
-  printf("val %d %d\n", s.a, s.b);
+  std::println("val {} {}", s.a, s.b);
   P t; // partial init: stays un-fused, still exactly one pdtor
   t.a = argc + 2;
-  printf("partial %d\n", t.a);
+  std::println("partial {}", t.a);
   M m;
   m.base = argc + 3;
   int r = m.make(argc + 4);
-  printf("got %d\n", r);
+  std::println("got {}", r);
   return 0;
 }

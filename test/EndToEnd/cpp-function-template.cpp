@@ -14,7 +14,7 @@
 // RUN: %t.crate/target/release/cpp_function_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 T add(T a, T b) {
@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
   double sd = scale(0.5 * seed, seed + 2);
   int c1 = cvt(seed + 7, 2.5);
   int c2 = cvt(2.5, seed + 7);
-  printf("%d %ld %.4f %.4f %d %.4f %d %d\n", i, l, d, (double)f, si, sd, c1,
+  std::println("{} {} {:.4f} {:.4f} {} {:.4f} {} {}", i, l, d, (double)f, si, sd, c1,
          c2);
   return 0;
 }

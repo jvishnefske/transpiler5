@@ -14,9 +14,10 @@
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <vector>
+#include <print>
 
 int first_over(const std::vector<int>& v, int limit) {
-    auto find = [&v](int lim) -> int {
+    auto find = [&v](int lim) {
         for (std::size_t i = 0; i < v.size(); ++i) {
             if (v[i] > lim) {
                 return static_cast<int>(i);
@@ -27,13 +28,13 @@ int first_over(const std::vector<int>& v, int limit) {
     int a = find(limit);
     int b = find(limit * 2);
     int c = find(1000);
-    std::printf("first_over: %d %d %d\n", a, b, c);
+    std::println("first_over: {} {} {}", a, b, c);
     return a + b + c;
 }
 
 int lazy(int seed) {
     int calls = 0;
-    auto probe = [&calls](int x) -> bool {
+    auto probe = [&calls](int x) {
         calls += 1;
         return x % 3 == 0;
     };
@@ -49,7 +50,7 @@ int lazy(int seed) {
     bool both = probe(9) && probe(10);
     bool skip = probe(11) && probe(12);
     int pick = probe(seed) ? 100 : 200;
-    std::printf("lazy: hits=%d both=%d skip=%d pick=%d calls=%d\n", hits, both ? 1 : 0, skip ? 1 : 0, pick, calls);
+    std::println("lazy: hits={} both={} skip={} pick={} calls={}", hits, both ? 1 : 0, skip ? 1 : 0, pick, calls);
     return calls;
 }
 
@@ -62,30 +63,30 @@ unsigned hashes(unsigned seed) {
     for (int k = 0; k < 5; ++k) {
         mix(static_cast<unsigned>(k) * 2654435761U);
     }
-    std::printf("hashes: %u\n", h);
+    std::println("hashes: {}", h);
     return h;
 }
 
 int serial(int start) {
     int next_id = start;
-    auto take = [next_id]() mutable -> int {
+    auto take = [next_id]() mutable {
         return next_id++;
     };
-    auto peek = [next_id]() mutable -> int {
+    auto peek = [next_id]() mutable {
         return ++next_id;
     };
     int a = take();
     int b = take();
     int c = peek();
     int d = peek();
-    std::printf("serial: %d %d %d %d start=%d\n", a, b, c, d, next_id);
+    std::println("serial: {} {} {} {} start={}", a, b, c, d, next_id);
     return a + b + c + d;
 }
 
 namespace geo {
 int clamp_all(std::vector<int>& xs, int lo, int hi) {
     int changed = 0;
-    auto clamp = [lo, hi](int x) -> int {
+    auto clamp = [lo, hi](int x) {
         if (x < lo) {
             return lo;
         } else if (x > hi) {
@@ -108,12 +109,12 @@ int clamp_all(std::vector<int>& xs, int lo, int hi) {
 }  // namespace geo
 
 int main() {
-    std::vector<int> v = {3, 8, 1, 15, 22};
+    std::vector v = {3, 8, 1, 15, 22};
     int f = first_over(v, 7);
     int l = lazy(4);
     unsigned h = hashes(17U);
     int s = serial(40);
     int c = geo::clamp_all(v, 2, 20);
-    std::printf("main: %d %d %u %d %d [%d %d %d %d %d]\n", f, l, h, s, c, v[0], v[1], v[2], v[3], v[4]);
+    std::println("main: {} {} {} {} {} [{} {} {} {} {}]", f, l, h, s, c, v[0], v[1], v[2], v[3], v[4]);
     return 0;
 }

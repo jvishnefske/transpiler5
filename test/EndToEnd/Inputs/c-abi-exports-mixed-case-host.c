@@ -19,16 +19,7 @@
 #include <stdlib.h>
 
 #include "c-abi-exports-mixed-case-types.h"
-
-static int (*SPX_add)(int, int);
-static unsigned (*SPX_crcStep)(unsigned, unsigned char);
-static long long (*spxWiden)(int, int);
-static double (*SPX_blend)(double, float);
-static int (*SPX_mix8)(int, int, int, int, int, int, int, int);
-static int (*plain_add)(int, int);
-static int (*SPX_pair_sum)(spx_pair *);
-static void (*SPX_pair_scale)(spx_pair *, int);
-
+#include "c-abi-exports-mixed-case-host-syms.h"
 #include "c-abi-exports-mixed-case-driver.h"
 
 static void *must_sym(void *handle, const char *name) {

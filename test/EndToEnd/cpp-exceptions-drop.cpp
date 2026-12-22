@@ -21,16 +21,19 @@
 // RUN: diff %t.native.out %t.rust.out
 // RUN: diff %t.native.err %t.rust.err
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class Tracer {
 public:
+  Tracer(const Tracer &) = delete;
+  Tracer &operator=(const Tracer &) = delete;
+public:
   int tag;
-  Tracer(int t) {
+  explicit Tracer(int t) {
     tag = t;
-    printf("ctor %d\n", tag);
+    std::println("ctor {}", tag);
   }
-  ~Tracer() { printf("dtor %d\n", tag); }
+  ~Tracer() { std::println("dtor {}", tag); }
 };
 
 double risky(double x) {
@@ -50,13 +53,13 @@ int main(int argc, char **) {
   } catch (double e) {
     got = e;
   }
-  printf("caught %f\n", got);
+  std::println("caught {:f}", got);
   // The happy path: no throw, dtor still exactly once.
   try {
     got = risky((double)argc + 2.0);
   } catch (double e) {
     got = -1.0;
   }
-  printf("clean %f\n", got);
+  std::println("clean {:f}", got);
   return 0;
 }

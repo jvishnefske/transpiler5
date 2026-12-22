@@ -22,7 +22,7 @@
 // RUN: %t.crate/target/release/cpp_method_pointer_arg seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Inner {
   int v;
@@ -47,16 +47,16 @@ int main(int argc, char **) {
 
   // Two distinct receivers: the argument borrow names `t`, not `s`.
   s.merge(&t);
-  printf("merge %d\n", s.a);
+  std::println("merge {}", s.a);
 
   // A const method's borrow of a different object, and the reverse
   // direction, so a rooting bug that confused receiver with argument shows
   // up as swapped operands rather than as a rejection.
-  printf("peek %d %d\n", s.peek(&t), t.peek(&s));
+  std::println("peek {} {}", s.peek(&t), t.peek(&s));
 
   // The address of a MEMBER of the other object.
   s.soak(&t.inner);
-  printf("soak %d\n", s.a);
+  std::println("soak {}", s.a);
 
   // Two pointer arguments, both distinct from each other and from the
   // receiver.
@@ -65,12 +65,12 @@ int main(int argc, char **) {
   Inner q;
   q.v = argc + 9;
   s.pair(&p, &q);
-  printf("pair %d\n", s.a);
+  std::println("pair {}", s.a);
 
   // The receiver's OWN member handed to a method of a DIFFERENT object:
   // `&s.inner` borrows `s`, and the receiver here is `t`, so the roots
   // differ and this must keep working.
   t.soak(&s.inner);
-  printf("cross %d\n", t.a);
+  std::println("cross {}", t.a);
   return 0;
 }

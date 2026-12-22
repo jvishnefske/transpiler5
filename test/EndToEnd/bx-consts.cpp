@@ -27,6 +27,7 @@
 #include <cstdio>
 
 #include "Inputs/bx-consts.h"
+#include <print>
 
 const std::uint32_t kWrapAdd = 0xFFFFFFFFu + 2u;
 const std::uint32_t kWrapSub = 1u - 3u;
@@ -55,18 +56,18 @@ int next(int x) {
 int main() {
     int seed = 7;
     std::uint32_t h = kWrapSub;
-    auto scale = [](int v) -> int { return v * kSigned + kNarrow; };
+    auto scale = [](int v) { return v * kSigned + kNarrow; };
     for (int i = 0; i < kRows; ++i) {
         seed = next(seed);
         h = mix::Hash(h, static_cast<std::uint32_t>(seed)) - kWrapNeg;
-        std::printf("%d %u %d %d\n", seed, h, scale(seed % 100), codec::Quantize(seed));
+        std::println("{} {} {} {}", seed, h, scale(seed % 100), codec::Quantize(seed));
     }
     std::size_t bits = 0;
     while (bits < codec::kMaxBits) {
         bits = bits + 4;
     }
-    std::printf("%u %u %u %u\n", kWrapAdd, kWrapSub, kWrapNeg, kShl);
-    std::printf("%d %d %d %.3f\n", static_cast<int>(kNarrow), static_cast<int>(kSigned), kFixed, kSqrt2);
-    std::printf("%zu %zu %d %u\n", kLeft, bits, static_cast<int>(kWide), mix::kMul);
+    std::println("{} {} {} {}", kWrapAdd, kWrapSub, kWrapNeg, kShl);
+    std::println("{} {} {} {:.3f}", static_cast<int>(kNarrow), static_cast<int>(kSigned), kFixed, kSqrt2);
+    std::println("{} {} {} {}", kLeft, bits, static_cast<int>(kWide), mix::kMul);
     return 0;
 }

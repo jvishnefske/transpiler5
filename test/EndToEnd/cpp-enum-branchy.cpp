@@ -17,19 +17,22 @@
 // RUN: %t.crate/target/release/cpp_enum_branchy > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
+#include <utility>
 
 enum class Align { NONE, LEFT, RIGHT, CENTER };
 enum Mode { OFF = 0, ON = 3, AUTO_M = 5 };
 
 // The scf.index_switch shape: scoped enum returned from switch cases.
 static Align parse_align(char c) {
+  using enum Align;
   switch (c) {
-  case '<': return Align::LEFT;
-  case '>': return Align::RIGHT;
-  case '^': return Align::CENTER;
+  case '<': return LEFT;
+  case '>': return RIGHT;
+  case '^': return CENTER;
+  default: break;
   }
-  return Align::NONE;
+  return NONE;
 }
 
 // The scf.if shape: unscoped enum, branchy early returns.
@@ -40,10 +43,10 @@ static Mode parse_mode(int n) {
 }
 
 int main(int argc, char **argv) {
-  printf("a %d\n", (int)parse_align((char)('<' + argc - 1)));
-  printf("a2 %d\n", (int)parse_align((char)('^' + argc - 1)));
-  printf("a3 %d\n", (int)parse_align((char)('x' + argc)));
-  printf("m %d %d %d\n", (int)parse_mode(argc), (int)parse_mode(argc + 3),
+  std::println("a {}", std::to_underlying(parse_align((char)('<' + argc - 1))));
+  std::println("a2 {}", std::to_underlying(parse_align((char)('^' + argc - 1))));
+  std::println("a3 {}", std::to_underlying(parse_align((char)('x' + argc))));
+  std::println("m {} {} {}", (int)parse_mode(argc), (int)parse_mode(argc + 3),
          (int)parse_mode(argc - 1));
   return 0;
 }

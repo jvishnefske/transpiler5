@@ -16,11 +16,12 @@
 // RUN: not grep -q unsafe %t.crate/src/main.rs
 #include <cstdio>
 #include <vector>
+#include <print>
 
-typedef unsigned long uLong;
-typedef unsigned int uInt;
-typedef unsigned char Byte;
-typedef Byte Bytef;
+using uLong = unsigned long;
+using uInt = unsigned int;
+using Byte = unsigned char;
+using Bytef = Byte;
 using Int32 = int;
 using Int16 = short;
 
@@ -64,10 +65,10 @@ int main() {
         seed = next(seed);
         data.push_back(static_cast<Bytef>(seed >> 24));
     }
-    std::printf("adler %lu\n", adler(1, data.data(), 300));
-    std::printf("adler-part %lu\n", adler(7, data.data(), 17));
-    std::printf("crc %u\n", crc_like(0, data.data(), 300));
-    std::printf("mix %d %d\n", mix(-7, 200, -3), mix(100000, 255, 32000));
-    std::printf("narrow %d %d\n", static_cast<Int32>(narrow(300)), static_cast<Int32>(narrow(65535)));
+    std::println("adler {}", adler(1, data.data(), 300));
+    std::println("adler-part {}", adler(7, data.data(), 17));
+    std::println("crc {}", crc_like(0, data.data(), 300));
+    std::println("mix {} {}", mix(-7, 200, -3), mix(100000, 255, 32000));
+    std::println("narrow {} {}", static_cast<Int32>(narrow(300)), static_cast<Int32>(narrow(65535)));
     return 0;
 }

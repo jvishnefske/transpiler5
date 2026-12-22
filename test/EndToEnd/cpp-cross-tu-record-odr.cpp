@@ -25,86 +25,17 @@
 // scope (W2.17's scope gate rejects inner-block dtor objects before the
 // dedup is ever reached) and each TU uses distinct function names (the
 // duplicate-function rejection fires before any struct logic otherwise).
-// RUN: split-file %s %t
-// RUN: not emitrust-cc --emit=crate %t/droppy.cpp %t/pod.cpp %t/main.cpp -o %t.rej-df --crate-name odr_rej --build 2>&1 | FileCheck %s --check-prefix=REJ-DF
-// RUN: not emitrust-cc --emit=crate %t/pod.cpp %t/droppy.cpp %t/main.cpp -o %t.rej-pf --crate-name odr_rej --build 2>&1 | FileCheck %s --check-prefix=REJ-PF
-// RUN: emitrust-cc --emit=crate %t/keep-a.cpp %t/keep-b.cpp %t/keep-main.cpp -o %t.crate --crate-name odr_keep --build
-// RUN: clang++ -std=c++23 %t/keep-a.cpp %t/keep-b.cpp %t/keep-main.cpp -o %t.native
+// RUN: not emitrust-cc --emit=crate %S/Inputs/cpp-cross-tu-record-odr/droppy.cpp %S/Inputs/cpp-cross-tu-record-odr/pod.cpp %S/Inputs/cpp-cross-tu-record-odr/main.cpp -o %t.rej-df --crate-name odr_rej --build 2>&1 | FileCheck %s --check-prefix=REJ-DF
+// RUN: not emitrust-cc --emit=crate %S/Inputs/cpp-cross-tu-record-odr/pod.cpp %S/Inputs/cpp-cross-tu-record-odr/droppy.cpp %S/Inputs/cpp-cross-tu-record-odr/main.cpp -o %t.rej-pf --crate-name odr_rej --build 2>&1 | FileCheck %s --check-prefix=REJ-PF
+// RUN: emitrust-cc --emit=crate %S/Inputs/cpp-cross-tu-record-odr/keep-a.cpp %S/Inputs/cpp-cross-tu-record-odr/keep-b.cpp %S/Inputs/cpp-cross-tu-record-odr/keep-main.cpp -o %t.crate --crate-name odr_keep --build
+// RUN: clang++ -std=c++23 %S/Inputs/cpp-cross-tu-record-odr/keep-a.cpp %S/Inputs/cpp-cross-tu-record-odr/keep-b.cpp %S/Inputs/cpp-cross-tu-record-odr/keep-main.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/odr_keep > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-//--- pod.cpp
-extern "C" int printf(const char *, ...);
-struct c {
-  int v;
-};
-int use_pod(int x) {
-  struct c p;
-  p.v = x + 5;
-  printf("pod %d\n", p.v);
-  return p.v;
-}
-
-//--- droppy.cpp
-extern "C" int printf(const char *, ...);
-struct C {
-  int v;
-  ~C() { printf("dtor C %d\n", v); }
-};
-int use_droppy(int x) {
-  C d;
-  d.v = x + 1;
-  printf("droppy %d\n", d.v);
-  return d.v;
-}
-
-//--- main.cpp
-extern "C" int printf(const char *, ...);
-int use_pod(int);
-int use_droppy(int);
-int main(int argc, char **) {
-  int a = use_pod(argc);
-  int b = use_droppy(argc);
-  printf("sums %d %d\n", a, b);
-  return 0;
-}
+// The translation units live in Inputs/cpp-cross-tu-record-odr/: pod.cpp,
+// droppy.cpp and main.cpp for the rejection legs; keep.h, keep-a.cpp,
+// keep-b.cpp and keep-main.cpp for the byte-diff leg.
 
 // REJ-DF: pod.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'C' with a different shape in another translation unit
 // REJ-PF: droppy.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'C' with a different shape in another translation unit
-
-//--- keep.h
-#pragma once
-extern "C" int printf(const char *, ...);
-struct Keeper {
-  int v;
-  ~Keeper() { printf("keeper out %d\n", v); }
-  int get() const { return v; }
-};
-
-//--- keep-a.cpp
-#include "keep.h"
-int use_k1(int x) {
-  Keeper k;
-  k.v = x + 3;
-  printf("k1 %d\n", k.get());
-  return k.get();
-}
-
-//--- keep-b.cpp
-#include "keep.h"
-int use_k2(int x) {
-  Keeper k;
-  k.v = x + 8;
-  printf("k2 %d\n", k.get());
-  return k.get();
-}
-
-//--- keep-main.cpp
-extern "C" int printf(const char *, ...);
-int use_k1(int);
-int use_k2(int);
-int main(int argc, char **) {
-  printf("ks %d %d\n", use_k1(argc), use_k2(argc));
-  return 0;
-}

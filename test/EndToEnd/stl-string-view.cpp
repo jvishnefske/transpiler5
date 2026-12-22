@@ -20,18 +20,18 @@
 // RUN: %t.crate/target/release/stl_string_view extra > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <string_view>
+#include <print>
 
 int main(int argc, char **argv) {
   std::string_view sv = "cpp17-corpus";
   int full = sv.size(); // 12, read BEFORE any mutation.
   sv.remove_prefix(argc * 3); // 3 on the bare run, 6 with one argument.
   // Bare run: "17-corpus" -> 12 9 1 7; extra: "corpus" -> 12 6 c r.
-  printf("%d %d %c %c\n", full, (int)sv.size(), sv[0], sv[argc]);
+  std::println("{} {} {} {}", full, (int)sv.size(), sv[0], sv[argc]);
   sv.remove_prefix(2);
   // Bare run: "-corpus" -> 7 -; extra: "rpus" -> 4 r.
-  printf("%d %c\n", (int)sv.size(), sv[0]);
+  std::println("{} {}", (int)sv.size(), sv[0]);
   return 0;
 }

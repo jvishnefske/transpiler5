@@ -15,6 +15,7 @@
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <vector>
+#include <print>
 
 int bump(int& counter, int v) {
     counter += 1;
@@ -68,14 +69,14 @@ int positions(const std::vector<int>& v, bool first, int n) {
 }
 
 int main() {
-    std::printf("%lld %lld\n", widen(true, -8, 11U), widen(false, 13, 4000000123U));
-    std::printf("%d %d\n", chars(true, 'A', 3), chars(false, 'B', 1));
-    std::printf("%.3f %.3f\n", mix(true, 4, 2.25), mix(false, -9, 7.5));
-    std::printf("%d %d %d %d\n", classify(-5), classify(0), classify(6), classify(42));
-    std::printf("%d %d %d\n", lazy(true, 9), lazy(false, 2), lazy(true, 4));
-    std::vector<int> v = {2, 5, 11};
-    std::printf("%d %d\n", positions(v, true, 7), positions(v, false, 3));
+    std::println("{} {}", widen(true, -8, 11U), widen(false, 13, 4000000123U));
+    std::println("{} {}", chars(true, 'A', 3), chars(false, 'B', 1));
+    std::println("{:.3f} {:.3f}", mix(true, 4, 2.25), mix(false, -9, 7.5));
+    std::println("{} {} {} {}", classify(-5), classify(0), classify(6), classify(42));
+    std::println("{} {} {}", lazy(true, 9), lazy(false, 2), lazy(true, 4));
+    std::vector v = {2, 5, 11};
+    std::println("{} {}", positions(v, true, 7), positions(v, false, 3));
     int t = 17;
-    std::printf("%c %d\n", t > 10 ? 'y' : 'n', t % 2 == 0 ? t / 2 : 3 * t + 1);
+    std::println("{} {}", t > 10 ? 'y' : 'n', t % 2 == 0 ? t / 2 : 3 * t + 1);
     return 0;
 }
