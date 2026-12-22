@@ -91,7 +91,7 @@ int main(int argc, char **) {
   std::println("{} {} {} {}", p->calc(), p->fixed(), p->tag(), d.tag());
 
   Tri t;
-  Shape *s = &t;
+  const Shape *s = &t;
   std::println("{} {}", s->sides(), t.sides());
 
   S sv;

@@ -18,8 +18,8 @@ int main() {
   v.push_back(2.25);
   v.push_back(-0.75);
   double s = 0;
-  for (unsigned i = 0; i < v.size(); i++)
-    s += v[i];
+  for (const double x : v)
+    s += x;
   std::println("{:.2f} {}", s, v.size());
   return 0;
 }

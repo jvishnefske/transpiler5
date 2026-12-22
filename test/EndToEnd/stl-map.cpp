@@ -58,13 +58,13 @@ int map_surface(int seed) {
   int r = m[3];          // plain read of a present key
   int miss = m[99];      // READ of a MISSING key: inserts 99 -> 0
   auto size = static_cast<int>(m.size());
-  auto c2 = static_cast<int>(m.count(2));
-  auto c77 = static_cast<int>(m.count(77));
+  auto c2 = static_cast<int>(m.contains(2));
+  auto c77 = static_cast<int>(m.contains(77));
   int at2 = m.at(2);
   auto e99 = static_cast<int>(m.erase(99));  // 99 exists only because m[99] inserted it
   auto e77 = static_cast<int>(m.erase(77));
-  auto f4 = static_cast<int>(m.find(4) != m.end());
-  auto f77 = static_cast<int>(m.find(77) == m.end());
+  auto f4 = static_cast<int>(m.contains(4));
+  auto f77 = static_cast<int>(!m.contains(77));
   int keysum = 0;
   int valsum = 0;
   for (auto [k, v] : m) {
@@ -91,8 +91,8 @@ int set_surface(int seed) {
   s.insert(5 * seed);
   s.insert(seed);
   auto n = static_cast<int>(s.size());
-  auto has2 = static_cast<int>(s.count(2 * seed));
-  auto has7 = static_cast<int>(s.count(7 * seed));
+  auto has2 = static_cast<int>(s.contains(2 * seed));
+  auto has7 = static_cast<int>(s.contains(7 * seed));
   int order = 0;
   for (int x : s) {
     std::println("s {}", x);

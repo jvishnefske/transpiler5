@@ -35,7 +35,7 @@ struct Pair2 {
   B second() const { return b; }
 };
 
-int sum_boxes(Box<int> x, Box<int> &y) { return x.get() + y.get(); }
+int sum_boxes(Box<int> x, const Box<int> &y) { return x.get() + y.get(); }
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */

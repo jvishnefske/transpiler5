@@ -78,7 +78,7 @@ int main(int argc, char **) {
   via_mut_param(&c);
   std::println("c={}", c.n); // the mutations really landed on `c`
   gcell.v = argc + 40;
-  Cell *gp = &gcell;
+  const Cell *gp = &gcell;
   std::println("g={}", gp->get()); // const method through a global's pointer
   return 0;
 }

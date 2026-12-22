@@ -20,7 +20,7 @@
 
 struct C {
   int x;
-  explicit C(int v) { x = v; }
+  explicit C(int v) : x(v) {}
   C() = default;
 };
 

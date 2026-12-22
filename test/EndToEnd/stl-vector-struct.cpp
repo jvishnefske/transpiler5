@@ -29,8 +29,8 @@ int main() {
   b.y = 4;
   v.push_back(b);
   int s = 0;
-  for (unsigned i = 0; i < v.size(); i++)
-    s += v[i].x + v[i].y;
+  for (const auto &e : v)
+    s += e.x + e.y;
   std::println("{} {}", s, v.size());
   return 0;
 }

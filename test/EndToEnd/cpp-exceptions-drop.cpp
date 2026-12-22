@@ -29,8 +29,7 @@ public:
   Tracer &operator=(const Tracer &) = delete;
 public:
   int tag;
-  explicit Tracer(int t) {
-    tag = t;
+  explicit Tracer(int t) : tag(t) {
     std::println("ctor {}", tag);
   }
   ~Tracer() { std::println("dtor {}", tag); }
@@ -57,7 +56,7 @@ int main(int argc, char **) {
   // The happy path: no throw, dtor still exactly once.
   try {
     got = risky((double)argc + 2.0);
-  } catch (double e) {
+  } catch (double) {
     got = -1.0;
   }
   std::println("clean {:f}", got);
