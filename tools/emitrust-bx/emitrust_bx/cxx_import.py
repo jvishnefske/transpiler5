@@ -4751,7 +4751,9 @@ class CxxImporter:
             # the `std::find(..) != r.end()` row (N26), Kernel `contains`
             rest = self.real_args({"inner": args[2:]})
             return dict(
-                n, kind=_BX_RANGES_CONTAINS, inner=[member("begin"), member("end")] + rest
+                n,
+                kind=_BX_RANGES_CONTAINS,
+                inner=[member("begin"), member("end")] + rest,
             )
         fid = self.std_function_id(name)
         if fid is None:
