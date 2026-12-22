@@ -25,7 +25,7 @@
 
 struct R {
   int id;
-  R(int i) : id(i) { printf("ctor %d\n", id); }
+  explicit R(int i) : id(i) { printf("ctor %d\n", id); }
   ~R() { printf("dtor %d\n", id); }
 };
 

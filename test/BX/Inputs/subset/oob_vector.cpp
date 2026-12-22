@@ -7,7 +7,7 @@ int at(const std::vector<int>& v, std::size_t i) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     std::printf("%d\n", at(v, 3));
     return 0;
 }

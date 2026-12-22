@@ -21,15 +21,15 @@
 // NOTE-NEXT: normalize-typedef.cpp:32:1: note: normalized: typedef 'uInt' -> 'unsigned int'
 // NOTE-NEXT: normalize-typedef.cpp:33:1: note: normalized: typedef 'Int32' -> 'int'
 // NOTE-NEXT: normalize-typedef.cpp:38:5: note: normalized: for->while
-// OFF: normalize-typedef.cpp:29:1: error: unsupported: typedef
+// OFF: normalize-typedef.cpp:29:1: error: unsupported: type alias
 // OFF: normalize-typedef.cpp:33:1: error: unsupported: type alias
 #include <cstdio>
 #include <vector>
 
-typedef unsigned long uLong;
-typedef unsigned char Byte;
-typedef Byte Bytef;
-typedef unsigned int uInt;
+using uLong = unsigned long;
+using Byte = unsigned char;
+using Bytef = Byte;
+using uInt = unsigned int;
 using Int32 = int;
 
 uLong adler(uLong adler0, const Bytef* buf, uInt len) {

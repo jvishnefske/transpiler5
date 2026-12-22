@@ -43,7 +43,7 @@ int main() {
     }
     Bag b = {{4, 5}, 0};
     for (std::size_t i = 0; i < b.items.size(); ++i) {
-        b.items[i] += 1;
+        b.items[i] += static_cast<int>(i);
         b.n += 1;
     }
     // CHECK-NEXT: len-bound-paths.cpp:[[@LINE+1]]:5: error: unsupported: counting loop body modifies or shadows 'b', whose size is the bound

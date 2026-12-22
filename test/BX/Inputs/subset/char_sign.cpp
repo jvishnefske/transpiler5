@@ -2,7 +2,7 @@
 #include <cstdio>
 
 int main() {
-    char c = static_cast<char>(200);
+    auto c = static_cast<char>(200);
     unsigned char u = 200;
     int ci = c;
     int ui = u;

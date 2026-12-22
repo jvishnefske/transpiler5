@@ -14,7 +14,7 @@ extern "C" int printf(const char *, ...);
 
 struct R {
   int id;
-  R(int i) : id(i) { printf("ctor %d\n", id); }
+  explicit R(int i) : id(i) { printf("ctor %d\n", id); }
   int get() const { return id; }
   ~R() { printf("dtor %d\n", id); }
 };

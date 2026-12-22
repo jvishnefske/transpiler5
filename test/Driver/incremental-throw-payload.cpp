@@ -33,7 +33,7 @@
 
 struct E {
   int code;
-  E(int c) : code(c) {}
+  explicit E(int c) : code(c) {}
 };
 
 // The recovered warning must carry the planner's own location -- the throw

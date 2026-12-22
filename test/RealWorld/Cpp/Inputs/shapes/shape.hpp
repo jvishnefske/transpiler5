@@ -47,7 +47,7 @@ private:
 /// A circle with an integer radius; pi is approximated as 314/100.
 class Circle : public Shape {
 public:
-  Circle(int r);
+  explicit Circle(int r);
   ~Circle();
   int area_x100() const;
   int perimeter_x100() const;

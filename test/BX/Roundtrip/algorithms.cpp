@@ -142,20 +142,20 @@ long long rows(std::vector<int>& v, const std::vector<std::string>& names, Bin& 
 
 int closures(std::vector<int>& v, Bin& b) {
     int calls = 0;
-    auto big = [&calls](int a) -> bool {
+    auto big = [&calls](int a) {
         calls += 1;
         return a > 9;
     };
-    auto plus = [](int acc, int a) -> int {
+    auto plus = [](int acc, int a) {
         return acc + a;
     };
-    auto wide = [](int a) -> long long {
+    auto wide = [](int a) {
         return static_cast<long long>(a) * 3LL;
     };
-    auto neg = [](int a) -> int {
+    auto neg = [](int a) {
         return -a;
     };
-    auto desc = [](int a, int b2) -> bool {
+    auto desc = [](int a, int b2) {
         return a > b2;
     };
     auto show = [](int a) {
@@ -174,7 +174,7 @@ int closures(std::vector<int>& v, Bin& b) {
 }
 
 int main() {
-    std::vector<int> v = {3, 12, 5};
+    std::vector v = {3, 12, 5};
     std::vector<std::string> names = {"x", "y"};
     Bin b = {{4, 1, 4}, {7LL}};
     long long r = rows(v, names, b, 5);

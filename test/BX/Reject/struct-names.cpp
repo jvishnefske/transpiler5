@@ -49,8 +49,8 @@ struct Item {
 
 namespace other {
 using namespace outer::inner;
-// CHECK-NEXT: struct-names.cpp:[[@LINE+1]]:22: error: unsupported: parameter of type 'const Item &'
-int peek(const Item& i) {
+// CHECK-NEXT: struct-names.cpp:[[@LINE+1]]:39: error: unsupported: parameter of type 'const Item &'
+int peek([[maybe_unused]] const Item& i) {
     return 1;
 }
 }  // namespace other

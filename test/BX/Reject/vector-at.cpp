@@ -12,7 +12,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     int a = v[1];
     // CHECK: vector-at.cpp:[[@LINE+1]]:13: error: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[])
     int b = v.at(2);

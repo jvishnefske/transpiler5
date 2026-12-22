@@ -25,7 +25,7 @@ void bump(std::vector<int>& v, const std::string& s) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     std::string s = "abc";
     s.push_back('d');
     bump(v, s);

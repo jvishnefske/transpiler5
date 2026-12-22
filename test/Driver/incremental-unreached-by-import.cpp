@@ -61,7 +61,7 @@ template <typename T> struct Box {
 // --- Instantiates Box<Nasty> FIRST, so the template walk dies on it
 // --- before reaching Box<long>.
 int make_bad() {
-  Box<Nasty> *p = 0;
+  Box<Nasty> *p = nullptr;
   return p ? p->v.v : 0;
 }
 

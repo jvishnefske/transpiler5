@@ -1,7 +1,7 @@
 // RUN: %python %S/../../docs/plans/plan.py --repo %S/../.. check
 //
 // Pins the sync between the prose evidence ledger (design.md +
-// docs/plans/entries/*.md + docs/design/*.md, joined in
+// the docs/plans/entries and docs/design Markdown files, joined in
 // docs/plans/ledger.manifest order -- FR-242) and docs/plans/backlog.toml
 // (the machine-readable queue over it). The two are edited together by
 // protocol; this test is what makes the protocol enforceable: it fails

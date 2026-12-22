@@ -57,12 +57,12 @@ int main() { std::vector<I> v; v.emplace_back(1); v.emplace_back(2);
 #include "bc.hpp"
 #include <utility>
 #include <vector>
-int main() { bc::Owner<int> a(1); int k = 2; bc::with(a, [&](int& x) { x += k; }); }
+int main() { bc::Owner<int> a(1); int k = 2; bc::with(a, [&k](int& x) { x += k; }); }
 //--- local.cpp
 #include "bc.hpp"
 #include <utility>
 #include <vector>
-int main() { bc::Owner<int> a(1), b(2); bc::with(a, [](int& x) { bc::with(b, [](int& y) { y++; }); x++; }); }
+int main() { bc::Owner<int> a(1); bc::Owner<int> b(2); bc::with(a, [](int& x) { bc::with(b, [](int& y) { y++; }); x++; }); }
 //--- escape.cpp
 #include "bc.hpp"
 #include <utility>
@@ -105,6 +105,6 @@ int main() { bc::Owner<int> a(1); return a.value_; }
 #include "bc.hpp"
 #include <utility>
 #include <vector>
-struct Point { int x, y; };
+struct Point { int x; int y; };
 BC_BORROW_FREE(Point, int, int);
 int main() { bc::Owner<std::pair<bc::Owner<Point>, int>> n(bc::Owner<Point>(Point{1, 2}), 3); }

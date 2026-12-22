@@ -177,7 +177,7 @@ std::vector<int> copy_of(const std::vector<int>& v) {
 int main() {
     int k = 3;
     bump(k, 10);
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     std::vector<std::string> names = {"a", "bb"};
     long long w = walk(v, names);
     std::vector<int> c = v;

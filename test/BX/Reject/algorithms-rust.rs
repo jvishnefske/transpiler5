@@ -111,7 +111,7 @@ fn main() {
 }
 //--- sort-by.rs
 fn f(v: &mut Vec<i32>) {
-    v.sort_by(|a, b| a.cmp(b));
+    v.sort_by(|a, b| b.cmp(a));
 }
 
 fn main() {

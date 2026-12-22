@@ -1,0 +1,109 @@
+; FileCheck patterns for namespaces.cpp (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK: fn scale(mut x: i32) -> i32 {
+CHECK-NEXT:     return x * 2;
+CHECK-NEXT: }
+CHECK-EMPTY:
+CHECK-NEXT: mod geo {
+CHECK-NEXT:     fn clampi(mut x: i32, mut hi: i32) -> i32 {
+CHECK-NEXT:         if x > hi {
+CHECK-NEXT:             return hi;
+CHECK-NEXT:         }
+CHECK-NEXT:         return x;
+CHECK-NEXT:     }
+CHECK-EMPTY:
+CHECK-NEXT:     pub fn area(mut w: i32, mut h: i32) -> i32 {
+CHECK-NEXT:         return clampi(scale(w) * h, 1000);
+CHECK-NEXT:     }
+CHECK-EMPTY:
+CHECK-NEXT:     pub mod inner {
+CHECK-NEXT:         pub fn scale(mut x: i32) -> i32 {
+CHECK-NEXT:             return x * 4;
+CHECK-NEXT:         }
+CHECK-EMPTY:
+CHECK-NEXT:         pub fn twice(mut x: i32) -> i32 {
+CHECK-NEXT:             return scale(x) + crate::geo::scale(x) + crate::scale(x);
+CHECK-NEXT:         }
+CHECK-EMPTY:
+CHECK-NEXT:         pub fn depth() -> i32 {
+CHECK-NEXT:             return 2;
+CHECK-NEXT:         }
+CHECK-NEXT:     }
+CHECK-EMPTY:
+CHECK-NEXT:     pub fn scale(mut x: i32) -> i32 {
+CHECK-NEXT:         return x * 3;
+CHECK-NEXT:     }
+CHECK-NEXT: }
+CHECK-EMPTY:
+CHECK-NEXT: mod color {
+CHECK-NEXT:     pub fn scale(mut x: i32) -> i32 {
+CHECK-NEXT:         return x + 7;
+CHECK-NEXT:     }
+CHECK-NEXT: }
+CHECK-EMPTY:
+CHECK-NEXT: fn main() {
+CHECK-NEXT:     print!("{} {} {}\n", crate::geo::area(3, 5), crate::geo::inner::twice(6), crate::color::scale(8));
+CHECK-NEXT:     print!("{} {}\n", scale(9), crate::geo::inner::depth());
+CHECK-NEXT: }
+CPP: #include <cstdio>
+CPP-EMPTY:
+CPP-NEXT: namespace geo {
+CPP-NEXT: int scale(int x);
+CPP-NEXT: }  // namespace geo
+CPP-EMPTY:
+CPP-NEXT: int scale(int x) {
+CPP-NEXT:     return x * 2;
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: namespace geo {
+CPP-EMPTY:
+CPP-NEXT: namespace {
+CPP-EMPTY:
+CPP-NEXT: int clampi(int x, int hi) {
+CPP-NEXT:     if (x > hi) {
+CPP-NEXT:         return hi;
+CPP-NEXT:     }
+CPP-NEXT:     return x;
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: }  // namespace
+CPP-EMPTY:
+CPP-NEXT: int area(int w, int h) {
+CPP-NEXT:     return clampi(scale(w) * h, 1000);
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: namespace inner {
+CPP-EMPTY:
+CPP-NEXT: int scale(int x) {
+CPP-NEXT:     return x * 4;
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: int twice(int x) {
+CPP-NEXT:     return scale(x) + ::geo::scale(x) + ::scale(x);
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: int depth() {
+CPP-NEXT:     return 2;
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: }  // namespace inner
+CPP-EMPTY:
+CPP-NEXT: int scale(int x) {
+CPP-NEXT:     return x * 3;
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: }  // namespace geo
+CPP-EMPTY:
+CPP-NEXT: namespace color {
+CPP-EMPTY:
+CPP-NEXT: int scale(int x) {
+CPP-NEXT:     return x + 7;
+CPP-NEXT: }
+CPP-EMPTY:
+CPP-NEXT: }  // namespace color
+CPP-EMPTY:
+CPP-NEXT: int main() {
+CPP-NEXT:     std::printf("%d %d %d\n", ::geo::area(3, 5), ::geo::inner::twice(6), ::color::scale(8));
+CPP-NEXT:     std::printf("%d %d\n", scale(9), ::geo::inner::depth());
+CPP-NEXT:     return 0;
+CPP-NEXT: }
