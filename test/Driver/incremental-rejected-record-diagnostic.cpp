@@ -43,9 +43,9 @@
 // --- divergence that used to lose the join.
 namespace geo {
 struct Gadget {
-  int v;
-  Gadget() : v(0) {}
-  Gadget(Gadget &&other) : v(other.v) {}
+  int v = 0;
+  Gadget() = default;
+  Gadget(Gadget &&other) noexcept : v(other.v) {}
 };
 }
 

@@ -2,6 +2,7 @@
 // enumerator spelled `Mode::X` and no `using enum`. Not a test on its own.
 
 #include <print>
+#include <utility>
 
 enum class Mode { Slow = 1, Fast = 4 };
 
@@ -11,7 +12,7 @@ int pick(int n) {
   Mode m = Mode::Slow;
   if (n > 2)
     m = Mode::Fast;
-  return weight(m) + static_cast<int>(m);
+  return weight(m) + std::to_underlying(m);
 }
 
 int main(int argc, char **) {

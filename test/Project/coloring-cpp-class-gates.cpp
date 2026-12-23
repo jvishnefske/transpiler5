@@ -67,8 +67,8 @@
 
 /// Green: an ordinary default constructor is admitted.
 struct Plain {
-  int v;
-  Plain() : v(0) {}
+  int v = 0;
+  Plain() = default;
   int get() const { return v; }
 };
 
@@ -78,30 +78,30 @@ struct Plain {
 /// the importer's gate -- keeping it would mint a false Red on every
 /// admitted copy-ctor class, the probe's forbidden direction.
 struct Copyable {
-  int v;
-  Copyable() : v(0) {}
-  Copyable(const Copyable &o) : v(o.v) {}
+  int v = 0;
+  Copyable() = default;
+  Copyable(const Copyable &o) : v(o.v + 1) {}
 };
 
 /// Red: a copy ctor taking non-const `T&` stays outside the admitted
 /// shape (`unsupported: copy constructor taking a non-const reference`).
 struct NonConstCopy {
-  int v;
-  NonConstCopy() : v(0) {}
-  NonConstCopy(NonConstCopy &o) : v(o.v) {}
+  int v = 0;
+  NonConstCopy() = default;
+  NonConstCopy(NonConstCopy &o) : v(o.v + 1) {}
 };
 
 /// Same gate through the MOVE constructor.
 struct Movable {
-  int v;
-  Movable() : v(0) {}
-  Movable(Movable &&o) : v(o.v) {}
+  int v = 0;
+  Movable() = default;
+  Movable(Movable &&o) noexcept : v(o.v) {}
 };
 
 /// Same gate through a DELEGATING constructor.
 struct Delegating {
-  int v;
-  Delegating() : v(0) {}
+  int v = 0;
+  Delegating() = default;
   explicit Delegating(int n) : Delegating() { v = n; }
 };
 
@@ -110,8 +110,8 @@ struct Delegating {
 /// test/Import/Cpp/cpp-defaulted-ctor-invalid.cpp), so the screen must
 /// mirror that and not stop at user-DEFINED ones.
 struct DefaultedCopy {
-  int v;
-  DefaultedCopy() : v(0) {}
+  int v = 0;
+  DefaultedCopy() = default;
   DefaultedCopy(const DefaultedCopy &) = default;
 };
 
@@ -140,7 +140,7 @@ struct VirtMethod {
 /// Green: a conversion function is omitted, not rejected.
 struct Conv {
   int v;
-  operator int() const { return v; }
+  explicit operator int() const { return v; }
 };
 
 /// Green: a destructor defined in this TU is admitted (W2.17), and stays

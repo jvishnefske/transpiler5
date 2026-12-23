@@ -28,9 +28,9 @@ namespace Game {
 // --- UpperCamel fold erased the segment's case before FR-125 -- this
 // --- spelling is fold-invariant).
 struct Gadget {
-  int v;
-  Gadget() : v(0) {}
-  Gadget(Gadget &&other) : v(other.v) {}
+  int v = 0;
+  Gadget() = default;
+  Gadget(Gadget &&other) noexcept : v(other.v) {}
 };
 
 // --- Cascade-dropped user: graph key `ns_game_bad` -- the FOLDED

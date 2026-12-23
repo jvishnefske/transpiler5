@@ -29,7 +29,7 @@
 // symbol (`solo_bump` -- a Phase-4 owner method, never struct-prefixed,
 // never stripped), while the genuine C++ method sheds its `s_` mangle.
 // RUST: fn solo_bump(&mut self, d: i32) -> i32
-// RUST: fn step(&mut self) -> i32
+// RUST: fn step(&self) -> i32
 // RUST: bump(self.v)
 
 #include <print>
@@ -46,7 +46,7 @@ int solo_bump(int d) { solo = solo + d; return solo; }
 struct S {
   int v;
   explicit S(int x) : v(x) {}
-  int step() { return bump(v); }
+  int step() const { return bump(v); }
 };
 
 int main(int argc, char **) {
