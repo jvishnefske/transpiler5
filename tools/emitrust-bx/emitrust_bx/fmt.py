@@ -488,7 +488,7 @@ def c_spec_text(sg, argty):
     )
 
 
-def std_spec_text(sg, argty):
+def std_spec_text(sg):
     """FR-292: the std::format replacement field printing Spec ``sg`` (an
     integer or a double) the way printf's conversion does -- the inverse of
     cxx_import's std_spec_int / std_spec_float.  The integer's width and

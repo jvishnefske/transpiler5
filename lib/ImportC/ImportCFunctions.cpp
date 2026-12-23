@@ -476,6 +476,18 @@ CImporter::reserveRecoveryCollisionName(const clang::FunctionDecl *func,
   return reserved;
 }
 
+bool CImporter::isOmittedTrivialStdArrayInit(
+    const clang::CXXCtorInitializer *init) {
+  if (init->isWritten() || !init->isMemberInitializer() ||
+      !isStdArrayRecordType(init->getMember()->getType()))
+    return false;
+  const auto *construct = llvm::dyn_cast<clang::CXXConstructExpr>(
+      init->getInit()->IgnoreParenImpCasts());
+  return construct && construct->getNumArgs() == 0 &&
+         construct->getConstructor()->isTrivial() &&
+         construct->getConstructor()->isDefaultConstructor();
+}
+
 LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
                                         bool signatureOnly) {
   Location loc = translateLoc(func->getLocation());
@@ -1726,14 +1738,8 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
       // array `T[N]` it maps to when the list omits it (which has no
       // initializer node at all), so it lowers to nothing -- the same as
       // that C array.
-      if (!init->isWritten() &&
-          isStdArrayRecordType(init->getMember()->getType()))
-        if (const auto *construct = llvm::dyn_cast<clang::CXXConstructExpr>(
-                init->getInit()->IgnoreParenImpCasts()))
-          if (construct->getNumArgs() == 0 &&
-              construct->getConstructor()->isTrivial() &&
-              construct->getConstructor()->isDefaultConstructor())
-            continue;
+      if (isOmittedTrivialStdArrayInit(init))
+        continue;
       const clang::FieldDecl *field = init->getMember();
       Location initLoc = translateLoc(init->getSourceLocation());
       Value selfPlace =

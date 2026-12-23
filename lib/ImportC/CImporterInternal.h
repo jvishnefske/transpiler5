@@ -3730,6 +3730,21 @@ private:
   emitStringViewMemberCall(const clang::CXXMemberCallExpr *call,
                            const clang::VarDecl *var, Location loc);
 
+  /// FR-296: `a.fill(v)` on a `std::array<T, N>` receiver (`receiver`, the
+  /// array place) of a scalar element: the slice method `fill(v)`, which
+  /// assigns `v` to every one of the N elements exactly as std::array::fill
+  /// does (a scalar is Copy, so no Clone impl is involved).
+  FailureOr<Value> emitStdArrayFill(const clang::CXXMemberCallExpr *call,
+                                    emitrust::ArrayType arrayType,
+                                    Value receiver, Location loc);
+
+  /// FR-296: is `init` the initializer Sema synthesizes for a
+  /// `std::array<T, N>` member the constructor does not name (a
+  /// zero-argument CXXConstructExpr of its trivial default constructor)?
+  /// That default-initialization initializes nothing, like the C array
+  /// `T[N]` it maps to, so it lowers to nothing.
+  bool isOmittedTrivialStdArrayInit(const clang::CXXCtorInitializer *init);
+
   /// W2.12: the byte PLACE of `sv[i]` over a decomposed string_view local
   /// `var`: the shared literal backing subscripted at cursor + i, typed
   /// `!emitrust.lvalue<i8>` (C `char` semantics). Two consumer shapes,

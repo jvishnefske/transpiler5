@@ -354,7 +354,7 @@ def test_rust_relative_spellings_normalize_to_the_absolute_path():
 def test_cxx_spelling_of_the_same_program():
     cxx = CP.cxx_print(RP.rs_parse(RS))
     assert "    return f() + ::a::f() + ::a::h() + ::f();" in cxx
-    assert 'std::printf("%d\\n", ::a::b::g());' in cxx
+    assert 'std::println("{}", ::a::b::g());' in cxx
     assert "}  // namespace b\n\n}  // namespace a\n" in cxx
 
 

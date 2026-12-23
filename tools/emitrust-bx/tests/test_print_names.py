@@ -51,7 +51,8 @@ def test_recorded_lists_are_the_measured_ones():
     assert PN.PRINT_MACROS == frozenset(macros)
     assert PN.PRINT_GLOBALS == frozenset(globs)
     # the two names the subset samples ran into, and a macro
-    assert "div" in PN.PRINT_GLOBALS and "abs" in PN.PRINT_GLOBALS
+    assert "div" in PN.PRINT_GLOBALS
+    assert "abs" in PN.PRINT_GLOBALS
     assert "errno" in PN.PRINT_MACROS
 
 

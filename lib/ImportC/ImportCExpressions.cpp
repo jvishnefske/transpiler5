@@ -4662,6 +4662,25 @@ CImporter::emitStlBoxMethodCall(const clang::CXXMemberCallExpr *call,
 }
 
 FailureOr<Value>
+CImporter::emitStdArrayFill(const clang::CXXMemberCallExpr *call,
+                            emitrust::ArrayType arrayType, Value receiver,
+                            Location loc) {
+  Type element = arrayType.getElementType();
+  if (!llvm::isa<IntegerType, FloatType>(element))
+    return emitError(loc) << "unsupported: std::array::fill of a "
+                             "non-scalar element";
+  FailureOr<Value> value = emitRValue(call->getArg(0));
+  if (failed(value))
+    return failure();
+  if ((*value).getType() != element)
+    return emitError(loc) << "unsupported: std::array::fill argument type";
+  builder.create<emitrust::MethodCallOp>(loc, TypeRange(), receiver,
+                                         builder.getStringAttr("fill"),
+                                         ValueRange{*value});
+  return Value();
+}
+
+FailureOr<Value>
 CImporter::emitStlMemberCall(const clang::CXXMemberCallExpr *call) {
   Location loc = translateLoc(call->getBeginLoc());
   const clang::CXXMethodDecl *method = call->getMethodDecl();
@@ -4697,22 +4716,8 @@ CImporter::emitStlMemberCall(const clang::CXXMemberCallExpr *call) {
   if (receiverLValueType) {
     if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
             receiverLValueType.getValueType())) {
-      if (methodName == "fill" && call->getNumArgs() == 1) {
-        Type element = arrayType.getElementType();
-        if (!llvm::isa<IntegerType, FloatType>(element))
-          return emitError(loc) << "unsupported: std::array::fill of a "
-                                   "non-scalar element";
-        FailureOr<Value> value = emitRValue(call->getArg(0));
-        if (failed(value))
-          return failure();
-        if ((*value).getType() != element)
-          return emitError(loc)
-                 << "unsupported: std::array::fill argument type";
-        builder.create<emitrust::MethodCallOp>(loc, TypeRange(), *receiver,
-                                               builder.getStringAttr("fill"),
-                                               ValueRange{*value});
-        return Value();
-      }
+      if (methodName == "fill" && call->getNumArgs() == 1)
+        return emitStdArrayFill(call, arrayType, *receiver, loc);
       if (methodName != "size" || call->getNumArgs() != 0)
         return emitError(loc) << "unsupported: std::array::" << methodName
                               << " is not a recognized STL method";
