@@ -140,16 +140,24 @@ FR-252 (closures), measured on the same clang:
 """
 
 import bisect
+import gc
 import json
 import math
 import os
 import re
 import subprocess
+import tempfile
 
 from . import fmt
 from . import kernel as K
 from . import normalize as NZ
 from . import typecheck as TC
+
+
+try:  # pydantic's JSON parser (Rust), in the dev shell for web/: same objects, ~2.5x faster
+    from pydantic_core import from_json as _fast_json
+except ImportError:  # pragma: no cover - a plain Python
+    _fast_json = json.loads
 
 
 class ClangError(Exception):
@@ -395,13 +403,37 @@ def run_clang(path, clang="clang++"):
         "--",
         path,
     ]
+    # The dump of a TU that includes <print> is ~500 MB: clang writes it to a
+    # file (no pipe round trips) and it is parsed in one call (parse_dump).
+    with tempfile.TemporaryFile() as out:
+        try:
+            p = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE)
+        except OSError as ex:
+            raise ClangError("cannot run %s: %s" % (clang, ex))
+        if p.returncode != 0:
+            raise ClangError(p.stderr.decode("utf-8", "replace"))
+        out.seek(0)
+        raw = out.read()
+    return parse_dump(raw)
+
+
+def parse_dump(raw):
+    """clang's JSON dump ``raw`` (bytes) as Python objects, every doc comment
+    dropped (_drop_comments).  clang attaches no comment in a system header,
+    so only a main file or project header with a `///` or `/** */` comment has
+    a FullComment node; any other dump has nothing to drop and is read by the
+    fast parser alone (the per-object hook costs more than the parse)."""
+    # millions of fresh containers, none in a cycle: a cyclic collection
+    # midway finds nothing and costs ~20% of the parse
+    enabled = gc.isenabled()
+    gc.disable()
     try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except OSError as ex:
-        raise ClangError("cannot run %s: %s" % (clang, ex))
-    if p.returncode != 0:
-        raise ClangError(p.stderr.decode("utf-8", "replace"))
-    return json.loads(p.stdout, object_hook=_drop_comments)
+        if b'"kind": "FullComment"' in raw:
+            return json.loads(raw, object_hook=_drop_comments)
+        return _fast_json(raw)
+    finally:
+        if enabled:
+            gc.enable()
 
 
 def has_default_arg(p):
@@ -2885,15 +2917,25 @@ class CxxImporter:
             return self.rstmt(
                 a, "std::format fill or centre alignment in '%s'" % f.spelling()
             )
-        if spelled in ("const char *", "char *") or spelled.startswith("char["):
-            return self.std_spec_str(f, a)
-        if spelled in _STD_STRING or desugared in _STD_STRING:
-            # (a `std::vector<std::string>` element is a `value_type`)
+        if self.is_string_arg(spelled, desugared):
             return self.std_spec_str(f, a)
         e = self.expr(a)
-        t = self.ty_of(e)
         if "char" in (spelled, desugared):
             return self.std_spec_char(f, a, e)
+        return self.std_spec_value(f, a, e, spelled)
+
+    @staticmethod
+    def is_string_arg(spelled, desugared):
+        """Does std::format print an argument of this type as a string (a
+        char pointer or array, or a std::string -- a `std::vector<std::string>`
+        element is a `value_type`, so its desugared spelling decides)?"""
+        if spelled in ("const char *", "char *") or spelled.startswith("char["):
+            return True
+        return spelled in _STD_STRING or desugared in _STD_STRING
+
+    def std_spec_value(self, f, a, e, spelled):
+        """std_spec for an integer or double argument (its Kernel term ``e``)."""
+        t = self.ty_of(e)
         if t is None:
             # an argument the importer already refused: its own located
             # reason is the refusal, exactly as for a printf argument
