@@ -19,7 +19,7 @@ namespace emitrust_probe {
 /// What `--emit=<kind>` asked for.
 struct EndToEndRequest {
   /// (emitrust-ast-probe.cpp's kEmitKinds spells them in this order.)
-  enum class Kind { Rust, Crate, C, Check };
+  enum class Kind { Rust, Crate, C, Check, ItemGraph };
   Kind kind = Kind::Rust;
   /// Leave the input unchanged (the twin), instead of applying the case.
   bool twin = false;
@@ -29,6 +29,13 @@ struct EndToEndRequest {
   llvm::StringRef output;
   /// The package name written into Cargo.toml (`--emit=crate`).
   llvm::StringRef crateName;
+  /// `--crate-type=lib`: emitrust-cc's library crate (external requirements
+  /// become traits), instead of its `auto` default.
+  bool library = false;
+  /// `--c-abi-exports`: emitrust-cc's FR-139 C-ABI export set.
+  bool cAbiExports = false;
+  /// `--namespace-modules`: emitrust-cc's FR-231 namespace modules.
+  bool namespaceModules = false;
 };
 
 /// Runs `entry` on `request.input` through emitrust-cc's parse, import,

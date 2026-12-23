@@ -24,6 +24,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "../../lib/ImportC/CImporterInternal.h"
+#include "EmitRust/ClangProjectParser.h"
 #include "ProbeEndToEnd.h"
 #include "ProbeNodes.h"
 
@@ -306,6 +307,7 @@ const std::vector<Case> &allCases() {
     appendSwitchShapeCases(table);
     appendMutationCases(table);
     appendEndToEndCases(table);
+    appendDeclarationCases(table);
     return table;
   }();
   return cases;
@@ -336,6 +338,23 @@ std::unique_ptr<clang::ASTUnit> parse(const Case &entry,
 /// emitrust-import-c parses a C file and under its own file name, so
 /// diagnostics name the input's lines.
 std::unique_ptr<clang::ASTUnit> parseInput(llvm::StringRef path) {
+  // A C++ input is parsed as emitrust-import-c parses one (the project
+  // parser's -std=c++23 command line, with the standard library headers).
+  if (llvm::sys::path::extension(path) == ".cpp") {
+    std::vector<std::unique_ptr<clang::ASTUnit>> asts;
+    std::vector<std::string> sources;
+    std::string databaseError;
+    mlir::emitrust::ProjectParseError firstClangError;
+    if (int status = mlir::emitrust::buildProjectASTs(
+            {path.str()}, /*extraClangArgs=*/{}, /*compdb=*/"", asts, sources,
+            databaseError, firstClangError);
+        status != 0 || asts.size() != 1 || !asts.front() ||
+        asts.front()->getDiagnostics().hasErrorOccurred()) {
+      llvm::errs() << "error: cannot parse '" << path << "'\n";
+      return nullptr;
+    }
+    return std::move(asts.front());
+  }
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer =
       llvm::MemoryBuffer::getFile(path);
   if (!buffer) {
@@ -518,10 +537,12 @@ int usage() {
   llvm::errs()
       << "usage: emitrust-ast-probe [--shape | --recover | --twin] <case> "
          "[input.c]\n"
-         "       emitrust-ast-probe [--twin] --emit=rust|c|check <case> "
-         "input.c\n"
+         "       emitrust-ast-probe [--twin] --emit=rust|c|check|item-graph "
+         "<case> input.c\n"
          "       emitrust-ast-probe [--twin] --emit=crate -o <dir> "
-         "--crate-name <name> <case> input.c\ncases:";
+         "--crate-name <name> <case> input.c\n"
+         "       (--emit=rust and --emit=crate also take --crate-type=lib, "
+         "--c-abi-exports and --namespace-modules)\ncases:";
   for (const Case &entry : allCases())
     llvm::errs() << " " << entry.name;
   llvm::errs() << "\n";
@@ -530,8 +551,8 @@ int usage() {
 
 /// The `--emit=` spellings, in the order of EndToEndRequest::Kind's
 /// enumerators.
-constexpr std::array<llvm::StringLiteral, 4> kEmitKinds = {"rust", "crate", "c",
-                                                           "check"};
+constexpr std::array<llvm::StringLiteral, 5> kEmitKinds = {
+    "rust", "crate", "c", "check", "item-graph"};
 
 /// The `--emit=` value, or false for an unknown one.
 bool parseEmitKind(llvm::StringRef value, EndToEndRequest::Kind &kind) {
@@ -560,6 +581,12 @@ bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
       endToEnd = true;
       if (!parseEmitKind(flag, request.kind))
         return false;
+    } else if (flag == "--crate-type=lib") {
+      request.library = true;
+    } else if (flag == "--c-abi-exports") {
+      request.cAbiExports = true;
+    } else if (flag == "--namespace-modules") {
+      request.namespaceModules = true;
     } else if ((flag == "-o" || flag == "--crate-name") && !args.empty()) {
       (flag == "-o" ? request.output : request.crateName) = args.front();
       args.erase(args.begin());
@@ -569,6 +596,9 @@ bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
   }
   if (int modes = int(options.shape) + int(options.recover) + int(endToEnd);
       modes > 1 || (options.twin && (options.shape || options.recover)))
+    return false;
+  if ((request.library || request.cAbiExports || request.namespaceModules) &&
+      !endToEnd)
     return false;
   request.twin = options.twin;
   return request.kind != EndToEndRequest::Kind::Crate ||
