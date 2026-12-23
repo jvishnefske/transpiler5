@@ -57,7 +57,7 @@ moved_from_use.cpp	refused:1	8:26: unsupported: 'v' is used after it is moved (s
 moved_in_loop.cpp	refused:1	14:18: unsupported: move of 'v' inside a loop it was declared outside of
 narrowing_float.cpp	normal-form	'-2 3 -2.0 1000000000000000\n'
 narrowing_implicit.cpp	normal-form	'705032704 44 4464 4294967295\n'
-null_pointer_arg.cpp	refused:1	12:29: unsupported: null pointer (the subset's pointers always point into an object)
+null_pointer_arg.cpp	refused:1	12:28: unsupported: null pointer (the subset's pointers always point into an object)
 null_pointer_test.cpp	refused:2	5:9: unsupported: null pointer (the subset's pointers always point into an object)
 null_pointer_truthy.cpp	refused:1	5:9: unsupported: null pointer (the subset's pointers always point into an object)
 oob_array.cpp	refused:2	5:5: unsupported: variable of type 'int[3]'
@@ -67,10 +67,10 @@ oob_pointer_negative.cpp	refused:1	6:14: unsupported: signed pointer offset (C++
 oob_pop_empty.cpp	ub-input/rust-panics	
 oob_string.cpp	canonical	'0\n'
 oob_vector.cpp	ub-input/rust-panics	
-oob_vector_at.cpp	refused:1	7:25: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[])
+oob_vector_at.cpp	refused:1	7:24: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[])
 optional_test.cpp	refused:5	5:28: unsupported: parameter of type 'std::optional<int>'
-order_args_effects.cpp	refused:1	15:30: unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
-order_args_print.cpp	refused:1	14:38: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+order_args_effects.cpp	refused:1	15:29: unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
+order_args_print.cpp	refused:1	14:37: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
 order_assign_index_call.cpp	refused:1	12:12: unsupported: 'v' is passed to 'grow' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
 order_binary_print.cpp	refused:1	10:28: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
 order_compound_assign.cpp	refused:1	11:10: unsupported: 'x' is passed to 'bump' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
@@ -81,7 +81,7 @@ order_member_init.cpp	refused:1	15:26: unsupported: two calls that may print in 
 order_ternary.cpp	canonical	'say1 1\n'
 param_by_value_mutation.cpp	normal-form	'3 2\n'
 printf_d_unsigned.cpp	refused:1	6:25: unsupported: printf argument of type 'unsigned int' for '%d'
-printf_hex.cpp	refused:1	6:5: unsupported: printf conversion '%x'
+printf_hex.cpp	refused:1	6:32: unsupported: std::format integer field '{1:x}'
 printf_mismatch.cpp	refused:1	6:25: unsupported: printf argument of type 'long long' for '%d'
 printf_u_signed.cpp	refused:1	6:25: unsupported: printf argument of type 'int' for '%u'
 promo_bitnot_u8.cpp	normal-form	'-2\n'

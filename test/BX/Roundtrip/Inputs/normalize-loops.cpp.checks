@@ -90,7 +90,7 @@ CHECK-EMPTY:
 CHECK-NEXT: fn main() {
 CHECK-NEXT:     print!("{} {} {} {} {} {}\n", strided(20), countdown(30), varint_bytes(300000u32), first_power_above(70), shadowed_step(11), digits(0));
 CHECK-NEXT: }
-CPP: #include <cstdio>
+CPP: #include <print>
 CPP-EMPTY:
 CPP-NEXT: int strided(int n) {
 CPP-NEXT:     int s = 0;
@@ -172,6 +172,6 @@ CPP-NEXT:     return count;
 CPP-NEXT: }
 CPP-EMPTY:
 CPP-NEXT: int main() {
-CPP-NEXT:     std::printf("%d %d %u %d %d %d\n", strided(20), countdown(30), varint_bytes(300000U), first_power_above(70), shadowed_step(11), digits(0));
+CPP-NEXT:     std::println("{} {} {} {} {} {}", strided(20), countdown(30), varint_bytes(300000U), first_power_above(70), shadowed_step(11), digits(0));
 CPP-NEXT:     return 0;
 CPP-NEXT: }

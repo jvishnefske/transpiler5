@@ -1,8 +1,8 @@
-// trap: printf -- `%x` (hex) is not in the subset: a located refusal.
-#include <cstdio>
+// trap: printf -- the hex presentation (`%x`, std::format's `{:x}`) is not in the subset: a located refusal.
+#include <print>
 
 int main() {
     unsigned a = 3000000000u;
-    std::printf("%d %u %x\n", a, a, a);
+    std::println("{} {:x}", a, a);
     return 0;
 }

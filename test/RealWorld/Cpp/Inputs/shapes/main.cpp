@@ -9,6 +9,7 @@
 
 #include "report.hpp"
 #include "shape.hpp"
+#include <array>
 #include <print>
 
 int main(void) {
@@ -16,12 +17,9 @@ int main(void) {
   Circle c(3);
   RightTriangle t(3, 4);
 
-  Shape *items[3];
-  items[0] = &r;
-  items[1] = &c;
-  items[2] = &t;
+  std::array<Shape *, 3> items = {&r, &c, &t};
 
-  int total = report(items, 3);
+  int total = report(items);
   std::println("total={}.{:02}", total / 100, total % 100);
   return 0;
 }

@@ -488,6 +488,43 @@ def c_spec_text(sg, argty):
     )
 
 
+def std_spec_text(sg):
+    """FR-292: the std::format replacement field printing Spec ``sg`` (an
+    integer or a double) the way printf's conversion does -- the inverse of
+    cxx_import's std_spec_int / std_spec_float.  The integer's width and
+    flag: `{:W}` right-aligns, `{:<W}` is '-', `{:0W}` is '0'."""
+    if sg.kind == "f":
+        return "{:f}" if sg.prec == 6 else "{:.%df}" % sg.prec
+    if sg.width is None:
+        return "{}"
+    flag = {"": "", "-": "<", "0": "0"}[sg.flag]
+    return "{:%s%d}" % (flag, sg.width)
+
+
+def std_escape(text):
+    """Escape literal ``text`` for a std::format string in a C++ string
+    literal: braces doubled, a byte outside printable ASCII as a delimited
+    `\\x{..}` escape (C++23)."""
+    out = []
+    for c in text:
+        o = ord(c)
+        if c == "\\":
+            out.append("\\\\")
+        elif c == '"':
+            out.append('\\"')
+        elif c == "\n":
+            out.append("\\n")
+        elif c == "\t":
+            out.append("\\t")
+        elif c in "{}":
+            out.append(c + c)
+        elif 0x20 <= o <= 0x7E:
+            out.append(c)
+        else:
+            out.append("\\x{%x}" % o)
+    return "".join(out)
+
+
 def c_escape(text, fmt):
     """Escape ``text`` for a C++ string literal (``fmt``: double '%')."""
     out = []

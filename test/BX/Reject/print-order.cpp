@@ -13,10 +13,10 @@
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // COUNT: {{^}}6{{$}}
-#include <cstdio>
+#include <print>
 
 int g(int x) {
-    std::printf("g%d ", x);
+    std::print("g{} ", x);
     return x;
 }
 
@@ -27,7 +27,7 @@ int twice(int x) {
 struct Log {
     int n;
     int note(int x) const {
-        std::printf("note%d ", x);
+        std::print("note{} ", x);
         return x + n;
     }
 };
@@ -38,15 +38,15 @@ int run(const F& f, int x) {
 }
 
 void cases() {
-    // CHECK: print-order.cpp:[[@LINE+1]]:34: error: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
-    std::printf("%d %d\n", g(5), g(6));
+    // CHECK: print-order.cpp:[[@LINE+1]]:33: error: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first)
+    std::println("{} {}", g(5), g(6));
     // CHECK: print-order.cpp:[[@LINE+1]]:20: error: unsupported: two calls that may print
     int d = g(3) - twice(4);
     auto lg = Log{1};
     // CHECK: print-order.cpp:[[@LINE+1]]:26: error: unsupported: two calls that may print
     int e = lg.note(1) + lg.note(2);
     auto shout = [](int x) {
-        std::printf("shout%d ", x);
+        std::print("shout{} ", x);
         return x;
     };
     // CHECK: print-order.cpp:[[@LINE+1]]:24: error: unsupported: two calls that may print
@@ -55,7 +55,7 @@ void cases() {
     int k = run(shout, 1) + run(shout, 2);
     // CHECK: print-order.cpp:[[@LINE+1]]:20: error: unsupported: two calls that may print
     int m = g(7) < shout(8);
-    std::printf("%d %d %d %d %d\n", d, e, h, k, m);
+    std::println("{} {} {} {} {}", d, e, h, k, m);
 }
 
 int main() {

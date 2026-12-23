@@ -1,5 +1,5 @@
 // trap: state -- a function-local `static const` scalar.
-#include <cstdio>
+#include <print>
 
 int get() {
     static const int k = 7;
@@ -7,6 +7,6 @@ int get() {
 }
 
 int main() {
-    std::printf("%d\n", get());
+    std::println("{}", get());
     return 0;
 }

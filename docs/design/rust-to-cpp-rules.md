@@ -17,7 +17,7 @@ Nothing here is a design proposal. Every rule was derived from the code
    byte, and `cxx_import` of the `cpp` block (through real clang) to be the
    same Kernel term back;
 3. builds the `rust` block with `rustc -O` and the `cpp` block with
-   `clang++ -std=c++17`, runs both, and requires both to print the `text`
+   `clang++ -std=c++23`, runs both, and requires both to print the `text`
    block.
 
 It also requires every Kernel node class, scalar type, operator, algorithm
@@ -94,7 +94,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int add(const int a, int b) {
     b += a;
@@ -102,7 +102,7 @@ int add(const int a, int b) {
 }
 
 int main() {
-    std::printf("%d\n", add(2, 3));
+    std::println("{}", add(2, 3));
     return 0;
 }
 ```
@@ -145,12 +145,12 @@ fn later(a: i32) -> i32 {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int later(const int a);
 
 int main() {
-    std::printf("%d\n", later(4));
+    std::println("{}", later(4));
     return 0;
 }
 
@@ -186,13 +186,13 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 const int LIMIT = 10;
 const unsigned MASK = (1U << LIMIT) - 1U;
 
 int main() {
-    std::printf("%d %u\n", LIMIT, MASK);
+    std::println("{} {}", LIMIT, MASK);
     return 0;
 }
 ```
@@ -238,7 +238,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 namespace geo {
 const int UNIT = 1;
@@ -269,7 +269,7 @@ int twice(const int a) {
 }  // namespace geo
 
 int main() {
-    std::printf("%d %d\n", ::geo::mid(2, 6), ::geo::deep::twice(5));
+    std::println("{} {}", ::geo::mid(2, 6), ::geo::deep::twice(5));
     return 0;
 }
 ```
@@ -304,7 +304,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 struct P {
     int x;
@@ -315,7 +315,7 @@ int main() {
     P p = {1, 2LL};
     p.x += 4;
     const P q = {p.x, p.y * 3LL};
-    std::printf("%d %lld\n", q.x, q.y);
+    std::println("{} {}", q.x, q.y);
     return 0;
 }
 ```
@@ -369,7 +369,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 struct Acc {
     long long total;
@@ -399,7 +399,7 @@ int main() {
     Acc a = Acc::zero();
     a.add(10LL);
     a.add(32LL);
-    std::printf("%lld\n", a.mean());
+    std::println("{}", a.mean());
     return 0;
 }
 ```
@@ -452,7 +452,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const char a = 'A';
@@ -466,8 +466,8 @@ int main() {
     const std::size_t i = static_cast<std::size_t>(7);
     const double j = 2.5;
     const bool k = true;
-    std::printf("%d %d %d %d %d %u %lld %llu %zu %d\n", static_cast<int>(a), static_cast<int>(b), static_cast<int>(c), static_cast<int>(d), e, f, g, h, i, static_cast<int>(k));
-    std::printf("%.2f\n", j);
+    std::println("{} {} {} {} {} {} {} {} {} {}", static_cast<int>(a), static_cast<int>(b), static_cast<int>(c), static_cast<int>(d), e, f, g, h, i, static_cast<int>(k));
+    std::println("{:.2f}", j);
     return 0;
 }
 ```
@@ -531,7 +531,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <utility>
 #include <vector>
 
@@ -546,14 +546,14 @@ int main() {
     v.pop_back();
     v.resize(static_cast<std::size_t>(4), -1);
     const bool e = w.empty();
-    std::printf("%d %d %zu %lld %d\n", v[static_cast<std::size_t>(0)], v[static_cast<std::size_t>(3)], v.size(), z[static_cast<std::size_t>(1)], static_cast<int>(e));
+    std::println("{} {} {} {} {}", v[static_cast<std::size_t>(0)], v[static_cast<std::size_t>(3)], v.size(), z[static_cast<std::size_t>(1)], static_cast<int>(e));
     std::vector<std::vector<int>> g(static_cast<std::size_t>(2), std::vector<int>(static_cast<std::size_t>(2), 0));
     g[static_cast<std::size_t>(1)][static_cast<std::size_t>(0)] = 5;
     std::vector<int> row = g[static_cast<std::size_t>(1)];
     row.push_back(6);
     g.push_back(std::move(row));
     v.clear();
-    std::printf("%zu %zu %d\n", v.size(), g.size(), g[static_cast<std::size_t>(2)][static_cast<std::size_t>(2)]);
+    std::println("{} {} {}", v.size(), g.size(), g[static_cast<std::size_t>(2)][static_cast<std::size_t>(2)]);
     return 0;
 }
 ```
@@ -600,7 +600,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <string>
 
 int main() {
@@ -614,7 +614,7 @@ int main() {
     const std::string sub = u.substr(static_cast<std::size_t>(6), static_cast<std::size_t>(5));
     const std::string tail = u.substr(static_cast<std::size_t>(11));
     const std::string n = std::to_string(42);
-    std::printf("%s %zu %d %s %s %s %d\n", s.c_str(), u.size(), static_cast<int>(c), sub.c_str(), tail.c_str(), n.c_str(), static_cast<int>(s == u));
+    std::println("{} {} {} {} {} {} {}", s, u.size(), static_cast<int>(c), sub, tail, n, static_cast<int>(s == u));
     return 0;
 }
 ```
@@ -649,7 +649,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const int a = 1;
@@ -659,7 +659,7 @@ int main() {
         const int c = b + a;
         b = c;
     }
-    std::printf("%d\n", b);
+    std::println("{}", b);
     return 0;
 }
 ```
@@ -700,7 +700,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <utility>
 #include <vector>
 
@@ -720,7 +720,7 @@ int main() {
     std::vector<int> w = std::move(v);
     w.push_back(3);
     const std::size_t n = consume(std::move(w));
-    std::printf("%zu\n", n);
+    std::println("{}", n);
     return 0;
 }
 ```
@@ -752,7 +752,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <string>
 #include <vector>
 
@@ -763,7 +763,7 @@ int main() {
     const std::string s = "x";
     std::string t = s;
     t += "y";
-    std::printf("%zu %zu %s %s\n", a.size(), b.size(), s.c_str(), t.c_str());
+    std::println("{} {} {} {}", a.size(), b.size(), s, t);
     return 0;
 }
 ```
@@ -811,7 +811,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <vector>
 
 void bump(int& x, const int& by) {
@@ -837,7 +837,7 @@ int main() {
     bump(n, 3);
     std::vector<int> v = {n};
     grow(v, 7);
-    std::printf("%d\n", sum(v));
+    std::println("{}", sum(v));
     return 0;
 }
 ```
@@ -895,7 +895,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <vector>
 
 int sum(const int* const p, const std::size_t n) {
@@ -925,7 +925,7 @@ int main() {
     int x = 0;
     set(&x, 5);
     const int* const tail = v.data() + 1;
-    std::printf("%d %d %d\n", sum(v.data(), static_cast<std::size_t>(4)), sum(tail, static_cast<std::size_t>(3)), sum(&x, static_cast<std::size_t>(1)));
+    std::println("{} {} {}", sum(v.data(), static_cast<std::size_t>(4)), sum(tail, static_cast<std::size_t>(3)), sum(&x, static_cast<std::size_t>(1)));
     return 0;
 }
 ```
@@ -960,7 +960,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const int a = -7;
@@ -970,7 +970,7 @@ int main() {
     const long long m = static_cast<long long>(a) * 1000000000LL;
     --q;
     q *= -b;
-    std::printf("%d %d %d %lld\n", a + b, q, r, m - 1LL);
+    std::println("{} {} {} {}", a + b, q, r, m - 1LL);
     return 0;
 }
 ```
@@ -1002,7 +1002,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const unsigned a = 4000000000U;
@@ -1011,7 +1011,7 @@ int main() {
     const unsigned c = 5U - 7U;
     const unsigned d = -a;
     const unsigned e = (a / 7U) + (a % 7U);
-    std::printf("%u %u %u %u\n", b, c, d, e);
+    std::println("{} {} {} {}", b, c, d, e);
     return 0;
 }
 ```
@@ -1041,14 +1041,14 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const unsigned char a = static_cast<unsigned char>(200);
     const unsigned char b = static_cast<unsigned char>(static_cast<int>(a) + static_cast<int>(a));
     const int c = ~static_cast<int>(a);
     const short d = static_cast<short>(static_cast<int>(a) * 200);
-    std::printf("%d %d %d\n", static_cast<int>(b), c, static_cast<int>(d));
+    std::println("{} {} {}", static_cast<int>(b), c, static_cast<int>(d));
     return 0;
 }
 ```
@@ -1080,7 +1080,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const unsigned a = 240U;
@@ -1089,7 +1089,7 @@ int main() {
     b &= 65535U;
     const int c = -16 >> 2;
     const unsigned long long d = 1ULL << 40;
-    std::printf("%u %d %llu\n", b, c, d);
+    std::println("{} {} {}", b, c, d);
     return 0;
 }
 ```
@@ -1123,7 +1123,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const int a = -1;
@@ -1134,7 +1134,7 @@ int main() {
     const int f = static_cast<int>(e);
     const bool g = a < 0;
     const std::size_t h = static_cast<std::size_t>(g);
-    std::printf("%u %d %lld %d %zu\n", b, static_cast<int>(c), d, f, h);
+    std::println("{} {} {} {} {}", b, static_cast<int>(c), d, f, h);
     return 0;
 }
 ```
@@ -1164,14 +1164,14 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const double x = 2.5;
     const double y = (-x * 4.0) + 1000.0;
     const double z = y / 3.0;
     const bool lt = x < y;
-    std::printf("%.1f %.4f %d\n", y, z, static_cast<int>(lt));
+    std::println("{:.1f} {:.4f} {}", y, z, static_cast<int>(lt));
     return 0;
 }
 ```
@@ -1202,7 +1202,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const int a = 3;
@@ -1210,7 +1210,7 @@ int main() {
     const bool c = ((a < b) && !(a == 3)) || (b >= 4);
     const bool d = (a != b) && (a > b);
     const bool e = a <= b;
-    std::printf("%d %d %d\n", static_cast<int>(c), static_cast<int>(d), static_cast<int>(e));
+    std::println("{} {} {}", static_cast<int>(c), static_cast<int>(d), static_cast<int>(e));
     return 0;
 }
 ```
@@ -1240,14 +1240,14 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int pick(const int a, const int b) {
     return a > b ? a : (a == b ? 0 : b);
 }
 
 int main() {
-    std::printf("%d %d %d\n", pick(1, 2), pick(3, 3), pick(5, 4));
+    std::println("{} {} {}", pick(1, 2), pick(3, 3), pick(5, 4));
     return 0;
 }
 ```
@@ -1279,7 +1279,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     int i = 0;
@@ -1288,7 +1288,7 @@ int main() {
     unsigned u = 0U;
     const unsigned c = --u;
     const unsigned d = u--;
-    std::printf("%d %d %d %u %u\n", a, b, i, c, d);
+    std::println("{} {} {} {} {}", a, b, i, c, d);
     return 0;
 }
 ```
@@ -1316,13 +1316,13 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <algorithm>
 
 int main() {
     const int a = 3;
     const int b = -4;
-    std::printf("%d %d\n", std::max(a, b), std::min(a, b));
+    std::println("{} {}", std::max(a, b), std::min(a, b));
     return 0;
 }
 ```
@@ -1384,7 +1384,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int collatz(unsigned long long n) {
     int steps = 0;
@@ -1405,7 +1405,7 @@ void note(const int n) {
     if (n < 0) {
         return;
     }
-    std::printf("%d ", n);
+    std::print("{} ", n);
 }
 
 int main() {
@@ -1421,7 +1421,7 @@ int main() {
     }
     note(-1);
     note(i);
-    std::printf("%d\n", collatz(27ULL));
+    std::println("{}", collatz(27ULL));
     return 0;
 }
 ```
@@ -1459,7 +1459,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <vector>
 
 int main() {
@@ -1475,7 +1475,7 @@ int main() {
     for (std::size_t j = static_cast<std::size_t>(0); j < v.size(); ++j) {
         s += v[j];
     }
-    std::printf("%d\n", s);
+    std::println("{}", s);
     return 0;
 }
 ```
@@ -1534,7 +1534,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <string>
 #include <vector>
 
@@ -1556,7 +1556,7 @@ int main() {
     }
     const std::vector<std::string> names = {std::string("a"), std::string("b")};
     for (const std::string n : names) {
-        std::printf("%s", n.c_str());
+        std::print("{}", n);
     }
     const std::string w = "AB";
     for (const char c : w) {
@@ -1564,9 +1564,9 @@ int main() {
     }
     for (char c : w) {
         c = static_cast<char>(static_cast<int>(c) + 32);
-        std::printf("%d", static_cast<int>(c));
+        std::print("{}", static_cast<int>(c));
     }
-    std::printf(" %d\n", s);
+    std::println(" {}", s);
     return 0;
 }
 ```
@@ -1598,14 +1598,14 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     const int k = 10;
     auto add = [k](const int a) -> int {
         return a + k;
     };
-    std::printf("%d\n", add(5));
+    std::println("{}", add(5));
     return 0;
 }
 ```
@@ -1637,7 +1637,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     int total = 0;
@@ -1646,7 +1646,7 @@ int main() {
     };
     acc(3);
     acc(4);
-    std::printf("%d\n", total);
+    std::println("{}", total);
     return 0;
 }
 ```
@@ -1680,7 +1680,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int main() {
     int n = 0;
@@ -1691,7 +1691,7 @@ int main() {
     const int a = next();
     const int b = next();
     n += 10;
-    std::printf("%d %d %d\n", a, b, n);
+    std::println("{} {} {}", a, b, n);
     return 0;
 }
 ```
@@ -1735,7 +1735,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 template <typename F> int twice(const F& f, const int a) {
     return f(f(a));
@@ -1756,7 +1756,7 @@ int main() {
         s += a;
     };
     feed(add, 4);
-    std::printf("%d %d\n", twice(sq, 3), s);
+    std::println("{} {}", twice(sq, 3), s);
     return 0;
 }
 ```
@@ -1802,7 +1802,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <algorithm>
 #include <vector>
 
@@ -1819,7 +1819,7 @@ int main() {
     };
     std::vector<int> u = {5, 9, 6};
     std::sort(u.begin(), u.end(), desc);
-    std::printf("%d %d %d %d\n", v[static_cast<std::size_t>(0)], w[static_cast<std::size_t>(0)], z[static_cast<std::size_t>(2)], u[static_cast<std::size_t>(0)]);
+    std::println("{} {} {} {}", v[static_cast<std::size_t>(0)], w[static_cast<std::size_t>(0)], z[static_cast<std::size_t>(2)], u[static_cast<std::size_t>(0)]);
     return 0;
 }
 ```
@@ -1860,7 +1860,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <algorithm>
 #include <iterator>
 #include <vector>
@@ -1874,10 +1874,10 @@ int main() {
     std::vector<int> out;
     std::transform(u.begin(), u.end(), std::back_inserter(out), dbl);
     auto show = [](const int a) {
-        std::printf("%d ", a);
+        std::print("{} ", a);
     };
     std::for_each(out.begin(), out.end(), show);
-    std::printf("%d\n", u[static_cast<std::size_t>(0)]);
+    std::println("{}", u[static_cast<std::size_t>(0)]);
     return 0;
 }
 ```
@@ -1922,7 +1922,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <algorithm>
 #include <vector>
 
@@ -1938,7 +1938,7 @@ int main() {
     const bool any = std::any_of(v.begin(), v.end(), even);
     const bool all = std::all_of(v.begin(), v.end(), even);
     const bool none = std::none_of(v.begin(), v.end(), even);
-    std::printf("%d %d %lld %lld %d %d %d\n", static_cast<int>(has), static_cast<int>(no), c, ce, static_cast<int>(any), static_cast<int>(all), static_cast<int>(none));
+    std::println("{} {} {} {} {} {} {}", static_cast<int>(has), static_cast<int>(no), c, ce, static_cast<int>(any), static_cast<int>(all), static_cast<int>(none));
     return 0;
 }
 ```
@@ -1979,7 +1979,7 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 #include <algorithm>
 #include <numeric>
 #include <vector>
@@ -1994,7 +1994,7 @@ int main() {
     const int p = std::accumulate(v.begin(), v.end(), 1, mul);
     const int hi = *std::max_element(v.begin(), v.end());
     const int lo = *std::min_element(v.begin(), v.end());
-    std::printf("%d %lld %d %d %d\n", s, big, p, hi, lo);
+    std::println("{} {} {} {} {}", s, big, p, hi, lo);
     return 0;
 }
 ```
@@ -2029,17 +2029,17 @@ fn main() {
 }
 ```
 ```cpp
-#include <cstdio>
+#include <print>
 
 int say(const int a) {
-    std::printf("say%d ", a);
+    std::print("say{} ", a);
     return a;
 }
 
 int main() {
     const int x = say(1);
     const int y = say(2);
-    std::printf("%d\n", x - y);
+    std::println("{}", x - y);
     return 0;
 }
 ```
@@ -2049,22 +2049,26 @@ say1 say2 -1
 
 #### RC39 `print!`
 
-| Rust | C++ |
+| Rust | C++ (C++23 `<print>`, FR-296) |
 |---|---|
-| `print!("text {} {}\n", a, b);` | `std::printf("text %d %s\n", a, b.c_str());` |
-| `eprint!("text {}\n", a);` (FR-285) | `std::fprintf(stderr, "text %d\n", a);` |
-| `{}` of an integer | `%d`, `%u`, `%lld`, `%llu`, `%zu` by the argument's type |
-| `{:5}`, `{:<5}`, `{:05}` | `%5d`, `%-5d`, `%05d` |
-| `{}` of `bx::fmt_f(x, N)` | `%.Nf` (`%f` for N = 6) |
-| `{}` of `bx::chr(c)` | `%c` |
-| `{}` of a `String` or a string literal | `%s` |
-| `{{`, `}}`, `%` | `{`, `}`, `%%` |
+| `print!("text {} {}\n", a, b);` | `std::println("text {} {}", a, b);` (a format without the trailing newline is `std::print`) |
+| `eprint!("text {}\n", a);` (FR-285) | `std::println(stderr, "text {}", a);` (and `#include <cstdio>`) |
+| `{}` of an integer | `{}` |
+| `{:5}`, `{:<5}`, `{:05}` | `{:5}`, `{:<5}`, `{:05}` |
+| `{}` of `bx::fmt_f(x, N)` | `{:.Nf}` (`{:f}` for N = 6) |
+| `{}` of `bx::chr(c)` | `{}` of a `char` (`static_cast<char>(c)` of an `int`) |
+| `{}` of a `String` or a string literal | `{}` (a `.c_str()` only on a temporary string) |
+| `{{`, `}}`, `%` | `{{`, `}}`, `%` |
+
+The importer reads the `printf` / `fprintf(stderr, ..)` spellings of the same rows (`%d %u
+%lld %llu %zu %5d %-5d %05d %f %.Nf %c %s %%`) as the same Kernel term (a normal form: the
+canonical C++ is the `std::print` call).
 
 | | |
 |---|---|
 | Conditions | The format is a literal. Only these placeholders; `{:?}`, named and positional arguments are refused. A small integer is cast before printing (RC19). `println!` is accepted and printed back as `print!` with `\n`; `eprint!` / `eprintln!` (FR-285) are the same with stderr, and the two streams are never merged. There is no `format!` and no file: `fprintf(fp, ..)`, `fprintf(stdout, ..)` and a printf-family result used as a value are refused. |
-| Carried by | `bx::fmt_f` reproduces glibc's `%.Nf` including `nan` / `-nan` / `inf`; `bx::chr` panics on a non-ASCII byte, where C++ would write the raw byte. Rust's stdout is line-buffered and C's is fully buffered when not a terminal; both flush at exit, and nothing else writes to the stream. stderr is unbuffered on both sides, so a diagnostic is never reordered relative to another diagnostic, but a console that shows both streams may order a stdout line and a stderr line differently on the two sides: the oracle compares the streams separately. `eprint!` panics if stderr is closed where `fprintf` returns an error silently (a loud divergence, as for `print!` on a closed stdout). |
-| Code | `rs_parse:_Parser.print_`, `kernel:Print`, `kernel:Spec`, `kernel:Text`, `kernel:StrLit`, `fmt:parse_rust_format`, `fmt:c_spec_text`, `typecheck:_Checker.print_` |
+| Carried by | `bx::fmt_f` reproduces `{:.Nf}` (libstdc++) and glibc's `%.Nf` including `nan` / `-nan` / `inf`; `bx::chr` panics on a non-ASCII byte, where C++ would write the raw byte. Rust's stdout is line-buffered and C's is fully buffered when not a terminal; both flush at exit, and nothing else writes to the stream. stderr is unbuffered on both sides, so a diagnostic is never reordered relative to another diagnostic, but a console that shows both streams may order a stdout line and a stderr line differently on the two sides: the oracle compares the streams separately. `eprint!` panics if stderr is closed where `std::println` throws `std::system_error` (a loud divergence, as for `print!` on a closed stdout). |
+| Code | `rs_parse:_Parser.print_`, `kernel:Print`, `kernel:Spec`, `kernel:Text`, `kernel:StrLit`, `fmt:parse_rust_format`, `fmt:std_spec_text`, `fmt:c_spec_text`, `typecheck:_Checker.print_` |
 | Tests | `test/EndToEnd/bx-printf.cpp`, `test/EndToEnd/bx-eprint.cpp`, `test/BX/Roundtrip/printf.cpp` |
 
 <!-- bx-rule: RC39 -->
@@ -2079,6 +2083,7 @@ fn main() {
 }
 ```
 ```cpp
+#include <print>
 #include <cstdio>
 #include <string>
 
@@ -2086,9 +2091,9 @@ int main() {
     const int a = 65;
     const unsigned long long u = 7ULL;
     const std::string s = "str";
-    std::printf("%5d|%-5d|%05d|%llu|%c|%s|{}%%\n", a, a, a, u, a, s.c_str());
-    std::printf("%s %f\n", "lit", 1.0 / 3.0);
-    std::fprintf(stderr, "diagnostic %d %s\n", a, s.c_str());
+    std::println("{:5}|{:<5}|{:05}|{}|{}|{}|{{}}%", a, a, a, u, static_cast<char>(a), s);
+    std::println("{} {:f}", "lit", 1.0 / 3.0);
+    std::println(stderr, "diagnostic {} {}", a, s);
     return 0;
 }
 ```

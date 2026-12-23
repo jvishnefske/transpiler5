@@ -1,5 +1,5 @@
 // trap: dangling -- push_back inside a range-for over the same vector.
-#include <cstdio>
+#include <print>
 #include <vector>
 
 int main() {
@@ -9,6 +9,6 @@ int main() {
             v.push_back(4);
         }
     }
-    std::printf("%zu\n", v.size());
+    std::println("{}", v.size());
     return 0;
 }

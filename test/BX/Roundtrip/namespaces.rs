@@ -130,7 +130,7 @@ mod bx {
 // CHECK-NEXT:     }
 // CHECK-NEXT: }
 
-// CPP: #include <cstdio>
+// CPP: #include <print>
 // CPP-NEXT: #include <string>
 // CPP-EMPTY:
 // CPP-NEXT: int tag() {
@@ -152,7 +152,7 @@ mod bx {
 // CPP-NEXT: }
 // CPP-EMPTY:
 // CPP-NEXT: void show(const std::string& s) {
-// CPP-NEXT:     std::printf("%s %.2f %d\n", first(s).c_str(), 2.5, tag() + ::tag());
+// CPP-NEXT:     std::println("{} {:.2f} {}", first(s).c_str(), 2.5, tag() + ::tag());
 // CPP-NEXT: }
 // CPP-EMPTY:
 // CPP-NEXT: namespace deep {
@@ -179,6 +179,6 @@ mod bx {
 // CPP-EMPTY:
 // CPP-NEXT: int main() {
 // CPP-NEXT:     ::text::show(std::string("hello"));
-// CPP-NEXT:     std::printf("%d %d\n", ::text::deep::sum(), ::math::tag() + tag());
+// CPP-NEXT:     std::println("{} {}", ::text::deep::sum(), ::math::tag() + tag());
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }

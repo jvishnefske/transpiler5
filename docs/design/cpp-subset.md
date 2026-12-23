@@ -59,7 +59,7 @@ $ emitrust-bx --check-subset test/BX/Inputs/subset/global_mutable.cpp
 test/BX/Inputs/subset/global_mutable.cpp: outside the subset (3 located reasons)
 test/BX/Inputs/subset/global_mutable.cpp:4:1: error: unsupported: global variable
 test/BX/Inputs/subset/global_mutable.cpp:7:5: error: unsupported: compound assignment to something other than a local variable
-test/BX/Inputs/subset/global_mutable.cpp:13:25: error: unsupported: global variable    # exit 1
+test/BX/Inputs/subset/global_mutable.cpp:13:24: error: unsupported: global variable    # exit 1
 ```
 
 (`test/BX/check-subset.test` runs these and `tools/emitrust-bx/tests/test_fr284.py` pins the
@@ -84,7 +84,7 @@ by the lit tier). Reject tests are indexed completely in section 3.
 
 | Construct | Canonical C++ | Rules | Enforced by | Accept | Reject |
 |---|---|---|---|---|---|
-| Translation unit | `#include <cstdio>` plus `<string>`, `<vector>`, `<utility>`, `<algorithm>`, `<numeric>`, `<iterator>` exactly when used; `int main() { ..; return 0; }` | RC2, RC3 | `cxx_import:CxxImporter.func`, `typecheck:_Checker.func` | `test/BX/Roundtrip/control.cpp` | `test/BX/Reject/cxx-constructs.cpp` |
+| Translation unit | `#include <print>` plus `<cstdio>` (stderr), `<string>`, `<vector>`, `<utility>`, `<algorithm>`, `<numeric>`, `<iterator>` exactly when used; `int main() { ..; return 0; }` | RC2, RC3 | `cxx_import:CxxImporter.func`, `typecheck:_Checker.func` | `test/BX/Roundtrip/control.cpp` | `test/BX/Reject/cxx-constructs.cpp` |
 | Free function | `R f(const T a, U b)`, defined once, prototype printed before first call | RC1 | `cxx_import:CxxImporter.func`, `typecheck:definitely_returns` | `test/BX/Roundtrip/scalars.cpp` | `test/BX/Reject/return-reference.cpp` |
 | Scalar types | `char unsigned char short unsigned short int unsigned long long unsigned long long std::size_t double bool`; typedef names `int8_t .. uint64_t`, `size_t`, `signed char`, `long` read as their LP64 builtin (N20) | RC8 | `cxx_import:CxxImporter.map_type`, `cxx_import:parse_cxx_type` | `test/BX/Roundtrip/scalars.cpp` | `test/BX/Reject/spellings-fr259.cpp` |
 | Integer arithmetic | `+ - *` on `int` / `long long` (the checker refuses a program only the Rust panic would stop: see section 5); unsigned `+ - *` wrap; `/ %` plain | RC17, RC18 | `typecheck:type_of`, `typecheck:_Checker.expr` | `test/BX/Roundtrip/wrapping.rs` | `test/BX/Reject/rust-side.rs` |
@@ -111,7 +111,7 @@ by the lit tier). Reject tests are indexed completely in section 3.
 | Lambdas | `auto f = [k, &acc](T a) mutable -> R { .. };` called by name or passed to a callable parameter (`template <typename F>`); no `[=]` / `[&]`, nesting, generic lambdas | RC30..RC33 | `cxx_import:CxxImporter.closure_decl`, `typecheck:_Checker.closure` | `test/BX/Roundtrip/closures.cpp` | `test/BX/Reject/closure-captures.cpp`, `test/BX/Reject/closure-alias.cpp` |
 | `<algorithm>` / `<numeric>` | `sort stable_sort reverse fill transform for_each find count count_if any_of all_of none_of accumulate max_element min_element max min` over whole vectors; the C++20 `std::ranges::` overloads of the first fourteen over a whole vector (FR-292: imported as the classic call) | RC34..RC37 | `cxx_import:CxxImporter.alg_stmt`, `cxx_import:CxxImporter.alg_value`, `cxx_import:CxxImporter.desugar_ranges`, `typecheck:_Checker.alg_stmt` | `test/BX/Roundtrip/algorithms.cpp`, `test/EndToEnd/bx-cpp23-ranges.cpp` | `test/BX/Reject/algorithms.cpp` |
 | Range `for` | `for (T x : v)`, `const T`, `const T&`, `T&`; over a std::string only a char copy, `for (char c : s)` / `const char` (FR-295); the body never changes the vector or string | RC29 | `cxx_import:CxxImporter.range_for`, `typecheck:_Checker.foreach` | `test/BX/Roundtrip/vectors.cpp` | `test/BX/Reject/foreach-mutation.cpp` |
-| Output | `std::printf` with `%d %u %lld %llu %zu %s %c %f %.Nf`, `%%`; C++23 `std::print` / `std::println` (FR-292) with `{}` / `{:d}`, a width, `<` / `>` / `0` on integers, `{:f}` / `{:.Nf}` on double, `{}` / `{:c}` on char, `{}` on a string; evaluation-order hazards refused | RC38, RC39 | `cxx_import:CxxImporter.printf`, `cxx_import:CxxImporter.std_print`, `typecheck:calls_printing` | `test/BX/Roundtrip/printf.cpp` | `test/BX/Reject/print-order.cpp`, `test/BX/Reject/std-print.cpp` |
+| Output | C++23 `std::print` / `std::println` (FR-292; the canonical spelling since FR-296) with `{}` / `{:d}`, a width, `<` / `>` / `0` on integers, `{:f}` / `{:.Nf}` on double, `{}` / `{:c}` on char, `{}` on a string; `std::printf` with `%d %u %lld %llu %zu %s %c %f %.Nf`, `%%` is the same Kernel (a normal form); evaluation-order hazards refused | RC38, RC39 | `cxx_import:CxxImporter.printf`, `cxx_import:CxxImporter.std_print`, `typecheck:calls_printing` | `test/BX/Roundtrip/printf.cpp` | `test/BX/Reject/print-order.cpp`, `test/BX/Reject/std-print.cpp` |
 
 Every row is a statement about what is *refused outside it*, not only about what is
 accepted: the neighbour of each accepted form is a located `unsupported:` reason with its own
@@ -212,11 +212,11 @@ subset tolerates them.
 and 30 Rust; each opens with `// trap: CLASS -- what it probes`):
 
 * for a `.cpp`: `--check-subset`; if accepted, the emitted Rust is built with
-  `rustc -O -C overflow-checks=on`, the original with `clang++ -std=c++17
+  `rustc -O -C overflow-checks=on`, the original with `clang++ -std=c++23
   -fsanitize=address,undefined -D_GLIBCXX_ASSERTIONS`; both run; stdout is compared;
 * for a `.rs`: the same with the roles swapped (emitted C++ under the sanitizers);
 * the result is classified, and recorded in `test/BX/Inputs/subset/outcomes.txt`, a ratchet
-  in both directions (`test/BX/subset-ledger-0.test`, `-1.test`, 2 shards).
+  in both directions (`test/BX/Harness/subset-ledger-0.test`, `-1.test`, 2 shards).
 
 Verdicts. The first group is a statement about the subset; the second are **defects of the
 tool** that fail the run whatever the ledger says.
@@ -277,7 +277,7 @@ where it is not.
 | Dangling references and pointers | 7 `dangling_*` | **refused** (no reference locals or returns; pointers are suffix slices rooted in a live owner) |
 | Array / vector / string bounds | 8 `oob_*` | 3 Rust panics where C++ is undefined (`oob_vector`, `oob_pointer`, `oob_pop_empty`); `oob_string` now **agrees** (`s[s.size()]` is defined in C++); `oob_back_empty` accepted (`back()` on a non-empty vector); 3 **refused** (`oob_array`, `oob_vector_at`, `oob_pointer_negative`) |
 | Uninitialized reads | 8 `uninit_*` | **refused** (every local and member is initialized) |
-| `printf` format mismatch | 4 `printf_*` (`%d` of a `long long`, `%d` of an unsigned, `%u` of a signed, `%x`) | **refused** (the format is parsed and checked against the argument types) |
+| `printf` format mismatch | 4 `printf_*` (`%d` of a `long long`, `%d` of an unsigned, `%u` of a signed, and the hex presentation, which `std::print`'s `{:x}` spells too) | **refused** (the format is parsed and checked against the argument types; `std::format` cannot mismatch, so the three mismatch samples are the `printf` spelling C++ input still has) |
 
 **No sample miscompiles on this tree.** The remaining silent-wrong-answer surface is the one the
 definition does not close: hand-edited C++ (the `bc.hpp` discipline is not in the image),
@@ -341,7 +341,7 @@ The full table, generated from the samples and the ledger by
 | `moved_in_loop.cpp` | moved-from | std::move inside a loop of a variable declared outside it. | refused:1 | 14:18: unsupported: move of 'v' inside a loop it was declared outside of |
 | `narrowing_float.cpp` | narrowing | double -> int truncates toward zero; int -> double; in-range values only. | normal-form | both print '-2 3 -2.0 1000000000000000\n' |
 | `narrowing_implicit.cpp` | narrowing | implicit long long -> int, int -> unsigned char / short, -1 -> unsigned are modular. | normal-form | both print '705032704 44 4464 4294967295\n' |
-| `null_pointer_arg.cpp` | null | a literal nullptr argument. | refused:1 | 12:29: unsupported: null pointer (the subset's pointers always point into an object) |
+| `null_pointer_arg.cpp` | null | a literal nullptr argument. | refused:1 | 12:28: unsupported: null pointer (the subset's pointers always point into an object) |
 | `null_pointer_test.cpp` | null | `p == nullptr`: the subset has no null pointer. Scylla erased the test (R-NULL). | refused:2 | 5:9: unsupported: null pointer (the subset's pointers always point into an object) |
 | `null_pointer_truthy.cpp` | null | `if (p)`: a pointer used as a condition is a null test. | refused:1 | 5:9: unsupported: null pointer (the subset's pointers always point into an object) |
 | `oob_array.cpp` | bounds | a C array local. | refused:2 | 5:5: unsupported: variable of type 'int[3]' |
@@ -351,10 +351,10 @@ The full table, generated from the samples and the ledger by
 | `oob_pop_empty.cpp` | bounds | pop_back on an empty vector is undefined in C++. | ub-input/rust-panics |  |
 | `oob_string.cpp` | bounds | s[s.size()] is DEFINED in C++ (the terminating '\0'); the Rust must agree, not panic. | canonical | both print '0\n' |
 | `oob_vector.cpp` | bounds | v[3] on three elements is undefined in C++; Rust panics. | ub-input/rust-panics |  |
-| `oob_vector_at.cpp` | bounds | v.at(i) throws; the subset has operator[] only. | refused:1 | 7:25: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[]) |
+| `oob_vector_at.cpp` | bounds | v.at(i) throws; the subset has operator[] only. | refused:1 | 7:24: unsupported: std::vector::at (bounds-checked access that throws; the subset has operator[]) |
 | `optional_test.cpp` | null | std::optional is the library's nullable; not in the subset. | refused:5 | 5:28: unsupported: parameter of type 'std::optional<int>' |
-| `order_args_effects.cpp` | evaluation order | two arguments that both modify one variable: C++ leaves the order unspecified. | refused:1 | 15:30: unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified) |
-| `order_args_print.cpp` | evaluation order | two arguments that both print. | refused:1 | 14:38: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first) |
+| `order_args_effects.cpp` | evaluation order | two arguments that both modify one variable: C++ leaves the order unspecified. | refused:1 | 15:29: unsupported: 'x' is passed to 'inc' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified) |
+| `order_args_print.cpp` | evaluation order | two arguments that both print. | refused:1 | 14:37: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first) |
 | `order_assign_index_call.cpp` | evaluation order | `v[0] = grow(v)`: the call reallocates the vector the target indexes. | refused:1 | 12:12: unsupported: 'v' is passed to 'grow' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified) |
 | `order_binary_print.cpp` | evaluation order | two operands of `-` that both print. | refused:1 | 10:28: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first) |
 | `order_compound_assign.cpp` | evaluation order | `x += f(x)` where f modifies x. | refused:1 | 11:10: unsupported: 'x' is passed to 'bump' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified) |
@@ -365,7 +365,7 @@ The full table, generated from the samples and the ledger by
 | `order_ternary.cpp` | evaluation order | `?:` evaluates only the chosen arm. | canonical | both print 'say1 1\n' |
 | `param_by_value_mutation.cpp` | value semantics | a by-value vector parameter is the callee's own copy. | normal-form | both print '3 2\n' |
 | `printf_d_unsigned.cpp` | printf | `%d` of an unsigned value prints it as signed in C++ (-1294967296); a Rust `{}` of a u32 prints 3000000000. | refused:1 | 6:25: unsupported: printf argument of type 'unsigned int' for '%d' |
-| `printf_hex.cpp` | printf | `%x` (hex) is not in the subset: a located refusal. | refused:1 | 6:5: unsupported: printf conversion '%x' |
+| `printf_hex.cpp` | printf | the hex presentation (`%x`, std::format's `{:x}`) is not in the subset: a located refusal. | refused:1 | 6:32: unsupported: std::format integer field '{1:x}' |
 | `printf_mismatch.cpp` | printf | a `%d` given a long long. | refused:1 | 6:25: unsupported: printf argument of type 'long long' for '%d' |
 | `printf_u_signed.cpp` | printf | `%u` of a negative int prints it as unsigned in C++ (4294967295); a Rust `{}` of an i32 prints -1. | refused:1 | 6:25: unsupported: printf argument of type 'int' for '%u' |
 | `promo_bitnot_u8.cpp` | integer promotion | `~x` on a uint8_t is computed in int (-2), not in u8 (254); Scylla's R-PROMO miscompile. | normal-form | both print '-2\n' |

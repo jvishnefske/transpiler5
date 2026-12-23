@@ -80,7 +80,7 @@
 // CHECK-NEXT:     let n: i32 = count(&big[..], 5usize, std::slice::from_ref(&lim));
 // CHECK-NEXT:     print!("{} {} {} {} {}\n", cur.pos, cur.sum, data[0usize] as i32, big[4usize], n);
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
 // CPP-NEXT: namespace buf {
@@ -152,7 +152,7 @@
 // CPP-NEXT:     fill(big.data() + 1, static_cast<std::size_t>(4), 2LL);
 // CPP-NEXT:     const long long lim = 10LL;
 // CPP-NEXT:     const int n = count(big.data(), static_cast<std::size_t>(5), &lim);
-// CPP-NEXT:     std::printf("%zu %u %d %lld %d\n", cur.pos, cur.sum, static_cast<int>(data[static_cast<std::size_t>(0)]), big[static_cast<std::size_t>(4)], n);
+// CPP-NEXT:     std::println("{} {} {} {} {}", cur.pos, cur.sum, static_cast<int>(data[static_cast<std::size_t>(0)]), big[static_cast<std::size_t>(4)], n);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 mod buf {

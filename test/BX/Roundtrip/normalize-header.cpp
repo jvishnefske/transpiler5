@@ -23,10 +23,10 @@
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck --check-prefix=OFF %s
 // RUN: not %emitrust-bx --normalize %s 2>&1 | FileCheck --check-prefix=OFF %s
 // RUN: not %emitrust-bx --project-root=%S %s 2>&1 | FileCheck --check-prefix=FLAG %s
-#include <cstdio>
+#include <print>
 #include <vector>
-
 #include "Inputs/normalize-header.h"
+
 
 namespace codec {
 int Encode(int v) {
@@ -37,8 +37,8 @@ int Encode(int v) {
 int main() {
     std::vector<std::uint8_t> b(4, 0);
     std::size_t o = Put16(b.data(), 0, 0x1234);
-    std::printf("%zu %d %d\n", o, b[0], b[1]);
-    std::printf("%d %d\n", SumSquares(3, 4), codec::Encode(5));
+    std::println("{} {} {}", o, b[0], b[1]);
+    std::println("{} {}", SumSquares(3, 4), codec::Encode(5));
     return 0;
 }
 
@@ -50,7 +50,7 @@ int main() {
 
 // OFF-DAG: normalize-header.cpp:33:12: error: unsupported: call to library function 'Shift'
 // OFF-DAG: normalize-header.cpp:39:21: error: unsupported: call to library function 'Put16'
-// OFF-DAG: normalize-header.cpp:41:28: error: unsupported: call to library function 'SumSquares'
+// OFF-DAG: normalize-header.cpp:41:27: error: unsupported: call to library function 'SumSquares'
 
 // FLAG: error: --project-root needs --normalize
 

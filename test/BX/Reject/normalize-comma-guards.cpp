@@ -11,9 +11,9 @@
 // CHECK: normalize-comma-guards.cpp:21:14: error: unsupported: comma operator
 // CHECK: normalize-comma-guards.cpp:22:11: error: unsupported: comma operator
 // CHECK: normalize-comma-guards.cpp:23:10: error: unsupported: comma operator
-// CHECK: normalize-comma-guards.cpp:26:26: error: unsupported: comma operator
+// CHECK: normalize-comma-guards.cpp:26:25: error: unsupported: comma operator
 // OFF: normalize-comma-guards.cpp:20:5: error: unsupported: comma operator
-#include <cstdio>
+#include <print>
 
 int main() {
     int x = 1;
@@ -23,7 +23,7 @@ int main() {
     if ((x += 1, x) > 3) {
         x = 0;
     }
-    std::printf("%d\n", (x += 1, x));
-    std::printf("%d\n", y);
+    std::println("{}", (x += 1, x));
+    std::println("{}", y);
     return 0;
 }

@@ -147,6 +147,13 @@ config.substitutions.append(
     )
 )
 
+# FR-296: emitrust-bx dumps clang's AST through the emitrust-bx-dump plugin
+# when this names it (the dump without system-header function bodies; the
+# import is the same, the dump of a <print> program 526 -> 216 MB).
+_bx_dump = os.path.join(config.emitrust_tools_dir, "emitrust-bx-dump.so")
+if os.path.isfile(_bx_dump):
+    config.environment["EMITRUST_BX_CLANG_PLUGIN"] = _bx_dump
+
 # The differential EndToEnd tests build the emitted crate with cargo; make
 # them conditional on cargo being available on PATH.
 if shutil.which("cargo"):
@@ -163,6 +170,8 @@ if shutil.which("cargo"):
 # internally. The victims of a kill are arbitrary, so the cap lives here
 # with the culprits, not with the tests that happened to die.
 lit_config.parallelism_groups["heavy-harness"] = 2
+# The emitrust-bx harness shards (test/BX/Harness/lit.local.cfg) likewise.
+lit_config.parallelism_groups["bx-harness"] = 2
 
 # Per-test wall-clock cap. The EndToEnd tests RUN the emitted binary, so an
 # emitter miscompile that drops a loop's exit-condition store presents as a

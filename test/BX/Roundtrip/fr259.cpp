@@ -65,7 +65,7 @@
 // CHECK-NEXT:     let mut k: i32 = drain(3, &mut out, &mut t);
 // CHECK-NEXT:     print!("{} {} {} {} {} {}\n", checksum(&d), narrow(70000i64) as i32, crate::codec::first(&z) as i32, pick(true, -2, 5u32, 113i8), k, t);
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
 // CPP-NEXT: unsigned checksum(const std::vector<unsigned char>& data) {
@@ -122,7 +122,7 @@
 // CPP-NEXT:     std::vector<int> out = {0, 0, 0};
 // CPP-NEXT:     unsigned t = 1U;
 // CPP-NEXT:     int k = drain(3, out, t);
-// CPP-NEXT:     std::printf("%u %d %d %d %d %u\n", checksum(d), static_cast<int>(narrow(70000LL)), static_cast<int>(::codec::first(z)), pick(true, -2, 5U, 'q'), k, t);
+// CPP-NEXT:     std::println("{} {} {} {} {} {}", checksum(d), static_cast<int>(narrow(70000LL)), static_cast<int>(::codec::first(z)), pick(true, -2, 5U, 'q'), k, t);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 #include <cstddef>

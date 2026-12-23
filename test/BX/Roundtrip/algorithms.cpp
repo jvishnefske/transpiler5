@@ -80,7 +80,7 @@
 // CPP-NEXT:     long long s = std::accumulate(v.begin(), v.end(), 0LL);
 // CPP-NEXT:     unsigned u = static_cast<unsigned>(std::accumulate(v.begin(), v.end(), 0)) + 1U;
 // CPP-NEXT:     int m = std::max(*std::max_element(v.begin(), v.end()), x) - std::min(x, *std::min_element(b.xs.begin(), b.xs.end()));
-// CPP-NEXT:     std::printf("%d %d %d %d %u %d\n", static_cast<int>(has), static_cast<int>(gone), static_cast<int>(gone2), c, u, m);
+// CPP-NEXT:     std::println("{} {} {} {} {} {}", static_cast<int>(has), static_cast<int>(gone), static_cast<int>(gone2), c, u, m);
 // CPP-NEXT:     return s;
 // CPP-NEXT: }
 // CPP-EMPTY:
@@ -103,7 +103,7 @@
 // CPP-NEXT:         return a > b2;
 // CPP-NEXT:     };
 // CPP-NEXT:     auto show = [](int a) {
-// CPP-NEXT:         std::printf("%d\n", a);
+// CPP-NEXT:         std::println("{}", a);
 // CPP-NEXT:     };
 // CPP-NEXT:     long long n = std::count_if(v.begin(), v.end(), big);
 // CPP-NEXT:     bool any = std::any_of(b.xs.begin(), b.xs.end(), big);

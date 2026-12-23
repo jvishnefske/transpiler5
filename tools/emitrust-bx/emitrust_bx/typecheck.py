@@ -203,6 +203,7 @@ import math
 from dataclasses import fields, is_dataclass
 
 from . import kernel as K
+from . import print_names as PN
 
 
 # FR-284 (Rust surface): the f64 -> integer conversion
@@ -943,8 +944,96 @@ def ident_problem(name):
         return "identifier '%s' is a Rust keyword" % name
     if name in CXX_KEYWORDS:
         return "identifier '%s' is a C++ keyword" % name
-    if name in RESERVED:
+    if name in RESERVED or name in PN.PRINT_MACROS:
         return "identifier '%s' is reserved by the canonical spelling" % name
+    return None
+
+
+_PRINT_GLOBAL = (
+    "identifier '%s' is declared at global scope by the canonical <print> include"
+)
+
+
+def root_ident_problem(name):
+    """FR-292: why ``name`` cannot name a ROOT-namespace struct or
+    namespace, or None: the canonical C++ includes <print>, which declares
+    it at global scope (a local or a member of the same name only shadows
+    it).  A struct beside a library function or tag of its name is a
+    redefinition or a class name the function hides from every printed
+    use; a namespace never shares its name."""
+    p = ident_problem(name)
+    if p is None and name in PN.PRINT_GLOBALS:
+        return _PRINT_GLOBAL % name
+    return p
+
+
+def root_const_problem(name):
+    """FR-296: a root CONSTANT collides with every <print> global but a
+    struct/union/enum tag (`const int tm = 3;` hides `struct tm`, as C++
+    lets a variable hide a class name; beside a function, variable or
+    typedef it is a redefinition as a different kind of symbol)."""
+    p = ident_problem(name)
+    if p is None and (name in PN.PRINT_FUNCTIONS or name in PN.PRINT_OTHERS):
+        return _PRINT_GLOBAL % name
+    return p
+
+
+# FR-296: the canonical C++ spelling of a printed parameter's Kernel type as
+# clang writes it in a function type (top-level const dropped); pinned
+# against clang by test_print_names.py
+CANON_PARAM = {
+    "i8": "char",
+    "u8": "unsigned char",
+    "i16": "short",
+    "u16": "unsigned short",
+    "i32": "int",
+    "u32": "unsigned int",
+    "i64": "long long",
+    "u64": "unsigned long long",
+    "usize": "unsigned long",
+    "f64": "double",
+    "bool": "bool",
+}
+
+
+def canon_param(t):
+    """FR-296: ``t``'s printed parameter type as a <print> FUNCTIONS entry
+    spells it, or None where no C library parameter can have it (a struct,
+    a vector, a string, a reference, a callable)."""
+    if isinstance(t, K.Prim):
+        return CANON_PARAM.get(t.name)
+    if isinstance(t, K.PtrT) and isinstance(t.inner, K.Prim):
+        inner = CANON_PARAM.get(t.inner.name)
+        if inner is not None:
+            return "%s%s *" % ("" if t.mutable else "const ", inner)
+    return None
+
+
+def root_func_problem(f):
+    """FR-296: why the root free function ``f`` collides with a <print>
+    global, or None.  A variable, typedef, enumerator or namespace of its
+    name is a redefinition as a different kind of symbol.  A library
+    function with the same parameter types is ONE function with it: clang
+    rejects a different return type ("functions that differ only in their
+    return type"), and the same one defines the C library's own function
+    (`int abs(int)`, which clang -O2 still folds as the builtin: the printed
+    program would print other bytes).  A library function with other
+    parameter types is an overload no printed call picks: every printed
+    argument has exactly its parameter's type (normal form N1), and the
+    identity conversion beats any other; a struct tag of its name is hidden
+    and never named by the printed program."""
+    p = ident_problem(f.name)
+    if p is not None:
+        return p
+    if f.name in PN.PRINT_OTHERS:
+        return _PRINT_GLOBAL % f.name
+    mine = tuple(canon_param(x.ty) for x in f.params)
+    if None not in mine and mine in PN.PRINT_FUNCTIONS.get(f.name, ()):
+        return (
+            "function '%s(%s)' has the parameter types of the C library function "
+            "the canonical <print> include declares at global scope (one function)"
+            % (f.name, ", ".join(mine))
+        )
     return None
 
 
@@ -2667,7 +2756,7 @@ class _Checker:
         bad_ns = set()
         for f in funcs + structs:
             for i, c in enumerate(f.ns):
-                p = ident_problem(c) or (
+                p = (root_ident_problem(c) if i == 0 else ident_problem(c)) or (
                     ("identifier '%s' names a Rust prelude type" % c)
                     if c in NS_RESERVED
                     else None
@@ -2682,7 +2771,7 @@ class _Checker:
             if f.name == "main" and f.ns:
                 self.err(f.loc, "function 'main' inside a namespace")
             elif f.name != "main":
-                p = ident_problem(f.name)
+                p = ident_problem(f.name) if f.ns else root_func_problem(f)
                 if p:
                     self.err(f.loc, p)
             if f.ns + (f.name,) in ns_names:
@@ -2727,7 +2816,7 @@ class _Checker:
             if not isinstance(c, K.ConstItem):
                 continue
             self.ns = c.ns
-            p = ident_problem(c.name)
+            p = ident_problem(c.name) if c.ns else root_const_problem(c.name)
             if p:
                 self.err(c.loc, p)
             if c.path in free_paths:
@@ -2828,7 +2917,7 @@ class _Checker:
             if sd.path in seen:
                 self.err(sd.loc, "struct '%s' defined twice" % sd.path)
             seen.add(sd.path)
-            p = ident_problem(sd.name) or (
+            p = (root_ident_problem if not sd.ns else ident_problem)(sd.name) or (
                 "identifier '%s' names a Rust prelude item" % sd.name
                 if sd.name in STRUCT_RESERVED
                 else None

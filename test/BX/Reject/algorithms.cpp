@@ -39,7 +39,7 @@ bool lt(int a, int b) {
 long long rows(std::vector<int>& v, std::vector<int>& u, std::vector<long long>& big, std::vector<double>& d,
                std::string& s) {
 // CHECK:      algorithms.cpp:[[@LINE+1]]:5: error: unsupported: std::sort over something other than a whole container `v.begin(), v.end()` (free iterators are outside the subset)
-    std::sort(v.begin() + 1, v.end());
+    std::ranges::sort(v.begin() + 1, v.end());
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:5: error: unsupported: std::reverse over the begin() and end() of two different containers
     std::reverse(v.begin(), u.end());
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:5: error: unsupported: std::sort over a std::string (the subset's algorithms take a std::vector)
@@ -63,7 +63,7 @@ long long rows(std::vector<int>& v, std::vector<int>& u, std::vector<long long>&
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:15: error: unsupported: std::find compared with something other than the same container's end() (iterators are outside the subset)
     bool at = std::ranges::find(v, 3) != u.end();
 // CHECK-NEXT: algorithms.cpp:[[@LINE+1]]:5: error: unsupported: std::transform over two ranges (a binary operation)
-    std::transform(v.begin(), v.end(), v.begin(), v.begin(), std::plus<int>());
+    std::ranges::transform(v, v, v.begin(), std::plus<int>());
     return c + t + static_cast<long long>(hi + mx) + (at ? 1 : 0) + top;
 }
 

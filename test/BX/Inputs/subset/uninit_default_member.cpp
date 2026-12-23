@@ -1,5 +1,5 @@
 // trap: uninitialized -- default member initializers.
-#include <cstdio>
+#include <print>
 
 struct P {
     int x = 3;
@@ -8,6 +8,6 @@ struct P {
 
 int main() {
     P p;
-    std::printf("%d\n", p.x + p.y);
+    std::println("{}", p.x + p.y);
     return 0;
 }

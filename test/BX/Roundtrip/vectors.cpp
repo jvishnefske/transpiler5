@@ -46,7 +46,7 @@
 // CHECK-NEXT:     print!("{} {} {} {} {}\n", v.len(), v.is_empty() as i32, e.is_empty() as i32, same as i32, (v != e) as i32);
 // CHECK-NEXT:     print!("{} {}\n", rows(&g, &mut e), bx::fmt_f(f[1usize], 1));
 // CHECK-NEXT: }
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
 // CPP-NEXT: std::vector<int> make(int n, int fill) {
@@ -78,8 +78,8 @@
 // CPP-NEXT:     g.push_back(std::vector<int>{5, 6});
 // CPP-NEXT:     g.push_back(std::vector<int>{});
 // CPP-NEXT:     bool same = v == make(5, 9);
-// CPP-NEXT:     std::printf("%zu %d %d %d %d\n", v.size(), static_cast<int>(v.empty()), static_cast<int>(e.empty()), static_cast<int>(same), static_cast<int>(v != e));
-// CPP-NEXT:     std::printf("%d %.1f\n", rows(g, e), f[static_cast<std::size_t>(1)]);
+// CPP-NEXT:     std::println("{} {} {} {} {}", v.size(), static_cast<int>(v.empty()), static_cast<int>(e.empty()), static_cast<int>(same), static_cast<int>(v != e));
+// CPP-NEXT:     std::println("{} {:.1f}", rows(g, e), f[static_cast<std::size_t>(1)]);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 #include <vector>

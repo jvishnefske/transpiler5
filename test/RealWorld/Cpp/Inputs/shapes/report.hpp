@@ -6,9 +6,11 @@
 #ifndef SHAPES_REPORT_HPP
 #define SHAPES_REPORT_HPP
 
+#include <span>
+
 class Shape;
 
 /// Prints one line per shape and returns the total area (in hundredths).
-int report(Shape *const *shapes, int count);
+int report(std::span<Shape *const> shapes);
 
 #endif

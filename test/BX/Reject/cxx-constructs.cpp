@@ -2,10 +2,10 @@
 // and never silently emitted: each of these must be a Residual (a wrong
 // lowering of any would be a silent miscompile, e.g. `x = y = 3` or a
 // non-canonical `for` whose bound C++ re-evaluates every iteration). A
-// printf argument residual is located at the offending ARGUMENT.
+// std::print argument residual is located at the offending ARGUMENT.
 // RUN: not %emitrust-bx %s 2>&1 | FileCheck %s
-#include <cstdio>
 #include <print>
+#include <cstdio>
 
 double half(double x) { return x / 2.0; }
 
@@ -26,12 +26,12 @@ void g(int n, unsigned long long w, std::size_t z) {
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:5: error: unsupported: list-initialization (the subset spells it `T x = e;`)
     int v{4};
     x = x + v;
-    // CHECK: cxx-constructs.cpp:[[@LINE+1]]:25: error: unsupported: printf %s of something other than a string literal
-    std::printf("%s\n", n > 0 ? "a" : "b");
-    // CHECK: cxx-constructs.cpp:[[@LINE+1]]:27: error: unsupported: printf argument of type 'int' for '%lld'
-    std::printf("%lld\n", n);
-    // CHECK: cxx-constructs.cpp:[[@LINE+1]]:5: error: unsupported: printf width/flags on '%8.2f'
-    std::printf("%8.2f\n", half(3.0));
+    // CHECK: cxx-constructs.cpp:[[@LINE+1]]:24: error: unsupported: std::format string field of something other than a string literal or std::string
+    std::println("{}", n > 0 ? "a" : "b");
+    // CHECK: cxx-constructs.cpp:[[@LINE+1]]:26: error: unsupported: std::format integer field '{0:+}'
+    std::println("{:+}", n);
+    // CHECK: cxx-constructs.cpp:[[@LINE+1]]:29: error: unsupported: std::format floating field '{0:8.2f}'
+    std::println("{:8.2f}", half(3.0));
     // CHECK: cxx-constructs.cpp:[[@LINE+1]]:20: error: unsupported: call to library function 'puts'
     const int pr = puts("x");
     x = x + pr;

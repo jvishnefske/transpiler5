@@ -1,5 +1,5 @@
 // trap: value semantics -- copying a struct copies its vector member.
-#include <cstdio>
+#include <print>
 #include <vector>
 
 struct Bag {
@@ -12,6 +12,6 @@ int main() {
     Bag b = a;
     b.items.push_back(3);
     b.tag = 8;
-    std::printf("%zu %zu %d %d\n", a.items.size(), b.items.size(), a.tag, b.tag);
+    std::println("{} {} {} {}", a.items.size(), b.items.size(), a.tag, b.tag);
     return 0;
 }

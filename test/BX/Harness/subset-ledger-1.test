@@ -1,5 +1,5 @@
 # REQUIRES: cargo
-# FR-284: the subset validation ledger, shard 0 of 2. scripts/bx-validate-
+# FR-284: the subset validation ledger, shard 1 of 2. scripts/bx-validate-
 # subset.py runs every sample under test/BX/Inputs/subset through
 # `emitrust-bx --check-subset` and, for each one the importer accepts, builds
 # BOTH programs (the emitted Rust with rustc -O and overflow checks, the C++
@@ -9,5 +9,5 @@
 # better until the ledger is updated). Any miscompile, silent undefined
 # input, rustc-refused emission or round-trip failure fails regardless of
 # the ledger -- those are the defects the script exists to find.
-# RUN: %python %S/../../scripts/bx-validate-subset.py --shard 0/2 -j 2 | FileCheck %s
+# RUN: %python %S/../../../scripts/bx-validate-subset.py --shard 1/2 -j 2 | FileCheck %s
 # CHECK: ledger agrees: {{[0-9]+}} samples

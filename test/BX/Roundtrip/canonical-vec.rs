@@ -12,7 +12,7 @@
 // element argument; the `#include` set follows use (`<utility>` for
 // std::move).
 // RUN: %emitrust-bx --check-roundtrip %s | FileCheck %s
-// CHECK:      #include <cstdio>
+// CHECK:      #include <print>
 // CHECK-NEXT: #include <string>
 // CHECK-NEXT: #include <utility>
 // CHECK-NEXT: #include <vector>
@@ -43,7 +43,7 @@
 // CHECK-NEXT:     grid[static_cast<std::size_t>(0)].push_back(7LL);
 // CHECK-NEXT:     const std::vector<std::vector<long long>> copy = grid;
 // CHECK-NEXT:     const std::vector<std::vector<long long>> moved = std::move(grid);
-// CHECK-NEXT:     std::printf("%s %zu %d %s\n", v[static_cast<std::size_t>(2)].c_str(), lens[static_cast<std::size_t>(2)], static_cast<int>(copy == moved), v[static_cast<std::size_t>(0)].substr(static_cast<std::size_t>(1), static_cast<std::size_t>(5)).c_str());
+// CHECK-NEXT:     std::println("{} {} {} {}", v[static_cast<std::size_t>(2)], lens[static_cast<std::size_t>(2)], static_cast<int>(copy == moved), v[static_cast<std::size_t>(0)].substr(static_cast<std::size_t>(1), static_cast<std::size_t>(5)).c_str());
 // CHECK-NEXT:     return 0;
 // CHECK-NEXT: }
 fn fill(v: &mut Vec<String>, n: usize, s: &String) {

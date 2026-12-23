@@ -2,7 +2,7 @@
 // refuses the null pointer, which is what keeps a pointer that outlives its
 // object's block out; here the object outlives the pointer's use (defined)
 // and the refusal is the same.
-#include <cstdio>
+#include <print>
 
 int main() {
     const int* p = nullptr;
@@ -10,6 +10,6 @@ int main() {
     {
         p = &x;
     }
-    std::printf("%d\n", *p);
+    std::println("{}", *p);
     return 0;
 }

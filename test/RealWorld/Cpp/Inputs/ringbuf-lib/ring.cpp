@@ -7,8 +7,7 @@ namespace ring {
 int capacity() { return 8; }
 
 void reset(Ring *r) {
-  for (int i = 0; i < 8; i++)
-    r->data[i] = 0;
+  r->data.fill(0);
   r->head = 0;
   r->count = 0;
 }

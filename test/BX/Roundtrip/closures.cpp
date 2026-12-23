@@ -59,7 +59,7 @@
 // CHECK-NEXT:     print!("{} {}\n", r, v.len());
 // CHECK-NEXT: }
 //
-// CPP:      #include <cstdio>
+// CPP:      #include <print>
 // CPP-NEXT: #include <string>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
@@ -105,7 +105,7 @@
 // CPP-NEXT: int main() {
 // CPP-NEXT:     std::vector<int> v = {1};
 // CPP-NEXT:     int r = shapes(4, v);
-// CPP-NEXT:     std::printf("%d %zu\n", r, v.size());
+// CPP-NEXT:     std::println("{} {}", r, v.size());
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
 #include <string>

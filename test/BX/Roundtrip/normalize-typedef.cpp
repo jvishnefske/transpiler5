@@ -77,7 +77,7 @@ int main() {
 // CHECK-NEXT:     print!("{}\n", mix(-7, 200u8));
 // CHECK-NEXT: }
 //
-// CPP: #include <cstdio>
+// CPP: #include <print>
 // CPP-NEXT: #include <vector>
 // CPP-EMPTY:
 // CPP-NEXT: std::size_t adler(std::size_t adler0, const unsigned char* buf, unsigned len) {
@@ -100,7 +100,7 @@ int main() {
 // CPP-EMPTY:
 // CPP-NEXT: int main() {
 // CPP-NEXT:     std::vector<unsigned char> data = {static_cast<unsigned char>(104), static_cast<unsigned char>(101), static_cast<unsigned char>(108), static_cast<unsigned char>(108), static_cast<unsigned char>(111)};
-// CPP-NEXT:     std::printf("%zu\n", adler(static_cast<std::size_t>(1), data.data(), 5U));
-// CPP-NEXT:     std::printf("%d\n", mix(-7, static_cast<unsigned char>(200)));
+// CPP-NEXT:     std::println("{}", adler(static_cast<std::size_t>(1), data.data(), 5U));
+// CPP-NEXT:     std::println("{}", mix(-7, static_cast<unsigned char>(200)));
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }

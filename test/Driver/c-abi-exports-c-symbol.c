@@ -64,6 +64,8 @@
 // RUN: not grep export_name %t.plain/src/lib.rs
 // RUN: not grep 'extern "C"' %t.plain/src/lib.rs
 
+// The actor-wrapper leg (actor.c below): the lifted owner's wrappers carry the
+// same export spellings, checked under the ACTOR prefix.
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %t/actor.c -o %t.actor 2>%t.actor.err
 // RUN: cat %t.actor/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-c-symbol.c.checks --check-prefix=ACTOR
 
