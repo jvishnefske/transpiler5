@@ -389,7 +389,7 @@ void retargetCallers(const ASTContext &ctx, const clang::FunctionDecl *fn,
 /// `const T *`) on the argument, which the original call does not have.
 void dropPointeeConst(const ASTContext &ctx, llvm::StringRef fnName,
                       llvm::StringRef name) {
-  clang::FunctionDecl *fn = findFunction(ctx, fnName);
+  const clang::FunctionDecl *fn = findFunction(ctx, fnName);
   auto *param = llvm::cast<clang::ParmVarDecl>(findVar(fn, name));
   unsigned index = param->getFunctionScopeIndex();
   clang::QualType pointee =
