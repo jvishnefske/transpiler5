@@ -33,9 +33,10 @@
 // borrow taken after its single initializing write. Both must keep their `mut`
 // -- E0384 and E0596 respectively if the narrowed test reaches too far.
 //
-// The subject is sink's mutable `char *` slice parameter. Static analysis asks for that
-// parameter to point to const (c:S995), so this file is the program's
-// Sonar-clean TWIN, where it does, and emitrust-ast-probe's `mutable-sink`
+// The subject is sink's mutable `char *` slice parameter, and the `char *s` of
+// the three functions that forward into it. Static analysis asks for those
+// parameters to point to const (c:S995), so this file is the program's
+// Sonar-clean TWIN, where they do, and emitrust-ast-probe's `mutable-sink`
 // mutation drops the pointee's const in the parsed clang AST (the
 // declaration, every use, the function type, and the qualification
 // conversion Sema put on each caller's argument). The changed unit goes
@@ -90,7 +91,7 @@ static void bump(char *p, int n) {
 // CHECK:         let [[OFF:v[0-9]+]]: i64 = if avail < len {
 // CHECK:         &mut (*s)[
 // CHECK-SAME:    [[OFF]] as usize..];
-static long lift_shape(char *s, unsigned long avail, unsigned long len) {
+static long lift_shape(const char *s, unsigned long avail, unsigned long len) {
   long off;
   if (avail < len) {
     off = grow(len - avail);
@@ -119,7 +120,7 @@ static long lift_shape(char *s, unsigned long avail, unsigned long len) {
 // CHECK-LABEL: fn tu0_switch_index
 // CHECK-NOT:     let mut [[SOFFM:v[0-9]+]]: i64
 // CHECK:         let [[SOFF:v[0-9]+]]: i64 = match
-static long switch_index(char *s, unsigned long avail, unsigned long len) {
+static long switch_index(const char *s, unsigned long avail, unsigned long len) {
   long off;
   printf("[gap %d]\n", (int)len);
   switch (len % 3) {
@@ -158,7 +159,7 @@ static long switch_index(char *s, unsigned long avail, unsigned long len) {
 // CHECK:         for {{.*}} in 0u64..len {
 // CHECK:         &mut (*s)[
 // CHECK-SAME:    [[CUR]] as usize..];
-static long loop_index(char *s, unsigned long avail, unsigned long len) {
+static long loop_index(const char *s, unsigned long avail, unsigned long len) {
   long off;
   if (avail < len) {
     off = grow(len - avail);

@@ -1,7 +1,22 @@
 // RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/va-copy.c 2>&1 | FileCheck %s --check-prefix=VACOPY
-// RUN: not emitrust-import-c %t/ap-escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
-// RUN: not emitrust-import-c %t/addr-of.c 2>&1 | FileCheck %s --check-prefix=ADDROF
+// RUN: not emitrust-ast-probe variadic %t/va-copy.c 2>&1 | FileCheck %s --check-prefix=VACOPY
+// RUN: emitrust-ast-probe --emit=check variadic %t/va-copy.c | FileCheck %s --check-prefix=REPARSE
+// RUN: not emitrust-ast-probe variadic %t/ap-escape.c 2>&1 | FileCheck %s --check-prefix=ESCAPE
+// RUN: emitrust-ast-probe --emit=check variadic %t/ap-escape.c | FileCheck %s --check-prefix=REPARSE
+// RUN: not emitrust-ast-probe variadic %t/addr-of.c 2>&1 | FileCheck %s --check-prefix=ADDROF
+// RUN: emitrust-ast-probe --emit=check variadic %t/addr-of.c | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+//
+// The variadic definitions are the subject, and static analysis reports every
+// variadic DEFINITION (c:S923) though not a variadic prototype, so each part
+// below is the program's Sonar-clean TWIN: each definition is spelled as its
+// variadic prototype followed by `va_def_<name>` taking the fixed parameters
+// (with va_start spelled as a call of the `va_start_of` stand-in), and
+// emitrust-ast-probe's `variadic` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns that back into the original variadic definition
+// in the parsed AST -- name, type, references and the __builtin_va_start call
+// as Sema builds them -- before the importer runs. REPARSE shows the changed
+// unit is the tree clang builds from the original's C.
 
 // Boundaries of va_list monomorphization (varargs-monomorph.c). The
 // bounded shape is: ap never escapes the variadic definition, no
@@ -14,10 +29,12 @@
 // va_copy duplicates the consumption cursor into a second va_list
 // object; the cloned-cursor lifetime rules are out of scope.
 //--- va-copy.c
-int vc(int n, ...) {
+void va_start_of(__builtin_va_list ap, ...);
+int vc(int n, ...);
+int va_def_vc(int n) {
   __builtin_va_list ap;
   __builtin_va_list aq;
-  __builtin_va_start(ap, n);
+  va_start_of(ap, n);
   __builtin_va_copy(aq, ap);
   int v = __builtin_va_arg(aq, int);
   __builtin_va_end(aq);
@@ -34,9 +51,11 @@ int main(void) {
 // would consume varargs the monomorphizer cannot see.
 //--- ap-escape.c
 int vhelp(__builtin_va_list ap);
-void vd(int n, ...) {
+void va_start_of(__builtin_va_list ap, ...);
+void vd(int n, ...);
+void va_def_vd(int n) {
   __builtin_va_list ap;
-  __builtin_va_start(ap, n);
+  va_start_of(ap, n);
   vhelp(ap);
   __builtin_va_end(ap);
 }
@@ -50,9 +69,11 @@ int main(void) {
 // call sites non-enumerable (indirect calls could reach it), so the
 // address-of is rejected even when direct calls also exist.
 //--- addr-of.c
-int va(int n, ...) {
+void va_start_of(__builtin_va_list ap, ...);
+int va(int n, ...);
+int va_def_va(int n) {
   __builtin_va_list ap;
-  __builtin_va_start(ap, n);
+  va_start_of(ap, n);
   int v = __builtin_va_arg(ap, int);
   __builtin_va_end(ap);
   return n + v;

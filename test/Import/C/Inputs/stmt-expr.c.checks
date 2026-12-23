@@ -46,3 +46,5 @@ SCF: return
 CHECK-LABEL: func.func @discarded
 CHECK-NOT: arith.constant 99
 CHECK: return
+
+REPARSE: shape: match

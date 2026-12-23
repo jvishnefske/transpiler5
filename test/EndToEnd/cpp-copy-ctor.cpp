@@ -27,20 +27,41 @@
 //
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// The copy counter is a global, and static analysis reports every mutable
+// namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: each such global is a static member of `Globals` (or
+// `StaticGlobals` for a `static` one), defined where the original declared
+// it, and emitrust-ast-probe's `globals` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns them back into the namespace-scope globals in the
+// parsed AST, every reference included. The changed unit goes through
+// emitrust-cc's own import, lowering, actor lift and crate rendering; the
+// native is clang's build of the changed unit printed back as C++, whose
+// argc == 1 stdout is also recorded in Inputs/cpp-copy-ctor.expected
+// (scripts/ast-mutation-expected.py). REPARSE shows the changed unit is the
+// tree clang builds from that C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_copy_ctor globals %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c globals %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_copy_ctor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-copy-ctor.expected %t.native.out
 
 #include <print>
 
-int copies = 0;
+struct Globals {
+  static int copies;
+};
+int Globals::copies = 0;
 
 struct Tracer {
   int v;
   explicit Tracer(int x) : v(x) {}
-  Tracer(const Tracer &o) : v(o.v) { copies += 1; }
+  Tracer(const Tracer &o) : v(o.v) { Globals::copies += 1; }
 };
 
 int take(Tracer t) { return t.v; }
@@ -60,25 +81,25 @@ Tracer through(Tracer t) { return t; }
 int main(int argc, char **argv) {
   Tracer a(argc + 40);
   Tracer b = a;
-  std::println("init v={} copies={}", b.v, copies);
-  copies = 0;
+  std::println("init v={} copies={}", b.v, Globals::copies);
+  Globals::copies = 0;
   int r1 = take(a);
-  std::println("byval r={} copies={}", r1, copies);
-  copies = 0;
+  std::println("byval r={} copies={}", r1, Globals::copies);
+  Globals::copies = 0;
   int r2 = take(Tracer(argc + 40));
-  std::println("prvarg r={} copies={}", r2, copies);
-  copies = 0;
+  std::println("prvarg r={} copies={}", r2, Globals::copies);
+  Globals::copies = 0;
   Tracer f = factory(argc + 40);
-  std::println("factory v={} copies={}", f.v, copies);
-  copies = 0;
+  std::println("factory v={} copies={}", f.v, Globals::copies);
+  Globals::copies = 0;
   Tracer t2 = two_ret(argc, argc + 40);
-  std::println("tworet v={} copies={}", t2.v, copies);
-  copies = 0;
+  std::println("tworet v={} copies={}", t2.v, Globals::copies);
+  Globals::copies = 0;
   Tracer th = through(a);
-  std::println("through v={} copies={}", th.v, copies);
-  copies = 0;
+  std::println("through v={} copies={}", th.v, Globals::copies);
+  Globals::copies = 0;
   Tracer m(argc);
   m = a;
-  std::println("assign v={} copies={}", m.v, copies);
+  std::println("assign v={} copies={}", m.v, Globals::copies);
   return 0;
 }

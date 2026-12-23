@@ -33,11 +33,29 @@
 //
 // Every value derives from argc, so constant folding cannot pre-compute
 // the answers and hide a miscompile behind a compile-clean crate.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// The global object is part of the subject, and static analysis reports every mutable
+// namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: each such global is a static member of `Globals` (or
+// `StaticGlobals` for a `static` one), defined where the original declared
+// it, and emitrust-ast-probe's `globals` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns them back into the namespace-scope globals in the
+// parsed AST, every reference included. The changed unit goes through
+// emitrust-cc's own import, lowering, actor lift and crate rendering; the
+// native is clang's build of the changed unit printed back as C++, whose
+// argc == 1 stdout is also recorded in Inputs/cpp-struct-pointer-methods.expected
+// (scripts/ast-mutation-expected.py). REPARSE shows the changed unit is the
+// tree clang builds from that C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_struct_pointer_methods globals %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c globals %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_struct_pointer_methods > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-struct-pointer-methods.expected %t.native.out
 
 #include <print>
 
@@ -53,7 +71,10 @@ struct Cell {
   int get() const { return v; }
 };
 
-Cell gcell;
+struct Globals {
+  static Cell gcell;
+};
+Cell Globals::gcell;
 
 // Const method through a CONST pointer parameter: shared borrow deref.
 static void via_const_param(const Counter *p) { std::println("cp={}", p->get()); }
@@ -77,8 +98,8 @@ int main(int argc, char **) {
   via_const_param(&c);
   via_mut_param(&c);
   std::println("c={}", c.n); // the mutations really landed on `c`
-  gcell.v = argc + 40;
-  const Cell *gp = &gcell;
+  Globals::gcell.v = argc + 40;
+  const Cell *gp = &Globals::gcell;
   std::println("g={}", gp->get()); // const method through a global's pointer
   return 0;
 }

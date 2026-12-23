@@ -2,12 +2,15 @@
 // RUN: not emitrust-import-c %t/multi-object.cpp 2>&1 | FileCheck %s --check-prefix=MULTIOBJ
 // RUN: not emitrust-import-c %t/region-join.cpp 2>&1 | FileCheck %s --check-prefix=JOIN
 // RUN: not emitrust-import-c %t/rebind-upcast.cpp 2>&1 | FileCheck %s --check-prefix=REBIND
-// RUN: not emitrust-import-c %t/global-mutating.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALMUT
-// RUN: not emitrust-import-c %t/global-upcast-init.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALINIT
+// RUN: not emitrust-ast-probe globals %t/global-mutating.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALMUT
+// RUN: emitrust-ast-probe --emit=c globals %t/global-mutating.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=GLOBALMUTC
+// RUN: not emitrust-ast-probe globals %t/global-upcast-init.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALINIT
+// RUN: emitrust-ast-probe --emit=c globals %t/global-upcast-init.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=GLOBALINITC
 // RUN: not emitrust-import-c %t/empty-base-upcast.cpp 2>&1 | FileCheck %s --check-prefix=EMPTYUP
 // RUN: not emitrust-import-c %t/base-param.cpp 2>&1 | FileCheck %s --check-prefix=BASEPARAM
 // RUN: not emitrust-import-c %t/base-member.cpp 2>&1 | FileCheck %s --check-prefix=BASEMEMBER
-// RUN: not emitrust-import-c %t/base-array.cpp 2>&1 | FileCheck %s --check-prefix=BASEARRAY
+// RUN: not emitrust-ast-probe local-arrays %t/base-array.cpp 2>&1 | FileCheck %s --check-prefix=BASEARRAY
+// RUN: emitrust-ast-probe --emit=check local-arrays %t/base-array.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 
 // FR-120 located-rejection ledger for struct-pointer method calls and
 // upcast bindings. FR-120 admitted exactly TWO pointer shapes -- a method
@@ -108,9 +111,16 @@ struct Counter {
   int get() const { return n; }
   void bump(int d) { n += d; }
 };
-Counter g;
+// The two global parts are Sonar-clean twins (cpp:S5421 reports every mutable
+// namespace-scope variable): each global is a static member of `Globals`, and
+// emitrust-ast-probe's `globals` case turns it back into the namespace-scope
+// variable, in place, before the importer runs.
+struct Globals {
+  static Counter g;
+};
+Counter Globals::g;
 int use(int k) {
-  Counter *p = &g;
+  Counter *p = &Globals::g;
   // GLOBALMUT: global-mutating.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: mutating method call through a pointer to a global object
   p->bump(k);
   return p->get();
@@ -119,10 +129,14 @@ int use(int k) {
 //--- global-upcast-init.cpp
 struct A { int a; int geta() const { return a; } };
 struct D : A { int y; };
-D gd;
+struct Globals {
+  static D gd;
+  static A *gp;
+};
+D Globals::gd;
 // GLOBALINIT: global-upcast-init.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer type does not match its target object
-A *gp = &gd;
-int use(int k) { return gp->geta() + k; }
+A *Globals::gp = &Globals::gd;
+int use(int k) { return Globals::gp->geta() + k; }
 
 //--- empty-base-upcast.cpp
 struct Tag { int id() const { return 1; } };
@@ -157,12 +171,16 @@ int use(int k) {
   return h.p->a;
 }
 
+// The base-array part is a Sonar-clean twin too (cpp:S5945 reports a C array
+// in every C++ spelling): `arr` is one annotated element reached as
+// `(&arr)[0]`, and emitrust-ast-probe's `local-arrays` case gives it the type
+// `A *[1]` and the initializer list `{ &d }` back before the importer runs.
 //--- base-array.cpp
 struct A { int a; };
 struct D : A { int y; };
 int use(int k) {
   D d; d.a = k;
   // BASEARRAY: base-array.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer type outside a parameter position
-  A *arr[1] = { &d };
-  return arr[0]->a;
+  [[clang::annotate("emitrust-probe array 1")]] A *arr = &d;
+  return (&arr)[0]->a;
 }

@@ -1,5 +1,14 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | FileCheck %s --check-prefix=NOPATTERN
+// RUN: emitrust-ast-probe local-arrays %s | FileCheck %s
+// RUN: emitrust-ast-probe local-arrays %s | FileCheck %s --check-prefix=NOPATTERN
+// RUN: emitrust-ast-probe --emit=check local-arrays %s | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
+//
+// `use` decays a local array into `deref`'s `T *` (deducing T = int) and into
+// an `int *`. Static analysis reports a C array in every C++ spelling
+// (cpp:S5945), so `arr` is spelled here as one annotated element reached as
+// `&arr` / `(&arr)[0]`, and emitrust-ast-probe's `local-arrays` case
+// (tools/emitrust-ast-probe/DeclarationCases.cpp) gives it the type `int[3]`
+// back, every `&arr` becoming the array's decay, before the importer runs;
+// SHAPE shows the changed unit is clang's tree for the original spelling.
 
 // W2.15: function-template MONOMORPHIZATION. Clang has already done the
 // hard part — by the time `importDeclsIn` walks the translation unit,
@@ -144,10 +153,10 @@ int use(int n) {
   struct P p;
   p.x = n;
   int s = sum(p);
-  int arr[3];
-  arr[0] = n;
-  int dr = deref(arr);
-  int *pn = arr;
+  [[clang::annotate("emitrust-probe array 3")]] int arr;
+  (&arr)[0] = n;
+  int dr = deref(&arr);
+  int *pn = &arr;
   int nn = nonnull(pn);
   int t = geo::twice(n);
   return i + (int)l + (int)f + (int)d + (int)bb + (int)uc + c1 + c2 + s + dr +

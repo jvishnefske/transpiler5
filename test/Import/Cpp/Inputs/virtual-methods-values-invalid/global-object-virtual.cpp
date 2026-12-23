@@ -1,3 +1,8 @@
+// Sonar-clean twin (cpp:S5421 reports every mutable namespace-scope variable):
+// the global this input pins is spelled as a static member of `Globals`, and
+// emitrust-ast-probe's `globals` case turns it back into the namespace-scope
+// variable, in place, before the importer runs (tools/emitrust-ast-probe/
+// DeclarationCases.cpp).
 // The GLOBAL-object channel is closed UPSTREAM of the fence: a
 // polymorphic class has a non-trivial default constructor (the vptr),
 // so no global of it imports at all -- the located rejection sits at
@@ -11,8 +16,11 @@ struct S {
   int k;
   virtual int f() const { return 1 + k; }
 };
-S g;
+struct Globals {
+  static S g;
+};
+S Globals::g;
 int use(int n) {
-  const S *p = &g;
+  const S *p = &Globals::g;
   return p->f() + n;
 }

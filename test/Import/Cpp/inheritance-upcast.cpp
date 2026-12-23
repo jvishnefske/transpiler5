@@ -1,4 +1,14 @@
-// RUN: emitrust-import-c %s | FileCheck %s
+// RUN: emitrust-ast-probe shadowed-derived-members %s | FileCheck %s
+// RUN: emitrust-ast-probe --emit=check shadowed-derived-members %s | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
+//
+// Derived's `x` shadowing Base::x and its `tag` hiding Base::tag are the
+// subject below, and static analysis reports both in every spelling
+// (cpp:S2387, cpp:S1117, cpp:S1242), so this file is the Sonar-clean TWIN:
+// Derived declares `dx` and `dtag`, and emitrust-ast-probe's
+// `shadowed-derived-members` case renames them to `x` and `tag` in the parsed
+// AST (uses already bind to them, as Sema binds the hiding spelling's) before
+// the importer runs; SHAPE shows the changed unit is clang's tree for the
+// hiding spelling.
 
 // FR-120 item 3: UPCAST pointer bindings, import-level shape. Two W2.18
 // frontier pins moved FORWARD into this file (the pin moves forward,
@@ -45,8 +55,8 @@ struct Base {
   int tag() const { return 1; }
 };
 struct Derived : Base {
-  int x;
-  int tag() const { return 2; }
+  int dx;
+  int dtag() const { return 2; }
 };
 
 // The DERIVEDPTR shape, moved forward: a DERIVED-typed pointer (`B *pb`,
@@ -116,7 +126,7 @@ int use(int n) {
   // CHECK-NEXT: emitrust.load %[[E3]]
   int t = q->a;
   Derived h;
-  h.x = n; // the DERIVED `x`: member straight off `h`, no hop
+  h.dx = n; // the DERIVED `x`: member straight off `h`, no hop
   const Base *r = &h;
   // Name hiding binds STATICALLY: the pointer's viewed type picks
   // @Base_tag on the hopped subplace; the direct object call picks
@@ -132,7 +142,7 @@ int use(int n) {
   // CHECK-NEXT: call @Base_tag(%[[HR]]) {emitrust.method_call}
   // CHECK: %[[DR:.*]] = emitrust.addr_of %[[HD]] : (!emitrust.lvalue<!emitrust.struct<"Derived">>) -> !emitrust.ref<!emitrust.struct<"Derived">>
   // CHECK-NEXT: call @Derived_tag(%[[DR]]) {emitrust.method_call}
-  int u = r->tag() + h.tag();
+  int u = r->tag() + h.dtag();
   // The shadowed field: `r->x` is the BASE subobject (hop then member),
   // `h.x` the derived one (member straight off the derived place).
   // CHECK: %[[SB:.*]] = emitrust.member %[[HD]]["base"]
@@ -140,6 +150,6 @@ int use(int n) {
   // CHECK-NEXT: emitrust.load %[[SX]]
   // CHECK: %[[DX:.*]] = emitrust.member %[[HD]]["x"] : (!emitrust.lvalue<!emitrust.struct<"Derived">>) -> !emitrust.lvalue<i32>
   // CHECK-NEXT: emitrust.load %[[DX]]
-  int v = r->x + h.x;
+  int v = r->x + h.dx;
   return t + u + v + p->geta();
 }

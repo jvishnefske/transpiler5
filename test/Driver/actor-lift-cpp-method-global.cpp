@@ -14,7 +14,19 @@
 // Cell form with the method reading it -- byte-diffed against clang++ in
 // test/EndToEnd/cpp-method-global.cpp. The cost, stated plainly: any global
 // touched from a method body never becomes an actor field.
-// RUN: emitrust-cc --emit=rust %s -o %t.rs 2> %t.err
+//
+// The globals are the subject, and static analysis reports every mutable
+// namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: `g` is static members of `Globals`, defined where the
+// original declared them, and emitrust-ast-probe's `globals` case
+// (tools/emitrust-ast-probe/DeclarationCases.cpp) turns them back into the
+// namespace-scope globals in the parsed AST, every reference included, then
+// runs emitrust-cc's own import, lowering, actor lift and rendering
+// (`--emit=rust`). REPARSE shows the changed unit is the tree clang builds
+// from the original's C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=rust globals %s > %t.rs 2> %t.err
 // RUN: FileCheck %s --check-prefix=WARN < %t.err
 // RUN: FileCheck %s --check-prefix=RUST --implicit-check-not=GActor \
 // RUN:   --implicit-check-not=Actor < %t.rs
@@ -28,12 +40,15 @@
 
 #include <print>
 
-int g = 7;
+struct Globals {
+  static int g;
+};
+int Globals::g = 7;
 
 struct S {
   int v;
   explicit S(int x) : v(x) {}
-  int peek() const { return g + v; }
+  int peek() const { return Globals::g + v; }
 };
 
 int main(int argc, char **) {

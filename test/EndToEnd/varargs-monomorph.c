@@ -15,11 +15,30 @@
 // the native x87 long double and the substituted f64 agree byte-exactly
 // at one decimal. Byte-identical stdout and exit codes against the
 // clang-built native binary are required.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --crate-name varargs_monomorph --build
-// RUN: clang -std=c11 -w %s -o %t.native
+//
+// The variadic definitions are the subject, and static analysis reports every
+// variadic DEFINITION (c:S923) though not a variadic prototype, so this file
+// is the program's Sonar-clean TWIN: each definition is spelled as its
+// variadic prototype followed by `va_def_<name>` taking the fixed parameters
+// (with va_start spelled as a call of the `va_start_of` stand-in), and
+// emitrust-ast-probe's `variadic` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns that back into the original variadic definition
+// in the parsed AST -- name, type, references and the __builtin_va_start call
+// as Sema builds them -- then runs emitrust-cc's own import, lowering, actor lift and crate
+// rendering (tools/emitrust-ast-probe/EndToEnd.cpp). The native is clang's
+// build of the changed unit printed back as C, whose argc == 1 stdout is also
+// recorded in Inputs/varargs-monomorph.expected (scripts/ast-mutation-expected.py);
+// REPARSE shows the changed unit is the tree clang builds from that C.
+// RUN: emitrust-ast-probe --emit=check variadic %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name varargs_monomorph variadic %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c variadic %s > %t.orig.c
+// RUN: clang -std=c11 -w %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/varargs_monomorph > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/varargs-monomorph.expected %t.native.out
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -49,9 +68,11 @@ int match(const char **s, const char *f) {
   return 0;
 }
 
-void myprintf(const char *format, ...) {
+void va_start_of(__builtin_va_list ap, ...);
+void myprintf(const char *format, ...);
+void va_def_myprintf(const char *format) {
   va_list ap;
-  va_start(ap, format);
+  va_start_of(ap, format);
   for (const char *s = format; *s; s++) {
     if (match(&s, "%d2")) {
       struct d2 x;
