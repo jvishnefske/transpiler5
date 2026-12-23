@@ -747,7 +747,6 @@ class _Printer:
             if self.is_place(sg.arg):
                 return "{}", self.expr(sg.arg, scope)
             return "{}", self.member(sg.arg, scope) + "c_str()"
-        argty = self.ty(sg.arg, scope)
         if sg.kind == "c":
             # std::format prints a char as a character; the Kernel's %c
             # argument is the promoted int (import folds the char back)
@@ -758,7 +757,7 @@ class _Printer:
             ):
                 return "{}", self.expr(sg.arg.operand, scope)
             return "{}", "static_cast<char>(%s)" % self.expr(sg.arg, scope)
-        text = fmt.std_spec_text(sg, argty)
+        text = fmt.std_spec_text(sg)
         return text, self.expr(sg.arg, scope)
 
     def is_place(self, e):

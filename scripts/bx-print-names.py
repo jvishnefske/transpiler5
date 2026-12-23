@@ -38,7 +38,7 @@ from _safe_paths import checked_executable  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "tools", "emitrust-bx", "emitrust_bx", "print_names.py")
-IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
+IDENT = re.compile(r"[A-Za-z]\w*\Z", re.ASCII)
 DECL_KINDS = (
     "FunctionDecl",
     "VarDecl",
@@ -85,7 +85,7 @@ def _macros(header):
     text = _clang(["-E", "-dM"], header).decode("utf-8", "replace")
     out = set()
     for line in text.splitlines():
-        m = re.match(r"#define ([A-Za-z][A-Za-z0-9_]*)", line)
+        m = re.match(r"#define ([A-Za-z]\w*)", line, re.ASCII)
         if m:
             out.add(m.group(1))
     return out
