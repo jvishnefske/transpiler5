@@ -564,6 +564,20 @@ bool parseEmitKind(llvm::StringRef value, EndToEndRequest::Kind &kind) {
   return false;
 }
 
+/// `--shape`, `--recover` or `--twin`, recorded in `options`; false for any
+/// other flag.
+bool parseModeFlag(llvm::StringRef flag, Options &options) {
+  if (flag == "--shape")
+    options.shape = true;
+  else if (flag == "--recover")
+    options.recover = true;
+  else if (flag == "--twin")
+    options.twin = true;
+  else
+    return false;
+  return true;
+}
+
 /// One of emitrust-cc's mode flags the end-to-end path honours
 /// (`--crate-type=lib`, `--c-abi-exports`, `--namespace-modules`), recorded in
 /// `request`; false for any other flag.
@@ -591,13 +605,9 @@ bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
   while (!args.empty() && args.front().starts_with("-")) {
     llvm::StringRef flag = args.front();
     args.erase(args.begin());
-    if (flag == "--shape")
-      options.shape = true;
-    else if (flag == "--recover")
-      options.recover = true;
-    else if (flag == "--twin")
-      options.twin = true;
-    else if (flag.consume_front("--emit=")) {
+    if (parseModeFlag(flag, options))
+      continue;
+    if (flag.consume_front("--emit=")) {
       endToEnd = true;
       if (!parseEmitKind(flag, request.kind))
         return false;

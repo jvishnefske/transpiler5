@@ -400,17 +400,10 @@ clang::DeclRefExpr *addressedArray(clang::Stmt *stmt,
   return var && arrays.count(var) ? ref : nullptr;
 }
 
-/// The `local-arrays` case. Static analysis reports a C array in every C++
-/// spelling (cpp:S5945, an alias included). A twin declares each such local
-/// as ONE element, annotated `[[clang::annotate("emitrust-probe array N")]]`,
-/// and reaches it only as `&a` -- `(&a)[0]` for the original's `a[0]`, `&a`
-/// where the original's array decays. The case gives each annotated local the
-/// type `T[N]` (an initializer becomes the one-element list `{init}`, a
-/// default construction constructs the array) and turns every `&a` into the
-/// array-to-pointer decay of `a`, as Sema builds `a[0]` and a decaying `a`.
 /// `var` becomes `T var[count]`: its declaration, and a default construction
 /// (constructing the array) or an initializer (the list `{init}`).
-clang::QualType arrayize(ASTContext &ctx, clang::VarDecl *var, unsigned count) {
+clang::QualType arrayize(const ASTContext &ctx, clang::VarDecl *var,
+                         unsigned count) {
   clang::QualType type =
       ctx.getConstantArrayType(var->getType(), llvm::APInt(64, count), nullptr,
                                clang::ArraySizeModifier::Normal, 0);
@@ -431,17 +424,19 @@ clang::QualType arrayize(ASTContext &ctx, clang::VarDecl *var, unsigned count) {
 }
 
 /// Every annotated local declared in `tree`, arrayized.
-void arrayizeLocals(ASTContext &ctx, clang::Stmt *tree, ArrayTypes &arrays) {
+void arrayizeLocals(const ASTContext &ctx, clang::Stmt *tree,
+                    ArrayTypes &arrays) {
   std::vector<clang::Stmt *> all;
   collect(tree, all);
   for (clang::Stmt *stmt : all) {
     const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
     if (!declStmt)
       continue;
-    for (clang::Decl *decl : declStmt->decls())
-      if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        if (unsigned count = annotatedCount(var))
-          arrays[var] = arrayize(ctx, var, count);
+    for (clang::Decl *decl : declStmt->decls()) {
+      auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+      if (unsigned count = var ? annotatedCount(var) : 0)
+        arrays[var] = arrayize(ctx, var, count);
+    }
   }
 }
 
@@ -465,6 +460,14 @@ void decayAddresses(const ASTContext &ctx, clang::Stmt *tree,
     }
 }
 
+/// The `local-arrays` case. Static analysis reports a C array in every C++
+/// spelling (cpp:S5945, an alias included). A twin declares each such local
+/// as ONE element, annotated `[[clang::annotate("emitrust-probe array N")]]`,
+/// and reaches it only as `&a` -- `(&a)[0]` for the original's `a[0]`, `&a`
+/// where the original's array decays. The case gives each annotated local the
+/// type `T[N]` (an initializer becomes the one-element list `{init}`, a
+/// default construction constructs the array) and turns every `&a` into the
+/// array-to-pointer decay of `a`, as Sema builds `a[0]` and a decaying `a`.
 void localArrays(ASTContext &ctx) {
   Roots roots;
   roots.TraverseDecl(ctx.getTranslationUnitDecl());
