@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 # --bx-shard=K/N keeps the collected items whose index % N == K (CI fix:
-# test/BX/pytest-K.test runs one shard each so no lit test reaches the 600s
+# test/BX/Harness/pytest-K.test runs one shard each so no lit test reaches the 600s
 # per-test cap). Selection is by item over pytest's deterministic collection
 # order, so the heavy property tests spread across shards; the shards
 # partition the suite because every index has exactly one residue. Without
