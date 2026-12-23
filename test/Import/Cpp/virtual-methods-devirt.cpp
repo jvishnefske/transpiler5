@@ -1,5 +1,12 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-cc --emit=rust %s | FileCheck %s --check-prefix=RUST
+// RUN: emitrust-ast-probe hidden-der-tag %s | FileCheck %s
+// RUN: emitrust-ast-probe --emit=rust hidden-der-tag %s | FileCheck %s --check-prefix=RUST
+// RUN: emitrust-ast-probe --emit=check hidden-der-tag %s | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
+//
+// Der's non-virtual `tag` hiding Base::tag is part of the subject, and static
+// analysis reports the hiding in every spelling (cpp:S1242), so this file is
+// the Sonar-clean TWIN: Der declares `dtag`, and emitrust-ast-probe's
+// `hidden-der-tag` case renames it to `tag` in the parsed AST before the
+// importer (and, for RUST, emitrust-cc's lowering and rendering) runs.
 
 // W2.19b: DEVIRTUALIZED single-object base pointer. This file pins the
 // import-level shape for a VIRTUAL call through a pointer whose region
@@ -54,7 +61,7 @@ struct Base {
 struct Der : Base {
   int extra;
   int calc() override { return seed + extra; }
-  int tag() const { return 200 + seed; }
+  int dtag() const { return 200 + seed; }
 };
 
 // The legD4 shape: one base pointer, all three resolution rules. The

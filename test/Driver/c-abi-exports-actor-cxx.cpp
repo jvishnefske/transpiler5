@@ -24,8 +24,18 @@
 // E0599 in the emitted crate. It is refused, with its own wording, at its own
 // location.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s \
-// RUN:   -o %t.cabi 2>%t.cabi.err
+// The file-static `tally` is part of the subject, and static analysis reports
+// every mutable namespace-scope variable (cpp:S5421), so this file is the
+// program's Sonar-clean TWIN: `tally` is a static member of `StaticGlobals`,
+// defined where the original declared it, and emitrust-ast-probe's `globals`
+// case (tools/emitrust-ast-probe/DeclarationCases.cpp) turns it back into the
+// file-static in the parsed AST, every reference included, then runs
+// emitrust-cc's own import, lowering, actor lift and crate rendering with the
+// same `--crate-type=lib` and `--c-abi-exports`. REPARSE shows the changed
+// unit is the tree clang builds from the original's C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate --crate-type=lib --c-abi-exports -o %t.cabi --crate-name c_abi_exports_actor_cxx globals %s 2>%t.cabi.err
 // RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
 // RUN: FileCheck %s --check-prefix=WARN --input-file=%t.cabi.err
 //
@@ -49,13 +59,16 @@ struct Box {
   int step(int d) const { return v + d; }
 };
 
-static int tally;
+struct StaticGlobals {
+  static int tally;
+};
+int StaticGlobals::tally;
 
 // All-scalar in C and genuinely actor-lifted, but its owner is constructed by
 // the driver (this input has a `main`), so the FR-62 pass synthesized no
 // `new()` for it and the singleton has nothing to be built from.
 // WARN-DAG: c-abi-exports-actor-cxx.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'add_to_tally': its FR-62 owner struct has no zero-argument new(), so a C-ABI singleton has nothing to construct from; it stays a plain 'pub fn' and is not reachable by dlsym
-int add_to_tally(int d) { tally = tally + d; return tally; }
+int add_to_tally(int d) { StaticGlobals::tally = StaticGlobals::tally + d; return StaticGlobals::tally; }
 
 int main(int argc, char **) {
   Box b;

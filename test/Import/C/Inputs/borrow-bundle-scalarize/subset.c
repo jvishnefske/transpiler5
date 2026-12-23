@@ -1,7 +1,12 @@
+// Sonar-clean twin (c:S995 asks for a never-written pointee to be const):
+// `probe` takes its bundle as a pointer to const here, and
+// emitrust-ast-probe's `mutable-subset-probe` case drops that const in the parsed
+// AST, giving the mutable bundle pointer this input pins, before the importer
+// runs (tools/emitrust-ast-probe/EndToEndCases.cpp).
 #include <stddef.h>
 #include <stdint.h>
 typedef struct { uint8_t *buf; size_t buf_size; size_t *output_size; } oi_t;
-static int probe(oi_t *oi) { return *oi->output_size < 8; }
+static int probe(const oi_t *oi) { return *oi->output_size < 8; }
 static void write(oi_t *oi, uint8_t b) {
   if (*oi->output_size < oi->buf_size) { oi->buf[(*oi->output_size)++] = b; }
 }

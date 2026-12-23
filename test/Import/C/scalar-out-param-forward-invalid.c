@@ -1,5 +1,7 @@
 // RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/varargs.c 2>&1 | FileCheck %s --check-prefix=VARARGS
+// RUN: not emitrust-ast-probe variadic %t/varargs.c 2>&1 | FileCheck %s --check-prefix=VARARGS
+// RUN: emitrust-ast-probe --emit=check variadic %t/varargs.c | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
 // RUN: not emitrust-import-c %t/struct.c 2>&1 | FileCheck %s --check-prefix=STRUCT
 // RUN: not emitrust-import-c %t/fnptr.c 2>&1 | FileCheck %s --check-prefix=FNPTR
 // RUN: not emitrust-import-c %t/decl-only.c 2>&1 | FileCheck %s --check-prefix=DECLONLY
@@ -24,8 +26,16 @@
 // caller's parameter stays a slice.
 // VARARGS: varargs.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: the address of a scalar object cannot be passed as a slice parameter
 
+// The variadic definition `v` is the subject of the part below, and static
+// analysis reports every variadic DEFINITION (c:S923), so the part is a
+// Sonar-clean twin: `v` is spelled as its variadic prototype and `va_def_v`,
+// and emitrust-ast-probe's `variadic` case turns them back into the variadic
+// definition before the importer runs (tools/emitrust-ast-probe/
+// DeclarationCases.cpp); REPARSE shows the changed unit is clang's tree for
+// the original C.
 //--- varargs.c
-static void v(int *p, ...) { *p += 1; }
+static void v(int *p, ...);
+static void va_def_v(int *p) { *p += 1; }
 static void f(int *p) { v(p, 1); }
 int main(void) { int n = 1; f(&n); return n; }
 

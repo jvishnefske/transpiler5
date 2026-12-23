@@ -4,7 +4,9 @@
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/two-object-dynamic.cpp 2>&1 | FileCheck %s --check-prefix=TWOOBJ
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/exact-two-virtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTVIRT
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/exact-two-nonvirtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTNONV
-// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/global-object-virtual.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALVIRT
+// RUN: not emitrust-ast-probe globals %S/Inputs/virtual-methods-values-invalid/global-object-virtual.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALVIRT
+// RUN: emitrust-ast-probe --emit=c globals %S/Inputs/virtual-methods-values-invalid/global-object-virtual.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=GLOBALVIRT
+// RUN: emitrust-ast-probe --emit=check globals %S/Inputs/virtual-methods-values-invalid/global-object-virtual.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/nullable-pointer.cpp 2>&1 | FileCheck %s --check-prefix=NULLABLEPTR
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/qualified-virtual-ptr.cpp 2>&1 | FileCheck %s --check-prefix=QUALPTR
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/sizeof-multi-virtual.cpp 2>&1 | FileCheck %s --check-prefix=SIZEOFMV

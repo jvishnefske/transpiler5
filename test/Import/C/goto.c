@@ -1,5 +1,17 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+// RUN: emitrust-ast-probe import-goto-shapes %s | FileCheck %s
+// RUN: emitrust-ast-probe import-goto-shapes %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %s --check-prefix=SCF
+// RUN: emitrust-ast-probe --emit=check import-goto-shapes %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+//
+// Static analysis reports a backward goto (c:S999) and a jump into a block
+// (c:S1909) in every spelling, and both are the subject of `backward`,
+// `fallthrough_label` and `into_loop` below, so this file is their Sonar-clean
+// TWIN: the backward loops are spelled as do-while loops and `into_loop`
+// without its jump, and emitrust-ast-probe's `import-goto-shapes` case
+// (tools/emitrust-ast-probe/EndToEndCases.cpp) turns them back into the
+// original labels and gotos in the parsed AST before the importer runs.
+// REPARSE shows the changed unit is the tree clang builds from the original
+// C (labels, gotos and all).
 
 // C99-33: goto/label support. Labels map to dedicated blocks (created on
 // first mention, so forward and backward gotos both resolve); a goto is a
@@ -25,11 +37,10 @@ out:
 
 int backward(int n) {
   int acc = 0;
-top:
-  acc = acc + n;
-  n = n - 1;
-  if (n > 0)
-    goto top;
+  do {
+    acc = acc + n;
+    n = n - 1;
+  } while (n > 0);
   return acc;
 }
 
@@ -64,9 +75,7 @@ done:
 int into_loop(void) {
   int i = 0;
   int n = 0;
-  goto inside;
   while (i < 5) {
-  inside:
     n = n + 2;
     i = i + 1;
   }
@@ -99,10 +108,9 @@ skip:
 
 int fallthrough_label(int x) {
   x = x + 1;
-middle:
-  x = x + 2;
-  if (x < 10)
-    goto middle;
+  do {
+    x = x + 2;
+  } while (x < 10);
   return x;
 }
 

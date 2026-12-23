@@ -1,5 +1,8 @@
-// RUN: emitrust-import-c %S/Inputs/borrow-bundle-scalarize/chain.c | FileCheck %s --check-prefix=CHAIN
-// RUN: emitrust-import-c %S/Inputs/borrow-bundle-scalarize/subset.c | FileCheck %s --check-prefix=SUBSET
+// RUN: emitrust-ast-probe mutable-bundle-predicate %S/Inputs/borrow-bundle-scalarize/chain.c | FileCheck %s --check-prefix=CHAIN
+// RUN: emitrust-ast-probe --emit=check mutable-bundle-predicate %S/Inputs/borrow-bundle-scalarize/chain.c | FileCheck %s --check-prefix=REPARSE
+// RUN: emitrust-ast-probe mutable-subset-probe %S/Inputs/borrow-bundle-scalarize/subset.c | FileCheck %s --check-prefix=SUBSET
+// RUN: emitrust-ast-probe --emit=check mutable-subset-probe %S/Inputs/borrow-bundle-scalarize/subset.c | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
 // RUN: emitrust-import-c %S/Inputs/borrow-bundle-scalarize/two.c | FileCheck %s --check-prefix=TWO
 // RUN: emitrust-import-c %S/Inputs/borrow-bundle-scalarize/collide.c | FileCheck %s --check-prefix=COLLIDE
 // RUN: emitrust-import-c %S/Inputs/borrow-bundle-scalarize/nest.c | FileCheck %s --check-prefix=NEST

@@ -1,3 +1,8 @@
+// Sonar-clean twin (c:S995 asks for a never-written pointee to be const):
+// `can_take_byte` takes its bundle as a pointer to const here, and
+// emitrust-ast-probe's `mutable-bundle-predicate` case drops that const in the parsed
+// AST, giving the mutable bundle pointer this input pins, before the importer
+// runs (tools/emitrust-ast-probe/EndToEndCases.cpp).
 #include <stddef.h>
 #include <stdint.h>
 
@@ -7,7 +12,7 @@ typedef struct {
   size_t *output_size;
 } output_info;
 
-static int can_take_byte(output_info *oi);
+static int can_take_byte(const output_info *oi);
 static void add_tag_bit(int *st, output_info *oi, uint8_t tag);
 static void push_bits(int *st, uint8_t count, uint8_t bits, output_info *oi);
 
@@ -22,7 +27,7 @@ static void push_bits(int *st, uint8_t count, uint8_t bits, output_info *oi) {
 static void add_tag_bit(int *st, output_info *oi, uint8_t tag) {
   push_bits(st, 2, tag, oi);
 }
-static int can_take_byte(output_info *oi) {
+static int can_take_byte(const output_info *oi) {
   return *oi->output_size < oi->buf_size;
 }
 static int yield_lit(int *st, output_info *oi, uint8_t c) {

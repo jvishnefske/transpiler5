@@ -1,4 +1,6 @@
-// RUN: not emitrust-import-c %S/Inputs/varargs-def-invalid/side-effect.c 2>&1 | FileCheck %s --check-prefix=SIDEEFFECT
+// RUN: not emitrust-ast-probe variadic %S/Inputs/varargs-def-invalid/side-effect.c 2>&1 | FileCheck %s --check-prefix=SIDEEFFECT
+// RUN: emitrust-ast-probe --emit=check variadic %S/Inputs/varargs-def-invalid/side-effect.c | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
 // RUN: not emitrust-import-c %S/Inputs/varargs-def-invalid/valist-local.c 2>&1 | FileCheck %s --check-prefix=VALOCAL
 // RUN: not emitrust-import-c %S/Inputs/varargs-def-invalid/valist-param.c 2>&1 | FileCheck %s --check-prefix=VAPARAM
 // RUN: not emitrust-import-c %S/Inputs/varargs-def-invalid/vprintf-call.c 2>&1 | FileCheck %s --check-prefix=VPRINTF

@@ -34,3 +34,5 @@ DEADVLA:       function 'f1' 'void (int)'
 DEADVLA-NEXT:    param 'argc' 'int'
 DEADVLA-NEXT:    CompoundStmt
 DEADVLA-NEXT:      IfStmt
+
+REPARSE: shape: match

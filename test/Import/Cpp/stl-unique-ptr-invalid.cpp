@@ -28,8 +28,11 @@
 // RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/struct-member.cpp 2>&1 | FileCheck %s --check-prefix=MEMBER
 // RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/by-value-param.cpp 2>&1 | FileCheck %s --check-prefix=PARAM
 // RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/by-value-return.cpp 2>&1 | FileCheck %s --check-prefix=RETVAL
-// RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/global-object.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALV
-// RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/array-local.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYLOCAL
+// RUN: not emitrust-ast-probe globals %S/Inputs/stl-unique-ptr-invalid/global-object.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALV
+// RUN: emitrust-ast-probe --emit=c globals %S/Inputs/stl-unique-ptr-invalid/global-object.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=UNIQUEGLOBAL
+// RUN: emitrust-ast-probe --emit=check globals %S/Inputs/stl-unique-ptr-invalid/global-object.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
+// RUN: not emitrust-ast-probe local-arrays %S/Inputs/stl-unique-ptr-invalid/array-local.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYLOCAL
+// RUN: emitrust-ast-probe --emit=check local-arrays %S/Inputs/stl-unique-ptr-invalid/array-local.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/bare-block.cpp 2>&1 | FileCheck %s --check-prefix=BAREBLOCK
 // RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/make-unique-statement.cpp 2>&1 | FileCheck %s --check-prefix=MKUBARE
 // RUN: not emitrust-import-c %S/Inputs/stl-unique-ptr-invalid/make-unique-deref.cpp 2>&1 | FileCheck %s --check-prefix=MKUDEREF

@@ -1,0 +1,34 @@
+Checks for emitrust-ast-probe's declaration cases (tools/emitrust-ast-probe/
+DeclarationCases.cpp): the `globals` case's --emit=c output (holder members
+printed back as the namespace-scope variables the original programs declared)
+and the reparse verdict, kept here so that the patterns are not read as source
+code. One prefix per input; see each input's RUN lines.
+
+DROPGLOBAL:      S g;
+DROPGLOBAL-NEXT: int use() {
+DROPGLOBAL-NEXT:     g.id = 1;
+DROPGLOBAL-NEXT:     return g.id;
+
+GLOBALOFDERIVED:      D g;
+GLOBALOFDERIVED-NEXT: int use(int n) {
+GLOBALOFDERIVED-NEXT:     g.y = n;
+GLOBALOFDERIVED-NEXT:     return g.y;
+
+MAPGLOBAL:      std::map<int, int> g;
+
+UNIQUEGLOBAL:      std::unique_ptr<int> g;
+
+GLOBALVIRT:      S g;
+GLOBALVIRT-NEXT: int use(int n) {
+GLOBALVIRT-NEXT:     const S *p = &g;
+
+GLOBALMUTC:      Counter g;
+GLOBALMUTC-NEXT: int use(int k) {
+GLOBALMUTC-NEXT:     Counter *p = &g;
+
+GLOBALINITC:      D gd;
+GLOBALINITC-NEXT: A *gp = &gd;
+GLOBALINITC-NEXT: int use(int k) {
+GLOBALINITC-NEXT:     return gp->geta() + k;
+
+SHAPE: shape: match

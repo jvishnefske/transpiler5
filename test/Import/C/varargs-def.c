@@ -10,18 +10,33 @@
 // use va_list monomorphize per call site when the body stays in the
 // bounded shape (varargs-monomorph.c) and keep located rejections
 // otherwise (varargs-monomorph-invalid.c, varargs-def-invalid.c).
-// RUN: emitrust-import-c %s | FileCheck %s
+//
+// The variadic definitions are the subject, and static analysis reports every
+// variadic DEFINITION (c:S923) though not a variadic prototype, so this file
+// is the program's Sonar-clean TWIN: each definition is spelled as its
+// variadic prototype followed by `va_def_<name>` taking the fixed parameters
+// (with va_start spelled as a call of the `va_start_of` stand-in), and
+// emitrust-ast-probe's `variadic` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns that back into the original variadic definition
+// in the parsed AST -- name, type, references and the __builtin_va_start call
+// as Sema builds them -- before the importer runs. REPARSE shows the changed
+// unit is the tree clang builds from the original's C.
+// RUN: emitrust-ast-probe variadic %s | FileCheck %s
+// RUN: emitrust-ast-probe --emit=check variadic %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
 
 struct S {
   int a;
   int b;
 };
 
-int f(int x, ...) {
+int f(int x, ...);
+int va_def_f(int x) {
   return x + 1;
 }
 
-int g(struct S v, const struct S *p, int n, ...) {
+int g(struct S v, const struct S *p, int n, ...);
+int va_def_g(struct S v, const struct S *p, int n) {
   if (v.a != p->a)
     return 0;
   return p->b + n;

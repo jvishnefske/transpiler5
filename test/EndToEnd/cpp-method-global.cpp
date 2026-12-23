@@ -22,31 +22,57 @@
 //
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// The globals are the subject, and static analysis reports every mutable
+// namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: each such global is a static member of `Globals` (or
+// `StaticGlobals` for a `static` one), defined where the original declared
+// it, and emitrust-ast-probe's `globals` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns them back into the namespace-scope globals in the
+// parsed AST, every reference included. The changed unit goes through
+// emitrust-cc's own import, lowering, actor lift and crate rendering; the
+// native is clang's build of the changed unit printed back as C++, whose
+// argc == 1 stdout is also recorded in Inputs/cpp-method-global.expected
+// (scripts/ast-mutation-expected.py). REPARSE shows the changed unit is the
+// tree clang builds from that C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_method_global globals %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c globals %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_global > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-method-global.expected %t.native.out
 
 #include <print>
 
-int g_read = 7;
-int g_write = 0;
-int g_ctor = 3;
-int g_dtor = 0;
-int g_tmpl = 11;
-int g_both = 5;
+struct Globals {
+  static int g_read;
+  static int g_write;
+  static int g_ctor;
+  static int g_dtor;
+  static int g_tmpl;
+  static int g_both;
+};
+int Globals::g_read = 7;
+int Globals::g_write = 0;
+int Globals::g_ctor = 3;
+int Globals::g_dtor = 0;
+int Globals::g_tmpl = 11;
+int Globals::g_both = 5;
 
 struct Peek {
   int v;
   explicit Peek(int x) : v(x) {}
-  int peek() const { return g_read + v; }
-  void stir(int d) const { g_write = g_write + d + v; }
+  int peek() const { return Globals::g_read + v; }
+  void stir(int d) const { Globals::g_write = Globals::g_write + d + v; }
 };
 
 struct CtorRead {
   int v;
-  explicit CtorRead(int x) : v(x + g_ctor) {}
+  explicit CtorRead(int x) : v(x + Globals::g_ctor) {}
   int get() const { return v; }
 };
 
@@ -58,7 +84,7 @@ struct DtorWrite {
   DtorWrite &operator=(const DtorWrite &) = delete;
   int v;
   explicit DtorWrite(int x) : v(x) {}
-  ~DtorWrite() { g_dtor = g_dtor + v; dtorwrite_dtor_line(v, g_dtor); }
+  ~DtorWrite() { Globals::g_dtor = Globals::g_dtor + v; dtorwrite_dtor_line(v, Globals::g_dtor); }
 };
 
 static void run_dtor(int n) {
@@ -70,13 +96,13 @@ template <typename T>
 struct W {
   T v;
   explicit W(T x) : v(x) {}
-  T peek() { return v + (T)g_tmpl; }
+  T peek() { return v + (T)Globals::g_tmpl; }
 };
 
 struct Both {
   int v;
   explicit Both(int x) : v(x) {}
-  int peek() const { return g_both + v; }
+  int peek() const { return Globals::g_both + v; }
 };
 
 int main(int argc, char **) {
@@ -89,8 +115,8 @@ int main(int argc, char **) {
   W wi(argc * 2);
   W<long> wl(argc + 4);
   Both b(argc);
-  g_both = g_both + argc;
-  std::println("a={} write={} c={} dtor={} wi={} wl={} b={} both={}", a, g_write,
-         c.get(), g_dtor, wi.peek(), (int)wl.peek(), b.peek(), g_both);
+  Globals::g_both = Globals::g_both + argc;
+  std::println("a={} write={} c={} dtor={} wi={} wl={} b={} both={}", a, Globals::g_write,
+         c.get(), Globals::g_dtor, wi.peek(), (int)wl.peek(), b.peek(), Globals::g_both);
   return 0;
 }

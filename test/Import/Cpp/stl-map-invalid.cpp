@@ -23,7 +23,9 @@
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/binding-by-ref.cpp 2>&1 | FileCheck %s --check-prefix=BINDBYREF
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/map-method.cpp 2>&1 | FileCheck %s --check-prefix=MAPMETHOD
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/set-method.cpp 2>&1 | FileCheck %s --check-prefix=SETMETHOD
-// RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/map-global.cpp 2>&1 | FileCheck %s --check-prefix=MAPGLOBAL
+// RUN: not emitrust-ast-probe globals %S/Inputs/stl-map-invalid/map-global.cpp 2>&1 | FileCheck %s --check-prefix=MAPGLOBAL
+// RUN: emitrust-ast-probe --emit=c globals %S/Inputs/stl-map-invalid/map-global.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=MAPGLOBAL
+// RUN: emitrust-ast-probe --emit=check globals %S/Inputs/stl-map-invalid/map-global.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/map-member.cpp 2>&1 | FileCheck %s --check-prefix=MAPMEMBER
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/map-by-value-param.cpp 2>&1 | FileCheck %s --check-prefix=MAPBYVAL
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/body-uses-range.cpp 2>&1 | FileCheck %s --check-prefix=BODYUSESRANGE

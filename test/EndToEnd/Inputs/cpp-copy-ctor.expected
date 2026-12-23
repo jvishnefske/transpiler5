@@ -1,0 +1,7 @@
+init v=41 copies=1
+byval r=41 copies=1
+prvarg r=41 copies=0
+factory v=41 copies=0
+tworet v=41 copies=1
+through v=41 copies=2
+assign v=41 copies=0

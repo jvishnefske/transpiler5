@@ -1,7 +1,10 @@
 // RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/member-beside-base.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERBASE
 // RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/member-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERDERIVED
-// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/array-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYDERIVED
-// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/global-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALDERIVED
+// RUN: not emitrust-ast-probe local-arrays %S/Inputs/inheritance-drop-invalid/array-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYDERIVED
+// RUN: emitrust-ast-probe --emit=check local-arrays %S/Inputs/inheritance-drop-invalid/array-of-derived.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
+// RUN: not emitrust-ast-probe globals %S/Inputs/inheritance-drop-invalid/global-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALDERIVED
+// RUN: emitrust-ast-probe --emit=c globals %S/Inputs/inheritance-drop-invalid/global-of-derived.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=GLOBALOFDERIVED
+// RUN: emitrust-ast-probe --emit=check globals %S/Inputs/inheritance-drop-invalid/global-of-derived.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/static-local-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=STATICDERIVED
 // RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/byvalue-param-derived.cpp 2>&1 | FileCheck %s --check-prefix=BYVALPARAM
 // RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/byvalue-return-derived.cpp 2>&1 | FileCheck %s --check-prefix=BYVALRET

@@ -1,6 +1,19 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | FileCheck %s --check-prefix=ORIG
-// RUN: emitrust-import-c %s | FileCheck %s --check-prefix=DISPATCH
+// RUN: emitrust-ast-probe variadic %s | FileCheck %s
+// RUN: emitrust-ast-probe variadic %s | FileCheck %s --check-prefix=ORIG
+// RUN: emitrust-ast-probe variadic %s | FileCheck %s --check-prefix=DISPATCH
+// RUN: emitrust-ast-probe --emit=check variadic %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+//
+// The variadic definitions are the subject, and static analysis reports every
+// variadic DEFINITION (c:S923) though not a variadic prototype, so this file
+// is the program's Sonar-clean TWIN: each definition is spelled as its
+// variadic prototype followed by `va_def_<name>` taking the fixed parameters
+// (with va_start spelled as a call of the `va_start_of` stand-in), and
+// emitrust-ast-probe's `variadic` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns that back into the original variadic definition
+// in the parsed AST -- name, type, references and the __builtin_va_start call
+// as Sema builds them -- before the importer runs. REPARSE shows the changed
+// unit is the tree clang builds from the original's C.
 
 // CTS 00204: a variadic DEFINITION whose body uses va_list in the
 // bounded shape (va_start on the local ap, va_arg reads, ap never
@@ -29,9 +42,11 @@ struct P {
   int b;
 };
 
-void vp(const char *fmt, ...) {
+void va_start_of(__builtin_va_list ap, ...);
+void vp(const char *fmt, ...);
+void va_def_vp(const char *fmt) {
   va_list ap;
-  __builtin_va_start(ap, fmt);
+  va_start_of(ap, fmt);
   for (const char *s = fmt; *s; s++) {
     if (*s == 'i') {
       int v = __builtin_va_arg(ap, int);
@@ -50,9 +65,10 @@ void vp(const char *fmt, ...) {
 
 // An in-scope va_list-using variadic with no call sites: no clones, no
 // symbol.
-void unused_vp(int n, ...) {
+void unused_vp(int n, ...);
+void va_def_unused_vp(int n) {
   va_list ap;
-  __builtin_va_start(ap, n);
+  va_start_of(ap, n);
   int v = __builtin_va_arg(ap, int);
   printf("%d\n", v);
   __builtin_va_end(ap);

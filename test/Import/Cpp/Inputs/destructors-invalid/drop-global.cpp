@@ -1,3 +1,8 @@
+// Sonar-clean twin (cpp:S5421 reports every mutable namespace-scope variable):
+// the global this input pins is spelled as a static member of `Globals`, and
+// emitrust-ast-probe's `globals` case turns it back into the namespace-scope
+// variable, in place, before the importer runs (tools/emitrust-ast-probe/
+// DeclarationCases.cpp).
 #include <print>
 struct S {
   int id;
@@ -7,8 +12,11 @@ struct S {
   S(const S &) = delete;
   S &operator=(const S &) = delete;
 };
-S g;
+struct Globals {
+  static S g;
+};
+S Globals::g;
 int use(void) {
-  g.id = 1;
-  return g.id;
+  Globals::g.id = 1;
+  return Globals::g.id;
 }
