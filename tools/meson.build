@@ -89,8 +89,21 @@ emitrust_ast_probe = executable('emitrust-ast-probe',
   dependencies: [llvm_dep, mlir_dep, clang_dep, tblgen_dep],
   install: false)
 
+# FR-296: the clang plugin emitrust-bx dumps C++ through (clang's JSON AST
+# without the bodies of system-header functions). clang++ loads it with
+# -fplugin=, so it links nothing: the running clang resolves its symbols.
+# test/lit.cfg.py hands its path to emitrust-bx in EMITRUST_BX_CLANG_PLUGIN.
+emitrust_bx_dump = shared_module('emitrust-bx-dump',
+  'emitrust-bx-dump/emitrust-bx-dump.cpp',
+  cpp_args: tool_link_args,
+  dependencies: [llvm_dep.partial_dependency(includes: true, compile_args: true),
+                 clang_dep.partial_dependency(includes: true, compile_args: true)],
+  name_prefix: '',
+  install: false)
+
 emitrust_tools = [emitrust_opt, emitrust_translate, emitrust_import_c,
-                  emitrust_cc, emitrust_clang, emitrust_ast_probe]
+                  emitrust_cc, emitrust_clang, emitrust_ast_probe,
+                  emitrust_bx_dump]
 
 
 # FR-265: emitrust-gx -- the bijective Ghidra-pseudo-C <=> safe-Rust path. A
