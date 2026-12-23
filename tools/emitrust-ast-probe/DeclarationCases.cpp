@@ -78,7 +78,7 @@ public:
       vars.push_back(var);
     return true;
   }
-  bool VisitFieldDecl(clang::FieldDecl *field) {
+  bool VisitFieldDecl(const clang::FieldDecl *field) {
     if (field->hasInClassInitializer())
       trees.push_back(field->getInClassInitializer());
     return true;
@@ -246,11 +246,12 @@ clang::FunctionDecl *builtinDecl(ASTContext &ctx, unsigned id,
 /// variadic prototype -- becomes `__builtin_va_start(ap, last)` as Sema
 /// builds it: the builtin's callee, the decayed `ap`, and `last` the bare
 /// parameter reference.
-clang::Expr *vaStart(ASTContext &ctx, clang::FunctionDecl *builtin,
+clang::Expr *vaStart(const ASTContext &ctx, clang::FunctionDecl *builtin,
                      clang::Stmt *stmt) {
   auto *call = llvm::dyn_cast_or_null<clang::CallExpr>(stmt);
-  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
-  if (!callee || !callee->getIdentifier() || callee->getName() != kStartMarker)
+  if (const clang::FunctionDecl *callee =
+          call ? call->getDirectCallee() : nullptr;
+      !callee || !callee->getIdentifier() || callee->getName() != kStartMarker)
     return nullptr;
   auto *ref = clang::DeclRefExpr::Create(
       ctx, clang::NestedNameSpecifierLoc(), clang::SourceLocation(), builtin,
@@ -258,14 +259,13 @@ clang::Expr *vaStart(ASTContext &ctx, clang::FunctionDecl *builtin,
       ctx.BuiltinFnTy, clang::VK_PRValue);
   clang::Expr *fnPtr = implicitCast(ctx, ctx.getPointerType(builtin->getType()),
                                     clang::CK_BuiltinFnToFnPtr, ref);
-  std::vector<clang::Expr *> args = {call->getArg(0),
-                                     call->getArg(1)->IgnoreImpCasts()};
+  std::vector args = {call->getArg(0), call->getArg(1)->IgnoreImpCasts()};
   return clang::CallExpr::Create(ctx, fnPtr, args, ctx.VoidTy,
                                  clang::VK_PRValue, call->getRParenLoc(),
                                  clang::FPOptionsOverride());
 }
 
-void replaceVaStarts(ASTContext &ctx, clang::FunctionDecl *builtin,
+void replaceVaStarts(const ASTContext &ctx, clang::FunctionDecl *builtin,
                      clang::Stmt *stmt) {
   if (!stmt)
     return;
@@ -277,24 +277,30 @@ void replaceVaStarts(ASTContext &ctx, clang::FunctionDecl *builtin,
   }
 }
 
-/// Every reference to a declaration of `map`'s keys names the mapped
-/// function instead.
-void retargetFunctionRefs(
-    ASTContext &ctx,
-    const llvm::DenseMap<const clang::Decl *, clang::FunctionDecl *> &map) {
+using FunctionMap = llvm::DenseMap<const clang::Decl *, clang::FunctionDecl *>;
+
+/// Every reference in `tree` to a declaration of `map`'s keys names the
+/// mapped function instead.
+void retargetIn(clang::Stmt *tree, const FunctionMap &map) {
+  std::vector<clang::Stmt *> all;
+  collect(tree, all);
+  for (clang::Stmt *stmt : all) {
+    auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt);
+    if (!ref)
+      continue;
+    if (auto found = map.find(ref->getDecl()); found != map.end())
+      ref->setDecl(found->second);
+  }
+}
+
+/// The same, for every tree of the unit.
+void retargetFunctionRefs(const ASTContext &ctx, const FunctionMap &map) {
   Roots roots;
   roots.TraverseDecl(ctx.getTranslationUnitDecl());
-  std::vector<clang::Stmt *> work(roots.trees.begin(), roots.trees.end());
+  for (clang::Stmt *tree : roots.trees)
+    retargetIn(tree, map);
   for (clang::VarDecl *var : roots.vars)
-    work.push_back(var->getInit());
-  for (clang::Stmt *tree : work) {
-    std::vector<clang::Stmt *> all;
-    collect(tree, all);
-    for (clang::Stmt *stmt : all)
-      if (auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
-        if (auto found = map.find(ref->getDecl()); found != map.end())
-          ref->setDecl(found->second);
-  }
+    retargetIn(var->getInit(), map);
 }
 
 /// The `variadic` case. A variadic DEFINITION is reported in every spelling
@@ -311,7 +317,7 @@ void retargetFunctionRefs(
 void variadicDefinitions(ASTContext &ctx) {
   clang::TranslationUnitDecl *unit = ctx.getTranslationUnitDecl();
   std::vector<clang::Decl *> order(unit->decls_begin(), unit->decls_end());
-  llvm::DenseMap<const clang::Decl *, clang::FunctionDecl *> retarget;
+  FunctionMap retarget;
   std::vector<clang::Decl *> drop;
   std::vector<clang::FunctionDecl *> renamed;
   clang::FunctionDecl *builtin = nullptr;
@@ -327,8 +333,8 @@ void variadicDefinitions(ASTContext &ctx) {
       continue;
     auto *prototype =
         index ? llvm::dyn_cast<clang::FunctionDecl>(order[index - 1]) : nullptr;
-    llvm::StringRef name = fn->getName().drop_front(kBodyPrefix.size());
-    if (!prototype || !prototype->getIdentifier() ||
+    if (llvm::StringRef name = fn->getName().drop_front(kBodyPrefix.size());
+        !prototype || !prototype->getIdentifier() ||
         prototype->getName() != name || !prototype->isVariadic())
       llvm::report_fatal_error(llvm::Twine("no variadic prototype '") + name +
                                "' in front of '" + fn->getName() + "'");
@@ -375,16 +381,17 @@ unsigned annotatedCount(const clang::VarDecl *var) {
   return 0;
 }
 
+using ArrayTypes = llvm::DenseMap<const clang::VarDecl *, clang::QualType>;
+
 /// `&a` (or `(&a)` as a subscript's base) naming one of `arrays`, or null.
-clang::DeclRefExpr *addressedArray(
-    clang::Stmt *stmt,
-    const llvm::DenseMap<const clang::VarDecl *, clang::QualType> &arrays) {
+clang::DeclRefExpr *addressedArray(clang::Stmt *stmt,
+                                   const ArrayTypes &arrays) {
   auto *expr = llvm::dyn_cast_or_null<clang::Expr>(stmt);
   if (!expr)
     return nullptr;
   if (auto *paren = llvm::dyn_cast<clang::ParenExpr>(expr))
     expr = paren->getSubExpr();
-  auto *unary = llvm::dyn_cast<clang::UnaryOperator>(expr);
+  const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(expr);
   if (!unary || unary->getOpcode() != clang::UO_AddrOf)
     return nullptr;
   auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(unary->getSubExpr());
@@ -401,62 +408,73 @@ clang::DeclRefExpr *addressedArray(
 /// type `T[N]` (an initializer becomes the one-element list `{init}`, a
 /// default construction constructs the array) and turns every `&a` into the
 /// array-to-pointer decay of `a`, as Sema builds `a[0]` and a decaying `a`.
+/// `var` becomes `T var[count]`: its declaration, and a default construction
+/// (constructing the array) or an initializer (the list `{init}`).
+clang::QualType arrayize(ASTContext &ctx, clang::VarDecl *var, unsigned count) {
+  clang::QualType type =
+      ctx.getConstantArrayType(var->getType(), llvm::APInt(64, count), nullptr,
+                               clang::ArraySizeModifier::Normal, 0);
+  var->setType(type);
+  var->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(type));
+  var->dropAttr<clang::AnnotateAttr>();
+  if (auto *construct =
+          llvm::dyn_cast_or_null<clang::CXXConstructExpr>(var->getInit())) {
+    construct->setType(type);
+  } else if (clang::Expr *init = var->getInit()) {
+    auto *list = new (ctx) clang::InitListExpr(ctx, init->getBeginLoc(), {init},
+                                               init->getEndLoc());
+    list->setType(type);
+    var->setInit(list);
+    var->setInitStyle(clang::VarDecl::CInit);
+  }
+  return type;
+}
+
+/// Every annotated local declared in `tree`, arrayized.
+void arrayizeLocals(ASTContext &ctx, clang::Stmt *tree, ArrayTypes &arrays) {
+  std::vector<clang::Stmt *> all;
+  collect(tree, all);
+  for (clang::Stmt *stmt : all) {
+    const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
+    if (!declStmt)
+      continue;
+    for (clang::Decl *decl : declStmt->decls())
+      if (auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+        if (unsigned count = annotatedCount(var))
+          arrays[var] = arrayize(ctx, var, count);
+  }
+}
+
+/// Every `&a` in `tree` naming one of `arrays` becomes the decay of `a`.
+void decayAddresses(const ASTContext &ctx, clang::Stmt *tree,
+                    const ArrayTypes &arrays) {
+  std::vector<clang::Stmt *> all;
+  collect(tree, all);
+  for (clang::Stmt *stmt : all)
+    for (clang::Stmt *&child : stmt->children()) {
+      clang::DeclRefExpr *ref = addressedArray(child, arrays);
+      if (!ref)
+        continue;
+      auto *var = llvm::cast<clang::VarDecl>(ref->getDecl());
+      auto *array = clang::DeclRefExpr::Create(
+          ctx, clang::NestedNameSpecifierLoc(), clang::SourceLocation(), var,
+          /*RefersToEnclosingVariableOrCapture=*/false, ref->getLocation(),
+          arrays.lookup(var), clang::VK_LValue);
+      child = implicitCast(ctx, llvm::cast<clang::Expr>(child)->getType(),
+                           clang::CK_ArrayToPointerDecay, array);
+    }
+}
+
 void localArrays(ASTContext &ctx) {
   Roots roots;
   roots.TraverseDecl(ctx.getTranslationUnitDecl());
-  llvm::DenseMap<const clang::VarDecl *, clang::QualType> arrays;
-  for (clang::Stmt *tree : roots.trees) {
-    std::vector<clang::Stmt *> all;
-    collect(tree, all);
-    for (clang::Stmt *stmt : all) {
-      auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt);
-      if (!declStmt)
-        continue;
-      for (clang::Decl *decl : declStmt->decls()) {
-        auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
-        unsigned count = var ? annotatedCount(var) : 0;
-        if (!count)
-          continue;
-        clang::QualType type = ctx.getConstantArrayType(
-            var->getType(), llvm::APInt(64, count), nullptr,
-            clang::ArraySizeModifier::Normal, 0);
-        var->setType(type);
-        var->setTypeSourceInfo(ctx.getTrivialTypeSourceInfo(type));
-        var->dropAttr<clang::AnnotateAttr>();
-        if (auto *construct =
-                llvm::dyn_cast_or_null<clang::CXXConstructExpr>(var->getInit()))
-          construct->setType(type);
-        else if (clang::Expr *init = var->getInit()) {
-          auto *list = new (ctx) clang::InitListExpr(ctx, init->getBeginLoc(),
-                                                     {init}, init->getEndLoc());
-          list->setType(type);
-          var->setInit(list);
-          var->setInitStyle(clang::VarDecl::CInit);
-        }
-        arrays[var] = type;
-      }
-    }
-  }
+  ArrayTypes arrays;
+  for (clang::Stmt *tree : roots.trees)
+    arrayizeLocals(ctx, tree, arrays);
   if (arrays.empty())
     llvm::report_fatal_error("no annotated local");
-  for (clang::Stmt *tree : roots.trees) {
-    std::vector<clang::Stmt *> all;
-    collect(tree, all);
-    for (clang::Stmt *stmt : all)
-      for (clang::Stmt *&child : stmt->children()) {
-        clang::DeclRefExpr *ref = addressedArray(child, arrays);
-        if (!ref)
-          continue;
-        auto *var = llvm::cast<clang::VarDecl>(ref->getDecl());
-        clang::QualType type = arrays.lookup(var);
-        auto *array = clang::DeclRefExpr::Create(
-            ctx, clang::NestedNameSpecifierLoc(), clang::SourceLocation(), var,
-            /*RefersToEnclosingVariableOrCapture=*/false, ref->getLocation(),
-            type, clang::VK_LValue);
-        child = implicitCast(ctx, llvm::cast<clang::Expr>(child)->getType(),
-                             clang::CK_ArrayToPointerDecay, array);
-      }
-  }
+  for (clang::Stmt *tree : roots.trees)
+    decayAddresses(ctx, tree, arrays);
 }
 
 } // namespace
