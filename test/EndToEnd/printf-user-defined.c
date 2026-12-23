@@ -45,7 +45,7 @@ static int calls;
 /* Variadic, va_list-free user printf: announces itself, echoes the format
    through the puts surface, counts the call, and returns a small code. */
 static int printf(const char *fmt, ...);
-static int va_def_printf(const char *fmt) {
+int va_def_printf(const char *fmt) {
   puts("VCUSTOM");
   puts(fmt);
   calls++;

@@ -52,8 +52,8 @@
 int printf(const char *, ...);
 
 void va_start_of(__builtin_va_list ap, ...);
-int Total(int n, ...);
-static int va_def_Total(int n) {
+static int Total(int n, ...);
+int va_def_Total(int n) {
   va_list ap;
   int t = 0;
   va_start_of(ap, n);
@@ -63,8 +63,8 @@ static int va_def_Total(int n) {
   return t;
 }
 
-int total(int n, ...);
-static int va_def_total(int n) {
+static int total(int n, ...);
+int va_def_total(int n) {
   va_list ap;
   int t = 1000;
   va_start_of(ap, n);

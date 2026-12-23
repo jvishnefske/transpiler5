@@ -299,8 +299,9 @@ void retargetFunctionRefs(
 
 /// The `variadic` case. A variadic DEFINITION is reported in every spelling
 /// (c:S923, cpp:S923); a variadic prototype is not. The twin declares the
-/// original's variadic prototype `int f(int n, ...);` and, directly after
-/// it, the body as `int va_def_f(int n) { ... }`, spelling `va_start(ap, n)`
+/// original's variadic prototype `int f(int n, ...);` (with the original's
+/// `static`, if any) and, directly after it, the body as
+/// `int va_def_f(int n) { ... }` (never `static`), spelling `va_start(ap, n)`
 /// as a call of the prototype `void va_start_of(va_list, ...)`. The case
 /// gives each `va_def_<name>` the name and the variadic type of the
 /// prototype in front of it, removes that prototype and the stand-in's
@@ -333,6 +334,10 @@ void variadicDefinitions(ASTContext &ctx) {
                                "' in front of '" + fn->getName() + "'");
     fn->setDeclName(prototype->getDeclName());
     fn->setType(prototype->getType());
+    // The prototype carries the original's linkage (`static` for a file-local
+    // definition); the body is spelled without it, so it is not an unused
+    // file-local function in the twin.
+    fn->setStorageClass(prototype->getStorageClass());
     renamed.push_back(fn);
     retarget[prototype] = fn;
     drop.push_back(prototype);
