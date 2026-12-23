@@ -21,7 +21,7 @@ cd "$wt"
 
 # --- 1. fast-forward to the main tree's HEAD -------------------------------
 main_head=$(git -C "$main" rev-parse HEAD)
-if [ "$(git rev-parse HEAD)" != "$main_head" ]; then
+if [[ "$(git rev-parse HEAD)" != "$main_head" ]]; then
   echo "worktree is at $(git rev-parse --short HEAD); main tree is at" \
        "$(git -C "$main" rev-parse --short HEAD) -- resetting"
   git reset --hard "$main_head"
@@ -47,7 +47,7 @@ native_ini="$wt/build-native.ini"
 printf '[binaries]\nllvm-config = %s\n' "'$llvm_config'" > "$native_ini"
 echo "pinned llvm-config = $llvm_config ($native_ini)"
 
-if [ ! -d "$wt/build" ]; then
+if [[ ! -d "$wt/build" ]]; then
   nix develop "$main" -c meson setup --native-file "$native_ini" build
 else
   echo "build/ already configured; to reconfigure:"

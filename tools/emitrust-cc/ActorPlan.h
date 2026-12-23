@@ -101,6 +101,11 @@ namespace emitrustcc {
 /// are keyed (unit index, symbol): two units' file-statics sharing a name
 /// are distinct objects and may land in distinct actors.
 struct ActorUnit {
+  ActorUnit() = default;
+  ActorUnit(const ActorUnit &) = default;
+  ActorUnit(ActorUnit &&) noexcept = default;
+  ActorUnit &operator=(const ActorUnit &) = default;
+  ActorUnit &operator=(ActorUnit &&) noexcept = default;
   /// The unit's C source paths (one per member TU, in link-line order);
   /// used only in notes and diagnostics.
   llvm::SmallVector<std::string> sourcePaths;
@@ -121,6 +126,11 @@ enum class ActorRole : uint8_t {
 
 /// One defined function's assignment.
 struct ActorFunction {
+  ActorFunction() = default;
+  ActorFunction(const ActorFunction &) = default;
+  ActorFunction(ActorFunction &&) noexcept = default;
+  ActorFunction &operator=(const ActorFunction &) = default;
+  ActorFunction &operator=(ActorFunction &&) noexcept = default;
   std::string symbol;
   ActorRole role = ActorRole::Free;
   unsigned actor = 0; ///< index into ActorPlan::actors; valid iff Arm.
@@ -134,6 +144,11 @@ struct ActorFunction {
 
 /// One planned actor.
 struct Actor {
+  Actor() = default;
+  Actor(const Actor &) = default;
+  Actor(Actor &&) noexcept = default;
+  Actor &operator=(const Actor &) = default;
+  Actor &operator=(Actor &&) noexcept = default;
   /// The sanitized actor name: an override's name, or the smallest owned
   /// global's symbol; the smallest name survives a condensation merge.
   std::string name;
@@ -150,6 +165,11 @@ struct Actor {
 
 /// The planned decomposition.
 struct ActorPlan {
+  ActorPlan() = default;
+  ActorPlan(const ActorPlan &) = default;
+  ActorPlan(ActorPlan &&) noexcept = default;
+  ActorPlan &operator=(const ActorPlan &) = default;
+  ActorPlan &operator=(ActorPlan &&) noexcept = default;
   /// The actors, sorted by name; every universe element (all `global`
   /// nodes plus Reads/Writes edge targets plus "@stdout") appears in
   /// exactly one actor's `globals`.

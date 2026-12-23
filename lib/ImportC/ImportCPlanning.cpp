@@ -4403,6 +4403,11 @@ CImporter::planThrowsOnce(const clang::TranslationUnitDecl *unit) {
   collect(unit);
 
   struct ThrowFacts {
+    ThrowFacts() = default;
+    ThrowFacts(const ThrowFacts &) = default;
+    ThrowFacts(ThrowFacts &&) noexcept = default;
+    ThrowFacts &operator=(const ThrowFacts &) = default;
+    ThrowFacts &operator=(ThrowFacts &&) noexcept = default;
     bool directThrow = false;
     llvm::SmallVector<const clang::FunctionDecl *, 4> unprotectedCallees;
   };

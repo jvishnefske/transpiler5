@@ -1182,7 +1182,9 @@ def main_file_functions(ast, path):
 
 # --------------------------------------------------------------------- worker
 
-DIAG_RX = re.compile(r"^(?P<path>.*?):(?P<line>\d+):(?P<col>\d+): error: (?P<msg>.*)$")
+DIAG_RX = re.compile(
+    r"^(?P<path>[^:\n]*):(?P<line>\d+):(?P<col>\d+): error: (?P<msg>[^\n]*)$"
+)
 
 
 def line_starts(data):

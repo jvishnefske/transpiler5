@@ -1816,10 +1816,10 @@ static emitrust::ActorRuntimeOp handleAnchorFor(emitrust::MethodCallOp call) {
   auto opaqueType = dyn_cast<emitrust::OpaqueType>(valueType);
   if (!opaqueType)
     return {};
-  auto module = call->getParentOfType<ModuleOp>();
-  if (!module)
+  auto moduleOp = call->getParentOfType<ModuleOp>();
+  if (!moduleOp)
     return {};
-  for (auto runtime : module.getOps<emitrust::ActorRuntimeOp>())
+  for (auto runtime : moduleOp.getOps<emitrust::ActorRuntimeOp>())
     if (opaqueType.getValue() == (runtime.getActor() + "Handle").str())
       return runtime;
   return {};
@@ -1886,10 +1886,10 @@ bool RustEmitter::methodCallMutatesReceiver(emitrust::MethodCallOp call) {
   auto structType = dyn_cast<emitrust::StructType>(valueType);
   if (!structType)
     return true; // unknown receiver shape: assume it can mutate
-  auto module = call->getParentOfType<ModuleOp>();
-  if (!module)
+  auto moduleOp = call->getParentOfType<ModuleOp>();
+  if (!moduleOp)
     return true;
-  for (auto implOp : module.getOps<emitrust::ImplOp>()) {
+  for (auto implOp : moduleOp.getOps<emitrust::ImplOp>()) {
     // W2.17: skip trait impls -- `impl Drop for T`'s single member is named
     // `drop`, which would otherwise answer a method-mutability query for a
     // user method spelled `drop` (a legal C++ member name, measured to take
@@ -3582,10 +3582,10 @@ void RustEmitter::considerFieldInitFuse(emitrust::VariableOp variableOp) {
     auto structType = cast<emitrust::StructType>(
         cast<emitrust::LValueType>(result.getType()).getValueType());
     emitrust::StructDefOp structDef;
-    if (auto module = varOp->getParentOfType<ModuleOp>())
+    if (auto moduleOp = varOp->getParentOfType<ModuleOp>())
       structDef =
           dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
-              module,
+              moduleOp,
               StringAttr::get(varOp->getContext(), structType.getName())));
     if (!structDef || fused.size() != structDef.getFieldNames().size())
       return;
@@ -3956,10 +3956,10 @@ LogicalResult RustEmitter::emitFusedFieldInit(emitrust::VariableOp variableOp) {
   // in the enclosing module directly. An unresolved def keeps the base —
   // conservative, never wrong.
   bool coversAllFields = false;
-  if (auto module = op->getParentOfType<ModuleOp>())
+  if (auto moduleOp = op->getParentOfType<ModuleOp>())
     if (auto structDef =
             dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
-                module,
+                moduleOp,
                 StringAttr::get(op->getContext(), structType.getName()))))
       coversAllFields = assigns.size() == structDef.getFieldNames().size();
   os << " = " << structType.getName() << " { ";
@@ -6205,10 +6205,10 @@ LogicalResult RustEmitter::emitActorRuntime(emitrust::ActorRuntimeOp op) {
   // identical (B-prime: everything from the impl), so both flavors share
   // this function with the substrate strings switched.
   const bool isAsync = op.getMode() == emitrust::ActorMode::async;
-  auto module = op->getParentOfType<ModuleOp>();
+  auto moduleOp = op->getParentOfType<ModuleOp>();
   llvm::StringRef actor = op.getActor();
   emitrust::ImplOp impl;
-  for (emitrust::ImplOp candidate : module.getOps<emitrust::ImplOp>())
+  for (emitrust::ImplOp candidate : moduleOp.getOps<emitrust::ImplOp>())
     // W2.17: only the INHERENT impl is the actor's message surface.
     if (candidate.getStructName() == actor && !candidate.getTraitName()) {
       impl = candidate;

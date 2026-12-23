@@ -123,9 +123,9 @@ void setCallee(Operation *op, StringRef callee) {
 
 /// Every `emitrust.func` of `module`, free functions and `emitrust.impl`
 /// members alike, in module order.
-SmallVector<emitrust::FuncOp> collectFuncs(ModuleOp module) {
+SmallVector<emitrust::FuncOp> collectFuncs(ModuleOp moduleOp) {
   SmallVector<emitrust::FuncOp> funcs;
-  for (Operation &op : *module.getBody()) {
+  for (Operation &op : *moduleOp.getBody()) {
     if (auto funcOp = dyn_cast<emitrust::FuncOp>(&op)) {
       funcs.push_back(funcOp);
       continue;
@@ -143,19 +143,19 @@ struct LowerExternalRequirements
     : public emitrust::impl::EmitRustLowerExternalRequirementsBase<
           LowerExternalRequirements> {
   void runOnOperation() override {
-    ModuleOp module = getOperation();
+    ModuleOp moduleOp = getOperation();
 
     // The requirements, in module order, so the emitted trait lists them in
     // the order the declarations appear rather than in hash order.
     SmallVector<emitrust::FuncOp> requirements;
-    for (auto funcOp : module.getOps<emitrust::FuncOp>())
+    for (auto funcOp : moduleOp.getOps<emitrust::FuncOp>())
       if (funcOp->hasAttr(emitrust::kExternalRequirementAttrName))
         requirements.push_back(funcOp);
     // FR-70: the marked GLOBALS — external storage the project reads and
     // writes but never defines — join the same trait as a getter/setter pair
     // of associated functions. Same collection rule, same order.
     SmallVector<emitrust::GlobalOp> globalRequirements;
-    for (auto globalOp : module.getOps<emitrust::GlobalOp>())
+    for (auto globalOp : moduleOp.getOps<emitrust::GlobalOp>())
       if (globalOp->hasAttr(emitrust::kExternalRequirementAttrName))
         globalRequirements.push_back(globalOp);
     if (requirements.empty() && globalRequirements.empty())
@@ -168,7 +168,7 @@ struct LowerExternalRequirements
     // API depend on an unrelated C identifier.
     for (StringRef reserved :
          {emitrust::kExternalsTraitName, emitrust::kExternalsTypeParam}) {
-      if (Operation *clash = SymbolTable::lookupSymbolIn(module, reserved)) {
+      if (Operation *clash = SymbolTable::lookupSymbolIn(moduleOp, reserved)) {
         clash->emitError()
             << "unsupported: the project defines an item named '" << reserved
             << "', which clashes with the external-requirement trait";
@@ -207,7 +207,7 @@ struct LowerExternalRequirements
       globalAccessors[globalOp.getSymName()] = std::move(info);
     }
 
-    SmallVector<emitrust::FuncOp> funcs = collectFuncs(module);
+    SmallVector<emitrust::FuncOp> funcs = collectFuncs(moduleOp);
 
     // Transitive closure of callers, by fixpoint over the direct-call edges.
     llvm::StringSet<> generic;
@@ -278,7 +278,7 @@ struct LowerExternalRequirements
     // A function pointer stored in a module-level GLOBAL has no enclosing
     // generic item, so there is nowhere to write the `::<E>` its target now
     // needs. The project keeps its pre-FR-52 outcome for this shape.
-    for (auto globalOp : module.getOps<emitrust::GlobalOp>()) {
+    for (auto globalOp : moduleOp.getOps<emitrust::GlobalOp>()) {
       StringRef target = fnPointerTargetOf(globalOp.getInitAttr());
       if (!target.empty() && generic.contains(target)) {
         globalOp.emitError()
@@ -298,7 +298,7 @@ struct LowerExternalRequirements
     for (auto globalOp : globalRequirements) {
       GlobalAccessors &info = globalAccessors[globalOp.getSymName()];
       std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
-          globalOp.getSymNameAttr(), module.getOperation());
+          globalOp.getSymNameAttr(), moduleOp.getOperation());
       if (!uses)
         continue;
       for (SymbolTable::SymbolUse use : *uses) {
@@ -394,7 +394,7 @@ struct LowerExternalRequirements
     SmallVector<emitrust::GlobalLoadOp> loads;
     SmallVector<emitrust::GlobalStoreOp> stores;
     SmallVector<emitrust::GlobalAddrOp> addrs;
-    module.walk([&](Operation *op) {
+    moduleOp.walk([&](Operation *op) {
       if (auto load = dyn_cast<emitrust::GlobalLoadOp>(op)) {
         if (globalAccessors.contains(load.getGlobal()))
           loads.push_back(load);
@@ -507,7 +507,7 @@ struct LowerExternalRequirements
     // an itemless trait would say nothing, so none is emitted.
     if (!names.empty()) {
       OpBuilder builder(&getContext());
-      builder.setInsertionPointToStart(module.getBody());
+      builder.setInsertionPointToStart(moduleOp.getBody());
       builder.create<emitrust::TraitDefOp>(
           requirements.empty() ? globalRequirements.front().getLoc()
                                : requirements.front().getLoc(),

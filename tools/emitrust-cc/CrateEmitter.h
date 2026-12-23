@@ -87,7 +87,7 @@ enum class CrateTypeRequest {
 /// \param request the resolved `--crate-type` option.
 /// \param module the fully converted module.
 /// \returns the crate shape to emit.
-CrateType selectCrateType(CrateTypeRequest request, mlir::ModuleOp module);
+CrateType selectCrateType(CrateTypeRequest request, mlir::ModuleOp moduleOp);
 
 /// The crate-root source file name for `type`: `main.rs` or `lib.rs`.
 ///
@@ -127,7 +127,7 @@ std::string sanitizeCrateName(llvm::StringRef stem);
 ///
 /// \param module the module to inspect; must be a verified EmitRust module.
 /// \returns true when a `c_main` EmitRust function is present.
-bool hasCMain(mlir::ModuleOp module);
+bool hasCMain(mlir::ModuleOp moduleOp);
 
 /// FR-62 slice 5c: returns true if `module` carries any
 /// `emitrust.actor_runtime` anchor in mode `async` — the trigger for the
@@ -140,7 +140,7 @@ bool hasCMain(mlir::ModuleOp module);
 ///
 /// \param module the fully converted module about to be rendered.
 /// \returns true when any async-mode actor runtime anchor is present.
-bool hasAsyncActorRuntime(mlir::ModuleOp module);
+bool hasAsyncActorRuntime(mlir::ModuleOp moduleOp);
 
 /// Renders the complete contents of the crate's `Cargo.toml`.
 ///
@@ -222,7 +222,7 @@ std::string renderCargoToml(llvm::StringRef crateName, CrateType type,
 /// \param cAbiExports give all-scalar exports the C ABI and a bare symbol.
 /// \returns the Rust source text, or failure with diagnostics already
 ///          emitted through the module's context.
-mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp module,
+mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp moduleOp,
                                              CrateType type,
                                              bool cAbiExports = false);
 
@@ -243,7 +243,7 @@ mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp module,
 ///        this is false on every workspace path today.
 /// \returns the Rust source text, or failure with diagnostics emitted.
 mlir::FailureOr<std::string>
-renderCrateRoot(mlir::ModuleOp module, CrateType type,
+renderCrateRoot(mlir::ModuleOp moduleOp, CrateType type,
                 llvm::ArrayRef<std::string> depCrates,
                 bool cAbiExports = false);
 
@@ -348,7 +348,7 @@ struct TestEntryReport {
 /// \param entries the requested entry-point symbols, in order.
 /// \param reports out: one entry per request, in the same order.
 /// \returns the Rust text to append to the crate root, or "" if empty.
-std::string renderTestModule(mlir::ModuleOp module,
+std::string renderTestModule(mlir::ModuleOp moduleOp,
                              llvm::ArrayRef<std::string> entries,
                              llvm::SmallVectorImpl<TestEntryReport> &reports);
 

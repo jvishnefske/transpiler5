@@ -198,6 +198,7 @@ extend_map grows its target.
 """
 
 import collections
+import itertools
 import math
 from dataclasses import fields, is_dataclass
 
@@ -873,7 +874,7 @@ def _unseq_uses(e, hit, nested_ok):
         return a + b, ba or bb
     if isinstance(e, K.Cond):
         parts = [_unseq_uses(x, hit, nested_ok) for x in (e.cond, e.then, e.els)]
-        return sum((p[0] for p in parts), []), next(
+        return list(itertools.chain.from_iterable(p[0] for p in parts)), next(
             (p[1] for p in parts if p[1] is not None), None
         )
     groups = [[e] if hit(e) else []]

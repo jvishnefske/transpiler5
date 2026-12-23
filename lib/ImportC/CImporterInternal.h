@@ -1723,6 +1723,11 @@ struct VaMonomorphPlan {
 /// `matchRangeFor` and consumed by `emitRangeFor` to emit an `emitrust.for`
 /// (`for i in LO..HI { .. }`) instead of the CFG `while` lowering.
 struct RangeFor {
+  RangeFor() = default;
+  RangeFor(const RangeFor &) = default;
+  RangeFor(RangeFor &&) noexcept = default;
+  RangeFor &operator=(const RangeFor &) = default;
+  RangeFor &operator=(RangeFor &&) noexcept = default;
   const clang::VarDecl *iv; ///< induction variable, declared in the init
   const clang::Expr *lo;    ///< LO: the induction's initial value
   const clang::Expr *hi;    ///< HI: upper bound (loop-invariant)
@@ -1747,8 +1752,8 @@ public:
   /// Creates an importer that appends to `module`. The translation-unit
   /// specific context is supplied per call to `importTranslationUnit`, so one
   /// importer can merge several ASTs (cross-TU dedup state persists).
-  explicit CImporter(ModuleOp module)
-      : module(module), builder(module.getContext()) {}
+  explicit CImporter(ModuleOp moduleOp)
+      : moduleOp(moduleOp), builder(moduleOp.getContext()) {}
 
   /// Turns on recoverable import (FR-42) for every subsequent
   /// `importTranslationUnit` call, recording each recovered rejection into
@@ -7570,7 +7575,7 @@ private:
   const clang::Decl *pendingPlannerAttribution = nullptr;
 
   /// The module receiving struct definitions and functions.
-  ModuleOp module;
+  ModuleOp moduleOp;
   /// Builder positioned inside the function body under construction.
   OpBuilder builder;
   /// Per-function map from clang declarations to their MLIR place or, for
@@ -9587,8 +9592,9 @@ uniquePublicSingleBaseHops(clang::QualType fromRecordTy,
   int depth = 0;
   while (record && record->getCanonicalDecl() != targetCanon) {
     record = record->getDefinition();
+    ++depth;
     if (!record || record->getNumBases() != 1 ||
-        (record->isPolymorphic() && !allowPolymorphic) || ++depth > 64)
+        (record->isPolymorphic() && !allowPolymorphic) || depth > 64)
       return false;
     const clang::CXXBaseSpecifier &spec = *record->bases_begin();
     if (spec.isVirtual() || spec.getAccessSpecifier() != clang::AS_public)

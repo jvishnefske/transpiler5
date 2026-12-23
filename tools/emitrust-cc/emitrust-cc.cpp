@@ -720,8 +720,9 @@ static void printDiagnostic(mlir::Diagnostic &diag) {
 ///
 /// \param module the imported module to lower in place.
 /// \returns success if every pass succeeded.
-static mlir::LogicalResult runPipeline(mlir::ModuleOp module) {
-  mlir::PassManager pm(module.getContext(), mlir::ModuleOp::getOperationName());
+static mlir::LogicalResult runPipeline(mlir::ModuleOp moduleOp) {
+  mlir::PassManager pm(moduleOp.getContext(),
+                       mlir::ModuleOp::getOperationName());
   // FR-130: the stage list lives in ONE place (buildLoweringPipeline); this
   // driver's only say over it is the two option fields.
   mlir::emitrust::LoweringPipelineOptions options;
@@ -731,7 +732,7 @@ static mlir::LogicalResult runPipeline(mlir::ModuleOp module) {
   // externals here rather than deferring them to a link step.
   options.lowerExternalRequirements = true;
   mlir::emitrust::buildLoweringPipeline(pm, options);
-  return pm.run(module);
+  return pm.run(moduleOp);
 }
 
 /// FR-52: the unresolved-external policy implied by `--crate-type`.
@@ -788,7 +789,7 @@ static mlir::LogicalResult writeFile(llvm::StringRef path,
 /// \param module the module to print.
 /// \param path the output file path or '-'.
 /// \returns success if the file was written.
-static mlir::LogicalResult writeModule(mlir::ModuleOp module,
+static mlir::LogicalResult writeModule(mlir::ModuleOp moduleOp,
                                        llvm::StringRef path) {
   std::string text;
   llvm::raw_string_ostream os(text);
@@ -796,7 +797,7 @@ static mlir::LogicalResult writeModule(mlir::ModuleOp module,
   // be readable back by `emitrust-opt`, and the custom `cf.switch` assembly
   // cannot spell a case label above `i64::MAX`; see
   // `printRoundTrippableModule`.
-  mlir::emitrust::printRoundTrippableModule(module, os);
+  mlir::emitrust::printRoundTrippableModule(moduleOp, os);
   os << "\n";
   return writeFile(path, text);
 }
@@ -969,7 +970,7 @@ reportTestEntries(mlir::Location foldLoc, llvm::ArrayRef<std::string> entries,
 ///
 /// With no entry requested this returns before touching `source`, which is
 /// what keeps every crate emitted without the flag byte-identical.
-static void appendTestModule(mlir::ModuleOp module, std::string &source) {
+static void appendTestModule(mlir::ModuleOp moduleOp, std::string &source) {
   if (!testEntriesRequested())
     return;
   // FR-160 Phase C: a requested table that no object carries produces no
@@ -979,33 +980,33 @@ static void appendTestModule(mlir::ModuleOp module, std::string &source) {
   // rejected under `--link`, and `--partition` requires `--link`, so this
   // warning cannot arise on the workspace path at all.
   if (!testEntrySectionFlag.empty() && sectionTestObjects == 0)
-    mlir::emitWarning(module->getLoc())
+    mlir::emitWarning(moduleOp->getLoc())
         << "FR-160: --test-entry-section='" << testEntrySectionFlag
         << "' matched no object; no test entry point was registered in that "
            "section";
   llvm::StringSet<> fromFile;
   llvm::SmallVector<std::string> entries = collectTestEntries(fromFile);
   llvm::SmallVector<emitrustcc::TestEntryReport> reports;
-  source += emitrustcc::renderTestModule(module, entries, reports);
-  reportTestEntries(module->getLoc(), entries, fromFile, reports);
+  source += emitrustcc::renderTestModule(moduleOp, entries, reports);
+  reportTestEntries(moduleOp->getLoc(), entries, fromFile, reports);
 }
 
-static mlir::LogicalResult emitCrate(mlir::ModuleOp module,
+static mlir::LogicalResult emitCrate(mlir::ModuleOp moduleOp,
                                      llvm::StringRef outDir,
                                      llvm::StringRef crateName,
                                      emitrustcc::CrateType type,
                                      bool cAbiExports) {
   mlir::FailureOr<std::string> rootRs =
-      emitrustcc::renderCrateRoot(module, type, cAbiExports);
+      emitrustcc::renderCrateRoot(moduleOp, type, cAbiExports);
   if (mlir::failed(rootRs))
     return mlir::failure();
-  appendTestModule(module, *rootRs);
+  appendTestModule(moduleOp, *rootRs);
   // FR-62 slice 5c: an async actor runtime anchor selects the tokio
   // manifest flavor (unconditional dependency, E4); the manifest tracks
   // the module, so a run whose every actor demoted keeps the default,
   // offline-buildable manifest.
   std::string cargoToml = emitrustcc::renderCargoToml(
-      crateName, type, emitrustcc::hasAsyncActorRuntime(module), cAbiExports);
+      crateName, type, emitrustcc::hasAsyncActorRuntime(moduleOp), cAbiExports);
 
   llvm::SmallString<256> srcDir(outDir);
   llvm::sys::path::append(srcDir, "src");
@@ -1037,11 +1038,11 @@ static mlir::LogicalResult emitCrate(mlir::ModuleOp module,
 /// \param module the fully converted module.
 /// \param type the selected crate shape.
 /// \returns success unless a binary crate was requested without a `main`.
-static mlir::LogicalResult diagnoseCrateType(mlir::ModuleOp module,
+static mlir::LogicalResult diagnoseCrateType(mlir::ModuleOp moduleOp,
                                              emitrustcc::CrateType type) {
-  if (type != emitrustcc::CrateType::Bin || emitrustcc::hasCMain(module))
+  if (type != emitrustcc::CrateType::Bin || emitrustcc::hasCMain(moduleOp))
     return mlir::success();
-  module.emitError()
+  moduleOp.emitError()
       << "cannot emit a binary crate: the input does not define a 'main' "
          "function (imported as 'c_main'). Drop --crate-type=bin to emit a "
          "library crate instead";
@@ -1066,12 +1067,12 @@ static mlir::LogicalResult diagnoseCrateType(mlir::ModuleOp module,
 /// \param type the selected crate shape.
 /// \param cAbiExports whether `--c-abi-exports` was requested.
 /// \returns success unless a C-ABI export set was asked of a binary crate.
-static mlir::LogicalResult diagnoseCAbiExports(mlir::ModuleOp module,
+static mlir::LogicalResult diagnoseCAbiExports(mlir::ModuleOp moduleOp,
                                                emitrustcc::CrateType type,
                                                bool cAbiExports) {
   if (!cAbiExports || type != emitrustcc::CrateType::Bin)
     return mlir::success();
-  module.emitError()
+  moduleOp.emitError()
       << "--c-abi-exports needs a library crate, but this input emits a "
          "BINARY one. Pass --crate-type=lib to export its functions instead";
   return mlir::failure();
@@ -1150,7 +1151,7 @@ static mlir::LogicalResult buildCrate(llvm::StringRef outDir) {
 /// link-step reporting: the input path itself, or `<archive>(<member>)`
 /// for an expanded archive member.
 struct LoadedShard {
-  mlir::OwningOpRef<mlir::ModuleOp> module;
+  mlir::OwningOpRef<mlir::ModuleOp> moduleOp;
   std::string name;
 };
 
@@ -1286,9 +1287,9 @@ static bool hasPerTuTag(llvm::StringRef name) {
 /// resolves, and a record's generated name can legitimately differ between
 /// a solo and a joint import.
 static void
-collectExternalDefinitions(mlir::ModuleOp module,
+collectExternalDefinitions(mlir::ModuleOp moduleOp,
                            std::set<std::string, std::less<>> &into) {
-  module.walk([&](mlir::Operation *op) {
+  moduleOp.walk([&](mlir::Operation *op) {
     if (op->hasAttr(mlir::emitrust::kExternDeclAttrName))
       return;
     if (!llvm::isa<mlir::FunctionOpInterface, mlir::emitrust::GlobalOp>(op))
@@ -1349,14 +1350,14 @@ static void reimportFactStarvedGroups(
   llvm::StringMap<llvm::SmallVector<unsigned, 1>> globalDefiners;
   for (unsigned j = 0; j < count; ++j)
     if (std::optional<llvm::StringRef> graph =
-            mlir::emitrust::getShardItemGraph(*shards[j].module))
+            mlir::emitrust::getShardItemGraph(*shards[j].moduleOp))
       for (llvm::StringRef symbol : emitrustcc::itemGraphGlobalDefs(*graph))
         globalDefiners[symbol].push_back(j);
 
   bool anyGroup = false;
   for (unsigned i = 0; i < count; ++i) {
     for (const mlir::emitrust::RejectedItem &item :
-         mlir::emitrust::getShardRejections(*shards[i].module)) {
+         mlir::emitrust::getShardRejections(*shards[i].moduleOp)) {
       if (!emitrustcc::isFactStarvedDiagnostic(item.diagnostic))
         continue;
       for (const std::string &name :
@@ -1385,7 +1386,7 @@ static void reimportFactStarvedGroups(
     llvm::SmallVector<mlir::ModuleOp> modules;
     modules.reserve(count);
     for (LoadedShard &shard : shards)
-      modules.push_back(*shard.module);
+      modules.push_back(*shard.moduleOp);
     for (const emitrustcc::SignatureStarvation &starvation :
          emitrustcc::findSignatureStarvedDecls(modules)) {
       parent[findRoot(starvation.declShard)] = findRoot(starvation.defShard);
@@ -1422,7 +1423,7 @@ static void reimportFactStarvedGroups(
     bool viable = true;
     for (unsigned position : group) {
       std::optional<mlir::emitrust::ShardSource> source =
-          mlir::emitrust::getShardSource(*shards[position].module);
+          mlir::emitrust::getShardSource(*shards[position].moduleOp);
       if (!source) {
         llvm::errs() << "warning: cannot re-import fact-starved group: '"
                      << shards[position].name
@@ -1451,9 +1452,9 @@ static void reimportFactStarvedGroups(
     options.recover = true;
     options.deferExternals = true;
     options.ledger = &reimportLedger;
-    mlir::OwningOpRef<mlir::ModuleOp> module =
+    mlir::OwningOpRef<mlir::ModuleOp> moduleOp =
         mlir::emitrust::importCProject(paths, args, options, context);
-    if (!module || mlir::failed(runPipeline(*module))) {
+    if (!moduleOp || mlir::failed(runPipeline(*moduleOp))) {
       llvm::errs() << "warning: link-time re-import of " << groupLabel
                    << " failed; keeping the original shards\n";
       continue;
@@ -1481,8 +1482,8 @@ static void reimportFactStarvedGroups(
       std::set<std::string, std::less<>> before;
       std::set<std::string, std::less<>> after;
       for (unsigned position : group)
-        collectExternalDefinitions(*shards[position].module, before);
-      collectExternalDefinitions(*module, after);
+        collectExternalDefinitions(*shards[position].moduleOp, before);
+      collectExternalDefinitions(*moduleOp, after);
       llvm::SmallVector<llvm::StringRef> lost;
       for (const std::string &symbol : before)
         if (!after.count(symbol))
@@ -1498,7 +1499,7 @@ static void reimportFactStarvedGroups(
       }
     }
     groupModule[root] =
-        LoadedShard{std::move(module), ("re-import(" + groupLabel + ")")};
+        LoadedShard{std::move(moduleOp), ("re-import(" + groupLabel + ")")};
     for (unsigned position : group)
       grouped[position] = true;
   }
@@ -1548,7 +1549,7 @@ loadAndMergeShards(llvm::ArrayRef<std::string> inputs,
     return nullptr;
   for (LoadedShard &shard : shards) {
     llvm::SmallVector<mlir::emitrust::RejectedItem> rejections =
-        mlir::emitrust::getShardRejections(*shard.module);
+        mlir::emitrust::getShardRejections(*shard.moduleOp);
     if (!rejections.empty()) {
       mlir::emitrust::RejectionLedger shardLedger;
       for (mlir::emitrust::RejectedItem &item : rejections)
@@ -1562,7 +1563,7 @@ loadAndMergeShards(llvm::ArrayRef<std::string> inputs,
   llvm::SmallVector<mlir::OwningOpRef<mlir::ModuleOp>> modules;
   modules.reserve(shards.size());
   for (LoadedShard &shard : shards)
-    modules.push_back(std::move(shard.module));
+    modules.push_back(std::move(shard.moduleOp));
   mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>> merged =
       emitrustcc::mergeLinkShards(modules, ordinalMaps);
   if (mlir::failed(merged))
@@ -1596,7 +1597,7 @@ static int emitLinkShardItemGraphs(llvm::ArrayRef<std::string> inputs,
   llvm::raw_string_ostream os(text);
   for (auto [index, shard] : llvm::enumerate(shards)) {
     std::optional<llvm::StringRef> graph =
-        mlir::emitrust::getShardItemGraph(*shard.module);
+        mlir::emitrust::getShardItemGraph(*shard.moduleOp);
     if (!graph) {
       llvm::errs() << "error: shard '" << shard.name
                    << "' carries no item-graph metadata (artifact predates "
@@ -1776,7 +1777,7 @@ collectLinkActorUnits(llvm::ArrayRef<std::string> inputs,
   units.resize(shards.size());
   for (auto [i, shard] : llvm::enumerate(shards)) {
     std::optional<llvm::StringRef> graph =
-        mlir::emitrust::getShardItemGraph(*shard.module);
+        mlir::emitrust::getShardItemGraph(*shard.moduleOp);
     if (!graph) {
       if (missingShard && missingShard->empty())
         *missingShard = shard.name;
@@ -1788,7 +1789,7 @@ collectLinkActorUnits(llvm::ArrayRef<std::string> inputs,
       return false;
     }
     std::optional<mlir::emitrust::ShardSource> source =
-        mlir::emitrust::getShardSource(*shard.module);
+        mlir::emitrust::getShardSource(*shard.moduleOp);
     units[i].sourcePaths.push_back(source ? source->path : shard.name);
     units[i].graphTexts.push_back(graph->str());
   }
@@ -1904,7 +1905,7 @@ static int emitLinkActorPlan(llvm::ArrayRef<std::string> inputs,
 ///        the partition path's not-bin-local demotions.
 /// \returns failure after a printed error (mode clash or pass failure).
 static mlir::LogicalResult runActorLiftTail(
-    mlir::ModuleOp module, mlir::MLIRContext &context,
+    mlir::ModuleOp moduleOp, mlir::MLIRContext &context,
     const mlir::emitrust::ItemGraph &graph, const emitrustcc::ActorPlan &plan,
     bool allowReifiedModes, bool reifyingActorMode,
     llvm::StringRef actorModeName,
@@ -1913,7 +1914,7 @@ static mlir::LogicalResult runActorLiftTail(
   for (const std::string &note : plan.notes)
     llvm::errs() << "warning: actor plan: " << note << "\n";
   emitrustcc::ActorLiftAttachment attachment =
-      emitrustcc::attachActorLiftAttributes(module, graph, plan,
+      emitrustcc::attachActorLiftAttributes(moduleOp, graph, plan,
                                             preserveCNamesFlag, preDemotions);
   for (const emitrustcc::ActorLiftDemotion &demotion : attachment.demotions) {
     llvm::errs() << "warning: actor plan: demoted " << demotion.actor << ": "
@@ -1957,7 +1958,7 @@ static mlir::LogicalResult runActorLiftTail(
     llvm::StringSet<> knownActors;
     llvm::SmallVector<mlir::Attribute> selected;
     llvm::StringRef firstName, firstMode, clashName;
-    if (auto actorsAttr = module->getAttrOfType<mlir::ArrayAttr>(
+    if (auto actorsAttr = moduleOp->getAttrOfType<mlir::ArrayAttr>(
             mlir::emitrust::kActorLiftActorsAttrName))
       for (mlir::Attribute entry : actorsAttr)
         if (auto dict = llvm::dyn_cast<mlir::DictionaryAttr>(entry))
@@ -1993,14 +1994,14 @@ static mlir::LogicalResult runActorLiftTail(
         llvm::errs() << "warning: --actor-mode-map: actor '" << override_.first
                      << "' matches no lifted actor; entry ignored\n";
     if (!clashName.empty()) {
-      mlir::emitError(module->getLoc())
+      mlir::emitError(moduleOp->getLoc())
           << "actor '" << clashName << "' mode disagrees with actor '"
           << firstName << "': one crate carries one actor_rt runtime flavor";
       return mlir::failure();
     }
     if (!selected.empty()) {
-      module->setAttr(mlir::emitrust::kActorThreadAttrName,
-                      mlir::ArrayAttr::get(&context, selected));
+      moduleOp->setAttr(mlir::emitrust::kActorThreadAttrName,
+                        mlir::ArrayAttr::get(&context, selected));
       threadActors = true;
     }
   }
@@ -2009,7 +2010,7 @@ static mlir::LogicalResult runActorLiftTail(
     pm.addPass(mlir::emitrust::createEmitRustActorLift());
     if (threadActors)
       pm.addPass(mlir::emitrust::createEmitRustActorThread());
-    if (mlir::failed(pm.run(module)))
+    if (mlir::failed(pm.run(moduleOp)))
       return mlir::failure();
   }
   return mlir::success();
@@ -2098,14 +2099,14 @@ probeSearchState(const mlir::emitrust::SearchInputs &inputs,
   // FR-57a: same same-project reasoning as the FR-52 policy above.
   options.deferExternals = deferExternalsFlag;
 
-  mlir::OwningOpRef<mlir::ModuleOp> module =
+  mlir::OwningOpRef<mlir::ModuleOp> moduleOp =
       mlir::emitrust::importCProject(paths, extra, options, context);
   // The rejections are facts whether or not the import survived: an item the
   // coloring called Green and the importer refused is a learned fact even on
   // a run that later died for an unrelated reason.
   for (const mlir::emitrust::RejectedItem &item : ledger.getItems())
     outcome.rejections.push_back({item.symbol, item.stubbed, item.blockerTag});
-  if (!module) {
+  if (!moduleOp) {
     if (outcome.failure.empty())
       outcome.failure = "the import failed without a located diagnostic";
     return outcome;
@@ -2113,13 +2114,13 @@ probeSearchState(const mlir::emitrust::SearchInputs &inputs,
   // Lowering is part of the probe because it is part of producing a crate: a
   // subset that imports but does not lower yields no output, and scoring it
   // as if it did would send the search down a branch that cannot pay off.
-  if (mlir::failed(runPipeline(*module))) {
+  if (mlir::failed(runPipeline(*moduleOp))) {
     if (outcome.failure.empty())
       outcome.failure = "the lowering pipeline failed";
     return outcome;
   }
 
-  llvm::StringSet<> emitted = emitrustcc::collectEmittedSymbols(*module);
+  llvm::StringSet<> emitted = emitrustcc::collectEmittedSymbols(*moduleOp);
   emitrustcc::ProgressReport report = emitrustcc::buildProgressReport(
       crateName, &inputs.graph, &inputs.coloring, ledger.getItems(), emitted);
   outcome.imported = true;
@@ -2361,7 +2362,7 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
     return 1;
   for (LoadedShard &shard : shards) {
     llvm::SmallVector<mlir::emitrust::RejectedItem> rejections =
-        mlir::emitrust::getShardRejections(*shard.module);
+        mlir::emitrust::getShardRejections(*shard.moduleOp);
     if (!rejections.empty()) {
       mlir::emitrust::RejectionLedger shardLedger;
       for (mlir::emitrust::RejectedItem &item : rejections)
@@ -2381,7 +2382,7 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
   std::string graphlessShard;
   for (auto [i, shard] : llvm::enumerate(shards)) {
     std::optional<mlir::emitrust::ShardSource> source =
-        mlir::emitrust::getShardSource(*shard.module);
+        mlir::emitrust::getShardSource(*shard.moduleOp);
     if (!source) {
       llvm::errs() << "error: cannot partition: shard '" << shard.name
                    << "' records no source facts (artifact predates "
@@ -2390,7 +2391,7 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
     }
     positionSource[i] = source->path;
     if (std::optional<llvm::StringRef> graph =
-            mlir::emitrust::getShardItemGraph(*shard.module))
+            mlir::emitrust::getShardItemGraph(*shard.moduleOp))
       positionGraph[i] = graph->str();
     else if (graphlessShard.empty())
       graphlessShard = shard.name; // FR-62 F1b: demotes the lift below.
@@ -2409,7 +2410,7 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
       units[k].sourcePaths.push_back(positionSource[position]);
       units[k].graphTexts.push_back(positionGraph[position]);
     }
-    for (mlir::Operation &op : shard.module->getBody()->getOperations())
+    for (mlir::Operation &op : shard.moduleOp->getBody()->getOperations())
       if (auto impl = llvm::dyn_cast<mlir::emitrust::ImplOp>(&op))
         units[k].implTypes.push_back(impl.getStructName().str());
   }
@@ -2429,13 +2430,13 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
   // are simply never looked up again).
   llvm::DenseMap<mlir::Operation *, unsigned> opUnit;
   for (auto [k, shard] : llvm::enumerate(shards))
-    for (mlir::Operation &op : shard.module->getBody()->getOperations())
+    for (mlir::Operation &op : shard.moduleOp->getBody()->getOperations())
       opUnit[&op] = static_cast<unsigned>(k);
 
   llvm::SmallVector<mlir::OwningOpRef<mlir::ModuleOp>> modules;
   modules.reserve(shards.size());
   for (LoadedShard &shard : shards)
-    modules.push_back(std::move(shard.module));
+    modules.push_back(std::move(shard.moduleOp));
   mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>> merged =
       emitrustcc::mergeLinkShards(modules, ordinalMaps);
   if (mlir::failed(merged))
@@ -2520,19 +2521,19 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
   llvm::SmallVector<emitrustcc::TestEntryReport> testReports;
 
   for (auto [index, crate] : llvm::enumerate(plan.crates)) {
-    mlir::ModuleOp module = *crateModules[index];
+    mlir::ModuleOp moduleOp = *crateModules[index];
     emitrustcc::CrateType type =
         crate.isBin ? emitrustcc::CrateType::Bin : emitrustcc::CrateType::Lib;
-    if (crate.isBin && !emitrustcc::hasCMain(module)) {
-      module.emitError() << "internal error: the binary member '" << crate.name
-                         << "' lost its 'c_main'";
+    if (crate.isBin && !emitrustcc::hasCMain(moduleOp)) {
+      moduleOp.emitError() << "internal error: the binary member '"
+                           << crate.name << "' lost its 'c_main'";
       return 1;
     }
     llvm::SmallVector<std::string> depNames;
     for (unsigned dep : crate.deps)
       depNames.push_back(plan.crates[dep].name);
     mlir::FailureOr<std::string> rootRs =
-        emitrustcc::renderCrateRoot(module, type, depNames);
+        emitrustcc::renderCrateRoot(moduleOp, type, depNames);
     if (mlir::failed(rootRs))
       return 1;
     // The lookup inside `renderTestModule` runs against THIS member's own
@@ -2541,7 +2542,8 @@ static int emitPartitionedWorkspace(llvm::ArrayRef<std::string> inputs,
     // test wrapping a sibling member's function would compile AND PASS there
     // (measured). Placement follows the definition, and only the definition.
     if (wantTests)
-      *rootRs += emitrustcc::renderTestModule(module, testEntries, testReports);
+      *rootRs +=
+          emitrustcc::renderTestModule(moduleOp, testEntries, testReports);
     llvm::SmallString<256> srcDir(outputPath);
     llvm::sys::path::append(srcDir, crate.name, "src");
     if (std::error_code ec = llvm::sys::fs::create_directories(srcDir)) {
@@ -2601,10 +2603,10 @@ static int emitLinkArtifactQuery(llvm::ArrayRef<std::string> inputs,
   for (LoadedShard &shard : shards) {
     emitrustcc::ShardFacts shardFacts;
     std::optional<mlir::emitrust::ShardSource> source =
-        mlir::emitrust::getShardSource(*shard.module);
+        mlir::emitrust::getShardSource(*shard.moduleOp);
     shardFacts.sourcePath = source ? source->path : shard.name;
-    shardFacts.rejections = mlir::emitrust::getShardRejections(*shard.module);
-    for (mlir::Operation &op : shard.module->getBody()->getOperations()) {
+    shardFacts.rejections = mlir::emitrust::getShardRejections(*shard.moduleOp);
+    for (mlir::Operation &op : shard.moduleOp->getBody()->getOperations()) {
       if (op.hasAttr(mlir::emitrust::kExternDeclAttrName))
         continue;
       if (llvm::isa<mlir::SymbolOpInterface>(&op))
@@ -2627,9 +2629,9 @@ static int emitLinkArtifactQuery(llvm::ArrayRef<std::string> inputs,
     for (auto [k, shard] : llvm::enumerate(shards)) {
       units[k].sourcePaths.push_back(facts[k].sourcePath);
       if (std::optional<llvm::StringRef> graph =
-              mlir::emitrust::getShardItemGraph(*shard.module))
+              mlir::emitrust::getShardItemGraph(*shard.moduleOp))
         units[k].graphTexts.push_back(graph->str());
-      for (mlir::Operation &op : shard.module->getBody()->getOperations())
+      for (mlir::Operation &op : shard.moduleOp->getBody()->getOperations())
         if (auto impl = llvm::dyn_cast<mlir::emitrust::ImplOp>(&op))
           units[k].implTypes.push_back(impl.getStructName().str());
     }
@@ -3098,7 +3100,7 @@ int main(int argc, char **argv) {
   // after the module has been produced (and, on a recovered compile, after
   // the pipeline has confirmed the surviving subset is still lowerable).
   mlir::emitrust::RejectionLedger ledger;
-  mlir::OwningOpRef<mlir::ModuleOp> module;
+  mlir::OwningOpRef<mlir::ModuleOp> moduleOp;
   if (linkFlag) {
     // FR-60: pure artifact queries, dispatched before any merge.
     if (emitKind == EmitKind::RejectionReport || emitKind == EmitKind::Ratchet)
@@ -3135,8 +3137,8 @@ int main(int argc, char **argv) {
     // shard metadata, which is why the lift's graph facts were collected
     // above and the attachment happens after the merge, on the module the
     // emission actually consumes.
-    module = loadAndMergeShards(inputs, context);
-    if (!module)
+    moduleOp = loadAndMergeShards(inputs, context);
+    if (!moduleOp)
       return 1;
     if (wantLinkLift) {
       std::string graphError;
@@ -3157,12 +3159,12 @@ int main(int argc, char **argv) {
                      << "\n";
       auto runLinkedLift = [&]() {
         emitrustcc::ActorPlan plan = emitrustcc::planActors(units, {});
-        return runActorLiftTail(*module, context, *merged, plan,
-                                /*allowReifiedModes=*/false, reifyingActorMode,
-                                actorModeName, actorModeOverrides);
-      };
-      if (!demoted && mlir::failed(runLinkedLift()))
-        return 1;
+        if (mlir::failed(runActorLiftTail(*moduleOp, context, *merged, plan,
+                                          /*allowReifiedModes=*/false,
+                                          reifyingActorMode, actorModeName,
+                                          actorModeOverrides)))
+          return 1;
+      }
     }
   } else {
     mlir::emitrust::ImportOptions importOptions;
@@ -3188,18 +3190,18 @@ int main(int argc, char **argv) {
     // declaration stubs the FR-58 link step must resolve, and the Rust
     // emitter refuses a module still carrying one.
     importOptions.deferExternals = deferExternalsFlag;
-    module =
+    moduleOp =
         mlir::emitrust::importCProject(inputs, extra, importOptions, context);
-    if (!module)
+    if (!moduleOp)
       return 1;
     // Printed before any output is written so it is visible even when a
     // later stage fails; a no-op when nothing was recovered.
     ledger.printSummary(llvm::errs());
 
     if (emitKind == EmitKind::Import)
-      return mlir::failed(writeModule(*module, outputPath)) ? 1 : 0;
+      return mlir::failed(writeModule(*moduleOp, outputPath)) ? 1 : 0;
 
-    if (mlir::failed(runPipeline(*module)))
+    if (mlir::failed(runPipeline(*moduleOp)))
       return 1;
 
     // FR-62 slice 4 (stage B: default ON): the actor lift is the
@@ -3227,7 +3229,7 @@ int main(int argc, char **argv) {
       // The shared F1a lift tail: attach, report, compose the actor-mode
       // selection (allowed here — this is the source path), run the
       // passes.
-      if (mlir::failed(runActorLiftTail(*module, context, *graph, plan,
+      if (mlir::failed(runActorLiftTail(*moduleOp, context, *graph, plan,
                                         /*allowReifiedModes=*/true,
                                         reifyingActorMode, actorModeName,
                                         actorModeOverrides)))
@@ -3248,40 +3250,40 @@ int main(int argc, char **argv) {
   case EmitKind::Import:
     llvm_unreachable("handled before the pipeline");
   case EmitKind::MLIR:
-    return mlir::failed(writeModule(*module, outputPath)) ? 1 : 0;
+    return mlir::failed(writeModule(*moduleOp, outputPath)) ? 1 : 0;
   case EmitKind::Rust: {
     // FR-51: `--emit=rust` is the crate ROOT, whichever shape the crate would
     // have. That invariant used to hold only for an input with a `main` (the
     // no-`main` case printed a bare translation, because there was no library
     // crate for it to be the root of); now it is total.
     emitrustcc::CrateType type =
-        emitrustcc::selectCrateType(crateTypeOpt, *module);
-    if (mlir::failed(diagnoseCrateType(*module, type)))
+        emitrustcc::selectCrateType(crateTypeOpt, *moduleOp);
+    if (mlir::failed(diagnoseCrateType(*moduleOp, type)))
       return 1;
-    if (mlir::failed(diagnoseCAbiExports(*module, type, cAbiExportsFlag)))
+    if (mlir::failed(diagnoseCAbiExports(*moduleOp, type, cAbiExportsFlag)))
       return 1;
     mlir::FailureOr<std::string> source =
-        emitrustcc::renderCrateRoot(*module, type, cAbiExportsFlag);
+        emitrustcc::renderCrateRoot(*moduleOp, type, cAbiExportsFlag);
     if (mlir::failed(source))
       return 1;
-    appendTestModule(*module, *source);
+    appendTestModule(*moduleOp, *source);
     return mlir::failed(writeFile(outputPath, *source)) ? 1 : 0;
   }
   case EmitKind::Crate: {
     emitrustcc::CrateType type =
-        emitrustcc::selectCrateType(crateTypeOpt, *module);
-    if (mlir::failed(diagnoseCrateType(*module, type)))
+        emitrustcc::selectCrateType(crateTypeOpt, *moduleOp);
+    if (mlir::failed(diagnoseCrateType(*moduleOp, type)))
       return 1;
-    if (mlir::failed(diagnoseCAbiExports(*module, type, cAbiExportsFlag)))
+    if (mlir::failed(diagnoseCAbiExports(*moduleOp, type, cAbiExportsFlag)))
       return 1;
     std::string crateName = deducedCrateName(inputs);
     // FR-44: the emitted symbol table is read BEFORE the crate is written,
     // because it is evidence about the very module being rendered.
     llvm::StringSet<> emittedSymbols;
     if (incrementalFlag)
-      emittedSymbols = emitrustcc::collectEmittedSymbols(*module);
+      emittedSymbols = emitrustcc::collectEmittedSymbols(*moduleOp);
     if (mlir::failed(
-            emitCrate(*module, outputPath, crateName, type, cAbiExportsFlag)))
+            emitCrate(*moduleOp, outputPath, crateName, type, cAbiExportsFlag)))
       return 1;
     if (incrementalFlag) {
       // The DENOMINATOR comes from the FR-40 item graph, which is a second,

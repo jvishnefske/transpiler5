@@ -173,6 +173,11 @@ const clang::VarDecl *bareVarRef(const clang::Expr *expr) {
 
 /// Everything the gate learned about one function-local bundle instance.
 struct InstanceFacts {
+  InstanceFacts() = default;
+  InstanceFacts(const InstanceFacts &) = default;
+  InstanceFacts(InstanceFacts &&) noexcept = default;
+  InstanceFacts &operator=(const InstanceFacts &) = default;
+  InstanceFacts &operator=(InstanceFacts &&) noexcept = default;
   const clang::VarDecl *var = nullptr;
   const clang::Stmt *declStmt = nullptr;
   int declIndex = -1;

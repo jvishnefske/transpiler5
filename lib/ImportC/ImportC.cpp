@@ -2308,7 +2308,7 @@ CImporter::getOrCreateArrayMemberEnumType(const clang::FieldDecl *field,
         emitrust::typeRustName((llvm::Twine(field->getParent()->getName()) +
                                 "_" + field->getName() + "_Bases")
                                    .str());
-    if (SymbolTable::lookupSymbolIn(module, symbol))
+    if (SymbolTable::lookupSymbolIn(moduleOp, symbol))
       return emitError(loc) << "unsupported: array-member-pointer enum name '"
                             << symbol << "' collides with an existing symbol";
     // One variant per array index: the field's storage IS the index by
@@ -2326,7 +2326,7 @@ CImporter::getOrCreateArrayMemberEnumType(const clang::FieldDecl *field,
     llvm::SmallVector<llvm::StringRef, 8> variantNames;
     for (const std::string &name : variantNameStorage)
       variantNames.push_back(name);
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::EnumDefOp>(
         loc, moduleBuilder.getStringAttr(symbol),
         moduleBuilder.getStrArrayAttr(variantNames),
@@ -2423,8 +2423,9 @@ LogicalResult CImporter::emitArrayMemberPointerAssign(
       loc, value->cursor, builder.getDenseI64ArrayAttr(caseValues),
       facts.elementCount);
   auto assignVariant = [&](unsigned index) {
-    std::string path =
-        (llvm::Twine(facts.enumSymbol) + "::E" + llvm::Twine(index)).str();
+    std::string path = (llvm::Twine(facts.enumSymbol) + llvm::Twine(':') +
+                        ":E" + llvm::Twine(index))
+                           .str();
     Value variant =
         builder
             .create<emitrust::ConstantOp>(
@@ -4846,7 +4847,7 @@ FailureOr<bool> CImporter::planByteView(clang::QualType objectType,
   if (!structType)
     return false;
   auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
-      SymbolTable::lookupSymbolIn(module, structType.getName()));
+      SymbolTable::lookupSymbolIn(moduleOp, structType.getName()));
   if (!structDef)
     return false;
   auto layout =
@@ -5968,7 +5969,7 @@ LogicalResult CImporter::createByteRegionGlobal(const clang::VarDecl *key,
   Type regionType =
       emitrust::ArrayType::get(builder.getContext(), imageSize, ui8);
   bool isConst = type.isConstQualified();
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
   moduleBuilder.create<emitrust::GlobalOp>(
       loc, moduleBuilder.getStringAttr(symbolName), TypeAttr::get(regionType),
       initAttr, isConst ? moduleBuilder.getUnitAttr() : UnitAttr());
@@ -7830,7 +7831,7 @@ FailureOr<Value> CImporter::extendBool(Location loc, Value flag,
 Location CImporter::firstSymbolUseLoc(llvm::StringRef symbol,
                                       Location fallback) {
   std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
-      StringAttr::get(module.getContext(), symbol), module.getOperation());
+      StringAttr::get(moduleOp.getContext(), symbol), moduleOp.getOperation());
   if (uses)
     for (SymbolTable::SymbolUse use : *uses)
       return use.getUser()->getLoc();
@@ -7849,45 +7850,93 @@ LogicalResult CImporter::finalizeProject() {
   // import (referenced-only policy), so a pending entry without a
   // definition is rejected at its first use site (falling back to the
   // declaration when no IR use survives).
-  for (const auto &entry : pendingExternGlobals) {
-    if (SymbolTable::lookupSymbolIn(module, entry.getKey()))
-      continue;
-    // FR-57a defer mode: the missing definition is a link-time obligation,
-    // not an import-time error. Materialize a declaration-only global (no
-    // initializer — there is no storage to model here) with the recorded
-    // value type, marked for the FR-58 link step; the Rust emitter refuses
-    // a module still carrying the marker.
-    if (deferExternals) {
-      // FR-168: but only for a symbol the module still REFERENCES. The
-      // pending entry is a side effect of importing the body that read the
-      // global, and `rollbackTo` does not undo it (`RecoveryCheckpoint`
-      // tracks only the anchor and the erased external clones), so a body
-      // rejected AFTER its read was imported leaves the registration
-      // behind with no IR use left. Materializing an obligation for that
-      // orphan makes the FR-58 link demand a definition NOTHING in the
-      // whole program asks for — measured over 501 systemd shards, 67 of
-      // the 281 obligation symbols were such orphans and the 62 that
-      // hard-errored at link were exactly them.
-      //
-      // The query is sound at this point because it runs on the
-      // pre-lowering `func` IR, where every reference to a global is a
-      // real `FlatSymbolRefAttr` symbol use (`emitrust.global_load` /
-      // `global_store` / `global_addr` / `global_place`) — the same basis
-      // `firstSymbolUseLoc` and `containUndefinedExternGlobal` already
-      // rely on. The one opaque-text initializer the importer builds is a
-      // fn-ptr `Some(<name>)`, which names a FUNCTION, never a global. A
-      // `nullopt` result means the walk hit an op it could not analyze;
-      // that stays conservative and keeps the obligation.
-      //
-      // Deliberately globals only: after `ConvertToEmitRust` a call is
-      // `emitrust.call_opaque "name"`, a STRING and not a symbol use, so
-      // "unreferenced" cannot be decided soundly for a FUNCTION
-      // obligation. Those keep the hard rejection (see the func loop
-      // below and test/Driver/link-merge-errors.c).
-      std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
-          StringAttr::get(module.getContext(), entry.getKey()),
-          module.getOperation());
-      if (uses && uses->empty())
+  for (const auto &entry : pendingExternGlobals)
+    if (!SymbolTable::lookupSymbolIn(moduleOp, entry.getKey())) {
+      // FR-57a defer mode: the missing definition is a link-time obligation,
+      // not an import-time error. Materialize a declaration-only global (no
+      // initializer — there is no storage to model here) with the recorded
+      // value type, marked for the FR-58 link step; the Rust emitter refuses
+      // a module still carrying the marker.
+      if (deferExternals) {
+        // FR-168: but only for a symbol the module still REFERENCES. The
+        // pending entry is a side effect of importing the body that read the
+        // global, and `rollbackTo` does not undo it (`RecoveryCheckpoint`
+        // tracks only the anchor and the erased external clones), so a body
+        // rejected AFTER its read was imported leaves the registration
+        // behind with no IR use left. Materializing an obligation for that
+        // orphan makes the FR-58 link demand a definition NOTHING in the
+        // whole program asks for — measured over 501 systemd shards, 67 of
+        // the 281 obligation symbols were such orphans and the 62 that
+        // hard-errored at link were exactly them.
+        //
+        // The query is sound at this point because it runs on the
+        // pre-lowering `func` IR, where every reference to a global is a
+        // real `FlatSymbolRefAttr` symbol use (`emitrust.global_load` /
+        // `global_store` / `global_addr` / `global_place`) — the same basis
+        // `firstSymbolUseLoc` and `containUndefinedExternGlobal` already
+        // rely on. The one opaque-text initializer the importer builds is a
+        // fn-ptr `Some(<name>)`, which names a FUNCTION, never a global. A
+        // `nullopt` result means the walk hit an op it could not analyze;
+        // that stays conservative and keeps the obligation.
+        //
+        // Deliberately globals only: after `ConvertToEmitRust` a call is
+        // `emitrust.call_opaque "name"`, a STRING and not a symbol use, so
+        // "unreferenced" cannot be decided soundly for a FUNCTION
+        // obligation. Those keep the hard rejection (see the func loop
+        // below and test/Driver/link-merge-errors.c).
+        std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
+            StringAttr::get(moduleOp.getContext(), entry.getKey()),
+            moduleOp.getOperation());
+        if (uses && uses->empty())
+          continue;
+        OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
+        auto declOp = moduleBuilder.create<emitrust::GlobalOp>(
+            entry.getValue().loc, moduleBuilder.getStringAttr(entry.getKey()),
+            TypeAttr::get(entry.getValue().type), /*init=*/Attribute(),
+            /*is_const=*/UnitAttr());
+        declOp->setAttr(emitrust::kExternDeclAttrName,
+                        moduleBuilder.getUnitAttr());
+        continue;
+      }
+      // FR-70: under a trait policy, a scalar global whose every access is a
+      // direct whole-value load or store is not an error but a REQUIREMENT —
+      // storage the environment owns, read and written through a getter/
+      // setter pair on the Externals trait. FR-79 extends the admission to
+      // CONST STRUCT globals, getter-only; FR-81 to NON-const structs,
+      // whose whole-value pair is exact for the single-threaded programs
+      // the importer accepts (address-taken structs stay out — a mutable
+      // requirement address would need `&'static mut`). Recorded exactly
+      // like the FR-57a
+      // branch above but with the FR-52 requirement marker;
+      // `emitrust-lower-external-requirements` does the rewriting, and the
+      // Rust emitter refuses a module still carrying the marker (a
+      // declaration-only global would otherwise silently render DEFAULTED
+      // storage the C program never had). The C const fact is carried onto
+      // the op: a const-marked global structurally refuses stores (the
+      // dialect verifier), which is what makes getter-only an enforced
+      // contract rather than an accident of the observed uses.
+      if (trait && isExternalRequirementGlobalShape(entry.getKey(),
+                                                    entry.getValue().type,
+                                                    entry.getValue().isConst)) {
+        OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
+        auto reqOp = moduleBuilder.create<emitrust::GlobalOp>(
+            entry.getValue().loc, moduleBuilder.getStringAttr(entry.getKey()),
+            TypeAttr::get(entry.getValue().type), /*init=*/Attribute(),
+            /*is_const=*/entry.getValue().isConst ? moduleBuilder.getUnitAttr()
+                                                  : UnitAttr());
+        reqOp->setAttr(emitrust::kExternalRequirementAttrName,
+                       moduleBuilder.getUnitAttr());
+        continue;
+      }
+      // FR-103: under recovery the missing definition costs the items that
+      // still reference the symbol, never the crate — the referencing
+      // functions are stubbed (and a use-less pending entry is forgiven
+      // outright). This arm runs strictly AFTER the defer and requirement
+      // arms above, so those routes are untouched; when containment cannot
+      // promise a well-formed crate (a surviving use outside a defined
+      // function), it declines and the hard rejection below stands.
+      if (recoverFromRejections &&
+          succeeded(containUndefinedExternGlobal(entry.getKey())))
         continue;
       OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
       auto declOp = moduleBuilder.create<emitrust::GlobalOp>(
@@ -7952,9 +8001,9 @@ LogicalResult CImporter::finalizeProject() {
   // site the op's location preserves.
   {
     emitrust::GlobalAddrOp stray;
-    module.walk([&](emitrust::GlobalAddrOp addrOp) {
+    moduleOp.walk([&](emitrust::GlobalAddrOp addrOp) {
       Operation *target =
-          SymbolTable::lookupSymbolIn(module, addrOp.getGlobalAttr());
+          SymbolTable::lookupSymbolIn(moduleOp, addrOp.getGlobalAttr());
       if (target && target->hasAttr(emitrust::kExternalRequirementAttrName))
         return WalkResult::advance();
       stray = addrOp;
@@ -7976,22 +8025,39 @@ LogicalResult CImporter::finalizeProject() {
   // `emitrust-lower-external-requirements` instead. Only the shapes the trait
   // can faithfully express qualify — see `isExternalRequirementShape`.
   for (func::FuncOp func :
-       llvm::make_early_inc_range(module.getOps<func::FuncOp>())) {
-    if (!func.isExternal())
-      continue;
-    // FR-77: an address-taken function is spelled out as the OPAQUE text
-    // `Some(<name>)`, which is not a SymbolUse, so it must be checked
-    // BEFORE the erase-unused branch below — to that branch an
-    // initializer-only reference looks unreferenced, and erasing the
-    // prototype would ship a crate whose `Some(<name>)` dangles (rustc
-    // E0425, whole crate lost). In defer mode the name is a link
-    // obligation like any other referenced external (the FR-58 link step
-    // resolves or reports it); otherwise it is refused, located at the
-    // recorded address-taking site. The use-site gate in
-    // `resolveFunctionPointerDecl` normally fires first — this is the
-    // finalize-time backstop completing the same contract.
-    auto fnPtrTarget = fnPointerTargetSymbols.find(func.getSymName());
-    if (fnPtrTarget != fnPointerTargetSymbols.end()) {
+       llvm::make_early_inc_range(moduleOp.getOps<func::FuncOp>()))
+    if (func.isExternal()) {
+      // FR-77: an address-taken function is spelled out as the OPAQUE text
+      // `Some(<name>)`, which is not a SymbolUse, so it must be checked
+      // BEFORE the erase-unused branch below — to that branch an
+      // initializer-only reference looks unreferenced, and erasing the
+      // prototype would ship a crate whose `Some(<name>)` dangles (rustc
+      // E0425, whole crate lost). In defer mode the name is a link
+      // obligation like any other referenced external (the FR-58 link step
+      // resolves or reports it); otherwise it is refused, located at the
+      // recorded address-taking site. The use-site gate in
+      // `resolveFunctionPointerDecl` normally fires first — this is the
+      // finalize-time backstop completing the same contract.
+      auto fnPtrTarget = fnPointerTargetSymbols.find(func.getSymName());
+      if (fnPtrTarget != fnPointerTargetSymbols.end()) {
+        if (deferExternals) {
+          func->setAttr(emitrust::kExternDeclAttrName, builder.getUnitAttr());
+          continue;
+        }
+        return emitError(fnPtrTarget->second)
+               << "unsupported: taking the address of undefined function '"
+               << func.getSymName() << "'";
+      }
+      if (SymbolTable::symbolKnownUseEmpty(func.getOperation(),
+                                           moduleOp.getOperation())) {
+        func.erase();
+        continue;
+      }
+      // FR-57a defer mode takes precedence over both the FR-52 trait path
+      // and the rejection: the declaration is a per-TU shard's requirement
+      // on its sibling TUs, marked for the FR-58 link step. (The
+      // erase-unused branch above still applies: an unreferenced
+      // declaration demands nothing from anyone.)
       if (deferExternals) {
         func->setAttr(emitrust::kExternDeclAttrName, builder.getUnitAttr());
         continue;
@@ -8037,13 +8103,13 @@ LogicalResult CImporter::containUndefinedExternGlobal(llvm::StringRef symbol) {
   // the caller's hard rejection, and a half-stubbed module must not be
   // left behind it.
   auto uses = SymbolTable::getSymbolUses(
-      StringAttr::get(module.getContext(), symbol), module.getOperation());
+      StringAttr::get(moduleOp.getContext(), symbol), moduleOp.getOperation());
   llvm::SetVector<Operation *> owners;
   llvm::DenseMap<Operation *, Location> firstUse;
   if (uses)
     for (SymbolTable::SymbolUse use : *uses) {
       Operation *owner = use.getUser();
-      while (owner->getParentOp() != module.getOperation())
+      while (owner->getParentOp() != moduleOp.getOperation())
         owner = owner->getParentOp();
       // Only a DEFINED function can be contained — its body is replaced by
       // the same stub the per-item recovery emits, so its own callers keep
@@ -8188,7 +8254,7 @@ bool CImporter::isExternalRequirementGlobalShape(llvm::StringRef symbol,
       if (!structType)
         return false;
       if (!llvm::isa_and_nonnull<emitrust::StructDefOp>(
-              SymbolTable::lookupSymbolIn(module, structType.getName())))
+              SymbolTable::lookupSymbolIn(moduleOp, structType.getName())))
         return false;
       constStruct = isConst;
     }
@@ -8222,7 +8288,7 @@ bool CImporter::isExternalRequirementGlobalShape(llvm::StringRef symbol,
   // the const struct, the FR-80 address anchor the lowering rewrites to
   // the same getter. The const byte region is loads-only.
   std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
-      StringAttr::get(module.getContext(), symbol), module.getOperation());
+      StringAttr::get(moduleOp.getContext(), symbol), moduleOp.getOperation());
   if (!uses)
     return false;
   for (SymbolTable::SymbolUse use : *uses) {
@@ -8251,8 +8317,8 @@ bool CImporter::isExternalRequirementShape(func::FuncOp func) {
   // Every surviving reference must be a DIRECT CALL. Anything else — the
   // callee slot of an indirect construct, an unmodelled symbol use a future
   // op introduces — has no `E::<name>` spelling, so it keeps the rejection.
-  std::optional<SymbolTable::UseRange> uses =
-      SymbolTable::getSymbolUses(func.getSymNameAttr(), module.getOperation());
+  std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
+      func.getSymNameAttr(), moduleOp.getOperation());
   if (!uses)
     return false;
   for (SymbolTable::SymbolUse use : *uses) {
@@ -8355,8 +8421,8 @@ mlir::emitrust::importC(llvm::StringRef path,
   Location moduleLoc =
       FileLineColLoc::get(StringAttr::get(&context, path), /*line=*/1,
                           /*column=*/1);
-  OwningOpRef<ModuleOp> module(ModuleOp::create(moduleLoc));
-  CImporter importer(*module);
+  OwningOpRef<ModuleOp> moduleOp(ModuleOp::create(moduleLoc));
+  CImporter importer(*moduleOp);
   // FR-57a: deferred-externals mode exists FOR this single-TU entry point
   // (the FR-56 shim imports each TU solo); inert at its default.
   importer.setDeferExternals(options.deferExternals);
@@ -8407,9 +8473,9 @@ mlir::emitrust::importC(llvm::StringRef path,
 
   // A verifier failure indicates an importer bug; it is still an import
   // failure and must never yield unverified IR.
-  if (failed(verify(*module)))
+  if (failed(verify(*moduleOp)))
     return nullptr;
-  return module;
+  return moduleOp;
 }
 
 OwningOpRef<ModuleOp>
@@ -8525,8 +8591,8 @@ OwningOpRef<ModuleOp> mlir::emitrust::importCProjectASTs(
   Location moduleLoc =
       FileLineColLoc::get(StringAttr::get(&context, firstSource),
                           /*line=*/1, /*column=*/1);
-  OwningOpRef<ModuleOp> module(ModuleOp::create(moduleLoc));
-  CImporter importer(*module);
+  OwningOpRef<ModuleOp> moduleOp(ModuleOp::create(moduleLoc));
+  CImporter importer(*moduleOp);
   // FR-52: the unresolved-external policy is a whole-project decision and
   // `finalizeProject` — the only place it is consulted — runs only here, so
   // it is installed once, unconditionally, and is inert at its default.
@@ -8575,9 +8641,9 @@ OwningOpRef<ModuleOp> mlir::emitrust::importCProjectASTs(
   if (failed(importer.finalizeProject()))
     return nullptr;
 
-  if (failed(verify(*module)))
+  if (failed(verify(*moduleOp)))
     return nullptr;
-  return module;
+  return moduleOp;
 }
 
 OwningOpRef<ModuleOp>
@@ -8601,10 +8667,10 @@ mlir::emitrust::importCProject(llvm::ArrayRef<std::string> paths,
 /// survives (an `i32` label of `-2` prints `4294967294`, parses as
 /// `4294967294` and is truncated back to `-2`); a label that needs the 64th
 /// bit prints as a decimal above `i64::MAX` that the parser refuses outright.
-static cf::SwitchOp findUnreadableSwitchCase(ModuleOp module,
+static cf::SwitchOp findUnreadableSwitchCase(ModuleOp moduleOp,
                                              uint64_t &offendingValue) {
   cf::SwitchOp offender;
-  module.walk([&](cf::SwitchOp switchOp) {
+  moduleOp.walk([&](cf::SwitchOp switchOp) {
     std::optional<DenseIntElementsAttr> caseValues = switchOp.getCaseValues();
     if (!caseValues)
       return WalkResult::advance();
@@ -8620,12 +8686,12 @@ static cf::SwitchOp findUnreadableSwitchCase(ModuleOp module,
   return offender;
 }
 
-void mlir::emitrust::printRoundTrippableModule(ModuleOp module,
+void mlir::emitrust::printRoundTrippableModule(ModuleOp moduleOp,
                                                llvm::raw_ostream &os) {
   uint64_t offendingValue = 0;
-  cf::SwitchOp offender = findUnreadableSwitchCase(module, offendingValue);
+  cf::SwitchOp offender = findUnreadableSwitchCase(moduleOp, offendingValue);
   if (!offender) {
-    module.print(os);
+    moduleOp.print(os);
     return;
   }
   {
@@ -8641,5 +8707,5 @@ void mlir::emitrust::printRoundTrippableModule(ModuleOp module,
   }
   OpPrintingFlags flags;
   flags.printGenericOpForm();
-  module.print(os, flags);
+  moduleOp.print(os, flags);
 }
