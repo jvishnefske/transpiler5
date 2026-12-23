@@ -53,10 +53,11 @@
 // IMPLICIT: implicit-use.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported cast (UserDefinedConversion)
 // Static analysis reports a conversion function that is not `explicit` in
 // every spelling, so this section is a twin: the conversion is `explicit`
-// and the use is a `static_cast`, and emitrust-ast-probe's
-// `implicit-conversions` case drops the `explicit` and the cast, leaving the
-// implicit `int x = c;` conversion the original spelled (the SHAPE run
-// checks it against clang's parse of that spelling).
+// and the use initializes an `auto` from a `static_cast`; emitrust-ast-probe's
+// `implicit-conversions` case drops the `explicit` and the cast and gives the
+// variable its deduced `int`, leaving the implicit `int x = c;` conversion the
+// original spelled (the SHAPE run checks it against clang's parse of that
+// spelling).
 struct C {
   int v;
   explicit operator int() const { return v; }
@@ -65,7 +66,7 @@ struct C {
 int use(int n) {
   C c;
   c.v = n;
-  int x = static_cast<int>(c);
+  auto x = static_cast<int>(c);
   return x;
 }
 
