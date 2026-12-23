@@ -46,7 +46,7 @@
 struct Box {
   int v;
   // WARN-DAG: c-abi-exports-actor-cxx.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'box_step': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-  int step(int d) { return v + d; }
+  int step(int d) const { return v + d; }
 };
 
 static int tally;
@@ -70,6 +70,6 @@ int main(int argc, char **) {
 // CABI:      #[no_mangle]
 // CABI-NEXT: pub extern "C" fn c_main(argc: i32) -> i32 {
 // CABI:      impl Box {
-// CABI-NEXT:     pub fn step(&mut self, d: i32) -> i32 {
+// CABI-NEXT:     pub fn step(&self, d: i32) -> i32 {
 
 // COUNT: 1

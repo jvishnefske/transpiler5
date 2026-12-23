@@ -18,6 +18,7 @@
 // RUN: diff %t.native.out %t.rust.out
 
 #include <print>
+#include <utility>
 
 enum class Mode { Slow = 1, Fast = 4 };
 
@@ -30,7 +31,7 @@ int pick(int n) {
   Mode m = Slow;
   if (n > 2)
     m = Fast;
-  return weight(m) + static_cast<int>(m);
+  return weight(m) + std::to_underlying(m);
 }
 
 int main(int argc, char **) {
