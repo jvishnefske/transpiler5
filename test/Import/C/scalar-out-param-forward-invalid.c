@@ -35,7 +35,7 @@
 // the original C.
 //--- varargs.c
 static void v(int *p, ...);
-static void va_def_v(int *p) { *p += 1; }
+void va_def_v(int *p) { *p += 1; }
 static void f(int *p) { v(p, 1); }
 int main(void) { int n = 1; f(&n); return n; }
 

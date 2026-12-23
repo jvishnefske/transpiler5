@@ -22,7 +22,8 @@
 //
 // f1's backward jump into the `if(0)` arm is reported in every spelling too
 // (c:S999, c:S1909), so f1 ends with `printf("boom!\n");` -- what the jump
-// runs -- in place of 00207's `goto label;`, and both cases put the label and
+// runs -- in place of 00207's `goto label;`, and tests `argc < 0` where 00207
+// tests `0` (a constant there would make the twin's arm dead code), and both cases put the label and
 // the goto back first (`goto-f1`; `dead-vlas` then adds the VLAs), so the
 // diff still compares f1 with and without its dead VLA. REPARSE shows the
 // changed unit is the tree clang builds from 00207's C.
@@ -34,7 +35,7 @@ extern int printf(const char *, ...);
 // survive unchanged.
 void f1(int argc)
 {
-  if(0)
+  if(argc < 0)
       printf("boom!\n");
   if(argc-- == 0)
     return;
