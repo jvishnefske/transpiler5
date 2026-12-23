@@ -29,7 +29,7 @@
 // --- body. Graph node `BoxI32`.
 template <typename T> struct Box {
   T v;
-  Box(Box &&o) : v(o.v) {}
+  Box(Box &&o) noexcept : v(o.v) {}
 };
 int use_box() {
   const Box<int> *b = nullptr;
@@ -42,7 +42,7 @@ int use_box() {
 struct Outer {
   struct Inner {
     int v;
-    Inner(Inner &&o) : v(o.v) {}
+    Inner(Inner &&o) noexcept : v(o.v) {}
   };
   Inner field;
 };

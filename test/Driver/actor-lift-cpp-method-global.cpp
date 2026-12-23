@@ -23,7 +23,7 @@
 //
 // RUST: thread_local!
 // RUST: static G: std::cell::Cell<i32>
-// RUST: fn peek(&mut self) -> i32
+// RUST: fn peek(&self) -> i32
 // RUST: G.with(
 
 #include <print>
@@ -33,7 +33,7 @@ int g = 7;
 struct S {
   int v;
   explicit S(int x) : v(x) {}
-  int peek() { return g + v; }
+  int peek() const { return g + v; }
 };
 
 int main(int argc, char **) {
