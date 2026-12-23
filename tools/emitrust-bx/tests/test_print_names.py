@@ -79,7 +79,8 @@ def test_recorded_lists_are_the_measured_ones():
         ("int (*)(void *)", "void *", "int", "void *")
     }
     assert "tm" in PN.PRINT_TAGS
-    assert "tm" not in PN.PRINT_FUNCTIONS and "tm" not in PN.PRINT_OTHERS
+    assert "tm" not in PN.PRINT_FUNCTIONS
+    assert "tm" not in PN.PRINT_OTHERS
     assert {"daylight", "div_t"} <= PN.PRINT_OTHERS
     assert "errno" in PN.PRINT_MACROS
 
@@ -258,7 +259,8 @@ def test_overloading_a_library_function_stays_in_the_subset(tmp_path):
     assert err == ""
     printed, err = run_cxx(tmp_path, "printed", text)
     assert err == ""
-    assert native == printed == b"20 11\n"
+    assert native == b"20 11\n"
+    assert printed == native
     # and from Rust, the same program
     rprog, rerrs = parse_errors(
         "fn clone(x: i32) -> i32 {\n    return x * 5;\n}\n\n"

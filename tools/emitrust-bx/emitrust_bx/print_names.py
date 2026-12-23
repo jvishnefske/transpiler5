@@ -465,2622 +465,531 @@ PRINT_MACROS = frozenset(
 )
 
 
-# library functions: name -> the parameter-type lists of its declarations
-PRINT_FUNCTIONS = {
-    "a64l": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "abort": frozenset(
-        {
-            (),
-        }
-    ),
-    "abs": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "aligned_alloc": frozenset(
-        {
-            ("unsigned long", "unsigned long"),
-        }
-    ),
-    "arc4random": frozenset(
-        {
-            (),
-        }
-    ),
-    "arc4random_buf": frozenset(
-        {
-            ("void *", "unsigned long"),
-        }
-    ),
-    "arc4random_uniform": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "asctime": frozenset(
-        {
-            ("const struct tm *",),
-        }
-    ),
-    "asctime_r": frozenset(
-        {
-            ("const struct tm *", "char *"),
-        }
-    ),
-    "at_quick_exit": frozenset(
-        {
-            ("void (*)()",),
-        }
-    ),
-    "atexit": frozenset(
-        {
-            ("void (*)()",),
-        }
-    ),
-    "atof": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "atoi": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "atol": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "atoll": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "bind_textdomain_codeset": frozenset(
-        {
-            ("const char *", "const char *"),
-        }
-    ),
-    "bindtextdomain": frozenset(
-        {
-            ("const char *", "const char *"),
-        }
-    ),
-    "bsearch": frozenset(
-        {
-            (
-                "const void *",
-                "const void *",
-                "unsigned long",
-                "unsigned long",
-                "int (*)(const void *, const void *)",
-            ),
-        }
-    ),
-    "btowc": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "calloc": frozenset(
-        {
-            ("unsigned long", "unsigned long"),
-        }
-    ),
-    "canonicalize_file_name": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "clearenv": frozenset(
-        {
-            (),
-        }
-    ),
-    "clock": frozenset(
-        {
-            (),
-        }
-    ),
-    "clock_adjtime": frozenset(
-        {
-            ("int", "struct timex *"),
-        }
-    ),
-    "clock_getcpuclockid": frozenset(
-        {
-            ("int", "int *"),
-        }
-    ),
-    "clock_getres": frozenset(
-        {
-            ("int", "struct timespec *"),
-        }
-    ),
-    "clock_gettime": frozenset(
-        {
-            ("int", "struct timespec *"),
-        }
-    ),
-    "clock_nanosleep": frozenset(
-        {
-            ("int", "int", "const struct timespec *", "struct timespec *"),
-        }
-    ),
-    "clock_settime": frozenset(
-        {
-            ("int", "const struct timespec *"),
-        }
-    ),
-    "clone": frozenset(
-        {
-            ("int (*)(void *)", "void *", "int", "void *"),
-        }
-    ),
-    "ctime": frozenset(
-        {
-            ("const long *",),
-        }
-    ),
-    "ctime_r": frozenset(
-        {
-            ("const long *", "char *"),
-        }
-    ),
-    "dcgettext": frozenset(
-        {
-            ("const char *", "const char *", "int"),
-        }
-    ),
-    "dcngettext": frozenset(
-        {
-            ("const char *", "const char *", "const char *", "unsigned long", "int"),
-        }
-    ),
-    "dgettext": frozenset(
-        {
-            ("const char *", "const char *"),
-        }
-    ),
-    "difftime": frozenset(
-        {
-            ("long", "long"),
-        }
-    ),
-    "div": frozenset(
-        {
-            ("int", "int"),
-        }
-    ),
-    "dngettext": frozenset(
-        {
-            ("const char *", "const char *", "const char *", "unsigned long"),
-        }
-    ),
-    "drand48": frozenset(
-        {
-            (),
-        }
-    ),
-    "drand48_r": frozenset(
-        {
-            ("struct drand48_data *", "double *"),
-        }
-    ),
-    "duplocale": frozenset(
-        {
-            ("struct __locale_struct *",),
-        }
-    ),
-    "dysize": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "ecvt": frozenset(
-        {
-            ("double", "int", "int *", "int *"),
-        }
-    ),
-    "ecvt_r": frozenset(
-        {
-            ("double", "int", "int *", "int *", "char *", "unsigned long"),
-        }
-    ),
-    "erand48": frozenset(
-        {
-            ("unsigned short *",),
-        }
-    ),
-    "erand48_r": frozenset(
-        {
-            ("unsigned short *", "struct drand48_data *", "double *"),
-        }
-    ),
-    "exit": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "fcvt": frozenset(
-        {
-            ("double", "int", "int *", "int *"),
-        }
-    ),
-    "fcvt_r": frozenset(
-        {
-            ("double", "int", "int *", "int *", "char *", "unsigned long"),
-        }
-    ),
-    "fgetwc": frozenset(
-        {
-            ("__FILE *",),
-        }
-    ),
-    "fgetwc_unlocked": frozenset(
-        {
-            ("__FILE *",),
-        }
-    ),
-    "fgetws": frozenset(
-        {
-            ("wchar_t *", "int", "__FILE *"),
-        }
-    ),
-    "fgetws_unlocked": frozenset(
-        {
-            ("wchar_t *", "int", "__FILE *"),
-        }
-    ),
-    "fputwc": frozenset(
-        {
-            ("wchar_t", "__FILE *"),
-        }
-    ),
-    "fputwc_unlocked": frozenset(
-        {
-            ("wchar_t", "__FILE *"),
-        }
-    ),
-    "fputws": frozenset(
-        {
-            ("const wchar_t *", "__FILE *"),
-        }
-    ),
-    "fputws_unlocked": frozenset(
-        {
-            ("const wchar_t *", "__FILE *"),
-        }
-    ),
-    "free": frozenset(
-        {
-            ("void *",),
-        }
-    ),
-    "freelocale": frozenset(
-        {
-            ("struct __locale_struct *",),
-        }
-    ),
-    "fwide": frozenset(
-        {
-            ("__FILE *", "int"),
-        }
-    ),
-    "fwprintf": frozenset(
-        {
-            ("__FILE *", "const wchar_t *"),
-        }
-    ),
-    "fwscanf": frozenset(
-        {
-            ("__FILE *", "const wchar_t *"),
-        }
-    ),
-    "gcvt": frozenset(
-        {
-            ("double", "int", "char *"),
-        }
-    ),
-    "getcpu": frozenset(
-        {
-            ("unsigned int *", "unsigned int *"),
-        }
-    ),
-    "getdate": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "getdate_r": frozenset(
-        {
-            ("const char *", "struct tm *"),
-        }
-    ),
-    "getenv": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "getloadavg": frozenset(
-        {
-            ("double *", "int"),
-        }
-    ),
-    "getpt": frozenset(
-        {
-            (),
-        }
-    ),
-    "getsubopt": frozenset(
-        {
-            ("char **", "char *const *", "char **"),
-        }
-    ),
-    "gettext": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "getwc": frozenset(
-        {
-            ("__FILE *",),
-        }
-    ),
-    "getwc_unlocked": frozenset(
-        {
-            ("__FILE *",),
-        }
-    ),
-    "getwchar": frozenset(
-        {
-            (),
-        }
-    ),
-    "getwchar_unlocked": frozenset(
-        {
-            (),
-        }
-    ),
-    "gmtime": frozenset(
-        {
-            ("const long *",),
-        }
-    ),
-    "gmtime_r": frozenset(
-        {
-            ("const long *", "struct tm *"),
-        }
-    ),
-    "grantpt": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "initstate": frozenset(
-        {
-            ("unsigned int", "char *", "unsigned long"),
-        }
-    ),
-    "initstate_r": frozenset(
-        {
-            ("unsigned int", "char *", "unsigned long", "struct random_data *"),
-        }
-    ),
-    "isalnum": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isalnum_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isalpha": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isalpha_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isascii": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isblank": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isblank_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "iscntrl": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "iscntrl_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isctype": frozenset(
-        {
-            ("int", "int"),
-        }
-    ),
-    "isdigit": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isdigit_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isgraph": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isgraph_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "islower": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "islower_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isprint": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isprint_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "ispunct": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "ispunct_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isspace": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isspace_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "isupper": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isupper_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "iswalnum": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswalnum_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswalpha": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswalpha_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswblank": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswblank_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswcntrl": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswcntrl_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswctype": frozenset(
-        {
-            ("unsigned int", "unsigned long"),
-        }
-    ),
-    "iswctype_l": frozenset(
-        {
-            ("unsigned int", "unsigned long", "struct __locale_struct *"),
-        }
-    ),
-    "iswdigit": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswdigit_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswgraph": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswgraph_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswlower": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswlower_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswprint": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswprint_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswpunct": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswpunct_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswspace": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswspace_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswupper": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswupper_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "iswxdigit": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "iswxdigit_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "isxdigit": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "isxdigit_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "jrand48": frozenset(
-        {
-            ("unsigned short *",),
-        }
-    ),
-    "jrand48_r": frozenset(
-        {
-            ("unsigned short *", "struct drand48_data *", "long *"),
-        }
-    ),
-    "l64a": frozenset(
-        {
-            ("long",),
-        }
-    ),
-    "labs": frozenset(
-        {
-            ("long",),
-        }
-    ),
-    "lcong48": frozenset(
-        {
-            ("unsigned short *",),
-        }
-    ),
-    "lcong48_r": frozenset(
-        {
-            ("unsigned short *", "struct drand48_data *"),
-        }
-    ),
-    "ldiv": frozenset(
-        {
-            ("long", "long"),
-        }
-    ),
-    "llabs": frozenset(
-        {
-            ("long long",),
-        }
-    ),
-    "lldiv": frozenset(
-        {
-            ("long long", "long long"),
-        }
-    ),
-    "localeconv": frozenset(
-        {
-            (),
-        }
-    ),
-    "localtime": frozenset(
-        {
-            ("const long *",),
-        }
-    ),
-    "localtime_r": frozenset(
-        {
-            ("const long *", "struct tm *"),
-        }
-    ),
-    "lrand48": frozenset(
-        {
-            (),
-        }
-    ),
-    "lrand48_r": frozenset(
-        {
-            ("struct drand48_data *", "long *"),
-        }
-    ),
-    "malloc": frozenset(
-        {
-            ("unsigned long",),
-        }
-    ),
-    "mblen": frozenset(
-        {
-            ("const char *", "unsigned long"),
-        }
-    ),
-    "mbrlen": frozenset(
-        {
-            ("const char *", "unsigned long", "mbstate_t *"),
-        }
-    ),
-    "mbrtowc": frozenset(
-        {
-            ("wchar_t *", "const char *", "unsigned long", "mbstate_t *"),
-        }
-    ),
-    "mbsinit": frozenset(
-        {
-            ("const mbstate_t *",),
-        }
-    ),
-    "mbsnrtowcs": frozenset(
-        {
-            (
-                "wchar_t *",
-                "const char **",
-                "unsigned long",
-                "unsigned long",
-                "mbstate_t *",
-            ),
-        }
-    ),
-    "mbsrtowcs": frozenset(
-        {
-            ("wchar_t *", "const char **", "unsigned long", "mbstate_t *"),
-        }
-    ),
-    "mbstowcs": frozenset(
-        {
-            ("wchar_t *", "const char *", "unsigned long"),
-        }
-    ),
-    "mbtowc": frozenset(
-        {
-            ("wchar_t *", "const char *", "unsigned long"),
-        }
-    ),
-    "mkdtemp": frozenset(
-        {
-            ("char *",),
-        }
-    ),
-    "mkostemp": frozenset(
-        {
-            ("char *", "int"),
-        }
-    ),
-    "mkostemp64": frozenset(
-        {
-            ("char *", "int"),
-        }
-    ),
-    "mkostemps": frozenset(
-        {
-            ("char *", "int", "int"),
-        }
-    ),
-    "mkostemps64": frozenset(
-        {
-            ("char *", "int", "int"),
-        }
-    ),
-    "mkstemp": frozenset(
-        {
-            ("char *",),
-        }
-    ),
-    "mkstemp64": frozenset(
-        {
-            ("char *",),
-        }
-    ),
-    "mkstemps": frozenset(
-        {
-            ("char *", "int"),
-        }
-    ),
-    "mkstemps64": frozenset(
-        {
-            ("char *", "int"),
-        }
-    ),
-    "mktemp": frozenset(
-        {
-            ("char *",),
-        }
-    ),
-    "mktime": frozenset(
-        {
-            ("struct tm *",),
-        }
-    ),
-    "mrand48": frozenset(
-        {
-            (),
-        }
-    ),
-    "mrand48_r": frozenset(
-        {
-            ("struct drand48_data *", "long *"),
-        }
-    ),
-    "nanosleep": frozenset(
-        {
-            ("const struct timespec *", "struct timespec *"),
-        }
-    ),
-    "newlocale": frozenset(
-        {
-            ("int", "const char *", "struct __locale_struct *"),
-        }
-    ),
-    "ngettext": frozenset(
-        {
-            ("const char *", "const char *", "unsigned long"),
-        }
-    ),
-    "nrand48": frozenset(
-        {
-            ("unsigned short *",),
-        }
-    ),
-    "nrand48_r": frozenset(
-        {
-            ("unsigned short *", "struct drand48_data *", "long *"),
-        }
-    ),
-    "on_exit": frozenset(
-        {
-            ("void (*)(int, void *)", "void *"),
-        }
-    ),
-    "open_wmemstream": frozenset(
-        {
-            ("wchar_t **", "unsigned long *"),
-        }
-    ),
-    "posix_memalign": frozenset(
-        {
-            ("void **", "unsigned long", "unsigned long"),
-        }
-    ),
-    "posix_openpt": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "pselect": frozenset(
-        {
-            (
-                "int",
-                "fd_set *",
-                "fd_set *",
-                "fd_set *",
-                "const struct timespec *",
-                "const __sigset_t *",
-            ),
-        }
-    ),
-    "pthread_atfork": frozenset(
-        {
-            ("void (*)()", "void (*)()", "void (*)()"),
-        }
-    ),
-    "pthread_attr_destroy": frozenset(
-        {
-            ("pthread_attr_t *",),
-        }
-    ),
-    "pthread_attr_getaffinity_np": frozenset(
-        {
-            ("const pthread_attr_t *", "unsigned long", "cpu_set_t *"),
-        }
-    ),
-    "pthread_attr_getdetachstate": frozenset(
-        {
-            ("const pthread_attr_t *", "int *"),
-        }
-    ),
-    "pthread_attr_getguardsize": frozenset(
-        {
-            ("const pthread_attr_t *", "unsigned long *"),
-        }
-    ),
-    "pthread_attr_getinheritsched": frozenset(
-        {
-            ("const pthread_attr_t *", "int *"),
-        }
-    ),
-    "pthread_attr_getschedparam": frozenset(
-        {
-            ("const pthread_attr_t *", "struct sched_param *"),
-        }
-    ),
-    "pthread_attr_getschedpolicy": frozenset(
-        {
-            ("const pthread_attr_t *", "int *"),
-        }
-    ),
-    "pthread_attr_getscope": frozenset(
-        {
-            ("const pthread_attr_t *", "int *"),
-        }
-    ),
-    "pthread_attr_getsigmask_np": frozenset(
-        {
-            ("const pthread_attr_t *", "__sigset_t *"),
-        }
-    ),
-    "pthread_attr_getstack": frozenset(
-        {
-            ("const pthread_attr_t *", "void **", "unsigned long *"),
-        }
-    ),
-    "pthread_attr_getstackaddr": frozenset(
-        {
-            ("const pthread_attr_t *", "void **"),
-        }
-    ),
-    "pthread_attr_getstacksize": frozenset(
-        {
-            ("const pthread_attr_t *", "unsigned long *"),
-        }
-    ),
-    "pthread_attr_init": frozenset(
-        {
-            ("pthread_attr_t *",),
-        }
-    ),
-    "pthread_attr_setaffinity_np": frozenset(
-        {
-            ("pthread_attr_t *", "unsigned long", "const cpu_set_t *"),
-        }
-    ),
-    "pthread_attr_setdetachstate": frozenset(
-        {
-            ("pthread_attr_t *", "int"),
-        }
-    ),
-    "pthread_attr_setguardsize": frozenset(
-        {
-            ("pthread_attr_t *", "unsigned long"),
-        }
-    ),
-    "pthread_attr_setinheritsched": frozenset(
-        {
-            ("pthread_attr_t *", "int"),
-        }
-    ),
-    "pthread_attr_setschedparam": frozenset(
-        {
-            ("pthread_attr_t *", "const struct sched_param *"),
-        }
-    ),
-    "pthread_attr_setschedpolicy": frozenset(
-        {
-            ("pthread_attr_t *", "int"),
-        }
-    ),
-    "pthread_attr_setscope": frozenset(
-        {
-            ("pthread_attr_t *", "int"),
-        }
-    ),
-    "pthread_attr_setsigmask_np": frozenset(
-        {
-            ("pthread_attr_t *", "const __sigset_t *"),
-        }
-    ),
-    "pthread_attr_setstack": frozenset(
-        {
-            ("pthread_attr_t *", "void *", "unsigned long"),
-        }
-    ),
-    "pthread_attr_setstackaddr": frozenset(
-        {
-            ("pthread_attr_t *", "void *"),
-        }
-    ),
-    "pthread_attr_setstacksize": frozenset(
-        {
-            ("pthread_attr_t *", "unsigned long"),
-        }
-    ),
-    "pthread_barrier_destroy": frozenset(
-        {
-            ("pthread_barrier_t *",),
-        }
-    ),
-    "pthread_barrier_init": frozenset(
-        {
-            ("pthread_barrier_t *", "const pthread_barrierattr_t *", "unsigned int"),
-        }
-    ),
-    "pthread_barrier_wait": frozenset(
-        {
-            ("pthread_barrier_t *",),
-        }
-    ),
-    "pthread_barrierattr_destroy": frozenset(
-        {
-            ("pthread_barrierattr_t *",),
-        }
-    ),
-    "pthread_barrierattr_getpshared": frozenset(
-        {
-            ("const pthread_barrierattr_t *", "int *"),
-        }
-    ),
-    "pthread_barrierattr_init": frozenset(
-        {
-            ("pthread_barrierattr_t *",),
-        }
-    ),
-    "pthread_barrierattr_setpshared": frozenset(
-        {
-            ("pthread_barrierattr_t *", "int"),
-        }
-    ),
-    "pthread_cancel": frozenset(
-        {
-            ("unsigned long",),
-        }
-    ),
-    "pthread_clockjoin_np": frozenset(
-        {
-            ("unsigned long", "void **", "int", "const struct timespec *"),
-        }
-    ),
-    "pthread_cond_broadcast": frozenset(
-        {
-            ("pthread_cond_t *",),
-        }
-    ),
-    "pthread_cond_clockwait": frozenset(
-        {
-            ("pthread_cond_t *", "pthread_mutex_t *", "int", "const struct timespec *"),
-        }
-    ),
-    "pthread_cond_destroy": frozenset(
-        {
-            ("pthread_cond_t *",),
-        }
-    ),
-    "pthread_cond_init": frozenset(
-        {
-            ("pthread_cond_t *", "const pthread_condattr_t *"),
-        }
-    ),
-    "pthread_cond_signal": frozenset(
-        {
-            ("pthread_cond_t *",),
-        }
-    ),
-    "pthread_cond_timedwait": frozenset(
-        {
-            ("pthread_cond_t *", "pthread_mutex_t *", "const struct timespec *"),
-        }
-    ),
-    "pthread_cond_wait": frozenset(
-        {
-            ("pthread_cond_t *", "pthread_mutex_t *"),
-        }
-    ),
-    "pthread_condattr_destroy": frozenset(
-        {
-            ("pthread_condattr_t *",),
-        }
-    ),
-    "pthread_condattr_getclock": frozenset(
-        {
-            ("const pthread_condattr_t *", "int *"),
-        }
-    ),
-    "pthread_condattr_getpshared": frozenset(
-        {
-            ("const pthread_condattr_t *", "int *"),
-        }
-    ),
-    "pthread_condattr_init": frozenset(
-        {
-            ("pthread_condattr_t *",),
-        }
-    ),
-    "pthread_condattr_setclock": frozenset(
-        {
-            ("pthread_condattr_t *", "int"),
-        }
-    ),
-    "pthread_condattr_setpshared": frozenset(
-        {
-            ("pthread_condattr_t *", "int"),
-        }
-    ),
-    "pthread_create": frozenset(
-        {
-            (
-                "unsigned long *",
-                "const pthread_attr_t *",
-                "void *(*)(void *)",
-                "void *",
-            ),
-        }
-    ),
-    "pthread_detach": frozenset(
-        {
-            ("unsigned long",),
-        }
-    ),
-    "pthread_equal": frozenset(
-        {
-            ("unsigned long", "unsigned long"),
-        }
-    ),
-    "pthread_exit": frozenset(
-        {
-            ("void *",),
-        }
-    ),
-    "pthread_getaffinity_np": frozenset(
-        {
-            ("unsigned long", "unsigned long", "cpu_set_t *"),
-        }
-    ),
-    "pthread_getattr_default_np": frozenset(
-        {
-            ("pthread_attr_t *",),
-        }
-    ),
-    "pthread_getattr_np": frozenset(
-        {
-            ("unsigned long", "pthread_attr_t *"),
-        }
-    ),
-    "pthread_getconcurrency": frozenset(
-        {
-            (),
-        }
-    ),
-    "pthread_getcpuclockid": frozenset(
-        {
-            ("unsigned long", "int *"),
-        }
-    ),
-    "pthread_getname_np": frozenset(
-        {
-            ("unsigned long", "char *", "unsigned long"),
-        }
-    ),
-    "pthread_getschedparam": frozenset(
-        {
-            ("unsigned long", "int *", "struct sched_param *"),
-        }
-    ),
-    "pthread_getspecific": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "pthread_gettid_np": frozenset(
-        {
-            ("unsigned long",),
-        }
-    ),
-    "pthread_join": frozenset(
-        {
-            ("unsigned long", "void **"),
-        }
-    ),
-    "pthread_key_create": frozenset(
-        {
-            ("unsigned int *", "void (*)(void *)"),
-        }
-    ),
-    "pthread_key_delete": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "pthread_mutex_clocklock": frozenset(
-        {
-            ("pthread_mutex_t *", "int", "const struct timespec *"),
-        }
-    ),
-    "pthread_mutex_consistent": frozenset(
-        {
-            ("pthread_mutex_t *",),
-        }
-    ),
-    "pthread_mutex_consistent_np": frozenset(
-        {
-            ("pthread_mutex_t *",),
-        }
-    ),
-    "pthread_mutex_destroy": frozenset(
-        {
-            ("pthread_mutex_t *",),
-        }
-    ),
-    "pthread_mutex_getprioceiling": frozenset(
-        {
-            ("const pthread_mutex_t *", "int *"),
-        }
-    ),
-    "pthread_mutex_init": frozenset(
-        {
-            ("pthread_mutex_t *", "const pthread_mutexattr_t *"),
-        }
-    ),
-    "pthread_mutex_lock": frozenset(
-        {
-            ("pthread_mutex_t *",),
-        }
-    ),
-    "pthread_mutex_setprioceiling": frozenset(
-        {
-            ("pthread_mutex_t *", "int", "int *"),
-        }
-    ),
-    "pthread_mutex_timedlock": frozenset(
-        {
-            ("pthread_mutex_t *", "const struct timespec *"),
-        }
-    ),
-    "pthread_mutex_trylock": frozenset(
-        {
-            ("pthread_mutex_t *",),
-        }
-    ),
-    "pthread_mutex_unlock": frozenset(
-        {
-            ("pthread_mutex_t *",),
-        }
-    ),
-    "pthread_mutexattr_destroy": frozenset(
-        {
-            ("pthread_mutexattr_t *",),
-        }
-    ),
-    "pthread_mutexattr_getprioceiling": frozenset(
-        {
-            ("const pthread_mutexattr_t *", "int *"),
-        }
-    ),
-    "pthread_mutexattr_getprotocol": frozenset(
-        {
-            ("const pthread_mutexattr_t *", "int *"),
-        }
-    ),
-    "pthread_mutexattr_getpshared": frozenset(
-        {
-            ("const pthread_mutexattr_t *", "int *"),
-        }
-    ),
-    "pthread_mutexattr_getrobust": frozenset(
-        {
-            ("const pthread_mutexattr_t *", "int *"),
-        }
-    ),
-    "pthread_mutexattr_getrobust_np": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int *"),
-        }
-    ),
-    "pthread_mutexattr_gettype": frozenset(
-        {
-            ("const pthread_mutexattr_t *", "int *"),
-        }
-    ),
-    "pthread_mutexattr_init": frozenset(
-        {
-            ("pthread_mutexattr_t *",),
-        }
-    ),
-    "pthread_mutexattr_setprioceiling": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int"),
-        }
-    ),
-    "pthread_mutexattr_setprotocol": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int"),
-        }
-    ),
-    "pthread_mutexattr_setpshared": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int"),
-        }
-    ),
-    "pthread_mutexattr_setrobust": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int"),
-        }
-    ),
-    "pthread_mutexattr_setrobust_np": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int"),
-        }
-    ),
-    "pthread_mutexattr_settype": frozenset(
-        {
-            ("pthread_mutexattr_t *", "int"),
-        }
-    ),
-    "pthread_once": frozenset(
-        {
-            ("int *", "void (*)()"),
-        }
-    ),
-    "pthread_rwlock_clockrdlock": frozenset(
-        {
-            ("pthread_rwlock_t *", "int", "const struct timespec *"),
-        }
-    ),
-    "pthread_rwlock_clockwrlock": frozenset(
-        {
-            ("pthread_rwlock_t *", "int", "const struct timespec *"),
-        }
-    ),
-    "pthread_rwlock_destroy": frozenset(
-        {
-            ("pthread_rwlock_t *",),
-        }
-    ),
-    "pthread_rwlock_init": frozenset(
-        {
-            ("pthread_rwlock_t *", "const pthread_rwlockattr_t *"),
-        }
-    ),
-    "pthread_rwlock_rdlock": frozenset(
-        {
-            ("pthread_rwlock_t *",),
-        }
-    ),
-    "pthread_rwlock_timedrdlock": frozenset(
-        {
-            ("pthread_rwlock_t *", "const struct timespec *"),
-        }
-    ),
-    "pthread_rwlock_timedwrlock": frozenset(
-        {
-            ("pthread_rwlock_t *", "const struct timespec *"),
-        }
-    ),
-    "pthread_rwlock_tryrdlock": frozenset(
-        {
-            ("pthread_rwlock_t *",),
-        }
-    ),
-    "pthread_rwlock_trywrlock": frozenset(
-        {
-            ("pthread_rwlock_t *",),
-        }
-    ),
-    "pthread_rwlock_unlock": frozenset(
-        {
-            ("pthread_rwlock_t *",),
-        }
-    ),
-    "pthread_rwlock_wrlock": frozenset(
-        {
-            ("pthread_rwlock_t *",),
-        }
-    ),
-    "pthread_rwlockattr_destroy": frozenset(
-        {
-            ("pthread_rwlockattr_t *",),
-        }
-    ),
-    "pthread_rwlockattr_getkind_np": frozenset(
-        {
-            ("const pthread_rwlockattr_t *", "int *"),
-        }
-    ),
-    "pthread_rwlockattr_getpshared": frozenset(
-        {
-            ("const pthread_rwlockattr_t *", "int *"),
-        }
-    ),
-    "pthread_rwlockattr_init": frozenset(
-        {
-            ("pthread_rwlockattr_t *",),
-        }
-    ),
-    "pthread_rwlockattr_setkind_np": frozenset(
-        {
-            ("pthread_rwlockattr_t *", "int"),
-        }
-    ),
-    "pthread_rwlockattr_setpshared": frozenset(
-        {
-            ("pthread_rwlockattr_t *", "int"),
-        }
-    ),
-    "pthread_self": frozenset(
-        {
-            (),
-        }
-    ),
-    "pthread_setaffinity_np": frozenset(
-        {
-            ("unsigned long", "unsigned long", "const cpu_set_t *"),
-        }
-    ),
-    "pthread_setattr_default_np": frozenset(
-        {
-            ("const pthread_attr_t *",),
-        }
-    ),
-    "pthread_setcancelstate": frozenset(
-        {
-            ("int", "int *"),
-        }
-    ),
-    "pthread_setcanceltype": frozenset(
-        {
-            ("int", "int *"),
-        }
-    ),
-    "pthread_setconcurrency": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "pthread_setname_np": frozenset(
-        {
-            ("unsigned long", "const char *"),
-        }
-    ),
-    "pthread_setschedparam": frozenset(
-        {
-            ("unsigned long", "int", "const struct sched_param *"),
-        }
-    ),
-    "pthread_setschedprio": frozenset(
-        {
-            ("unsigned long", "int"),
-        }
-    ),
-    "pthread_setspecific": frozenset(
-        {
-            ("unsigned int", "const void *"),
-        }
-    ),
-    "pthread_spin_destroy": frozenset(
-        {
-            ("pthread_spinlock_t *",),
-        }
-    ),
-    "pthread_spin_init": frozenset(
-        {
-            ("pthread_spinlock_t *", "int"),
-        }
-    ),
-    "pthread_spin_lock": frozenset(
-        {
-            ("pthread_spinlock_t *",),
-        }
-    ),
-    "pthread_spin_trylock": frozenset(
-        {
-            ("pthread_spinlock_t *",),
-        }
-    ),
-    "pthread_spin_unlock": frozenset(
-        {
-            ("pthread_spinlock_t *",),
-        }
-    ),
-    "pthread_testcancel": frozenset(
-        {
-            (),
-        }
-    ),
-    "pthread_timedjoin_np": frozenset(
-        {
-            ("unsigned long", "void **", "const struct timespec *"),
-        }
-    ),
-    "pthread_tryjoin_np": frozenset(
-        {
-            ("unsigned long", "void **"),
-        }
-    ),
-    "pthread_yield": frozenset(
-        {
-            (),
-        }
-    ),
-    "ptsname": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "ptsname_r": frozenset(
-        {
-            ("int", "char *", "unsigned long"),
-        }
-    ),
-    "putenv": frozenset(
-        {
-            ("char *",),
-        }
-    ),
-    "putwc": frozenset(
-        {
-            ("wchar_t", "__FILE *"),
-        }
-    ),
-    "putwc_unlocked": frozenset(
-        {
-            ("wchar_t", "__FILE *"),
-        }
-    ),
-    "putwchar": frozenset(
-        {
-            ("wchar_t",),
-        }
-    ),
-    "putwchar_unlocked": frozenset(
-        {
-            ("wchar_t",),
-        }
-    ),
-    "qecvt": frozenset(
-        {
-            ("long double", "int", "int *", "int *"),
-        }
-    ),
-    "qecvt_r": frozenset(
-        {
-            ("long double", "int", "int *", "int *", "char *", "unsigned long"),
-        }
-    ),
-    "qfcvt": frozenset(
-        {
-            ("long double", "int", "int *", "int *"),
-        }
-    ),
-    "qfcvt_r": frozenset(
-        {
-            ("long double", "int", "int *", "int *", "char *", "unsigned long"),
-        }
-    ),
-    "qgcvt": frozenset(
-        {
-            ("long double", "int", "char *"),
-        }
-    ),
-    "qsort": frozenset(
-        {
-            (
-                "void *",
-                "unsigned long",
-                "unsigned long",
-                "int (*)(const void *, const void *)",
-            ),
-        }
-    ),
-    "qsort_r": frozenset(
-        {
-            (
-                "void *",
-                "unsigned long",
-                "unsigned long",
-                "int (*)(const void *, const void *, void *)",
-                "void *",
-            ),
-        }
-    ),
-    "quick_exit": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "rand": frozenset(
-        {
-            (),
-        }
-    ),
-    "rand_r": frozenset(
-        {
-            ("unsigned int *",),
-        }
-    ),
-    "random": frozenset(
-        {
-            (),
-        }
-    ),
-    "random_r": frozenset(
-        {
-            ("struct random_data *", "int *"),
-        }
-    ),
-    "realloc": frozenset(
-        {
-            ("void *", "unsigned long"),
-        }
-    ),
-    "reallocarray": frozenset(
-        {
-            ("void *", "unsigned long", "unsigned long"),
-        }
-    ),
-    "realpath": frozenset(
-        {
-            ("const char *", "char *"),
-        }
-    ),
-    "rpmatch": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "sched_get_priority_max": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "sched_get_priority_min": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "sched_getaffinity": frozenset(
-        {
-            ("int", "unsigned long", "cpu_set_t *"),
-        }
-    ),
-    "sched_getattr": frozenset(
-        {
-            ("int", "struct sched_attr *", "unsigned int", "unsigned int"),
-        }
-    ),
-    "sched_getcpu": frozenset(
-        {
-            (),
-        }
-    ),
-    "sched_getparam": frozenset(
-        {
-            ("int", "struct sched_param *"),
-        }
-    ),
-    "sched_getscheduler": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "sched_rr_get_interval": frozenset(
-        {
-            ("int", "struct timespec *"),
-        }
-    ),
-    "sched_setaffinity": frozenset(
-        {
-            ("int", "unsigned long", "const cpu_set_t *"),
-        }
-    ),
-    "sched_setattr": frozenset(
-        {
-            ("int", "struct sched_attr *", "unsigned int"),
-        }
-    ),
-    "sched_setparam": frozenset(
-        {
-            ("int", "const struct sched_param *"),
-        }
-    ),
-    "sched_setscheduler": frozenset(
-        {
-            ("int", "int", "const struct sched_param *"),
-        }
-    ),
-    "sched_yield": frozenset(
-        {
-            (),
-        }
-    ),
-    "secure_getenv": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "seed48": frozenset(
-        {
-            ("unsigned short *",),
-        }
-    ),
-    "seed48_r": frozenset(
-        {
-            ("unsigned short *", "struct drand48_data *"),
-        }
-    ),
-    "select": frozenset(
-        {
-            ("int", "fd_set *", "fd_set *", "fd_set *", "struct timeval *"),
-        }
-    ),
-    "setenv": frozenset(
-        {
-            ("const char *", "const char *", "int"),
-        }
-    ),
-    "setlocale": frozenset(
-        {
-            ("int", "const char *"),
-        }
-    ),
-    "setns": frozenset(
-        {
-            ("int", "int"),
-        }
-    ),
-    "setstate": frozenset(
-        {
-            ("char *",),
-        }
-    ),
-    "setstate_r": frozenset(
-        {
-            ("char *", "struct random_data *"),
-        }
-    ),
-    "srand": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "srand48": frozenset(
-        {
-            ("long",),
-        }
-    ),
-    "srand48_r": frozenset(
-        {
-            ("long", "struct drand48_data *"),
-        }
-    ),
-    "srandom": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "srandom_r": frozenset(
-        {
-            ("unsigned int", "struct random_data *"),
-        }
-    ),
-    "strfromd": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "double"),
-        }
-    ),
-    "strfromf": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "float"),
-        }
-    ),
-    "strfromf128": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "__float128"),
-        }
-    ),
-    "strfromf32": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "float"),
-        }
-    ),
-    "strfromf32x": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "double"),
-        }
-    ),
-    "strfromf64": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "double"),
-        }
-    ),
-    "strfromf64x": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "long double"),
-        }
-    ),
-    "strfroml": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "long double"),
-        }
-    ),
-    "strftime": frozenset(
-        {
-            ("char *", "unsigned long", "const char *", "const struct tm *"),
-        }
-    ),
-    "strftime_l": frozenset(
-        {
-            (
-                "char *",
-                "unsigned long",
-                "const char *",
-                "const struct tm *",
-                "struct __locale_struct *",
-            ),
-        }
-    ),
-    "strptime": frozenset(
-        {
-            ("const char *", "const char *", "struct tm *"),
-        }
-    ),
-    "strptime_l": frozenset(
-        {
-            ("const char *", "const char *", "struct tm *", "struct __locale_struct *"),
-        }
-    ),
-    "strtod": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtod_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtof": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtof128": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtof128_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtof32": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtof32_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtof32x": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtof32x_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtof64": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtof64_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtof64x": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtof64x_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtof_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtol": frozenset(
-        {
-            ("const char *", "char **", "int"),
-        }
-    ),
-    "strtol_l": frozenset(
-        {
-            ("const char *", "char **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "strtold": frozenset(
-        {
-            ("const char *", "char **"),
-        }
-    ),
-    "strtold_l": frozenset(
-        {
-            ("const char *", "char **", "struct __locale_struct *"),
-        }
-    ),
-    "strtoll": frozenset(
-        {
-            ("const char *", "char **", "int"),
-        }
-    ),
-    "strtoll_l": frozenset(
-        {
-            ("const char *", "char **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "strtoq": frozenset(
-        {
-            ("const char *", "char **", "int"),
-        }
-    ),
-    "strtoul": frozenset(
-        {
-            ("const char *", "char **", "int"),
-        }
-    ),
-    "strtoul_l": frozenset(
-        {
-            ("const char *", "char **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "strtoull": frozenset(
-        {
-            ("const char *", "char **", "int"),
-        }
-    ),
-    "strtoull_l": frozenset(
-        {
-            ("const char *", "char **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "strtouq": frozenset(
-        {
-            ("const char *", "char **", "int"),
-        }
-    ),
-    "swprintf": frozenset(
-        {
-            ("wchar_t *", "unsigned long", "const wchar_t *"),
-        }
-    ),
-    "swscanf": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "system": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "textdomain": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "time": frozenset(
-        {
-            ("long *",),
-        }
-    ),
-    "timegm": frozenset(
-        {
-            ("struct tm *",),
-        }
-    ),
-    "timelocal": frozenset(
-        {
-            ("struct tm *",),
-        }
-    ),
-    "timer_create": frozenset(
-        {
-            ("int", "struct sigevent *", "timer_t *"),
-        }
-    ),
-    "timer_delete": frozenset(
-        {
-            ("void *",),
-        }
-    ),
-    "timer_getoverrun": frozenset(
-        {
-            ("void *",),
-        }
-    ),
-    "timer_gettime": frozenset(
-        {
-            ("void *", "struct itimerspec *"),
-        }
-    ),
-    "timer_settime": frozenset(
-        {
-            ("void *", "int", "const struct itimerspec *", "struct itimerspec *"),
-        }
-    ),
-    "timespec_get": frozenset(
-        {
-            ("struct timespec *", "int"),
-        }
-    ),
-    "timespec_getres": frozenset(
-        {
-            ("struct timespec *", "int"),
-        }
-    ),
-    "toascii": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "tolower": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "tolower_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "toupper": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "toupper_l": frozenset(
-        {
-            ("int", "struct __locale_struct *"),
-        }
-    ),
-    "towctrans": frozenset(
-        {
-            ("unsigned int", "const int *"),
-        }
-    ),
-    "towctrans_l": frozenset(
-        {
-            ("unsigned int", "const int *", "struct __locale_struct *"),
-        }
-    ),
-    "towlower": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "towlower_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "towupper": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "towupper_l": frozenset(
-        {
-            ("unsigned int", "struct __locale_struct *"),
-        }
-    ),
-    "tzset": frozenset(
-        {
-            (),
-        }
-    ),
-    "uabs": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "ulabs": frozenset(
-        {
-            ("long",),
-        }
-    ),
-    "ullabs": frozenset(
-        {
-            ("long long",),
-        }
-    ),
-    "ungetwc": frozenset(
-        {
-            ("unsigned int", "__FILE *"),
-        }
-    ),
-    "unlockpt": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "unsetenv": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "unshare": frozenset(
-        {
-            ("int",),
-        }
-    ),
-    "uselocale": frozenset(
-        {
-            ("struct __locale_struct *",),
-        }
-    ),
-    "valloc": frozenset(
-        {
-            ("unsigned long",),
-        }
-    ),
-    "vfwprintf": frozenset(
-        {
-            ("__FILE *", "const wchar_t *", "__va_list_tag *"),
-        }
-    ),
-    "vfwscanf": frozenset(
-        {
-            ("__FILE *", "const wchar_t *", "__va_list_tag *"),
-        }
-    ),
-    "vswprintf": frozenset(
-        {
-            ("wchar_t *", "unsigned long", "const wchar_t *", "__va_list_tag *"),
-        }
-    ),
-    "vswscanf": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *", "__va_list_tag *"),
-        }
-    ),
-    "vwprintf": frozenset(
-        {
-            ("const wchar_t *", "__va_list_tag *"),
-        }
-    ),
-    "vwscanf": frozenset(
-        {
-            ("const wchar_t *", "__va_list_tag *"),
-        }
-    ),
-    "wcpcpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcpncpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcrtomb": frozenset(
-        {
-            ("char *", "wchar_t", "mbstate_t *"),
-        }
-    ),
-    "wcscasecmp": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcscasecmp_l": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *", "struct __locale_struct *"),
-        }
-    ),
-    "wcscat": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcschr": frozenset(
-        {
-            ("const wchar_t *", "wchar_t"),
-        }
-    ),
-    "wcschrnul": frozenset(
-        {
-            ("const wchar_t *", "wchar_t"),
-        }
-    ),
-    "wcscmp": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcscoll": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcscoll_l": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *", "struct __locale_struct *"),
-        }
-    ),
-    "wcscpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcscspn": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcsdup": frozenset(
-        {
-            ("const wchar_t *",),
-        }
-    ),
-    "wcsftime": frozenset(
-        {
-            ("wchar_t *", "unsigned long", "const wchar_t *", "const struct tm *"),
-        }
-    ),
-    "wcsftime_l": frozenset(
-        {
-            (
-                "wchar_t *",
-                "unsigned long",
-                "const wchar_t *",
-                "const struct tm *",
-                "struct __locale_struct *",
-            ),
-        }
-    ),
-    "wcslcat": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcslcpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcslen": frozenset(
-        {
-            ("const wchar_t *",),
-        }
-    ),
-    "wcsncasecmp": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsncasecmp_l": frozenset(
-        {
-            (
-                "const wchar_t *",
-                "const wchar_t *",
-                "unsigned long",
-                "struct __locale_struct *",
-            ),
-        }
-    ),
-    "wcsncat": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsncmp": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsncpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsnlen": frozenset(
-        {
-            ("const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsnrtombs": frozenset(
-        {
-            (
-                "char *",
-                "const wchar_t **",
-                "unsigned long",
-                "unsigned long",
-                "mbstate_t *",
-            ),
-        }
-    ),
-    "wcspbrk": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcsrchr": frozenset(
-        {
-            ("const wchar_t *", "wchar_t"),
-        }
-    ),
-    "wcsrtombs": frozenset(
-        {
-            ("char *", "const wchar_t **", "unsigned long", "mbstate_t *"),
-        }
-    ),
-    "wcsspn": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcsstr": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcstod": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstod_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstof": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstof128": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstof128_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstof32": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstof32_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstof32x": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstof32x_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstof64": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstof64_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstof64x": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstof64x_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstof_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstok": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstol": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int"),
-        }
-    ),
-    "wcstol_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "wcstold": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **"),
-        }
-    ),
-    "wcstold_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "struct __locale_struct *"),
-        }
-    ),
-    "wcstoll": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int"),
-        }
-    ),
-    "wcstoll_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "wcstombs": frozenset(
-        {
-            ("char *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcstoq": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int"),
-        }
-    ),
-    "wcstoul": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int"),
-        }
-    ),
-    "wcstoul_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "wcstoull": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int"),
-        }
-    ),
-    "wcstoull_l": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int", "struct __locale_struct *"),
-        }
-    ),
-    "wcstouq": frozenset(
-        {
-            ("const wchar_t *", "wchar_t **", "int"),
-        }
-    ),
-    "wcswcs": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *"),
-        }
-    ),
-    "wcswidth": frozenset(
-        {
-            ("const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsxfrm": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wcsxfrm_l": frozenset(
-        {
-            (
-                "wchar_t *",
-                "const wchar_t *",
-                "unsigned long",
-                "struct __locale_struct *",
-            ),
-        }
-    ),
-    "wctob": frozenset(
-        {
-            ("unsigned int",),
-        }
-    ),
-    "wctomb": frozenset(
-        {
-            ("char *", "wchar_t"),
-        }
-    ),
-    "wctrans": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "wctrans_l": frozenset(
-        {
-            ("const char *", "struct __locale_struct *"),
-        }
-    ),
-    "wctype": frozenset(
-        {
-            ("const char *",),
-        }
-    ),
-    "wctype_l": frozenset(
-        {
-            ("const char *", "struct __locale_struct *"),
-        }
-    ),
-    "wcwidth": frozenset(
-        {
-            ("wchar_t",),
-        }
-    ),
-    "wmemchr": frozenset(
-        {
-            ("const wchar_t *", "wchar_t", "unsigned long"),
-        }
-    ),
-    "wmemcmp": frozenset(
-        {
-            ("const wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wmemcpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wmemmove": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wmempcpy": frozenset(
-        {
-            ("wchar_t *", "const wchar_t *", "unsigned long"),
-        }
-    ),
-    "wmemset": frozenset(
-        {
-            ("wchar_t *", "wchar_t", "unsigned long"),
-        }
-    ),
-    "wprintf": frozenset(
-        {
-            ("const wchar_t *",),
-        }
-    ),
-    "wscanf": frozenset(
-        {
-            ("const wchar_t *",),
-        }
-    ),
-}
+# library functions, one declaration per line: name|param|param...
+_FUNCTION_TABLE = """\
+a64l|const char *
+abort
+abs|int
+aligned_alloc|unsigned long|unsigned long
+arc4random
+arc4random_buf|void *|unsigned long
+arc4random_uniform|unsigned int
+asctime|const struct tm *
+asctime_r|const struct tm *|char *
+at_quick_exit|void (*)()
+atexit|void (*)()
+atof|const char *
+atoi|const char *
+atol|const char *
+atoll|const char *
+bind_textdomain_codeset|const char *|const char *
+bindtextdomain|const char *|const char *
+bsearch|const void *|const void *|unsigned long|unsigned long|int (*)(const void *, const void *)
+btowc|int
+calloc|unsigned long|unsigned long
+canonicalize_file_name|const char *
+clearenv
+clock
+clock_adjtime|int|struct timex *
+clock_getcpuclockid|int|int *
+clock_getres|int|struct timespec *
+clock_gettime|int|struct timespec *
+clock_nanosleep|int|int|const struct timespec *|struct timespec *
+clock_settime|int|const struct timespec *
+clone|int (*)(void *)|void *|int|void *
+ctime|const long *
+ctime_r|const long *|char *
+dcgettext|const char *|const char *|int
+dcngettext|const char *|const char *|const char *|unsigned long|int
+dgettext|const char *|const char *
+difftime|long|long
+div|int|int
+dngettext|const char *|const char *|const char *|unsigned long
+drand48
+drand48_r|struct drand48_data *|double *
+duplocale|struct __locale_struct *
+dysize|int
+ecvt|double|int|int *|int *
+ecvt_r|double|int|int *|int *|char *|unsigned long
+erand48|unsigned short *
+erand48_r|unsigned short *|struct drand48_data *|double *
+exit|int
+fcvt|double|int|int *|int *
+fcvt_r|double|int|int *|int *|char *|unsigned long
+fgetwc|__FILE *
+fgetwc_unlocked|__FILE *
+fgetws|wchar_t *|int|__FILE *
+fgetws_unlocked|wchar_t *|int|__FILE *
+fputwc|wchar_t|__FILE *
+fputwc_unlocked|wchar_t|__FILE *
+fputws|const wchar_t *|__FILE *
+fputws_unlocked|const wchar_t *|__FILE *
+free|void *
+freelocale|struct __locale_struct *
+fwide|__FILE *|int
+fwprintf|__FILE *|const wchar_t *
+fwscanf|__FILE *|const wchar_t *
+gcvt|double|int|char *
+getcpu|unsigned int *|unsigned int *
+getdate|const char *
+getdate_r|const char *|struct tm *
+getenv|const char *
+getloadavg|double *|int
+getpt
+getsubopt|char **|char *const *|char **
+gettext|const char *
+getwc|__FILE *
+getwc_unlocked|__FILE *
+getwchar
+getwchar_unlocked
+gmtime|const long *
+gmtime_r|const long *|struct tm *
+grantpt|int
+initstate|unsigned int|char *|unsigned long
+initstate_r|unsigned int|char *|unsigned long|struct random_data *
+isalnum|int
+isalnum_l|int|struct __locale_struct *
+isalpha|int
+isalpha_l|int|struct __locale_struct *
+isascii|int
+isblank|int
+isblank_l|int|struct __locale_struct *
+iscntrl|int
+iscntrl_l|int|struct __locale_struct *
+isctype|int|int
+isdigit|int
+isdigit_l|int|struct __locale_struct *
+isgraph|int
+isgraph_l|int|struct __locale_struct *
+islower|int
+islower_l|int|struct __locale_struct *
+isprint|int
+isprint_l|int|struct __locale_struct *
+ispunct|int
+ispunct_l|int|struct __locale_struct *
+isspace|int
+isspace_l|int|struct __locale_struct *
+isupper|int
+isupper_l|int|struct __locale_struct *
+iswalnum|unsigned int
+iswalnum_l|unsigned int|struct __locale_struct *
+iswalpha|unsigned int
+iswalpha_l|unsigned int|struct __locale_struct *
+iswblank|unsigned int
+iswblank_l|unsigned int|struct __locale_struct *
+iswcntrl|unsigned int
+iswcntrl_l|unsigned int|struct __locale_struct *
+iswctype|unsigned int|unsigned long
+iswctype_l|unsigned int|unsigned long|struct __locale_struct *
+iswdigit|unsigned int
+iswdigit_l|unsigned int|struct __locale_struct *
+iswgraph|unsigned int
+iswgraph_l|unsigned int|struct __locale_struct *
+iswlower|unsigned int
+iswlower_l|unsigned int|struct __locale_struct *
+iswprint|unsigned int
+iswprint_l|unsigned int|struct __locale_struct *
+iswpunct|unsigned int
+iswpunct_l|unsigned int|struct __locale_struct *
+iswspace|unsigned int
+iswspace_l|unsigned int|struct __locale_struct *
+iswupper|unsigned int
+iswupper_l|unsigned int|struct __locale_struct *
+iswxdigit|unsigned int
+iswxdigit_l|unsigned int|struct __locale_struct *
+isxdigit|int
+isxdigit_l|int|struct __locale_struct *
+jrand48|unsigned short *
+jrand48_r|unsigned short *|struct drand48_data *|long *
+l64a|long
+labs|long
+lcong48|unsigned short *
+lcong48_r|unsigned short *|struct drand48_data *
+ldiv|long|long
+llabs|long long
+lldiv|long long|long long
+localeconv
+localtime|const long *
+localtime_r|const long *|struct tm *
+lrand48
+lrand48_r|struct drand48_data *|long *
+malloc|unsigned long
+mblen|const char *|unsigned long
+mbrlen|const char *|unsigned long|mbstate_t *
+mbrtowc|wchar_t *|const char *|unsigned long|mbstate_t *
+mbsinit|const mbstate_t *
+mbsnrtowcs|wchar_t *|const char **|unsigned long|unsigned long|mbstate_t *
+mbsrtowcs|wchar_t *|const char **|unsigned long|mbstate_t *
+mbstowcs|wchar_t *|const char *|unsigned long
+mbtowc|wchar_t *|const char *|unsigned long
+mkdtemp|char *
+mkostemp|char *|int
+mkostemp64|char *|int
+mkostemps|char *|int|int
+mkostemps64|char *|int|int
+mkstemp|char *
+mkstemp64|char *
+mkstemps|char *|int
+mkstemps64|char *|int
+mktemp|char *
+mktime|struct tm *
+mrand48
+mrand48_r|struct drand48_data *|long *
+nanosleep|const struct timespec *|struct timespec *
+newlocale|int|const char *|struct __locale_struct *
+ngettext|const char *|const char *|unsigned long
+nrand48|unsigned short *
+nrand48_r|unsigned short *|struct drand48_data *|long *
+on_exit|void (*)(int, void *)|void *
+open_wmemstream|wchar_t **|unsigned long *
+posix_memalign|void **|unsigned long|unsigned long
+posix_openpt|int
+pselect|int|fd_set *|fd_set *|fd_set *|const struct timespec *|const __sigset_t *
+pthread_atfork|void (*)()|void (*)()|void (*)()
+pthread_attr_destroy|pthread_attr_t *
+pthread_attr_getaffinity_np|const pthread_attr_t *|unsigned long|cpu_set_t *
+pthread_attr_getdetachstate|const pthread_attr_t *|int *
+pthread_attr_getguardsize|const pthread_attr_t *|unsigned long *
+pthread_attr_getinheritsched|const pthread_attr_t *|int *
+pthread_attr_getschedparam|const pthread_attr_t *|struct sched_param *
+pthread_attr_getschedpolicy|const pthread_attr_t *|int *
+pthread_attr_getscope|const pthread_attr_t *|int *
+pthread_attr_getsigmask_np|const pthread_attr_t *|__sigset_t *
+pthread_attr_getstack|const pthread_attr_t *|void **|unsigned long *
+pthread_attr_getstackaddr|const pthread_attr_t *|void **
+pthread_attr_getstacksize|const pthread_attr_t *|unsigned long *
+pthread_attr_init|pthread_attr_t *
+pthread_attr_setaffinity_np|pthread_attr_t *|unsigned long|const cpu_set_t *
+pthread_attr_setdetachstate|pthread_attr_t *|int
+pthread_attr_setguardsize|pthread_attr_t *|unsigned long
+pthread_attr_setinheritsched|pthread_attr_t *|int
+pthread_attr_setschedparam|pthread_attr_t *|const struct sched_param *
+pthread_attr_setschedpolicy|pthread_attr_t *|int
+pthread_attr_setscope|pthread_attr_t *|int
+pthread_attr_setsigmask_np|pthread_attr_t *|const __sigset_t *
+pthread_attr_setstack|pthread_attr_t *|void *|unsigned long
+pthread_attr_setstackaddr|pthread_attr_t *|void *
+pthread_attr_setstacksize|pthread_attr_t *|unsigned long
+pthread_barrier_destroy|pthread_barrier_t *
+pthread_barrier_init|pthread_barrier_t *|const pthread_barrierattr_t *|unsigned int
+pthread_barrier_wait|pthread_barrier_t *
+pthread_barrierattr_destroy|pthread_barrierattr_t *
+pthread_barrierattr_getpshared|const pthread_barrierattr_t *|int *
+pthread_barrierattr_init|pthread_barrierattr_t *
+pthread_barrierattr_setpshared|pthread_barrierattr_t *|int
+pthread_cancel|unsigned long
+pthread_clockjoin_np|unsigned long|void **|int|const struct timespec *
+pthread_cond_broadcast|pthread_cond_t *
+pthread_cond_clockwait|pthread_cond_t *|pthread_mutex_t *|int|const struct timespec *
+pthread_cond_destroy|pthread_cond_t *
+pthread_cond_init|pthread_cond_t *|const pthread_condattr_t *
+pthread_cond_signal|pthread_cond_t *
+pthread_cond_timedwait|pthread_cond_t *|pthread_mutex_t *|const struct timespec *
+pthread_cond_wait|pthread_cond_t *|pthread_mutex_t *
+pthread_condattr_destroy|pthread_condattr_t *
+pthread_condattr_getclock|const pthread_condattr_t *|int *
+pthread_condattr_getpshared|const pthread_condattr_t *|int *
+pthread_condattr_init|pthread_condattr_t *
+pthread_condattr_setclock|pthread_condattr_t *|int
+pthread_condattr_setpshared|pthread_condattr_t *|int
+pthread_create|unsigned long *|const pthread_attr_t *|void *(*)(void *)|void *
+pthread_detach|unsigned long
+pthread_equal|unsigned long|unsigned long
+pthread_exit|void *
+pthread_getaffinity_np|unsigned long|unsigned long|cpu_set_t *
+pthread_getattr_default_np|pthread_attr_t *
+pthread_getattr_np|unsigned long|pthread_attr_t *
+pthread_getconcurrency
+pthread_getcpuclockid|unsigned long|int *
+pthread_getname_np|unsigned long|char *|unsigned long
+pthread_getschedparam|unsigned long|int *|struct sched_param *
+pthread_getspecific|unsigned int
+pthread_gettid_np|unsigned long
+pthread_join|unsigned long|void **
+pthread_key_create|unsigned int *|void (*)(void *)
+pthread_key_delete|unsigned int
+pthread_mutex_clocklock|pthread_mutex_t *|int|const struct timespec *
+pthread_mutex_consistent|pthread_mutex_t *
+pthread_mutex_consistent_np|pthread_mutex_t *
+pthread_mutex_destroy|pthread_mutex_t *
+pthread_mutex_getprioceiling|const pthread_mutex_t *|int *
+pthread_mutex_init|pthread_mutex_t *|const pthread_mutexattr_t *
+pthread_mutex_lock|pthread_mutex_t *
+pthread_mutex_setprioceiling|pthread_mutex_t *|int|int *
+pthread_mutex_timedlock|pthread_mutex_t *|const struct timespec *
+pthread_mutex_trylock|pthread_mutex_t *
+pthread_mutex_unlock|pthread_mutex_t *
+pthread_mutexattr_destroy|pthread_mutexattr_t *
+pthread_mutexattr_getprioceiling|const pthread_mutexattr_t *|int *
+pthread_mutexattr_getprotocol|const pthread_mutexattr_t *|int *
+pthread_mutexattr_getpshared|const pthread_mutexattr_t *|int *
+pthread_mutexattr_getrobust|const pthread_mutexattr_t *|int *
+pthread_mutexattr_getrobust_np|pthread_mutexattr_t *|int *
+pthread_mutexattr_gettype|const pthread_mutexattr_t *|int *
+pthread_mutexattr_init|pthread_mutexattr_t *
+pthread_mutexattr_setprioceiling|pthread_mutexattr_t *|int
+pthread_mutexattr_setprotocol|pthread_mutexattr_t *|int
+pthread_mutexattr_setpshared|pthread_mutexattr_t *|int
+pthread_mutexattr_setrobust|pthread_mutexattr_t *|int
+pthread_mutexattr_setrobust_np|pthread_mutexattr_t *|int
+pthread_mutexattr_settype|pthread_mutexattr_t *|int
+pthread_once|int *|void (*)()
+pthread_rwlock_clockrdlock|pthread_rwlock_t *|int|const struct timespec *
+pthread_rwlock_clockwrlock|pthread_rwlock_t *|int|const struct timespec *
+pthread_rwlock_destroy|pthread_rwlock_t *
+pthread_rwlock_init|pthread_rwlock_t *|const pthread_rwlockattr_t *
+pthread_rwlock_rdlock|pthread_rwlock_t *
+pthread_rwlock_timedrdlock|pthread_rwlock_t *|const struct timespec *
+pthread_rwlock_timedwrlock|pthread_rwlock_t *|const struct timespec *
+pthread_rwlock_tryrdlock|pthread_rwlock_t *
+pthread_rwlock_trywrlock|pthread_rwlock_t *
+pthread_rwlock_unlock|pthread_rwlock_t *
+pthread_rwlock_wrlock|pthread_rwlock_t *
+pthread_rwlockattr_destroy|pthread_rwlockattr_t *
+pthread_rwlockattr_getkind_np|const pthread_rwlockattr_t *|int *
+pthread_rwlockattr_getpshared|const pthread_rwlockattr_t *|int *
+pthread_rwlockattr_init|pthread_rwlockattr_t *
+pthread_rwlockattr_setkind_np|pthread_rwlockattr_t *|int
+pthread_rwlockattr_setpshared|pthread_rwlockattr_t *|int
+pthread_self
+pthread_setaffinity_np|unsigned long|unsigned long|const cpu_set_t *
+pthread_setattr_default_np|const pthread_attr_t *
+pthread_setcancelstate|int|int *
+pthread_setcanceltype|int|int *
+pthread_setconcurrency|int
+pthread_setname_np|unsigned long|const char *
+pthread_setschedparam|unsigned long|int|const struct sched_param *
+pthread_setschedprio|unsigned long|int
+pthread_setspecific|unsigned int|const void *
+pthread_spin_destroy|pthread_spinlock_t *
+pthread_spin_init|pthread_spinlock_t *|int
+pthread_spin_lock|pthread_spinlock_t *
+pthread_spin_trylock|pthread_spinlock_t *
+pthread_spin_unlock|pthread_spinlock_t *
+pthread_testcancel
+pthread_timedjoin_np|unsigned long|void **|const struct timespec *
+pthread_tryjoin_np|unsigned long|void **
+pthread_yield
+ptsname|int
+ptsname_r|int|char *|unsigned long
+putenv|char *
+putwc|wchar_t|__FILE *
+putwc_unlocked|wchar_t|__FILE *
+putwchar|wchar_t
+putwchar_unlocked|wchar_t
+qecvt|long double|int|int *|int *
+qecvt_r|long double|int|int *|int *|char *|unsigned long
+qfcvt|long double|int|int *|int *
+qfcvt_r|long double|int|int *|int *|char *|unsigned long
+qgcvt|long double|int|char *
+qsort|void *|unsigned long|unsigned long|int (*)(const void *, const void *)
+qsort_r|void *|unsigned long|unsigned long|int (*)(const void *, const void *, void *)|void *
+quick_exit|int
+rand
+rand_r|unsigned int *
+random
+random_r|struct random_data *|int *
+realloc|void *|unsigned long
+reallocarray|void *|unsigned long|unsigned long
+realpath|const char *|char *
+rpmatch|const char *
+sched_get_priority_max|int
+sched_get_priority_min|int
+sched_getaffinity|int|unsigned long|cpu_set_t *
+sched_getattr|int|struct sched_attr *|unsigned int|unsigned int
+sched_getcpu
+sched_getparam|int|struct sched_param *
+sched_getscheduler|int
+sched_rr_get_interval|int|struct timespec *
+sched_setaffinity|int|unsigned long|const cpu_set_t *
+sched_setattr|int|struct sched_attr *|unsigned int
+sched_setparam|int|const struct sched_param *
+sched_setscheduler|int|int|const struct sched_param *
+sched_yield
+secure_getenv|const char *
+seed48|unsigned short *
+seed48_r|unsigned short *|struct drand48_data *
+select|int|fd_set *|fd_set *|fd_set *|struct timeval *
+setenv|const char *|const char *|int
+setlocale|int|const char *
+setns|int|int
+setstate|char *
+setstate_r|char *|struct random_data *
+srand|unsigned int
+srand48|long
+srand48_r|long|struct drand48_data *
+srandom|unsigned int
+srandom_r|unsigned int|struct random_data *
+strfromd|char *|unsigned long|const char *|double
+strfromf|char *|unsigned long|const char *|float
+strfromf128|char *|unsigned long|const char *|__float128
+strfromf32|char *|unsigned long|const char *|float
+strfromf32x|char *|unsigned long|const char *|double
+strfromf64|char *|unsigned long|const char *|double
+strfromf64x|char *|unsigned long|const char *|long double
+strfroml|char *|unsigned long|const char *|long double
+strftime|char *|unsigned long|const char *|const struct tm *
+strftime_l|char *|unsigned long|const char *|const struct tm *|struct __locale_struct *
+strptime|const char *|const char *|struct tm *
+strptime_l|const char *|const char *|struct tm *|struct __locale_struct *
+strtod|const char *|char **
+strtod_l|const char *|char **|struct __locale_struct *
+strtof|const char *|char **
+strtof128|const char *|char **
+strtof128_l|const char *|char **|struct __locale_struct *
+strtof32|const char *|char **
+strtof32_l|const char *|char **|struct __locale_struct *
+strtof32x|const char *|char **
+strtof32x_l|const char *|char **|struct __locale_struct *
+strtof64|const char *|char **
+strtof64_l|const char *|char **|struct __locale_struct *
+strtof64x|const char *|char **
+strtof64x_l|const char *|char **|struct __locale_struct *
+strtof_l|const char *|char **|struct __locale_struct *
+strtol|const char *|char **|int
+strtol_l|const char *|char **|int|struct __locale_struct *
+strtold|const char *|char **
+strtold_l|const char *|char **|struct __locale_struct *
+strtoll|const char *|char **|int
+strtoll_l|const char *|char **|int|struct __locale_struct *
+strtoq|const char *|char **|int
+strtoul|const char *|char **|int
+strtoul_l|const char *|char **|int|struct __locale_struct *
+strtoull|const char *|char **|int
+strtoull_l|const char *|char **|int|struct __locale_struct *
+strtouq|const char *|char **|int
+swprintf|wchar_t *|unsigned long|const wchar_t *
+swscanf|const wchar_t *|const wchar_t *
+system|const char *
+textdomain|const char *
+time|long *
+timegm|struct tm *
+timelocal|struct tm *
+timer_create|int|struct sigevent *|timer_t *
+timer_delete|void *
+timer_getoverrun|void *
+timer_gettime|void *|struct itimerspec *
+timer_settime|void *|int|const struct itimerspec *|struct itimerspec *
+timespec_get|struct timespec *|int
+timespec_getres|struct timespec *|int
+toascii|int
+tolower|int
+tolower_l|int|struct __locale_struct *
+toupper|int
+toupper_l|int|struct __locale_struct *
+towctrans|unsigned int|const int *
+towctrans_l|unsigned int|const int *|struct __locale_struct *
+towlower|unsigned int
+towlower_l|unsigned int|struct __locale_struct *
+towupper|unsigned int
+towupper_l|unsigned int|struct __locale_struct *
+tzset
+uabs|int
+ulabs|long
+ullabs|long long
+ungetwc|unsigned int|__FILE *
+unlockpt|int
+unsetenv|const char *
+unshare|int
+uselocale|struct __locale_struct *
+valloc|unsigned long
+vfwprintf|__FILE *|const wchar_t *|__va_list_tag *
+vfwscanf|__FILE *|const wchar_t *|__va_list_tag *
+vswprintf|wchar_t *|unsigned long|const wchar_t *|__va_list_tag *
+vswscanf|const wchar_t *|const wchar_t *|__va_list_tag *
+vwprintf|const wchar_t *|__va_list_tag *
+vwscanf|const wchar_t *|__va_list_tag *
+wcpcpy|wchar_t *|const wchar_t *
+wcpncpy|wchar_t *|const wchar_t *|unsigned long
+wcrtomb|char *|wchar_t|mbstate_t *
+wcscasecmp|const wchar_t *|const wchar_t *
+wcscasecmp_l|const wchar_t *|const wchar_t *|struct __locale_struct *
+wcscat|wchar_t *|const wchar_t *
+wcschr|const wchar_t *|wchar_t
+wcschrnul|const wchar_t *|wchar_t
+wcscmp|const wchar_t *|const wchar_t *
+wcscoll|const wchar_t *|const wchar_t *
+wcscoll_l|const wchar_t *|const wchar_t *|struct __locale_struct *
+wcscpy|wchar_t *|const wchar_t *
+wcscspn|const wchar_t *|const wchar_t *
+wcsdup|const wchar_t *
+wcsftime|wchar_t *|unsigned long|const wchar_t *|const struct tm *
+wcsftime_l|wchar_t *|unsigned long|const wchar_t *|const struct tm *|struct __locale_struct *
+wcslcat|wchar_t *|const wchar_t *|unsigned long
+wcslcpy|wchar_t *|const wchar_t *|unsigned long
+wcslen|const wchar_t *
+wcsncasecmp|const wchar_t *|const wchar_t *|unsigned long
+wcsncasecmp_l|const wchar_t *|const wchar_t *|unsigned long|struct __locale_struct *
+wcsncat|wchar_t *|const wchar_t *|unsigned long
+wcsncmp|const wchar_t *|const wchar_t *|unsigned long
+wcsncpy|wchar_t *|const wchar_t *|unsigned long
+wcsnlen|const wchar_t *|unsigned long
+wcsnrtombs|char *|const wchar_t **|unsigned long|unsigned long|mbstate_t *
+wcspbrk|const wchar_t *|const wchar_t *
+wcsrchr|const wchar_t *|wchar_t
+wcsrtombs|char *|const wchar_t **|unsigned long|mbstate_t *
+wcsspn|const wchar_t *|const wchar_t *
+wcsstr|const wchar_t *|const wchar_t *
+wcstod|const wchar_t *|wchar_t **
+wcstod_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstof|const wchar_t *|wchar_t **
+wcstof128|const wchar_t *|wchar_t **
+wcstof128_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstof32|const wchar_t *|wchar_t **
+wcstof32_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstof32x|const wchar_t *|wchar_t **
+wcstof32x_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstof64|const wchar_t *|wchar_t **
+wcstof64_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstof64x|const wchar_t *|wchar_t **
+wcstof64x_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstof_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstok|wchar_t *|const wchar_t *|wchar_t **
+wcstol|const wchar_t *|wchar_t **|int
+wcstol_l|const wchar_t *|wchar_t **|int|struct __locale_struct *
+wcstold|const wchar_t *|wchar_t **
+wcstold_l|const wchar_t *|wchar_t **|struct __locale_struct *
+wcstoll|const wchar_t *|wchar_t **|int
+wcstoll_l|const wchar_t *|wchar_t **|int|struct __locale_struct *
+wcstombs|char *|const wchar_t *|unsigned long
+wcstoq|const wchar_t *|wchar_t **|int
+wcstoul|const wchar_t *|wchar_t **|int
+wcstoul_l|const wchar_t *|wchar_t **|int|struct __locale_struct *
+wcstoull|const wchar_t *|wchar_t **|int
+wcstoull_l|const wchar_t *|wchar_t **|int|struct __locale_struct *
+wcstouq|const wchar_t *|wchar_t **|int
+wcswcs|const wchar_t *|const wchar_t *
+wcswidth|const wchar_t *|unsigned long
+wcsxfrm|wchar_t *|const wchar_t *|unsigned long
+wcsxfrm_l|wchar_t *|const wchar_t *|unsigned long|struct __locale_struct *
+wctob|unsigned int
+wctomb|char *|wchar_t
+wctrans|const char *
+wctrans_l|const char *|struct __locale_struct *
+wctype|const char *
+wctype_l|const char *|struct __locale_struct *
+wcwidth|wchar_t
+wmemchr|const wchar_t *|wchar_t|unsigned long
+wmemcmp|const wchar_t *|const wchar_t *|unsigned long
+wmemcpy|wchar_t *|const wchar_t *|unsigned long
+wmemmove|wchar_t *|const wchar_t *|unsigned long
+wmempcpy|wchar_t *|const wchar_t *|unsigned long
+wmemset|wchar_t *|wchar_t|unsigned long
+wprintf|const wchar_t *
+wscanf|const wchar_t *
+"""
+
+
+def _parse(table):
+    out = {}
+    for line in table.splitlines():
+        name, _, rest = line.partition("|")
+        out.setdefault(name, set()).add(tuple(rest.split("|")) if rest else ())
+    return {k: frozenset(v) for k, v in out.items()}
+
+
+# name -> the parameter-type lists of its declarations
+PRINT_FUNCTIONS = _parse(_FUNCTION_TABLE)
 
 # struct / union / enum tags
 PRINT_TAGS = frozenset(

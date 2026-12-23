@@ -82,16 +82,37 @@ def _clang(args, src):
 
 
 TAG_KINDS = ("RecordDecl", "CXXRecordDecl", "EnumDecl")
-TOP_QUAL = re.compile(r"(?:\s*\b(?:const|volatile)\b)+\Z")
-LEAD_QUAL = re.compile(r"\A(?:(?:const|volatile)\s+)+")
-ARRAY = re.compile(r"\s*\[[^\]]*\]\Z")
-
-
-ARITH = re.compile(
-    r"(?:(?:unsigned|signed|char|short|int|long|float|double|bool|wchar_t|"
-    r"char8_t|char16_t|char32_t|__int128)\s*)+\Z"
+TYPEDEF_KINDS = ("TypedefDecl", "TypeAliasDecl")
+QUALIFIERS = ("const", "volatile")
+RESTRICT = re.compile(r"\b(?:__restrict__|__restrict|restrict)\b")
+WORD = re.compile(r"([A-Za-z_][\w:]*)")
+TAG_WORDS = ("struct", "union", "enum")
+ARITH_WORDS = frozenset(
+    "unsigned signed char short int long float double bool wchar_t char8_t "
+    "char16_t char32_t __int128".split()
 )
-NAME = re.compile(r"(?<![\w:])((?:struct|union|enum)\s+)?((?:std::)?[A-Za-z_]\w*)")
+
+
+def _typedef_nodes(nodes, prefix, raw):
+    for n in nodes:
+        k = n.get("kind")
+        if k == "LinkageSpecDecl":
+            _typedef_nodes(n.get("inner", []), prefix, raw)
+        elif k == "NamespaceDecl" and n.get("name") == "std" and not prefix:
+            _typedef_nodes(n.get("inner", []), "std::", raw)
+        elif k in TYPEDEF_KINDS and n.get("name"):
+            t = n.get("type", {})
+            raw[prefix + n["name"]] = t.get("desugaredQualType") or t.get(
+                "qualType", ""
+            )
+
+
+def _resolve(t, raw):
+    seen = set()
+    while t in raw and t not in seen:
+        seen.add(t)
+        t = raw[t]
+    return t
 
 
 def typedef_map(tu):
@@ -101,30 +122,48 @@ def typedef_map(tu):
     (`desugaredQualType`), so `const size_t *` keeps its spelling: the
     parameter lists resolve these names themselves."""
     raw = {}
-
-    def collect(nodes, prefix):
-        for n in nodes:
-            k = n.get("kind")
-            if k == "LinkageSpecDecl":
-                collect(n.get("inner", []), prefix)
-            elif k == "NamespaceDecl" and n.get("name") == "std" and not prefix:
-                collect(n.get("inner", []), "std::")
-            elif k in ("TypedefDecl", "TypeAliasDecl") and n.get("name"):
-                t = n.get("type", {})
-                raw[prefix + n["name"]] = t.get("desugaredQualType") or t.get(
-                    "qualType", ""
-                )
-
-    collect(tu.get("inner", []), "")
+    _typedef_nodes(tu.get("inner", []), "", raw)
     out = {}
     for name in raw:
-        seen, t = set(), raw[name]
-        while t in raw and t not in seen:
-            seen.add(t)
-            t = raw[t]
-        if ARITH.match(t):
+        t = _resolve(raw[name], raw)
+        if t.split() and all(w in ARITH_WORDS for w in t.split()):
             out[name] = t
     return out
+
+
+def _resolve_names(s, tdefs):
+    """Each identifier of ``s`` that names an arithmetic typedef replaced
+    by its type (not one after `struct` / `union` / `enum`)."""
+    parts = WORD.split(s)
+    for i in range(1, len(parts), 2):
+        prev = parts[i - 2] if i >= 2 else ""
+        if prev not in TAG_WORDS:
+            parts[i] = tdefs.get(parts[i], parts[i])
+    return "".join(parts)
+
+
+def _is_word_end(s, n):
+    return len(s) == n or not (s[-n - 1].isalnum() or s[-n - 1] == "_")
+
+
+def _strip_trailing_qualifiers(s):
+    done = False
+    while not done:
+        done = True
+        for q in QUALIFIERS:
+            if s.endswith(q) and _is_word_end(s, len(q)):
+                s, done = s[: -len(q)].rstrip(), False
+    return s
+
+
+def _strip_leading_qualifiers(s):
+    done = False
+    while not done:
+        done = True
+        for q in QUALIFIERS:
+            if s.startswith(q + " "):
+                s, done = s[len(q) + 1 :], False
+    return s
 
 
 def param_type(t, tdefs):
@@ -132,17 +171,40 @@ def param_type(t, tdefs):
     arithmetic typedef resolved), no `restrict`, no top-level
     const/volatile, a top-level array decayed to a pointer."""
     s = t.get("desugaredQualType") or t.get("qualType") or ""
-    s = re.sub(r"\s*\b(?:__restrict__|__restrict|restrict)\b", "", s)
-    s = NAME.sub(
-        lambda m: m.group(0) if m.group(1) else tdefs.get(m.group(2), m.group(2)), s
-    )
-    s = " ".join(s.split())
-    if ARRAY.search(s):
-        s = ARRAY.sub("", s)
+    s = " ".join(_resolve_names(RESTRICT.sub("", s), tdefs).split())
+    if s.endswith("]"):
+        s = s[: s.rfind("[")].rstrip()
         return s + ("*" if s.endswith("*") else " *")
     if "*" in s or "&" in s:
-        return TOP_QUAL.sub("", s)
-    return LEAD_QUAL.sub("", s)
+        return _strip_trailing_qualifiers(s)
+    return _strip_leading_qualifiers(s)
+
+
+def _top_decls(nodes):
+    """The declarations at global scope: through `extern "C"` blocks, and
+    an unscoped enum's enumerators beside the enum."""
+    for n in nodes:
+        if n.get("kind") == "LinkageSpecDecl":
+            yield from _top_decls(n.get("inner", []))
+            continue
+        if n.get("kind") == "EnumDecl":
+            yield from n.get("inner", [])
+        yield n
+
+
+def _kind(n):
+    k = n.get("kind")
+    if k == "FunctionDecl":
+        return "function"
+    return "tag" if k in TAG_KINDS else "other"
+
+
+def _params(n, tdefs):
+    return tuple(
+        param_type(p.get("type", {}), tdefs)
+        for p in n.get("inner", [])
+        if p.get("kind") == "ParmVarDecl"
+    )
 
 
 def _globals(header):
@@ -151,36 +213,16 @@ def _globals(header):
     tu = json.loads(_clang(["-fsyntax-only", "-Xclang", "-ast-dump=json"], header))
     tdefs = typedef_map(tu)
     out = {}
-
-    def add(n):
+    for n in _top_decls(tu.get("inner", [])):
         name = n.get("name") or ""
+        if n.get("kind") not in DECL_KINDS or n.get("isImplicit"):
+            continue
         if not IDENT.match(name):
-            return
+            continue
         kinds, params = out.setdefault(name, (set(), set()))
-        k = n.get("kind")
-        if k == "FunctionDecl":
-            kinds.add("function")
-            params.add(
-                tuple(
-                    param_type(p.get("type", {}), tdefs)
-                    for p in n.get("inner", [])
-                    if p.get("kind") == "ParmVarDecl"
-                )
-            )
-        else:
-            kinds.add("tag" if k in TAG_KINDS else "other")
-
-    def visit(nodes):
-        for n in nodes:
-            if n.get("kind") == "LinkageSpecDecl":
-                visit(n.get("inner", []))
-                continue
-            if n.get("kind") == "EnumDecl":
-                visit(n.get("inner", []))
-            if n.get("kind") in DECL_KINDS and not n.get("isImplicit"):
-                add(n)
-
-    visit(tu.get("inner", []))
+        kinds.add(_kind(n))
+        if _kind(n) == "function":
+            params.add(_params(n, tdefs))
     return out
 
 
@@ -227,26 +269,30 @@ def render(macros, globs):
     ]
     out += block("PRINT_MACROS", macros, "object-like and function-like macros")
     out.append("")
+    # one string, not a literal per type: a type spelling repeats across
+    # hundreds of declarations
     out += [
-        "# library functions: name -> the parameter-type lists of its declarations",
-        "PRINT_FUNCTIONS = {",
+        "# library functions, one declaration per line: name|param|param...",
+        '_FUNCTION_TABLE = """\\',
     ]
     for k in funcs:
-        out.append('    "%s": frozenset(' % k)
-        out.append("        {")
-        for ps in sorted(globs[k][1]):
-            inner = ", ".join('"%s"' % p for p in ps)
-            line = "            (%s%s)," % (inner, "," if len(ps) == 1 else "")
-            if len(line) <= 88:
-                out.append(line)
-                continue
-            # the layout `ruff format` gives a tuple too long for one line
-            out.append("            (")
-            out += ['                "%s",' % p for p in ps]
-            out.append("            ),")
-        out.append("        }")
-        out.append("    ),")
-    out += ["}", ""]
+        out += ["|".join((k,) + ps) for ps in sorted(globs[k][1])]
+    out += [
+        '"""',
+        "",
+        "",
+        "def _parse(table):",
+        "    out = {}",
+        "    for line in table.splitlines():",
+        '        name, _, rest = line.partition("|")',
+        '        out.setdefault(name, set()).add(tuple(rest.split("|")) if rest else ())',
+        "    return {k: frozenset(v) for k, v in out.items()}",
+        "",
+        "",
+        "# name -> the parameter-type lists of its declarations",
+        "PRINT_FUNCTIONS = _parse(_FUNCTION_TABLE)",
+        "",
+    ]
     out += block(
         "PRINT_TAGS",
         sorted(k for k, (kinds, _) in globs.items() if "tag" in kinds),
