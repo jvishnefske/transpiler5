@@ -61,6 +61,10 @@ void appendMutationCases(std::vector<Case> &cases);
 /// The EndToEnd program mutations (EndToEndCases.cpp), likewise.
 void appendEndToEndCases(std::vector<Case> &cases);
 
+/// The declaration-spelling cases (DeclarationCases.cpp): namespace-scope
+/// globals and variadic definitions, likewise.
+void appendDeclarationCases(std::vector<Case> &cases);
+
 /// The shape printer's text for every function definition and initialized
 /// global of the unit (what `--shape` compares).
 std::string unitShape(const clang::ASTContext &ctx);

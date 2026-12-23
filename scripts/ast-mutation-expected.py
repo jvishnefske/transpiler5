@@ -23,6 +23,7 @@ It runs the probe of the repo's own build (build/tools/emitrust-ast-probe).
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -227,6 +228,84 @@ ENTRIES: list[tuple] = [
         "Inputs/cpp-enum-u32-fixed-underlying.expected",
         CXX23,
     ),
+    (
+        "globals",
+        "cpp-method-global.cpp",
+        "Inputs/cpp-method-global.expected",
+        CXX23,
+    ),
+    (
+        "globals",
+        "cpp-method-global-arm.cpp",
+        "Inputs/cpp-method-global-arm.expected",
+        CXX23,
+    ),
+    (
+        "globals",
+        "cpp-copy-ctor.cpp",
+        "Inputs/cpp-copy-ctor.expected",
+        CXX23,
+    ),
+    (
+        "globals",
+        "cpp-iostream.cpp",
+        "Inputs/cpp-iostream.expected",
+        CXX23,
+    ),
+    (
+        "globals",
+        "cpp-namespace-camelcase.cpp",
+        "Inputs/cpp-namespace-camelcase.expected",
+        CXX23,
+    ),
+    (
+        "globals",
+        "cpp-struct-pointer-methods.cpp",
+        "Inputs/cpp-struct-pointer-methods.expected",
+        CXX23,
+    ),
+    (
+        "variadic",
+        "actor-lift-variadic.c",
+        "Inputs/actor-lift-variadic.expected",
+        C11_PLAIN,
+    ),
+    (
+        "variadic",
+        "printf-user-defined.c",
+        "Inputs/printf-user-defined.expected",
+        C11,
+    ),
+    (
+        "variadic",
+        "range-for-va-arg.c",
+        "Inputs/range-for-va-arg.expected",
+        C11_PLAIN,
+    ),
+    (
+        "variadic",
+        "varargs-def.c",
+        "Inputs/varargs-def.expected",
+        C11,
+    ),
+    (
+        "variadic",
+        "varargs-fold-clone-names.c",
+        "Inputs/varargs-fold-clone-names.expected",
+        [],
+    ),
+    (
+        "variadic",
+        "varargs-monomorph.c",
+        "Inputs/varargs-monomorph.expected",
+        C11,
+    ),
+    (
+        "globals",
+        "cpp-namespace-modules.cpp",
+        "Inputs/cpp-namespace-modules.expected",
+        CXX23,
+    ),
 ]
 
 
@@ -244,7 +323,14 @@ def native_stdout(
     ).stdout
     source.write_bytes(printed)
     compiler = "clang++" if twin.suffix == ".cpp" else "clang"
-    subprocess.run([compiler, *flags, str(source), "-o", str(binary)], check=True)
+    # lit's curated child environment does not carry the nix dev shell's
+    # NIX_HARDENING_ENABLE, so the compiler wrapper adds no hardening flags
+    # there (fortify's -O2 among them, which lets clang rewrite a user
+    # `printf` into `puts`). Build the recording the way the test builds it.
+    env = {k: v for k, v in os.environ.items() if k != "NIX_HARDENING_ENABLE"}
+    subprocess.run(
+        [compiler, *flags, str(source), "-o", str(binary)], check=True, env=env
+    )
     return subprocess.run(
         [str(binary)], check=True, capture_output=True, input=stdin
     ).stdout

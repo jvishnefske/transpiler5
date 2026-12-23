@@ -432,13 +432,43 @@ void mutableBundlePredicate(const ASTContext &ctx) {
   dropPointeeConst(ctx, "can_take_byte", "oi");
 }
 
+/// Import/C borrow-bundle-scalarize/subset.c: `probe(oi_t *oi)`.
+void mutableSubsetProbe(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "probe", "oi");
+}
+
 /// cursor-region-demand-mut-{literal,param}.c: `peek2(char *s)`.
 void mutablePeek2(const ASTContext &ctx) {
   dropPointeeConst(ctx, "peek2", "s");
 }
 
-/// deferred-mut-slice-index.c: `sink(char *p)`.
-void mutableSink(const ASTContext &ctx) { dropPointeeConst(ctx, "sink", "p"); }
+/// deferred-mut-slice-index.c: `sink(char *p)`, and the `char *s` its three
+/// callers forward into it.
+void mutableSink(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "sink", "p");
+  for (llvm::StringRef caller : {"lift_shape", "switch_index", "loop_index"})
+    dropPointeeConst(ctx, caller, "s");
+}
+
+/// c-abi-exports-unaccessed-dlopen.c: the three never-accessed MUTABLE
+/// pointer parameters the C-ABI wrappers keep as one register each.
+void unaccessedMutable(const ASTContext &ctx) {
+  dropPointeeConst(ctx, "initialize_hash_function", "ctx");
+  dropPointeeConst(ctx, "trail", "p");
+  dropPointeeConst(ctx, "lead", "p");
+}
+
+/// Driver/c-abi-exports-unaccessed-pointer.c: those three, and the mutable
+/// pointers of the shapes the export set refuses (a read, two pointers, a
+/// read on one path, a second never-accessed pointer).
+void unaccessedMutableRefused(const ASTContext &ctx) {
+  unaccessedMutable(ctx);
+  dropPointeeConst(ctx, "read_byte_mut", "p");
+  dropPointeeConst(ctx, "two_noop", "a");
+  dropPointeeConst(ctx, "two_noop", "b");
+  dropPointeeConst(ctx, "maybe", "p");
+  dropPointeeConst(ctx, "mixed", "q");
+}
 
 /// scalar-out-param-forward.c: `can_take(size_t, size_t *output_size)`.
 void mutableForwardedCursor(const ASTContext &ctx) {
@@ -785,6 +815,40 @@ clang::CompoundStmt *backwardGoto(Writer &w, clang::CompoundStmt *block,
   return compound(w.context(), items);
 }
 
+/// into_loop (goto.c, Import/C goto.c): `goto inside;` ahead of the while,
+/// whose body's first statement takes the label.
+void jumpIntoLoop(ASTContext &ctx) {
+  clang::FunctionDecl *fn = findFunction(ctx, "into_loop");
+  Writer w(ctx, fn);
+  auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
+  std::vector<clang::Stmt *> items;
+  for (clang::Stmt *stmt : body->body()) {
+    if (auto *loop = llvm::dyn_cast<clang::WhileStmt>(stmt)) {
+      items.push_back(w.gotoStmt("inside", {}));
+      auto *inner = llvm::cast<clang::CompoundStmt>(loop->getBody());
+      std::vector<clang::Stmt *> loopItems(inner->body_begin(),
+                                           inner->body_end());
+      loopItems.front() = w.labelStmt("inside", loopItems.front(), {});
+      loop->setBody(compound(ctx, loopItems));
+    }
+    items.push_back(stmt);
+  }
+  fn->setBody(compound(ctx, items));
+}
+
+/// Import/C goto.c: the two backward gotos and the jump into a while body.
+void importGotoShapes(ASTContext &ctx) {
+  for (const auto &[name, label] :
+       {std::pair<llvm::StringRef, llvm::StringRef>{"backward", "top"},
+        {"fallthrough_label", "middle"}}) {
+    clang::FunctionDecl *fn = findFunction(ctx, name);
+    Writer w(ctx, fn);
+    fn->setBody(
+        backwardGoto(w, llvm::cast<clang::CompoundStmt>(fn->getBody()), label));
+  }
+  jumpIntoLoop(ctx);
+}
+
 /// goto.c and stmt-expr.c: the backward gotos, the jump into a while body,
 /// and the label chain with two labels no goto names.
 void gotoShapes(ASTContext &ctx) {
@@ -794,26 +858,7 @@ void gotoShapes(ASTContext &ctx) {
     fn->setBody(
         backwardGoto(w, llvm::cast<clang::CompoundStmt>(fn->getBody()), "top"));
   }
-  {
-    // into_loop: `goto inside;` ahead of the while, whose body's first
-    // statement takes the label.
-    clang::FunctionDecl *fn = findFunction(ctx, "into_loop");
-    Writer w(ctx, fn);
-    auto *body = llvm::cast<clang::CompoundStmt>(fn->getBody());
-    std::vector<clang::Stmt *> items;
-    for (clang::Stmt *stmt : body->body()) {
-      if (auto *loop = llvm::dyn_cast<clang::WhileStmt>(stmt)) {
-        items.push_back(w.gotoStmt("inside", {}));
-        auto *inner = llvm::cast<clang::CompoundStmt>(loop->getBody());
-        std::vector<clang::Stmt *> loopItems(inner->body_begin(),
-                                             inner->body_end());
-        loopItems.front() = w.labelStmt("inside", loopItems.front(), {});
-        loop->setBody(compound(ctx, loopItems));
-      }
-      items.push_back(stmt);
-    }
-    fn->setBody(compound(ctx, items));
-  }
+  jumpIntoLoop(ctx);
   {
     // chained_labels: `start: goto next; success: return 42; next: foo:
     // goto success;`.
@@ -828,15 +873,40 @@ void gotoShapes(ASTContext &ctx) {
 
 /// stmt-expr.c label_loop: inside the statement expression, the twin's
 /// do-while becomes `again: ...; if (n > 0) goto again;`.
-void stmtExprGoto(ASTContext &ctx) {
-  clang::FunctionDecl *fn = findFunction(ctx, "label_loop");
+void stmtExprBackwardGoto(ASTContext &ctx, llvm::StringRef fnName) {
+  clang::FunctionDecl *fn = findFunction(ctx, fnName);
   Writer w(ctx, fn);
   for (clang::Stmt *stmt : statementsOf(fn))
     if (auto *expr = llvm::dyn_cast<clang::StmtExpr>(stmt)) {
       expr->setSubStmt(backwardGoto(w, expr->getSubStmt(), "again"));
       return;
     }
-  llvm::report_fatal_error("no statement expression in 'label_loop'");
+  llvm::report_fatal_error(llvm::Twine("no statement expression in '") +
+                           fnName + "'");
+}
+
+void stmtExprGoto(ASTContext &ctx) { stmtExprBackwardGoto(ctx, "label_loop"); }
+
+/// Import/C stmt-expr.c: the backward goto inside `label_in_stmtexpr`'s
+/// statement expression, and `dead_if_live_label`'s jump into the arm of an
+/// `if (0)`: the twin's `if (i > 2) return i * 77;` -- what the jump runs --
+/// becomes `if (i > 2) goto lab;` with `lab:` on the arm's first statement.
+void importStmtExprGoto(ASTContext &ctx) {
+  stmtExprBackwardGoto(ctx, "label_in_stmtexpr");
+  clang::FunctionDecl *fn = findFunction(ctx, "dead_if_live_label");
+  Writer w(ctx, fn);
+  std::vector<clang::IfStmt *> ifs;
+  for (clang::Stmt *stmt :
+       llvm::cast<clang::CompoundStmt>(fn->getBody())->body())
+    if (auto *branch = llvm::dyn_cast<clang::IfStmt>(stmt))
+      ifs.push_back(branch);
+  if (ifs.size() != 2)
+    llvm::report_fatal_error("'dead_if_live_label' is not two ifs");
+  auto *arm = llvm::cast<clang::CompoundStmt>(ifs[0]->getThen());
+  std::vector<clang::Stmt *> items(arm->body_begin(), arm->body_end());
+  items.front() = w.labelStmt("lab", items.front(), {});
+  ifs[0]->setThen(compound(ctx, items));
+  ifs[1]->setThen(w.gotoStmt("lab", {}));
 }
 
 //===----------------------------------------------------------------------===//
@@ -1069,6 +1139,20 @@ void appendEndToEndCases(std::vector<Case> &cases) {
       {"deref-literal", false, nullptr, {}, false, derefLiteral},
       {"dispatch-shapes", false, nullptr, {}, false, nullptr, dispatchShapes},
       {"goto-shapes", false, nullptr, {}, false, nullptr, gotoShapes},
+      {"import-stmt-expr-goto",
+       false,
+       nullptr,
+       {},
+       false,
+       nullptr,
+       importStmtExprGoto},
+      {"import-goto-shapes",
+       false,
+       nullptr,
+       {},
+       false,
+       nullptr,
+       importGotoShapes},
       {"namespace-enums", false, nullptr, {}, false, nullptr, namespaceEnums},
       {"branchy-mode", false, nullptr, {}, false, nullptr, branchyMode},
       {"narrow-enums", false, nullptr, {}, false, nullptr, narrowEnums},
@@ -1082,6 +1166,14 @@ void appendEndToEndCases(std::vector<Case> &cases) {
        nullptr,
        deadBindingDuff},
       {"mutable-sink", false, nullptr, {}, false, mutableSink},
+      {"mutable-subset-probe", false, nullptr, {}, false, mutableSubsetProbe},
+      {"unaccessed-mutable", false, nullptr, {}, false, unaccessedMutable},
+      {"unaccessed-mutable-refused",
+       false,
+       nullptr,
+       {},
+       false,
+       unaccessedMutableRefused},
       {"mutable-forwarded-cursor",
        false,
        nullptr,

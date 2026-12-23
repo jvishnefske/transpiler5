@@ -171,13 +171,15 @@ void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
 mlir::LogicalResult writeFile(llvm::StringRef path, llvm::StringRef content);
 
 /// Parses `path` as emitrust-cc parses an input; null after a message.
-std::unique_ptr<clang::ASTUnit> parseLikeDriver(const std::string &path) {
+std::unique_ptr<clang::ASTUnit>
+parseLikeDriver(const std::string &path,
+                llvm::ArrayRef<std::string> extraClangArgs = {}) {
   std::vector<std::unique_ptr<clang::ASTUnit>> asts;
   std::vector<std::string> sources;
   std::string databaseError;
   mlir::emitrust::ProjectParseError firstClangError;
   if (int status = mlir::emitrust::buildProjectASTs(
-          {path}, /*extraClangArgs=*/{},
+          {path}, extraClangArgs,
           /*compdb=*/"", asts, sources, databaseError, firstClangError);
       status != 0 || asts.size() != 1 || !asts.front() ||
       asts.front()->getDiagnostics().hasErrorOccurred()) {
@@ -231,7 +233,14 @@ int checkReparse(const clang::ASTContext &ctx, llvm::StringRef input) {
     llvm::errs() << "error: cannot write the changed unit for the reparse\n";
     return 1;
   }
-  std::unique_ptr<clang::ASTUnit> reparsed = parseLikeDriver(std::string(path));
+  // The printed unit lives in a temporary directory; its quoted includes
+  // still resolve against the input's own directory.
+  llvm::SmallString<128> inputDir(input);
+  llvm::sys::path::remove_filename(inputDir);
+  if (inputDir.empty())
+    inputDir = ".";
+  std::unique_ptr<clang::ASTUnit> reparsed =
+      parseLikeDriver(std::string(path), {"-I" + std::string(inputDir.str())});
   llvm::sys::fs::remove(path);
   std::unique_ptr<clang::ASTUnit> twin = parseLikeDriver(input.str());
   if (!reparsed || !twin)
@@ -333,7 +342,7 @@ mlir::LogicalResult writeCrate(mlir::ModuleOp moduleOp,
   llvm::sys::path::append(rootPath, emitrustcc::crateRootFileName(type));
   std::string toml = emitrustcc::renderCargoToml(
       request.crateName, type, emitrustcc::hasAsyncActorRuntime(moduleOp),
-      /*cAbiExports=*/false);
+      request.cAbiExports);
   if (mlir::failed(writeFile(tomlPath, toml)))
     return mlir::failure();
   return writeFile(rootPath, root);
@@ -353,9 +362,9 @@ int runEndToEnd(const Case &entry, const EndToEndRequest &request) {
     return 2;
   }
   // emitrust-cc's naming defaults (FR-53 idiomatic rename on, FR-231
-  // namespace modules off), set before anything is named.
+  // namespace modules off unless asked for), set before anything is named.
   mlir::emitrust::idiomaticRenameEnabled() = true;
-  mlir::emitrust::namespaceModulesEnabled() = false;
+  mlir::emitrust::namespaceModulesEnabled() = request.namespaceModules;
   std::vector<std::unique_ptr<clang::ASTUnit>> asts;
   std::vector<std::string> sources;
   std::string databaseError;
@@ -382,6 +391,17 @@ int runEndToEnd(const Case &entry, const EndToEndRequest &request) {
   }
   if (request.kind == EndToEndRequest::Kind::Check)
     return checkReparse(ctx, request.input);
+  if (request.kind == EndToEndRequest::Kind::ItemGraph) {
+    // emitrust-cc --emit=item-graph: the FR-40 graph of the AST, printed.
+    mlir::FailureOr<mlir::emitrust::ItemGraph> graph =
+        mlir::emitrust::buildItemGraph(llvm::ArrayRef<clang::ASTUnit *>{unit});
+    if (mlir::failed(graph)) {
+      llvm::errs() << "error: cannot build the item graph\n";
+      return 1;
+    }
+    llvm::outs() << graph->print();
+    return 0;
+  }
 
   mlir::MLIRContext context;
   context.getDiagEngine().registerHandler(
@@ -390,7 +410,8 @@ int runEndToEnd(const Case &entry, const EndToEndRequest &request) {
   mlir::emitrust::ImportOptions options;
   // emitrust-cc's default --crate-type=auto policy.
   options.externalRequirements =
-      mlir::emitrust::ExternalRequirements::TraitWhenLibrary;
+      request.library ? mlir::emitrust::ExternalRequirements::Trait
+                      : mlir::emitrust::ExternalRequirements::TraitWhenLibrary;
   mlir::OwningOpRef<mlir::ModuleOp> module = mlir::emitrust::importCProjectASTs(
       {unit}, sources.front(), options, context);
   if (!module)
@@ -402,10 +423,12 @@ int runEndToEnd(const Case &entry, const EndToEndRequest &request) {
   if (mlir::failed(pm.run(*module)) ||
       mlir::failed(runActorLift(*module, context, unit, request.input)))
     return 1;
-  emitrustcc::CrateType type =
-      emitrustcc::selectCrateType(emitrustcc::CrateTypeRequest::Auto, *module);
+  emitrustcc::CrateType type = emitrustcc::selectCrateType(
+      request.library ? emitrustcc::CrateTypeRequest::Lib
+                      : emitrustcc::CrateTypeRequest::Auto,
+      *module);
   mlir::FailureOr<std::string> root =
-      emitrustcc::renderCrateRoot(*module, type, /*cAbiExports=*/false);
+      emitrustcc::renderCrateRoot(*module, type, request.cAbiExports);
   if (mlir::failed(root))
     return 1;
   if (request.kind == EndToEndRequest::Kind::Rust) {
