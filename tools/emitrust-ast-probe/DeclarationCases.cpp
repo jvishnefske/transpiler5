@@ -468,7 +468,7 @@ void decayAddresses(const ASTContext &ctx, clang::Stmt *tree,
 /// type `T[N]` (an initializer becomes the one-element list `{init}`, a
 /// default construction constructs the array) and turns every `&a` into the
 /// array-to-pointer decay of `a`, as Sema builds `a[0]` and a decaying `a`.
-void localArrays(ASTContext &ctx) {
+void localArrays(const ASTContext &ctx) {
   Roots roots;
   roots.TraverseDecl(ctx.getTranslationUnitDecl());
   ArrayTypes arrays;
@@ -487,8 +487,7 @@ void appendDeclarationCases(std::vector<Case> &cases) {
       {"globals", true, nullptr, {}, false, nullptr, globalizeHolders});
   cases.push_back(
       {"variadic", false, nullptr, {}, false, nullptr, variadicDefinitions});
-  cases.push_back(
-      {"local-arrays", true, nullptr, {}, false, nullptr, localArrays});
+  cases.push_back({"local-arrays", true, nullptr, {}, false, localArrays});
 }
 
 } // namespace emitrust_probe
