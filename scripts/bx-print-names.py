@@ -12,9 +12,27 @@ its return type) or that silently means something else (an identifier
 spelled like a macro).  The checker therefore refuses, located:
 
   * a MACRO name as any identifier (a macro rewrites every use);
-  * a GLOBAL name (function, variable, type) as the name of a root-namespace
-    item -- a free function, a constant, a struct or a namespace -- which
-    would redeclare it.  A local or a member of that name only shadows it.
+  * a GLOBAL name as the name of a root-namespace item only where the C++
+    rules make the two one entity or a conflict (a local or a member of
+    that name only shadows it):
+      - a struct or a namespace: any global of that name (a redefinition,
+        or a class name a same-named function hides from the printed uses);
+      - a constant: any global but a struct/union/enum TAG (a variable
+        hides a class name; anything else is a redefinition);
+      - a free function: a variable, typedef, enumerator or namespace of
+        that name (a redefinition as a different kind of symbol), or a
+        library FUNCTION with the same parameter types (a redeclaration:
+        `div_t div(int, int)` vs `int div(int, int)` "differ only in their
+        return type"; `int abs(int)` defines the C library's own abs, which
+        clang -O2 still folds as the builtin).  A library function with
+        other parameter types is an overload the printed calls never pick:
+        every printed argument has exactly its parameter's type (normal
+        form N1), and an identity conversion beats any other.
+
+FUNCTIONS records each library function's parameter types as clang's
+canonical spelling with the top-level qualifiers and array/function decay a
+function type drops (and `restrict`, which only makes two lists compare
+equal more often, i.e. refuses more).
 
 Names <cstdio> declares are typecheck.RESERVED already and are left out.
 This script writes tools/emitrust-bx/emitrust_bx/print_names.py; run it
@@ -63,9 +81,94 @@ def _clang(args, src):
         ).stdout
 
 
+TAG_KINDS = ("RecordDecl", "CXXRecordDecl", "EnumDecl")
+TOP_QUAL = re.compile(r"(?:\s*\b(?:const|volatile)\b)+\Z")
+LEAD_QUAL = re.compile(r"\A(?:(?:const|volatile)\s+)+")
+ARRAY = re.compile(r"\s*\[[^\]]*\]\Z")
+
+
+ARITH = re.compile(
+    r"(?:(?:unsigned|signed|char|short|int|long|float|double|bool|wchar_t|"
+    r"char8_t|char16_t|char32_t|__int128)\s*)+\Z"
+)
+NAME = re.compile(r"(?<![\w:])((?:struct|union|enum)\s+)?((?:std::)?[A-Za-z_]\w*)")
+
+
+def typedef_map(tu):
+    """Typedef name -> its builtin arithmetic type, for every typedef at
+    global scope or in namespace std (``std::size_t``) whose type resolves
+    to one.  clang's JSON desugars only a TOP-level typedef
+    (`desugaredQualType`), so `const size_t *` keeps its spelling: the
+    parameter lists resolve these names themselves."""
+    raw = {}
+
+    def collect(nodes, prefix):
+        for n in nodes:
+            k = n.get("kind")
+            if k == "LinkageSpecDecl":
+                collect(n.get("inner", []), prefix)
+            elif k == "NamespaceDecl" and n.get("name") == "std" and not prefix:
+                collect(n.get("inner", []), "std::")
+            elif k in ("TypedefDecl", "TypeAliasDecl") and n.get("name"):
+                t = n.get("type", {})
+                raw[prefix + n["name"]] = t.get("desugaredQualType") or t.get(
+                    "qualType", ""
+                )
+
+    collect(tu.get("inner", []), "")
+    out = {}
+    for name in raw:
+        seen, t = set(), raw[name]
+        while t in raw and t not in seen:
+            seen.add(t)
+            t = raw[t]
+        if ARITH.match(t):
+            out[name] = t
+    return out
+
+
+def param_type(t, tdefs):
+    """A ParmVarDecl's type as the function type sees it: canonical (each
+    arithmetic typedef resolved), no `restrict`, no top-level
+    const/volatile, a top-level array decayed to a pointer."""
+    s = t.get("desugaredQualType") or t.get("qualType") or ""
+    s = re.sub(r"\s*\b(?:__restrict__|__restrict|restrict)\b", "", s)
+    s = NAME.sub(
+        lambda m: m.group(0) if m.group(1) else tdefs.get(m.group(2), m.group(2)), s
+    )
+    s = " ".join(s.split())
+    if ARRAY.search(s):
+        s = ARRAY.sub("", s)
+        return s + ("*" if s.endswith("*") else " *")
+    if "*" in s or "&" in s:
+        return TOP_QUAL.sub("", s)
+    return LEAD_QUAL.sub("", s)
+
+
 def _globals(header):
+    """name -> (kinds, set of parameter-type tuples) for every named
+    declaration at global scope: kind "function", "tag" or "other"."""
     tu = json.loads(_clang(["-fsyntax-only", "-Xclang", "-ast-dump=json"], header))
-    out = set()
+    tdefs = typedef_map(tu)
+    out = {}
+
+    def add(n):
+        name = n.get("name") or ""
+        if not IDENT.match(name):
+            return
+        kinds, params = out.setdefault(name, (set(), set()))
+        k = n.get("kind")
+        if k == "FunctionDecl":
+            kinds.add("function")
+            params.add(
+                tuple(
+                    param_type(p.get("type", {}), tdefs)
+                    for p in n.get("inner", [])
+                    if p.get("kind") == "ParmVarDecl"
+                )
+            )
+        else:
+            kinds.add("tag" if k in TAG_KINDS else "other")
 
     def visit(nodes):
         for n in nodes:
@@ -75,10 +178,10 @@ def _globals(header):
             if n.get("kind") == "EnumDecl":
                 visit(n.get("inner", []))
             if n.get("kind") in DECL_KINDS and not n.get("isImplicit"):
-                out.add(n.get("name") or "")
+                add(n)
 
     visit(tu.get("inner", []))
-    return {x for x in out if IDENT.match(x)}
+    return out
 
 
 def _macros(header):
@@ -99,8 +202,10 @@ def measure():
     base = "#include <cstdio>\n"
     head = "#include <print>\n"
     macros = (_macros(head) - _macros(base)) - known
-    globs = (_globals(head) - _globals(base)) - known - macros
-    return sorted(macros), sorted(globs)
+    have = _globals(head)
+    drop = set(_globals(base)) | known | macros
+    globs = {k: v for k, v in have.items() if k not in drop}
+    return sorted(macros), globs
 
 
 def render(macros, globs):
@@ -110,17 +215,54 @@ def render(macros, globs):
         lines += ["    }", ")", ""]
         return lines
 
+    funcs = sorted(k for k, (kinds, _) in globs.items() if "function" in kinds)
     out = [
         '"""Names `#include <print>` declares at global scope (FR-292).',
         "",
         "GENERATED by scripts/bx-print-names.py on the pinned toolchain; do not",
         "edit.  typecheck refuses a MACRO name as any identifier and a GLOBAL",
-        'name as a root-namespace item (see the script\'s docstring)."""',
+        "name as a root-namespace item where C++ makes the two collide (see",
+        'the script\'s docstring)."""',
         "",
     ]
     out += block("PRINT_MACROS", macros, "object-like and function-like macros")
     out.append("")
-    out += block("PRINT_GLOBALS", globs, "functions, variables, types, enumerators")
+    out += [
+        "# library functions: name -> the parameter-type lists of its declarations",
+        "PRINT_FUNCTIONS = {",
+    ]
+    for k in funcs:
+        out.append('    "%s": frozenset(' % k)
+        out.append("        {")
+        for ps in sorted(globs[k][1]):
+            inner = ", ".join('"%s"' % p for p in ps)
+            line = "            (%s%s)," % (inner, "," if len(ps) == 1 else "")
+            if len(line) <= 88:
+                out.append(line)
+                continue
+            # the layout `ruff format` gives a tuple too long for one line
+            out.append("            (")
+            out += ['                "%s",' % p for p in ps]
+            out.append("            ),")
+        out.append("        }")
+        out.append("    ),")
+    out += ["}", ""]
+    out += block(
+        "PRINT_TAGS",
+        sorted(k for k, (kinds, _) in globs.items() if "tag" in kinds),
+        "struct / union / enum tags",
+    )
+    out.append("")
+    out += block(
+        "PRINT_OTHERS",
+        sorted(k for k, (kinds, _) in globs.items() if "other" in kinds),
+        "variables, typedefs, enumerators, namespaces",
+    )
+    out.append("")
+    out += [
+        "# every global name",
+        "PRINT_GLOBALS = frozenset(PRINT_FUNCTIONS) | PRINT_TAGS | PRINT_OTHERS",
+    ]
     return "\n".join(out).rstrip("\n") + "\n"
 
 
