@@ -1532,7 +1532,6 @@ fn main() {
     }
     print!(" {}\n", s);
 }
-
 ```
 ```cpp
 #include <cstdio>
