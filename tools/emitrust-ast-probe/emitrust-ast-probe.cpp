@@ -529,6 +529,9 @@ int importCase(const Case &entry, const Options &options) {
     return 1;
   if (mlir::failed(mlir::verify(*module)))
     return 1;
+  // The recovered items and their blocker tally, as emitrust-cc --recover
+  // reports them.
+  ledger.printSummary(llvm::errs());
   module->print(llvm::outs());
   return 0;
 }

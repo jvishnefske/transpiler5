@@ -50,6 +50,7 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
+#include "clang/AST/StmtCXX.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "llvm/Support/FileSystem.h"
@@ -137,6 +138,41 @@ std::string spellUsingEnums(const clang::Decl *decl, llvm::StringRef text) {
   return out + rest.str();
 }
 
+/// clang's declaration printer writes the structured binding of a range
+/// `for` without its names (`for (auto : m)`). Each such loop in `decl`'s
+/// text, in order, gets its binding's names back (`for (auto [k, v] : m)`).
+std::string spellRangeBindings(const clang::Decl *decl, llvm::StringRef text,
+                               const clang::PrintingPolicy &policy) {
+  const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
+  if (!fn || !fn->doesThisDeclarationHaveABody())
+    return text.str();
+  std::string out;
+  llvm::StringRef rest = text;
+  for (const clang::Stmt *stmt : statementsOf(fn)) {
+    const auto *loop = llvm::dyn_cast<clang::CXXForRangeStmt>(stmt);
+    const auto *binding =
+        loop ? llvm::dyn_cast<clang::DecompositionDecl>(loop->getLoopVariable())
+             : nullptr;
+    if (!binding)
+      continue;
+    clang::PrintingPolicy bare = policy;
+    bare.SuppressInitializers = true;
+    std::string head;
+    llvm::raw_string_ostream printed(head);
+    binding->print(printed, bare);
+    std::string spelled = "for (" + llvm::StringRef(head).rtrim().str();
+    size_t at = rest.find(spelled + " : ");
+    if (at == llvm::StringRef::npos)
+      break;
+    std::string names;
+    for (const clang::BindingDecl *name : binding->bindings())
+      names += (names.empty() ? "" : ", ") + name->getName().str();
+    out += rest.take_front(at).str() + spelled + " [" + names + "]";
+    rest = rest.drop_front(at + spelled.size());
+  }
+  return out + rest.str();
+}
+
 /// The changed unit as C: the include lines, then every declaration the
 /// input file itself spells, printed by clang's declaration printer.
 void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
@@ -161,7 +197,7 @@ void printUnitAsC(const clang::ASTContext &ctx, llvm::StringRef input,
     std::string text;
     llvm::raw_string_ostream printed(text);
     decl->print(printed, pendingTag ? withTag : policy);
-    os << spellUsingEnums(decl, text);
+    os << spellRangeBindings(decl, spellUsingEnums(decl, text), policy);
     pendingTag = false;
     const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
     os << (fn && fn->doesThisDeclarationHaveABody() ? "\n" : ";\n");

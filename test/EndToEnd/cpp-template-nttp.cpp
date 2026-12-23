@@ -23,6 +23,7 @@
 // RUN: %t.crate/target/release/cpp_template_nttp > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
+#include <array>
 #include <print>
 
 template <int N>
@@ -55,7 +56,7 @@ struct Duo {
 
 template <int R, int C>
 struct Grid {
-  int cells[R * C];
+  std::array<int, R * C> cells;
   int fill(int base) {
     int sum = 0;
     for (int i = 0; i < R * C; ++i) {

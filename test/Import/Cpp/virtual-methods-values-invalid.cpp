@@ -1,6 +1,7 @@
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/ptr-param.cpp 2>&1 | FileCheck %s --check-prefix=PTRPARAM
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/implicit-this.cpp 2>&1 | FileCheck %s --check-prefix=THISCALL
-// RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/ctor-body.cpp 2>&1 | FileCheck %s --check-prefix=CTORCALL
+// RUN: not emitrust-ast-probe unqualified-ctor-calls %S/Inputs/virtual-methods-values-invalid/ctor-body.cpp 2>&1 | FileCheck %s --check-prefix=CTORCALL
+// RUN: emitrust-ast-probe --emit=check unqualified-ctor-calls %S/Inputs/virtual-methods-values-invalid/ctor-body.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/two-object-dynamic.cpp 2>&1 | FileCheck %s --check-prefix=TWOOBJ
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/exact-two-virtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTVIRT
 // RUN: not emitrust-import-c %S/Inputs/virtual-methods-values-invalid/exact-two-nonvirtual.cpp 2>&1 | FileCheck %s --check-prefix=EXACTNONV

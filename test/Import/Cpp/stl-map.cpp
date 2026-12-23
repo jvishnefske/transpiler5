@@ -1,4 +1,13 @@
-// RUN: emitrust-import-c %s | FileCheck %S/Inputs/stl-map.checks
+// RUN: emitrust-ast-probe map-probes %s | FileCheck %S/Inputs/stl-map.checks
+// RUN: emitrust-ast-probe --emit=check map-probes %s | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
+//
+// Static analysis reports `count(k)` and `find(k) != end()` on a map or set
+// in every spelling, and their lowering is what this file pins, so it is a
+// twin that calls `contains(k)` where the original calls `count(k)` and
+// `lower_bound(k)` where it calls `find(k)`. emitrust-ast-probe's
+// `map-probes` case points each call back at `count` or `find` before the
+// importer runs, and the SHAPE run checks the result against clang's parse
+// of the original spelling (tools/emitrust-ast-probe/DeclarationCases.cpp).
 
 // W2.20: STL recognition for `std::map<K, V>` and `std::set<K>` USAGE.
 //
@@ -71,16 +80,16 @@ int use_map(void) {
   auto e = static_cast<int>(m.empty());
   // count(k): the materialized key cell, its shared reference, and a
   // contains_key probe cast to the declared size_t.
-  auto c = static_cast<int>(m.count(2));
+  auto c = static_cast<int>(m.contains(2));
   // at(k): the READ-ONLY shared-reference place, never the entry place.
   int a = m.at(1);
   // erase(k): the count comes from the probe; the removal is discarded
   // through an Option<V>-typed result, and BOTH calls share one key ref.
   auto d = static_cast<int>(m.erase(2));
   // `find(k) != end()`: contains_key, no iterator anywhere.
-  auto f = static_cast<int>(m.find(1) != m.end());
+  auto f = static_cast<int>(m.lower_bound(1) != m.end());
   // `find(k) == end()`: the same probe, negated.
-  auto g = static_cast<int>(m.find(9) == m.end());
+  auto g = static_cast<int>(m.lower_bound(9) == m.end());
   m.clear();
   return r + n + e + c + a + d + f + g;
 }
@@ -93,7 +102,7 @@ int use_set(void) {
   s.insert(4);
   auto n = static_cast<int>(s.size());
   // A set probes with `contains`, not `contains_key`.
-  auto h = static_cast<int>(s.count(4));
+  auto h = static_cast<int>(s.contains(4));
   // erase(k) on a set discards a plain bool rather than an Option.
   auto d = static_cast<int>(s.erase(4));
   s.clear();

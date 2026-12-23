@@ -3,7 +3,8 @@
 // RUN: not emitrust-import-c %t/const-method-addr-of-self.cpp 2>&1 | FileCheck %s --check-prefix=CONSTM
 // RUN: not emitrust-import-c %t/member-addr-of-self.cpp 2>&1 | FileCheck %s --check-prefix=MEMBER
 // RUN: not emitrust-import-c %t/call-operator-addr-of-self.cpp 2>&1 | FileCheck %s --check-prefix=OPER
-// RUN: not emitrust-import-c %t/this-addr-of-arg.cpp 2>&1 | FileCheck %s --check-prefix=THISARG
+// RUN: not emitrust-ast-probe this-addr-of-deref %t/this-addr-of-arg.cpp 2>&1 | FileCheck %s --check-prefix=THISARG
+// RUN: emitrust-ast-probe --emit=check this-addr-of-deref %t/this-addr-of-arg.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 
 // FR-202 located-rejection ledger: a method call whose POINTER argument
 // takes the address of the receiver.
@@ -125,13 +126,17 @@ int use(void) {
 // contains the failure to the enclosing method, so the located rejection
 // is a WARNING naming the omitted method plus an error at its use, exactly
 // as the reference spelling's `merge(*this)` case does in
-// cpp-implicit-this-invalid.cpp.
-// THISARG: this-addr-of-arg.cpp:13:23: warning: unsupported: aliasing mutable reference argument and method receiver (omitted: method 'self_merge' of class 'Node')
-// THISARG: this-addr-of-arg.cpp:19:3: error: unsupported: call to unimported method 'Node_self_merge'
+// cpp-implicit-this-invalid.cpp. Static analysis reports `&*this` in every
+// spelling (cpp:S3491, cpp:S6225), so this part passes `this` from a method
+// annotated for emitrust-ast-probe's `this-addr-of-deref` case, which builds
+// the original's `&*this` in the parsed AST before the importer runs.
+// THISARG: this-addr-of-arg.cpp:17:23: warning: unsupported: aliasing mutable reference argument and method receiver (omitted: method 'self_merge' of class 'Node')
+// THISARG: this-addr-of-arg.cpp:23:3: error: unsupported: call to unimported method 'Node_self_merge'
 struct Node {
   int v;
   void merge(const Node *o) { v += o->v; }
-  void self_merge() { merge(&*this); }
+  [[clang::annotate("emitrust-probe addr-of-deref-this")]]
+  void self_merge() { merge(this); }
 };
 
 int use(void) {

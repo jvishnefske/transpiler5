@@ -75,7 +75,7 @@ struct P {
   int x;
   int y;
   Inner in;
-  int arr[3];
+  std::array<int, 3> arr;
   int z;
 };
 

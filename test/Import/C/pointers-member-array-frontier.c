@@ -8,7 +8,9 @@
 // RUN: emitrust-import-c %S/Inputs/pointers-member-array-frontier/fnptr-table.c | FileCheck %s --check-prefix=FNPTR
 // RUN: not emitrust-import-c %S/Inputs/pointers-member-array-frontier/fnptr-table-store.c 2>&1 | FileCheck %s --check-prefix=FNPTRSTORE
 // RUN: emitrust-import-c %S/Inputs/pointers-member-array-frontier/fam-tail.c | FileCheck %s --check-prefix=FAMTAIL
-// RUN: emitrust-import-c %S/Inputs/pointers-member-array-frontier/probe.cpp | FileCheck %s --check-prefix=CPP
+// RUN: emitrust-ast-probe local-arrays %S/Inputs/pointers-member-array-frontier/probe.cpp | FileCheck %s --check-prefix=CPP
+// RUN: emitrust-ast-probe --emit=check local-arrays %S/Inputs/pointers-member-array-frontier/probe.cpp | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
 
 // FR-107 frontier: the `[i64; N]` admission covers EXACTLY a
 // CONSTANT-length array whose element is a plain DATA pointer to a
