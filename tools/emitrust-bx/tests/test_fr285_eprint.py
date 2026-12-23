@@ -12,7 +12,8 @@
 #  * the two streams never merge: a program printing to both is accepted, each
 #    stream is emitted in its own program order, and the bijection holds in
 #    both directions (rs_parse accepts `eprint!` / `eprintln!`, rs_print emits
-#    `eprint!`, cxx_print `std::fprintf(stderr, ..)`);
+#    `eprint!`, cxx_print `std::print(stderr, ..)` / `std::println(stderr, ..)`
+#    since FR-296);
 #  * evaluation order: a stderr print is a PRINTING call for FR-263's
 #    unsequenced-order analysis (two prints in one statement are refused
 #    whichever streams they use: the interleaving of the two C++ evaluations
@@ -76,8 +77,8 @@ def test_fprintf_stderr_imports_as_an_err_print(tmp_path):
     assert 'print!("ok {}\\n", x);' in rs
     assert 'eprint!("done {} {}\\n"' in rs
     cx = CP.cxx_print(prog)
-    assert 'std::fprintf(stderr, "negative: %d\\n", x);' in cx
-    assert 'std::printf("ok %d\\n", x);' in cx
+    assert 'std::println(stderr, "negative: {}", x);' in cx
+    assert 'std::println("ok {}", x);' in cx
 
 
 @needs_clang
