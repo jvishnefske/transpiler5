@@ -414,8 +414,10 @@ void prependDeadVla(clang::ASTContext &ctx, clang::FunctionDecl *fn,
 /// `char scratch[(n + 1) * 2];` opens dead_compound, as in 00207.
 /// vla-dead-elision.c f1 (00207): the backward jump into the arm of the
 /// `if(0)`. The twin ends with `printf("boom!\n");` -- what the jump runs --
-/// where 00207 wrote `goto label;`, and its `if(0)` arm carries no label; the
-/// change puts `label:` on the arm and the goto in place of the stand-in.
+/// where 00207 wrote `goto label;`, and its `if(argc < 0)` arm -- a constant
+/// condition would make the twin's arm dead code -- carries no label; the
+/// change makes the condition 00207's `0`, puts `label:` on the arm and the
+/// goto in place of the stand-in.
 void gotoF1(clang::ASTContext &ctx) {
   clang::FunctionDecl *f1 = findFunction(ctx, "f1");
   Writer w(ctx, f1);
@@ -425,6 +427,7 @@ void gotoF1(clang::ASTContext &ctx) {
     if (auto *branch = llvm::dyn_cast<clang::IfStmt>(stmt)) {
       branch->setThen(w.labelStmt("label", branch->getThen(),
                                   branch->getThen()->getBeginLoc()));
+      branch->setCond(intLiteral(ctx, 0, branch->getCond()->getBeginLoc()));
       break;
     }
   items.back() = w.gotoStmt("label", items.back()->getBeginLoc());

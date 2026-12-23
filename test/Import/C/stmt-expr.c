@@ -5,7 +5,8 @@
 // Static analysis reports a backward goto (c:S999) and a jump into a block
 // (c:S1909) in every spelling; `label_in_stmtexpr`'s loop and
 // `dead_if_live_label`'s jump below are exactly those, so this file is their
-// Sonar-clean TWIN (a do-while; `return i * 77`, what the jump runs) and
+// Sonar-clean TWIN (a do-while; `return i * 77`, what the jump runs, and a
+// non-constant condition on the arm, which a constant would make dead) and
 // emitrust-ast-probe's `import-stmt-expr-goto` case (tools/
 // emitrust-ast-probe/EndToEndCases.cpp) turns them back into the original
 // labels and gotos in the parsed AST before the importer runs. REPARSE shows
@@ -110,7 +111,7 @@ int dead_if_live_label(int i) {
   // silently elided: the arm's code stays reachable through the label and
   // keeps lowering fully (this compiles today; elision must not regress
   // it).
-  if (0) {
+  if (i == -77) {
     i = i * 77;
     return i;
   }

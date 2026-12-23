@@ -890,7 +890,9 @@ void stmtExprGoto(ASTContext &ctx) { stmtExprBackwardGoto(ctx, "label_loop"); }
 /// Import/C stmt-expr.c: the backward goto inside `label_in_stmtexpr`'s
 /// statement expression, and `dead_if_live_label`'s jump into the arm of an
 /// `if (0)`: the twin's `if (i > 2) return i * 77;` -- what the jump runs --
-/// becomes `if (i > 2) goto lab;` with `lab:` on the arm's first statement.
+/// becomes `if (i > 2) goto lab;` with `lab:` on the arm's first statement,
+/// and the arm's condition, which the twin cannot spell as a constant (its arm
+/// would be dead code there), becomes the original's `0`.
 void importStmtExprGoto(ASTContext &ctx) {
   stmtExprBackwardGoto(ctx, "label_in_stmtexpr");
   clang::FunctionDecl *fn = findFunction(ctx, "dead_if_live_label");
@@ -906,6 +908,7 @@ void importStmtExprGoto(ASTContext &ctx) {
   std::vector<clang::Stmt *> items(arm->body_begin(), arm->body_end());
   items.front() = w.labelStmt("lab", items.front(), {});
   ifs[0]->setThen(compound(ctx, items));
+  ifs[0]->setCond(intLiteral(ctx, 0, ifs[0]->getCond()->getBeginLoc()));
   ifs[1]->setThen(w.gotoStmt("lab", {}));
 }
 
