@@ -53,8 +53,18 @@
 // is a plain safe `extern "C" fn` -- the identical symbol, the identical ABI,
 // and the rubric's zero-`unsafe` score kept.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s \
-// RUN:   -o %t.cabi 2>%t.cabi.err
+// The MUTABLE pointer parameters are the subject, and static analysis asks
+// for every never-written pointee to be const (c:S995), so this file is the
+// program's Sonar-clean TWIN, where each such pointee is const, and
+// emitrust-ast-probe's `unaccessed-mutable-refused` case drops those consts
+// in the parsed clang AST (declaration, uses, function type and callers) and
+// runs emitrust-cc's own import, lowering, actor lift and crate rendering
+// with the same `--crate-type=lib` and `--c-abi-exports` (tools/
+// emitrust-ast-probe/EndToEnd.cpp). REPARSE shows the changed unit is the
+// tree clang builds from the original's C.
+// RUN: emitrust-ast-probe --emit=check unaccessed-mutable-refused %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate --crate-type=lib --c-abi-exports -o %t.cabi --crate-name c_abi_exports_unaccessed_pointer unaccessed-mutable-refused %s 2>%t.cabi.err
 // RUN: cat %t.cabi/src/lib.rs | FileCheck %s --check-prefix=CABI
 // RUN: FileCheck %s --check-prefix=WARN --input-file=%t.cabi.err
 //
@@ -78,7 +88,7 @@
 // is a pure module-scope APPEND -- deleting it reproduces the flagless crate
 // root byte for byte, which is also how the "no repr(C) added" claim above is
 // checked against the whole file rather than one grep.
-// RUN: emitrust-cc --emit=crate --crate-type=lib %s -o %t.plain 2>%t.plain.err
+// RUN: emitrust-ast-probe --emit=crate --crate-type=lib -o %t.plain --crate-name c_abi_exports_unaccessed_pointer unaccessed-mutable-refused %s 2>%t.plain.err
 // RUN: not grep . %t.plain.err
 // RUN: not grep 'extern "C"' %t.plain/src/lib.rs
 // RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs > %t.cabi.stripped
@@ -95,7 +105,7 @@ typedef struct {
 // both of which class 2 refuses and neither of which matters when nothing is
 // accessed.
 // CABI: pub fn initialize_hash_function(_ctx: &mut [SpxCtx]) {
-void initialize_hash_function(spx_ctx *ctx) { (void)ctx; }
+void initialize_hash_function(const spx_ctx *ctx) { (void)ctx; }
 
 // A SHARED slice, from a `const unsigned char *`. This exact function was
 // pinned as REFUSED by c-abi-exports-slice-bound-refused.c's reason 6 until
@@ -110,14 +120,14 @@ int untouched(const unsigned char *p) {
 // been exported directly, `k` would receive the fat pointer's length instead
 // of the caller's integer. The wrapper's pointer is ONE register.
 // CABI: pub fn trail(_p: &mut [u8], k: i32) -> i32 {
-int trail(unsigned char *p, int k) {
+int trail(const unsigned char *p, int k) {
   (void)p;
   return k + 11;
 }
 
 // A SCALAR BEFORE it: the reference is not required to be parameter zero.
 // CABI: pub fn lead(k: i32, _p: &mut [u8]) -> i32 {
-int lead(int k, unsigned char *p) {
+int lead(int k, const unsigned char *p) {
   (void)p;
   return k * 3;
 }
@@ -141,14 +151,14 @@ void write_bytes(unsigned char *p) { p[0] = 1; }
 // pinned here is that the mutable-slice shape below it does NOT become
 // exportable just because the read is the only access.)
 // WARN-DAG: c-abi-exports-unaccessed-pointer.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'read_byte_mut': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int read_byte_mut(unsigned char *p) { return p[0]; }
+int read_byte_mut(const unsigned char *p) { return p[0]; }
 
 // TWO unaccessed pointers. Whether two never-accessed pointers are also safe
 // is a real question and this wave does not answer it: the structural cap is
 // left exactly where FR-181 put it, and the second reference is refused
 // without being analysed at all.
 // WARN-DAG: c-abi-exports-unaccessed-pointer.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'two_noop': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-void two_noop(unsigned char *a, unsigned char *b) {
+void two_noop(const unsigned char *a, const unsigned char *b) {
   (void)a;
   (void)b;
 }
@@ -159,7 +169,7 @@ void two_noop(unsigned char *a, unsigned char *b) {
 // all is that the read is a USE of the parameter's deref no matter which
 // region it sits in.
 // WARN-DAG: c-abi-exports-unaccessed-pointer.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'maybe': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int maybe(unsigned char *p, int n) {
+int maybe(const unsigned char *p, int n) {
   if (n)
     return p[0];
   return 0;
@@ -185,7 +195,7 @@ struct pt {
 // pinned separately because the two arrive at the refusal by different counts
 // (two slices here as well -- a C `struct pt *` is imported as a slice too).
 // WARN-DAG: c-abi-exports-unaccessed-pointer.c:[[#@LINE+1]]:{{[0-9]+}}: warning: --c-abi-exports: no C-ABI export for 'mixed': its signature is not all-scalar (a C-ABI entry point may only take and return builtin integer and floating-point types); it stays a plain 'pub fn' and is not reachable by dlsym
-int mixed(const unsigned char *p, struct pt *q) {
+int mixed(const unsigned char *p, const struct pt *q) {
   (void)p;
   (void)q;
   return 1;

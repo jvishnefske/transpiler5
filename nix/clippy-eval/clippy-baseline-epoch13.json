@@ -1,0 +1,80 @@
+{
+  "_comment": "Clippy baseline pinned to epoch-13 (nix/harness/epoch-13.json): epoch-12's population of the UNION corpus test/EndToEnd x {.c,.cpp}, less six variadic files that became unmeasurable twins, re-pinned at the bytes the W10 test-corpus Sonar cleanup (sonar/t5-w10b) left -- 284 files, 117 exclusions (epoch-13.exclude.txt says why). Epoch-12 was CLOSED when that cleanup edited 13 pinned EndToEnd sources (Sonar-clean twins whose originals emitrust-ast-probe's declaration and mutation cases build in the clang AST); its document stays byte-untouched as history and these numbers are NOT a trajectory across the boundary.",
+  "epoch_id": 13,
+  "corpus_hash": "sha256:d5f1c10a97cb0767371f0622cd09354b67527bf97f3ac437a906340a25cd0aa9",
+  "split": {
+    "seed": 12,
+    "held_out_frac": 0.25
+  },
+  "corpus": "test/EndToEnd",
+  "corpus_roots": [
+    "test/EndToEnd"
+  ],
+  "extensions": [
+    ".c",
+    ".cpp"
+  ],
+  "emitter_rev": "021a8472826be35f6367bfa60c9af618cfe59658",
+  "crates_linted": 284,
+  "crates_skipped": 0,
+  "total_warnings": 56,
+  "by_lint": {
+    "clippy::needless_late_init": 6,
+    "clippy::bool_comparison": 6,
+    "clippy::approx_constant": 5,
+    "clippy::explicit_auto_deref": 5,
+    "clippy::unnecessary_literal_unwrap": 4,
+    "clippy::type_complexity": 4,
+    "clippy::assign_op_pattern": 4,
+    "clippy::single_match": 3,
+    "clippy::borrow_deref_ref": 3,
+    "clippy::needless_else": 3,
+    "clippy::if_same_then_else": 3,
+    "clippy::too_many_arguments": 2,
+    "clippy::manual_range_contains": 2,
+    "clippy::field_reassign_with_default": 1,
+    "clippy::manual_swap": 1,
+    "clippy::manual_is_multiple_of": 1,
+    "clippy::collapsible_if": 1,
+    "clippy::useless_format": 1,
+    "clippy::ptr_arg": 1
+  },
+  "train": {
+    "crates_linted": 213,
+    "crates_skipped": 0,
+    "total_warnings": 39,
+    "by_lint": {
+      "clippy::bool_comparison": 6,
+      "clippy::needless_late_init": 5,
+      "clippy::approx_constant": 5,
+      "clippy::assign_op_pattern": 4,
+      "clippy::borrow_deref_ref": 3,
+      "clippy::explicit_auto_deref": 3,
+      "clippy::single_match": 2,
+      "clippy::too_many_arguments": 2,
+      "clippy::type_complexity": 2,
+      "clippy::manual_range_contains": 2,
+      "clippy::manual_swap": 1,
+      "clippy::unnecessary_literal_unwrap": 1,
+      "clippy::manual_is_multiple_of": 1,
+      "clippy::useless_format": 1,
+      "clippy::ptr_arg": 1
+    }
+  },
+  "held_out": {
+    "crates_linted": 71,
+    "crates_skipped": 0,
+    "total_warnings": 17,
+    "by_lint": {
+      "clippy::unnecessary_literal_unwrap": 3,
+      "clippy::needless_else": 3,
+      "clippy::if_same_then_else": 3,
+      "clippy::type_complexity": 2,
+      "clippy::explicit_auto_deref": 2,
+      "clippy::needless_late_init": 1,
+      "clippy::field_reassign_with_default": 1,
+      "clippy::single_match": 1,
+      "clippy::collapsible_if": 1
+    }
+  }
+}

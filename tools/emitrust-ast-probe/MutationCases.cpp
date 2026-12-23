@@ -18,6 +18,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "ProbeNodes.h"
+#include "ProbeWriter.h"
 
 #include "clang/AST/Decl.h"
 #include "clang/AST/Expr.h"
@@ -411,7 +412,30 @@ void prependDeadVla(clang::ASTContext &ctx, clang::FunctionDecl *fn,
 
 /// vla-dead-elision.c: `char test[argc];` opens f1 and
 /// `char scratch[(n + 1) * 2];` opens dead_compound, as in 00207.
+/// vla-dead-elision.c f1 (00207): the backward jump into the arm of the
+/// `if(0)`. The twin ends with `printf("boom!\n");` -- what the jump runs --
+/// where 00207 wrote `goto label;`, and its `if(argc < 0)` arm -- a constant
+/// condition would make the twin's arm dead code -- carries no label; the
+/// change makes the condition 00207's `0`, puts `label:` on the arm and the
+/// goto in place of the stand-in.
+void gotoF1(clang::ASTContext &ctx) {
+  clang::FunctionDecl *f1 = findFunction(ctx, "f1");
+  Writer w(ctx, f1);
+  auto *body = llvm::cast<clang::CompoundStmt>(f1->getBody());
+  std::vector<clang::Stmt *> items(body->body_begin(), body->body_end());
+  for (clang::Stmt *stmt : items)
+    if (auto *branch = llvm::dyn_cast<clang::IfStmt>(stmt)) {
+      branch->setThen(w.labelStmt("label", branch->getThen(),
+                                  branch->getThen()->getBeginLoc()));
+      branch->setCond(intLiteral(ctx, 0, branch->getCond()->getBeginLoc()));
+      break;
+    }
+  items.back() = w.gotoStmt("label", items.back()->getBeginLoc());
+  f1->setBody(compound(ctx, items, body->getLBracLoc()));
+}
+
 void deadVlas(clang::ASTContext &ctx) {
+  gotoF1(ctx);
   clang::FunctionDecl *f1 = findFunction(ctx, "f1");
   clang::SourceLocation loc = f1->getBody()->getBeginLoc();
   prependDeadVla(ctx, f1, "test", readVar(ctx, f1->getParamDecl(0), loc));
@@ -733,6 +757,7 @@ void appendMutationCases(std::vector<Case> &cases) {
       {"null-argument", false, nullptr, {}, false, nullArgument},
       {"const-param-cursor", false, nullptr, {}, false, constParamCursor},
       {"dead-vlas", false, nullptr, {}, false, nullptr, deadVlas},
+      {"goto-f1", false, nullptr, {}, false, nullptr, gotoF1},
       // EndToEnd programs (test/EndToEnd), through --emit.
       {"implicit-bool-arithmetic",
        false,

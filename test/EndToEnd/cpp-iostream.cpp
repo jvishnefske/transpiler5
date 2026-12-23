@@ -35,23 +35,44 @@
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate. argv is a
 // hard rejection here -- argc only.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+//
+// The trace counter is a file-static global, and static analysis reports every mutable
+// namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: each such global is a static member of `Globals` (or
+// `StaticGlobals` for a `static` one), defined where the original declared
+// it, and emitrust-ast-probe's `globals` case (tools/emitrust-ast-probe/
+// DeclarationCases.cpp) turns them back into the namespace-scope globals in the
+// parsed AST, every reference included. The changed unit goes through
+// emitrust-cc's own import, lowering, actor lift and crate rendering; the
+// native is clang's build of the changed unit printed back as C++, whose
+// argc == 1 stdout is also recorded in Inputs/cpp-iostream.expected
+// (scripts/ast-mutation-expected.py). REPARSE shows the changed unit is the
+// tree clang builds from that C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_iostream globals %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c globals %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/cpp_iostream > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out
 // RUN: diff %t.native.err %t.rust.err
+// RUN: diff %S/Inputs/cpp-iostream.expected %t.native.out
 
 #include <iostream>
 #include <string>
 #include <print>
 
 // A chain operand that WRITES to stdout itself: the ordering oracle.
-static int trace = 0;
+struct StaticGlobals {
+  static int trace;
+};
+int StaticGlobals::trace = 0;
 int bump(int k) {
-  trace = trace * 10 + k;
+  StaticGlobals::trace = StaticGlobals::trace * 10 + k;
   std::print("<b{}>", k);
-  return trace;
+  return StaticGlobals::trace;
 }
 
 int main(int argc, char **) {
@@ -89,7 +110,7 @@ int main(int argc, char **) {
   std::cout << "braces={} pct=%d tab:\there" << std::endl;
   std::cout << std::endl;
   std::cout << "seq:" << bump(1) << "," << bump(2) << "," << bump(3)
-            << " trace=" << trace << std::endl;
+            << " trace=" << StaticGlobals::trace << std::endl;
   std::cout << "tail:" << i;
   std::cout << std::endl;
   std::cout << "no-newline-tail:" << i;

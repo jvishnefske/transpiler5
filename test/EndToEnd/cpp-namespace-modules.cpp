@@ -44,15 +44,32 @@
 //     both root items; `geo::pure` reaches them from depth 1. Pinned as a
 //     spelling by the MOD leg and as behavior by the diff.
 //
-// RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=MOD
-// RUN: emitrust-cc --emit=crate --namespace-modules %s -o %t.mod --crate-name nsmod_on --build
-// RUN: emitrust-cc --emit=crate %s -o %t.flat --crate-name nsmod_off --build
-// RUN: clang++ -std=c++23 %s -o %t.native
+// `geo::calls` is part of the subject, and static analysis reports every
+// mutable namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: `calls` is a static member of `geo::Globals`, defined
+// where the original declared it, and emitrust-ast-probe's `globals` case
+// (tools/emitrust-ast-probe/DeclarationCases.cpp) turns it back into the
+// namespaced global in the parsed AST, every reference included, then runs
+// emitrust-cc's own import, lowering, actor lift and crate rendering, with and
+// without `--namespace-modules`. The native is clang's build of the changed
+// unit printed back as C++, whose argc == 1 stdout is also recorded in
+// Inputs/cpp-namespace-modules.expected (scripts/ast-mutation-expected.py);
+// REPARSE shows the changed unit is the tree clang builds from that C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=rust --namespace-modules globals %s | FileCheck %s --check-prefix=MOD
+// RUN: emitrust-ast-probe --emit=crate --namespace-modules -o %t.mod --crate-name nsmod_on globals %s
+// RUN: cargo build --release --offline --manifest-path %t.mod/Cargo.toml
+// RUN: emitrust-ast-probe --emit=crate -o %t.flat --crate-name nsmod_off globals %s
+// RUN: cargo build --release --offline --manifest-path %t.flat/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c globals %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.mod/target/release/nsmod_on > %t.mod.out
 // RUN: %t.flat/target/release/nsmod_off > %t.flat.out
 // RUN: diff %t.native.out %t.mod.out
 // RUN: diff %t.native.out %t.flat.out
+// RUN: diff %S/Inputs/cpp-namespace-modules.expected %t.native.out
 
 #include <print>
 
@@ -64,7 +81,10 @@ struct RootPair {
 int root_add(int x, int y) { return x + y; }
 
 namespace geo {
-int calls = 0;
+struct Globals {
+  static int calls;
+};
+int Globals::calls = 0;
 struct Vec {
   int x;
   int y;
@@ -81,10 +101,10 @@ struct Trace {
   int id;
   ~Trace() { trace_dtor_line(id); }
 };
-int twice(int v) { calls = calls + 1; return v * 2; }
+int twice(int v) { Globals::calls = Globals::calls + 1; return v * 2; }
 int pure(RootPair p) { return root_add(p.a, p.b) * 11; }
 namespace inner {
-int thrice(int v) { calls = calls + 1; return v * 3; }
+int thrice(int v) { Globals::calls = Globals::calls + 1; return v * 3; }
 } // namespace inner
 } // namespace geo
 
@@ -117,7 +137,7 @@ int main(int argc, char **argv) {
   std::println("{} {} {} {} {} {} {} {}", v.len2(), geo::twice(seed),
          geo::inner::thrice(seed), geo::quad(seed), geo::pure(pair), hidden(seed),
          outer::mid::deep::five(pair), flat(seed));
-  std::println("calls {}", geo::calls);
+  std::println("calls {}", geo::Globals::calls);
   return 0;
 }
 

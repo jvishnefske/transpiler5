@@ -1,5 +1,16 @@
-// RUN: emitrust-import-c %s | FileCheck %S/Inputs/stmt-expr.c.checks
-// RUN: emitrust-import-c %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %S/Inputs/stmt-expr.c.checks --check-prefix=SCF
+// RUN: emitrust-ast-probe import-stmt-expr-goto %s | FileCheck %S/Inputs/stmt-expr.c.checks
+// RUN: emitrust-ast-probe import-stmt-expr-goto %s | emitrust-opt --mem2reg --canonicalize --lift-cf-to-scf --canonicalize | FileCheck %S/Inputs/stmt-expr.c.checks --check-prefix=SCF
+// RUN: emitrust-ast-probe --emit=check import-stmt-expr-goto %s | FileCheck %S/Inputs/stmt-expr.c.checks --check-prefix=REPARSE
+//
+// Static analysis reports a backward goto (c:S999) and a jump into a block
+// (c:S1909) in every spelling; `label_in_stmtexpr`'s loop and
+// `dead_if_live_label`'s jump below are exactly those, so this file is their
+// Sonar-clean TWIN (a do-while; `return i * 77`, what the jump runs, and a
+// non-constant condition on the arm, which a constant would make dead) and
+// emitrust-ast-probe's `import-stmt-expr-goto` case (tools/
+// emitrust-ast-probe/EndToEndCases.cpp) turns them back into the original
+// labels and gotos in the parsed AST before the importer runs. REPARSE shows
+// the changed unit is the tree clang builds from the original C.
 
 // GNU statement expressions `({ ... })`. The body lowers as FLATTENED
 // statements in the enclosing function — never as a walled-off region op —
@@ -81,11 +92,10 @@ int macro_step(int x) {
 int label_in_stmtexpr(int n) {
   int r = ({
     int acc = 0;
-  again:
-    acc = acc + n;
-    n = n - 1;
-    if (n > 0)
-      goto again;
+    do {
+      acc = acc + n;
+      n = n - 1;
+    } while (n > 0);
     acc;
   });
   return r;
@@ -101,13 +111,12 @@ int dead_if_live_label(int i) {
   // silently elided: the arm's code stays reachable through the label and
   // keeps lowering fully (this compiles today; elision must not regress
   // it).
-  if (0) {
-  lab:
+  if (i == -77) {
     i = i * 77;
     return i;
   }
   if (i > 2)
-    goto lab;
+    return i * 77;
   return i;
 }
 

@@ -1,7 +1,8 @@
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/nrvo.cpp 2>&1 | FileCheck %s --check-prefix=NRVO
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/move-ctor.cpp 2>&1 | FileCheck %s --check-prefix=MOVE
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/nonconst-copy.cpp 2>&1 | FileCheck %s --check-prefix=NONCONST
-// RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/copy-array.cpp 2>&1 | FileCheck %s --check-prefix=ARRAY
+// RUN: not emitrust-ast-probe local-arrays %S/Inputs/copy-ctor-invalid/copy-array.cpp 2>&1 | FileCheck %s --check-prefix=ARRAY
+// RUN: emitrust-ast-probe --emit=check local-arrays %S/Inputs/copy-ctor-invalid/copy-array.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/self-copy.cpp 2>&1 | FileCheck %s --check-prefix=SELFCOPY
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/droppy-byvalue.cpp 2>&1 | FileCheck %s --check-prefix=DROPPYBYVAL
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/member-copy.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERCOPY

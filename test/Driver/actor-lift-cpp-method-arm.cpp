@@ -14,11 +14,23 @@
 // CONTAINMENT pin -- `solo`, whose owner is never named from a method,
 // still lifts into a real `SoloActor`. The conservative shape's cost is
 // per-cluster, not program-wide.
-// RUN: emitrust-cc --emit=rust %s -o %t.rs 2> %t.err
+//
+// The globals are the subject, and static analysis reports every mutable
+// namespace-scope variable (cpp:S5421), so this file is the program's
+// Sonar-clean TWIN: `g` and `solo` are static members of `Globals`, defined where the
+// original declared them, and emitrust-ast-probe's `globals` case
+// (tools/emitrust-ast-probe/DeclarationCases.cpp) turns them back into the
+// namespace-scope globals in the parsed AST, every reference included, then
+// runs emitrust-cc's own import, lowering, actor lift and rendering
+// (`--emit=rust`). REPARSE shows the changed unit is the tree clang builds
+// from the original's C++.
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=rust globals %s > %t.rs 2> %t.err
 // RUN: FileCheck %s --check-prefix=WARN < %t.err
 // RUN: FileCheck %s --check-prefix=RUST --implicit-check-not=GActor < %t.rs
 //
-// WARN: actor-lift-cpp-method-arm.cpp:[[#@LINE+28]]:{{[0-9]+}}: warning: actor lift: demoted GActor: arm 'bump' is referenced from a method body
+// WARN: actor-lift-cpp-method-arm.cpp:[[#@LINE+32]]:{{[0-9]+}}: warning: actor lift: demoted GActor: arm 'bump' is referenced from a method body
 //
 // RUST: thread_local!
 // RUST: static G: std::cell::Cell<i32>
@@ -34,14 +46,18 @@
 
 #include <print>
 
-int g = 7;
+struct Globals {
+  static int g;
+  static int solo;
+};
+int Globals::g = 7;
 
-int bump(int d) { g = g + d; return g; }
+int bump(int d) { Globals::g = Globals::g + d; return Globals::g; }
 
 // Never named from a method body: this cluster must keep lifting.
-int solo = 100;
+int Globals::solo = 100;
 
-int solo_bump(int d) { solo = solo + d; return solo; }
+int solo_bump(int d) { Globals::solo = Globals::solo + d; return Globals::solo; }
 
 struct S {
   int v;

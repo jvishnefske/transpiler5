@@ -35,8 +35,20 @@
 // folding cannot pre-compute an answer on either side, and the second RUN pair
 // re-seeds through extra argv words.
 //
-// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
-// RUN:   --crate-name=cabinoaccess %s -o %t.crate --build
+// The three MUTABLE pointer parameters are the subject, and static analysis
+// asks for every never-written pointee to be const (c:S995), so this file is
+// the program's Sonar-clean TWIN, where they are const, and
+// emitrust-ast-probe's `unaccessed-mutable` case drops those consts in the
+// parsed clang AST (declaration, uses, function type and callers) and runs
+// emitrust-cc's own import, lowering, actor lift and crate rendering with the
+// same `--crate-type=lib` and `--c-abi-exports` (tools/emitrust-ast-probe/
+// EndToEnd.cpp). REPARSE shows the changed unit is the tree clang builds from
+// the original's C. The native side never reads the pointees, so it is the
+// same program either way.
+// RUN: emitrust-ast-probe --emit=check unaccessed-mutable %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate --crate-type=lib --c-abi-exports -o %t.crate --crate-name cabinoaccess unaccessed-mutable %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-unaccessed-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-unaccessed-host.c \
 // RUN:   -o %t.host -ldl
@@ -64,7 +76,7 @@
 #include "Inputs/c-abi-exports-unaccessed-types.h"
 
 /* The corpus function, verbatim modulo the record's name. */
-void initialize_hash_function(spx_ctx *ctx) { (void)ctx; }
+void initialize_hash_function(const spx_ctx *ctx) { (void)ctx; }
 
 /* The SHARED half: a `const unsigned char *` the body never reads. */
 int untouched(const unsigned char *p) {
@@ -73,13 +85,13 @@ int untouched(const unsigned char *p) {
 }
 
 /* A scalar AFTER the pointer: `k` must keep its own argument slot. */
-int trail(unsigned char *p, int k) {
+int trail(const unsigned char *p, int k) {
   (void)p;
   return k + 11;
 }
 
 /* A scalar BEFORE it. */
-int lead(int k, unsigned char *p) {
+int lead(int k, const unsigned char *p) {
   (void)p;
   return k * 3;
 }

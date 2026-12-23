@@ -1,0 +1,10 @@
+row 1: 0.5,0.2 | 10.5,0.8
+swap 10.5,0.8 then 0.5,0.2 and 1 end
+pair 10.5,0.8 10.5,0.8!
+row 8: 1.5,2.2 | 11.5,4.8
+swap 11.5,4.8 then 1.5,2.2 and 8 end
+pair 11.5,4.8 11.5,4.8!
+row 15: 2.5,4.2 | 12.5,8.8
+swap 12.5,8.8 then 2.5,4.2 and 15 end
+pair 12.5,8.8 12.5,8.8!
+plain text, no directives

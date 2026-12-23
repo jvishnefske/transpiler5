@@ -1,0 +1,12 @@
+VCUSTOM
+stmt-should-not-be-formatted
+
+VCUSTOM
+value-should-not-be-formatted %d
+
+3
+VCUSTOM
+extras-dropped
+
+3
+3

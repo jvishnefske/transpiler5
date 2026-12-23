@@ -9,7 +9,8 @@
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/catch-by-ref.cpp 2>&1 | FileCheck %s --check-prefix=CATCHBYREF
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/catch-mismatch.cpp 2>&1 | FileCheck %s --check-prefix=CATCHMISMATCH
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/address-taken.cpp 2>&1 | FileCheck %s --check-prefix=ADDRTAKEN
-// RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/variadic-throw.cpp 2>&1 | FileCheck %s --check-prefix=VARIADICTHROW
+// RUN: not emitrust-ast-probe variadic %S/Inputs/exceptions-invalid/variadic-throw.cpp 2>&1 | FileCheck %s --check-prefix=VARIADICTHROW
+// RUN: emitrust-ast-probe --emit=check variadic %S/Inputs/exceptions-invalid/variadic-throw.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/return-mismatch.cpp 2>&1 | FileCheck %s --check-prefix=RETMISMATCH
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/pointer-param.cpp 2>&1 | FileCheck %s --check-prefix=PTRPARAM
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/multi-handler.cpp 2>&1 | FileCheck %s --check-prefix=MULTIHANDLER
@@ -75,7 +76,7 @@
 // ADDRTAKEN: address-taken.cpp:9:20: error: unsupported: the address of a potentially-throwing function is taken
 
 // Input file Inputs/exceptions-invalid/variadic-throw.cpp.
-// VARIADICTHROW: variadic-throw.cpp:1:5: error: unsupported: a potentially-throwing function with a variadic signature
+// VARIADICTHROW: variadic-throw.cpp:7:5: error: unsupported: a potentially-throwing function with a variadic signature
 
 // Input file Inputs/exceptions-invalid/return-mismatch.cpp.
 // RETMISMATCH: return-mismatch.cpp:4:8: error: unsupported: a potentially-throwing function must return the thrown payload type
