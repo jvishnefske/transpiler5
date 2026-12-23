@@ -392,17 +392,36 @@ _INT_TYPEDEF_RE = re.compile(
 _POINTEE_TYPEDEF_RE = _INT_TYPEDEF_RE
 
 
+# FR-296: the clang plugin tools/emitrust-bx-dump (built by meson; lit
+# names it here) writes the same JSON dump without the bodies of
+# system-header functions, which the import never reads.
+DUMP_PLUGIN_ENV = "EMITRUST_BX_CLANG_PLUGIN"
+DUMP_PLUGIN_NAME = "emitrust-bx-dump.so"
+
+
+def dump_flags():
+    """clang's arguments that write the translation unit's JSON AST to
+    stdout: the emitrust-bx-dump plugin when $EMITRUST_BX_CLANG_PLUGIN names
+    it, else clang's own -ast-dump=json (the same dump with every body)."""
+    plugin = os.environ.get(DUMP_PLUGIN_ENV)
+    if not plugin:
+        return ["-Xclang", "-ast-dump=json"]
+    # a library loaded into clang: only the built plugin, by absolute path
+    if (
+        not os.path.isabs(plugin)
+        or os.path.basename(plugin) != DUMP_PLUGIN_NAME
+        or not os.path.isfile(plugin)
+    ):
+        raise ClangError(
+            "%s must be the absolute path of a built %s, not %r"
+            % (DUMP_PLUGIN_ENV, DUMP_PLUGIN_NAME, plugin)
+        )
+    return ["-fplugin=" + plugin, "-Xclang", "-add-plugin", "-Xclang", "bx-json"]
+
+
 def run_clang(path, clang="clang++"):
     # `--` ends clang's options: the source is an input whatever its name.
-    cmd = [
-        clang,
-        "-std=c++23",
-        "-fsyntax-only",
-        "-Xclang",
-        "-ast-dump=json",
-        "--",
-        path,
-    ]
+    cmd = [clang, "-std=c++23", "-fsyntax-only"] + dump_flags() + ["--", path]
     # The dump of a TU that includes <print> is ~500 MB: clang writes it to a
     # file (no pipe round trips) and it is parsed in one call (parse_dump).
     with tempfile.TemporaryFile() as out:
