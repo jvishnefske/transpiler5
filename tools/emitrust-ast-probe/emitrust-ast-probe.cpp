@@ -564,6 +564,26 @@ bool parseEmitKind(llvm::StringRef value, EndToEndRequest::Kind &kind) {
   return false;
 }
 
+/// One of emitrust-cc's mode flags the end-to-end path honours
+/// (`--crate-type=lib`, `--c-abi-exports`, `--namespace-modules`), recorded in
+/// `request`; false for any other flag.
+bool parseDriverModeFlag(llvm::StringRef flag, EndToEndRequest &request) {
+  if (flag == "--crate-type=lib")
+    request.library = true;
+  else if (flag == "--c-abi-exports")
+    request.cAbiExports = true;
+  else if (flag == "--namespace-modules")
+    request.namespaceModules = true;
+  else
+    return false;
+  return true;
+}
+
+/// Whether any of the mode flags above was given.
+bool usesDriverMode(const EndToEndRequest &request) {
+  return request.library || request.cAbiExports || request.namespaceModules;
+}
+
 /// The flags in front of the case name; false on an unknown or misplaced
 /// one. `args` keeps only the positional arguments.
 bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
@@ -581,12 +601,8 @@ bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
       endToEnd = true;
       if (!parseEmitKind(flag, request.kind))
         return false;
-    } else if (flag == "--crate-type=lib") {
-      request.library = true;
-    } else if (flag == "--c-abi-exports") {
-      request.cAbiExports = true;
-    } else if (flag == "--namespace-modules") {
-      request.namespaceModules = true;
+    } else if (parseDriverModeFlag(flag, request)) {
+      continue;
     } else if ((flag == "-o" || flag == "--crate-name") && !args.empty()) {
       (flag == "-o" ? request.output : request.crateName) = args.front();
       args.erase(args.begin());
@@ -597,8 +613,7 @@ bool parseFlags(std::vector<llvm::StringRef> &args, Options &options,
   if (int modes = int(options.shape) + int(options.recover) + int(endToEnd);
       modes > 1 || (options.twin && (options.shape || options.recover)))
     return false;
-  if ((request.library || request.cAbiExports || request.namespaceModules) &&
-      !endToEnd)
+  if (!endToEnd && usesDriverMode(request))
     return false;
   request.twin = options.twin;
   return request.kind != EndToEndRequest::Kind::Crate ||
