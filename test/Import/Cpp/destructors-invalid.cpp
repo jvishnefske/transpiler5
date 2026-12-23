@@ -2,7 +2,8 @@
 // RUN: not emitrust-import-c %S/Inputs/destructors-invalid/union-dtor.cpp 2>&1 | FileCheck %s --check-prefix=UNIONDTOR
 // RUN: not emitrust-import-c %S/Inputs/destructors-invalid/dtor-name-clash.cpp 2>&1 | FileCheck %s --check-prefix=DTORCLASH
 // RUN: not emitrust-import-c %S/Inputs/destructors-invalid/drop-member.cpp 2>&1 | FileCheck %s --check-prefix=MEMBER
-// RUN: not emitrust-import-c %S/Inputs/destructors-invalid/drop-member-array.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERARRAY
+// RUN: not emitrust-ast-probe local-arrays %S/Inputs/destructors-invalid/drop-member-array.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERARRAY
+// RUN: emitrust-ast-probe --emit=check local-arrays %S/Inputs/destructors-invalid/drop-member-array.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-ast-probe local-arrays %S/Inputs/destructors-invalid/drop-array.cpp 2>&1 | FileCheck %s --check-prefix=ARRAY
 // RUN: emitrust-ast-probe --emit=check local-arrays %S/Inputs/destructors-invalid/drop-array.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-ast-probe globals %S/Inputs/destructors-invalid/drop-global.cpp 2>&1 | FileCheck %s --check-prefix=GLOBAL

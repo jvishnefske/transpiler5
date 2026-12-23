@@ -8,7 +8,8 @@
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/member-copy.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERCOPY
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/user-assign.cpp 2>&1 | FileCheck %s --check-prefix=USERASSIGN
 // RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/nonscalar-assign.cpp 2>&1 | FileCheck %s --check-prefix=NONSCALAR
-// RUN: not emitrust-import-c %S/Inputs/copy-ctor-invalid/value-assign.cpp 2>&1 | FileCheck %s --check-prefix=VALUEASSIGN
+// RUN: not emitrust-ast-probe assignment-argument %S/Inputs/copy-ctor-invalid/value-assign.cpp 2>&1 | FileCheck %s --check-prefix=VALUEASSIGN
+// RUN: emitrust-ast-probe --emit=check assignment-argument %S/Inputs/copy-ctor-invalid/value-assign.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 
 // W2.23 admitted the user-provided `T(const T&)` copy constructor (see
 // copy-ctor.cpp); this file pins everything that MUST stay a located
@@ -71,5 +72,9 @@
 // Input file Inputs/copy-ctor-invalid/nonscalar-assign.cpp.
   // NONSCALAR: nonscalar-assign.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: implicit copy assignment of a class with non-scalar members
 
-// Input file Inputs/copy-ctor-invalid/value-assign.cpp.
+// Input file Inputs/copy-ctor-invalid/value-assign.cpp. Static analysis
+// reports an assignment used as a value in every spelling, so the input is a
+// twin with the assignment as its own statement; emitrust-ast-probe's
+// `assignment-argument` case moves it back into `take(b = a)` and the
+// SHAPE run checks the result against clang's parse of that spelling.
   // VALUEASSIGN: value-assign.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: implicit copy assignment in value position

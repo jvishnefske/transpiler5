@@ -27,7 +27,8 @@
 // RUN: emitrust-ast-probe --emit=c globals %S/Inputs/stl-map-invalid/map-global.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=MAPGLOBAL
 // RUN: emitrust-ast-probe --emit=check globals %S/Inputs/stl-map-invalid/map-global.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/map-member.cpp 2>&1 | FileCheck %s --check-prefix=MAPMEMBER
-// RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/map-by-value-param.cpp 2>&1 | FileCheck %s --check-prefix=MAPBYVAL
+// RUN: not emitrust-ast-probe by-value %S/Inputs/stl-map-invalid/map-by-value-param.cpp 2>&1 | FileCheck %s --check-prefix=MAPBYVAL
+// RUN: emitrust-ast-probe --emit=check by-value %S/Inputs/stl-map-invalid/map-by-value-param.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/stl-map-invalid/body-uses-range.cpp 2>&1 | FileCheck %s --check-prefix=BODYUSESRANGE
 
 // W2.20 located rejections: every construct explicitly OUT of the

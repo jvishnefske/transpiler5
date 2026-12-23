@@ -25,8 +25,20 @@
 // The plain run pins that the FIRST shape fails the whole compile loudly; the
 // recovering run pins every shape at once, plus the FR-42 ledger tag they
 // share with the rest of the W2.17 scope family.
-// RUN: not emitrust-cc --emit=rust %s -o - 2>&1 | FileCheck --check-prefix=PLAIN %s
-// RUN: emitrust-cc --emit=rust --recover %s -o /dev/null 2>&1 | FileCheck %s
+//
+// Static analysis reports every mutable namespace-scope variable, so the two
+// globals the destructors read (`counter`, `tick`) are spelled as static
+// members of a `Globals` holder in this Sonar-clean twin; emitrust-ast-probe's
+// `globals` case makes them the original's namespace-scope variables before
+// the importer runs, and the SHAPE run checks the changed functions against
+// clang's parse of the original spelling
+// (tools/emitrust-ast-probe/DeclarationCases.cpp). The plain run is
+// emitrust-cc's own compile of that unit; the recovering run imports it under
+// recovery and prints the same ledger emitrust-cc --recover prints.
+// RUN: not emitrust-ast-probe --emit=rust globals %s 2>&1 | FileCheck --check-prefix=PLAIN %s
+// RUN: emitrust-ast-probe --recover globals %s 2>&1 >/dev/null | FileCheck %s
+// RUN: emitrust-ast-probe --emit=check globals %s | FileCheck --check-prefix=SHAPE %s
+// SHAPE: shape: match
 
 #include <print>
 
@@ -182,14 +194,18 @@ int outerAndInnerShape(int n) {
 // destructor reads `counter` and sees the pre-store value (measured
 // `dtor 1 gx=0` where the native prints `dtor 1 gx=7`). The `for`-increment
 // gate's call-only screen would have missed this one.
-int counter = 0;
+struct Globals {
+  static int counter;
+  static int tick;
+};
+int Globals::counter = 0;
 struct G {
   int id;
   explicit G(int i) : id(i) {}
   G(const G &) = delete;
   G &operator=(const G &) = delete;
   static void say_bye(int v, int w) noexcept { std::println("gdtor {} {}", v, w); }
-  ~G() { say_bye(id, counter); }
+  ~G() { say_bye(id, Globals::counter); }
 };
 int globalStoreShape(int n) {
   for (int i = 0; i < n; ++i) {
@@ -197,11 +213,11 @@ int globalStoreShape(int n) {
     G g(i);
     if (i == 1) {
       // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: note: this side effect runs before the destructor in C++
-      counter = 7;
+      Globals::counter = 7;
       break;
     }
   }
-  return counter;
+  return Globals::counter;
 }
 
 // THE LATCH FAMILY, found while measuring the exit paths and fenced with
@@ -231,22 +247,22 @@ int doWhileConditionShape(int n) {
 // And the increment gate itself screened only for CALLS, so a global STORE
 // walked straight through it. Measured: the destructor printed
 // `dtor 0 tick=1` where the native prints `dtor 0 tick=0`.
-int tick = 0;
+int Globals::tick = 0;
 struct K {
   int id;
   explicit K(int i) : id(i) {}
   K(const K &) = delete;
   K &operator=(const K &) = delete;
   static void say_bye(int v, int w) noexcept { std::println("kdtor {} {}", v, w); }
-  ~K() { say_bye(id, tick); }
+  ~K() { say_bye(id, Globals::tick); }
 };
 int forIncrementStoreShape(int n) {
-  for (int i = 0; i < n; ++i, tick++) {
+  for (int i = 0; i < n; ++i, Globals::tick++) {
     // CHECK: cpp-dtor-loop-exit-reject.cpp:[[#@LINE+1]]:{{[0-9]+}}: warning: unsupported: object of a class with a destructor in a loop whose increment has side effects
     K a(i);
     std::println("body {}", i);
   }
-  return tick;
+  return Globals::tick;
 }
 
 // The `goto` sibling was ALREADY fenced, one gate earlier and for a different

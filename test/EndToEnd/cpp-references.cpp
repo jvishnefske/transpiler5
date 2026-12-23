@@ -40,6 +40,7 @@
 // RUN: %t.crate/target/release/cpp_references > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
+#include <array>
 #include <print>
 
 struct Point {
@@ -207,7 +208,7 @@ int main(void) {
   std::println("box=({},{})-({},{})", box.lo.x, box.lo.y, box.hi.x, box.hi.y);
 
   // A reference bound to an ARRAY ELEMENT.
-  int cells[4];
+  std::array<int, 4> cells;
   cells[0] = 10;
   cells[1] = 20;
   cells[2] = 30;

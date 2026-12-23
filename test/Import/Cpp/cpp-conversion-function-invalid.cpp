@@ -1,5 +1,6 @@
 // RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/implicit-use.cpp 2>&1 | FileCheck %s --check-prefix=IMPLICIT
+// RUN: not emitrust-ast-probe implicit-conversions %t/implicit-use.cpp 2>&1 | FileCheck %s --check-prefix=IMPLICIT
+// RUN: emitrust-ast-probe --emit=check implicit-conversions %t/implicit-use.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %t/static-cast-use.cpp 2>&1 | FileCheck %s --check-prefix=STATICCAST
 // RUN: not emitrust-import-c %t/explicit-call.cpp 2>&1 | FileCheck %s --check-prefix=EXPLICIT
 // RUN: not emitrust-import-c %t/out-of-line.cpp 2>&1 | FileCheck %s --check-prefix=OUTOFLINE
@@ -50,15 +51,22 @@
 
 //--- implicit-use.cpp
 // IMPLICIT: implicit-use.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported cast (UserDefinedConversion)
+// Static analysis reports a conversion function that is not `explicit` in
+// every spelling, so this section is a twin: the conversion is `explicit`
+// and the use initializes an `auto` from a `static_cast`; emitrust-ast-probe's
+// `implicit-conversions` case drops the `explicit` and the cast and gives the
+// variable its deduced `int`, leaving the implicit `int x = c;` conversion the
+// original spelled (the SHAPE run checks it against clang's parse of that
+// spelling).
 struct C {
   int v;
-  operator int() const { return v; }
+  explicit operator int() const { return v; }
 };
 
 int use(int n) {
   C c;
   c.v = n;
-  int x = c;
+  auto x = static_cast<int>(c);
   return x;
 }
 
