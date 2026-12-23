@@ -28,6 +28,7 @@
 // staged-copy path. The `isLValue` guard in `matchStlElementPlaceCall` is
 // what separates the two, and this is where its absence would show.
 
+#include <array>
 #include <vector>
 
 struct Inner {
@@ -37,7 +38,7 @@ struct Inner {
 struct P {
   int x;
   Inner in;
-  int arr[2];
+  std::array<int, 2> arr;
 };
 
 struct Q {

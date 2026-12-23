@@ -54,6 +54,7 @@
 // RUN: %t.crate/target/release/stl_unique_ptr_deref_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
+#include <array>
 #include <memory>
 #include <print>
 
@@ -87,7 +88,7 @@ static void outer_dtor_line(int a0) noexcept { std::println("outer dtor {}", a0)
 // so the member/subscript projection chains have somewhere to go.
 struct Outer {
   Inner a;
-  int arr[4];
+  std::array<int, 4> arr;
   int z;
   ~Outer() { outer_dtor_line(z); }
 };

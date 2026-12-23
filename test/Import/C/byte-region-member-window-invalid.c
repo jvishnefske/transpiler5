@@ -1,6 +1,7 @@
 // RUN: not emitrust-import-c %S/Inputs/byte-region-member-window-invalid/two-windows.c 2>&1 | FileCheck %s --check-prefix=TWOWIN
 // RUN: not emitrust-import-c %S/Inputs/byte-region-member-window-invalid/fam.c 2>&1 | FileCheck %s --check-prefix=FAM
-// RUN: not emitrust-import-c %S/Inputs/byte-region-member-window-invalid/const-mut.c 2>&1 | FileCheck %s --check-prefix=CONSTMUT
+// RUN: not emitrust-ast-probe const-pointee %S/Inputs/byte-region-member-window-invalid/const-mut.c 2>&1 | FileCheck %s --check-prefix=CONSTMUT
+// RUN: emitrust-ast-probe --emit=check const-pointee %S/Inputs/byte-region-member-window-invalid/const-mut.c | FileCheck %s --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/byte-region-member-window-invalid/global-root.c 2>&1 | FileCheck %s --check-prefix=GLOBAL
 // RUN: not emitrust-import-c %S/Inputs/byte-region-member-window-invalid/impure-index.c 2>&1 | FileCheck %s --check-prefix=IMPURE
 
@@ -41,6 +42,11 @@
 // pointer: a shared region cannot yield `&mut`, so the matcher
 // declines into the historical located path.
 // CONSTMUT: const-mut.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported pointer cast (ArrayToPointerDecay)
+// Static analysis reports the const-dropping cast in every spelling, so the
+// input is a twin whose parameter is a plain `struct B *`; the probe's
+// `const-pointee` case makes it the original's `const struct B *`, and the
+// SHAPE run checks the result against clang's parse of that spelling.
+// SHAPE: shape: match
 
 // Input file Inputs/byte-region-member-window-invalid/const-mut.c.
 

@@ -1945,6 +1945,44 @@
           "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
         }
       ]
+    },
+    "13": {
+      "epoch_id": 13,
+      "closed_at": "2026-12-23T13:21:47",
+      "closed_at_rev": "23ea46f701082814133004ba55fcac25ec93c5a0",
+      "reason": "drifted: the W10 test-corpus Sonar cleanup (sonar/t5-w10c) edited pinned test/EndToEnd sources (C array members and locals respelled as std::array, which maps to the same Rust array)",
+      "note": "superseded by epoch-14 (same population, re-pinned at the edited bytes)",
+      "corpus_root": "test/EndToEnd",
+      "corpus_hash": "sha256:d5f1c10a97cb0767371f0622cd09354b67527bf97f3ac437a906340a25cd0aa9",
+      "file_count": 284,
+      "drifted": true,
+      "drifted_files": [
+        {
+          "path": "test/EndToEnd/cpp-references.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3e952737 2026-12-23 wip: implicit-conversions case; std::array members"
+        },
+        {
+          "path": "test/EndToEnd/cpp-template-nttp.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3e952737 2026-12-23 wip: implicit-conversions case; std::array members"
+        },
+        {
+          "path": "test/EndToEnd/cpp-template-partial-spec.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3e952737 2026-12-23 wip: implicit-conversions case; std::array members"
+        },
+        {
+          "path": "test/EndToEnd/stl-unique-ptr-deref-member.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3e952737 2026-12-23 wip: implicit-conversions case; std::array members"
+        },
+        {
+          "path": "test/EndToEnd/stl-vector-element-member-write.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "3e952737 2026-12-23 wip: implicit-conversions case; std::array members"
+        }
+      ]
     }
   }
 }

@@ -17,6 +17,7 @@
 // RUN: %t.crate/target/release/cpp_template_partial_spec > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
+#include <array>
 #include <print>
 
 template <typename T>
@@ -43,7 +44,7 @@ struct P<A, int> {
 
 template <typename T, int N>
 struct Arr {
-  T data[N];
+  std::array<T, N> data;
   int tag() const { return 1000 + N; }
 };
 
