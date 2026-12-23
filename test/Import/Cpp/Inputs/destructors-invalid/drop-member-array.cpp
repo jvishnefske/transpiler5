@@ -1,3 +1,8 @@
+// Sonar-clean twin (cpp:S5945 reports a C array in every C++ spelling): the
+// array member this input pins is declared as one element annotated with its
+// count, and emitrust-ast-probe's `local-arrays` case gives it the array type
+// back (and its initializations) before the importer runs
+// (tools/emitrust-ast-probe/DeclarationCases.cpp).
 #include <print>
 struct Inner {
   int id;
@@ -9,7 +14,7 @@ struct Inner {
 };
 struct Outer {
   int n;
-  Inner in[2];
+  [[clang::annotate("emitrust-probe array 2")]] Inner in;
 };
 int use(void) {
   Outer o;

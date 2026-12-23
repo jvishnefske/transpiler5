@@ -3,7 +3,8 @@
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/method-throw.cpp 2>&1 | FileCheck %s --check-prefix=METHODTHROW
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/method-throw-only.cpp 2>&1 | FileCheck %s --check-prefix=METHODONLY
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/ctor-throw.cpp 2>&1 | FileCheck %s --check-prefix=CTORTHROW
-// RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/noexcept-throw.cpp 2>&1 | FileCheck %s --check-prefix=NOEXCEPT
+// RUN: not emitrust-ast-probe noexcept %S/Inputs/exceptions-invalid/noexcept-throw.cpp 2>&1 | FileCheck %s --check-prefix=NOEXCEPT
+// RUN: emitrust-ast-probe --emit=check noexcept %S/Inputs/exceptions-invalid/noexcept-throw.cpp | FileCheck %S/Inputs/declaration-probe.checks --check-prefix=SHAPE
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/two-payloads.cpp 2>&1 | FileCheck %s --check-prefix=TWOPAYLOADS
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/class-payload.cpp 2>&1 | FileCheck %s --check-prefix=CLASSPAYLOAD
 // RUN: not emitrust-import-c %S/Inputs/exceptions-invalid/catch-by-ref.cpp 2>&1 | FileCheck %s --check-prefix=CATCHBYREF
@@ -58,7 +59,7 @@
 // CTORTHROW: ctor-throw.cpp:13:7: error: unsupported: throw outside a try block in a function that cannot propagate exceptions
 
 // Input file Inputs/exceptions-invalid/noexcept-throw.cpp.
-// NOEXCEPT: noexcept-throw.cpp:3:5: error: unsupported: a throw reaching a noexcept function (std::terminate has no image)
+// NOEXCEPT: noexcept-throw.cpp:8:52: error: unsupported: a throw reaching a noexcept function (std::terminate has no image)
 
 // Input file Inputs/exceptions-invalid/two-payloads.cpp.
 // TWOPAYLOADS: two-payloads.cpp:10:5: error: unsupported: more than one thrown exception payload type in a translation unit
