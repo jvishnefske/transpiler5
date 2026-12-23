@@ -216,7 +216,7 @@ and 30 Rust; each opens with `// trap: CLASS -- what it probes`):
   -fsanitize=address,undefined -D_GLIBCXX_ASSERTIONS`; both run; stdout is compared;
 * for a `.rs`: the same with the roles swapped (emitted C++ under the sanitizers);
 * the result is classified, and recorded in `test/BX/Inputs/subset/outcomes.txt`, a ratchet
-  in both directions (`test/BX/subset-ledger-0.test`, `-1.test`, 2 shards).
+  in both directions (`test/BX/Harness/subset-ledger-0.test`, `-1.test`, 2 shards).
 
 Verdicts. The first group is a statement about the subset; the second are **defects of the
 tool** that fail the run whatever the ledger says.

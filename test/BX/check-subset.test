@@ -5,7 +5,7 @@
 # C++ clang accepts), 2 a round-trip-law failure -- a soundness bug of the
 # TOOL, which must never share a status with an ordinary "outside". The four
 # fixtures are samples of test/BX/Inputs/subset, whose ledger
-# (subset-ledger-*.test) pins what each one does when run.
+# (Harness/subset-ledger-*.test) pins what each one does when run.
 # RUN: %emitrust-bx --check-subset %S/Inputs/subset/div_negative.cpp | FileCheck --check-prefix=IN %s
 # RUN: not %emitrust-bx --check-subset %S/Inputs/subset/bool_arith.cpp > %t.nf.out 2> %t.nf.err
 # RUN: FileCheck --check-prefix=NF %s --input-file=%t.nf.out
