@@ -1867,6 +1867,84 @@
           "last_changed": "cc3d7b29 2026-12-22 test(EndToEnd): eight more subject constructs come from AST mutations (c:S1836, c:S859, c:S1831, c:S936, c:S3358, c:S1121, c:S886, c:S872, c:S7116)"
         }
       ]
+    },
+    "12": {
+      "epoch_id": 12,
+      "closed_at": "2026-12-23T12:22:00",
+      "closed_at_rev": "021a8472826be35f6367bfa60c9af618cfe59658",
+      "reason": "drifted: the W10 test-corpus Sonar cleanup (sonar/t5-w10b) edited pinned test/EndToEnd sources (Sonar-clean twins built into their originals by emitrust-ast-probe declaration and mutation cases)",
+      "note": "superseded by epoch-13 (same population, less six now-unmeasurable variadic twins, re-pinned at the edited bytes)",
+      "corpus_root": "test/EndToEnd",
+      "corpus_hash": "sha256:e0bf663552669abfdefbbc9f651d04cce84378e043295bad42b84ef2c707ea2a",
+      "file_count": 290,
+      "drifted": true,
+      "drifted_files": [
+        {
+          "path": "test/EndToEnd/actor-lift-variadic.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/cpp-copy-ctor.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/cpp-iostream.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-global-arm.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/cpp-method-global.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/cpp-namespace-camelcase.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/cpp-struct-pointer-methods.cpp",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/deferred-mut-slice-index.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/printf-user-defined.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/range-for-va-arg.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/varargs-def.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/varargs-fold-clone-names.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        },
+        {
+          "path": "test/EndToEnd/varargs-monomorph.c",
+          "state": "CONTENT-CHANGED",
+          "last_changed": "021a8472 2026-12-23 sonar(test): globals, variadic definitions, pointers, gotos, arrays and hiding through the probe"
+        }
+      ]
     }
   }
 }

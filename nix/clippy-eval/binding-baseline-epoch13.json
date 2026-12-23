@@ -1,0 +1,377 @@
+{
+  "_comment": "Binding-hygiene baseline pinned to epoch-13. Epoch-12 was CLOSED by the W10 test-corpus Sonar cleanup (sonar/t5-w10b), which edited 13 pinned EndToEnd tests (Sonar-clean twins whose originals emitrust-ast-probe's declaration and mutation cases build in the clang AST); its document stays byte-untouched as history and these numbers are NOT a trajectory across the boundary (epoch-12's population less six now-unmeasurable variadic twins, re-pinned at the edited bytes, 284 files). Axis A ratchets free_temps, the ABSOLUTE count -- see FR-214: the per-100-statements ratio is Goodhart-vulnerable because removing a GOOD statement raises it. depth_max and free_per_100_stmts are reported, never ratcheted. This metric additionally drops the files in binding-exclude.txt, which are measurable but machine-generated at a bound.",
+  "epoch_id": 13,
+  "corpus_hash": "sha256:d5f1c10a97cb0767371f0622cd09354b67527bf97f3ac437a906340a25cd0aa9",
+  "split": {
+    "seed": 12,
+    "held_out_frac": 0.25
+  },
+  "corpus": "test/EndToEnd",
+  "corpus_roots": [
+    "test/EndToEnd"
+  ],
+  "extensions": [
+    ".c",
+    ".cpp"
+  ],
+  "emitter_rev": "021a8472826be35f6367bfa60c9af618cfe59658",
+  "crates_measured": 282,
+  "crates_skipped": 0,
+  "parse_errors": 0,
+  "statements": 29966,
+  "free_temps": 2354,
+  "free_per_100_stmts": 7.8556,
+  "single_use_next_stmt": 2644,
+  "single_use_per_100_stmts": 8.8233,
+  "generated_lets": 5138,
+  "unread_generated_lets": 68,
+  "rejected": {
+    "blocked_effectful_prefix": 7,
+    "blocked_panicking_prefix": 9,
+    "blocked_place": 83,
+    "blocked_unordered": 24,
+    "blocked_maybe_drop": 106,
+    "skipped_shadowed": 0,
+    "skipped_inline_fmt": 0,
+    "skipped_mut": 61
+  },
+  "depth_p95": 5,
+  "depth_max": 12,
+  "depth_mean": 2.5936,
+  "depth_hist": {
+    "1": 7292,
+    "2": 8420,
+    "3": 7675,
+    "4": 3212,
+    "5": 2708,
+    "6": 530,
+    "7": 73,
+    "8": 33,
+    "9": 14,
+    "10": 5,
+    "11": 3,
+    "12": 1
+  },
+  "worst_crates": [
+    {
+      "file": "test/EndToEnd/stl-map.cpp",
+      "statements": 264,
+      "free_temps": 76,
+      "single_use_next_stmt": 90,
+      "generated_lets": 130,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stl-unique-ptr.cpp",
+      "statements": 227,
+      "free_temps": 64,
+      "single_use_next_stmt": 64,
+      "generated_lets": 71,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/libc-subset.c",
+      "statements": 261,
+      "free_temps": 57,
+      "single_use_next_stmt": 64,
+      "generated_lets": 107,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stl-unique-ptr-deref-member.cpp",
+      "statements": 175,
+      "free_temps": 48,
+      "single_use_next_stmt": 48,
+      "generated_lets": 58,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/strings-hosted.c",
+      "statements": 292,
+      "free_temps": 45,
+      "single_use_next_stmt": 48,
+      "generated_lets": 110,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stl-vector-element-member-write.cpp",
+      "statements": 278,
+      "free_temps": 43,
+      "single_use_next_stmt": 51,
+      "generated_lets": 86,
+      "depth_max": 8
+    },
+    {
+      "file": "test/EndToEnd/cpp-references.cpp",
+      "statements": 188,
+      "free_temps": 33,
+      "single_use_next_stmt": 35,
+      "generated_lets": 57,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stdio-file-roundtrip.c",
+      "statements": 207,
+      "free_temps": 31,
+      "single_use_next_stmt": 31,
+      "generated_lets": 49,
+      "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/loop-escaping-place.c",
+      "statements": 269,
+      "free_temps": 30,
+      "single_use_next_stmt": 46,
+      "generated_lets": 83,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/fnptr-literal-unwrap.c",
+      "statements": 124,
+      "free_temps": 29,
+      "single_use_next_stmt": 32,
+      "generated_lets": 33,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/late-init-moved-temp.cpp",
+      "statements": 120,
+      "free_temps": 27,
+      "single_use_next_stmt": 27,
+      "generated_lets": 31,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/union-opaque-arm-pun.c",
+      "statements": 178,
+      "free_temps": 27,
+      "single_use_next_stmt": 28,
+      "generated_lets": 50,
+      "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/ctype-classifiers.c",
+      "statements": 180,
+      "free_temps": 26,
+      "single_use_next_stmt": 26,
+      "generated_lets": 41,
+      "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/pointers-into-global.c",
+      "statements": 138,
+      "free_temps": 26,
+      "single_use_next_stmt": 27,
+      "generated_lets": 49,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/printf-string-arg-write-order.c",
+      "statements": 168,
+      "free_temps": 26,
+      "single_use_next_stmt": 28,
+      "generated_lets": 48,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stl-string-self-append.cpp",
+      "statements": 109,
+      "free_temps": 26,
+      "single_use_next_stmt": 30,
+      "generated_lets": 33,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/flexible-array-nullable-return.c",
+      "statements": 160,
+      "free_temps": 25,
+      "single_use_next_stmt": 29,
+      "generated_lets": 41,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/fn-pointers.c",
+      "statements": 118,
+      "free_temps": 24,
+      "single_use_next_stmt": 32,
+      "generated_lets": 32,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stdin-scan.c",
+      "statements": 201,
+      "free_temps": 24,
+      "single_use_next_stmt": 25,
+      "generated_lets": 28,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/byte-region-member-window.c",
+      "statements": 181,
+      "free_temps": 22,
+      "single_use_next_stmt": 29,
+      "generated_lets": 59,
+      "depth_max": 12
+    },
+    {
+      "file": "test/EndToEnd/member-struct-addr-arg.c",
+      "statements": 161,
+      "free_temps": 22,
+      "single_use_next_stmt": 22,
+      "generated_lets": 42,
+      "depth_max": 8
+    },
+    {
+      "file": "test/EndToEnd/range-for-if-body.c",
+      "statements": 265,
+      "free_temps": 22,
+      "single_use_next_stmt": 22,
+      "generated_lets": 61,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/stl-string.cpp",
+      "statements": 96,
+      "free_temps": 22,
+      "single_use_next_stmt": 22,
+      "generated_lets": 22,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/switch-fallthrough-ladder.c",
+      "statements": 544,
+      "free_temps": 22,
+      "single_use_next_stmt": 22,
+      "generated_lets": 124,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/malloc-region-slice-arg.c",
+      "statements": 133,
+      "free_temps": 21,
+      "single_use_next_stmt": 24,
+      "generated_lets": 35,
+      "depth_max": 8
+    },
+    {
+      "file": "test/EndToEnd/array-params.c",
+      "statements": 94,
+      "free_temps": 19,
+      "single_use_next_stmt": 19,
+      "generated_lets": 19,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/printf-string-width-nonascii.c",
+      "statements": 321,
+      "free_temps": 19,
+      "single_use_next_stmt": 23,
+      "generated_lets": 73,
+      "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/sprintf.c",
+      "statements": 125,
+      "free_temps": 19,
+      "single_use_next_stmt": 25,
+      "generated_lets": 41,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/unused-assignment-allow.c",
+      "statements": 191,
+      "free_temps": 19,
+      "single_use_next_stmt": 19,
+      "generated_lets": 59,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/cpp-copy-ctor.cpp",
+      "statements": 128,
+      "free_temps": 18,
+      "single_use_next_stmt": 18,
+      "generated_lets": 32,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/cpp-operator-member.cpp",
+      "statements": 93,
+      "free_temps": 18,
+      "single_use_next_stmt": 18,
+      "generated_lets": 18,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/printf-char-bytes.c",
+      "statements": 163,
+      "free_temps": 18,
+      "single_use_next_stmt": 22,
+      "generated_lets": 39,
+      "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/string-fn-slice-param.c",
+      "statements": 128,
+      "free_temps": 18,
+      "single_use_next_stmt": 18,
+      "generated_lets": 36,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/cond-expr-binding.c",
+      "statements": 131,
+      "free_temps": 17,
+      "single_use_next_stmt": 17,
+      "generated_lets": 21,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/flexible-array-member-tail-local.c",
+      "statements": 162,
+      "free_temps": 17,
+      "single_use_next_stmt": 19,
+      "generated_lets": 41,
+      "depth_max": 10
+    },
+    {
+      "file": "test/EndToEnd/math-sin.c",
+      "statements": 87,
+      "free_temps": 17,
+      "single_use_next_stmt": 17,
+      "generated_lets": 23,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/pointers-member-array.c",
+      "statements": 157,
+      "free_temps": 17,
+      "single_use_next_stmt": 27,
+      "generated_lets": 42,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/printf-string-nonascii.c",
+      "statements": 207,
+      "free_temps": 17,
+      "single_use_next_stmt": 19,
+      "generated_lets": 39,
+      "depth_max": 7
+    },
+    {
+      "file": "test/EndToEnd/unsigned.c",
+      "statements": 217,
+      "free_temps": 17,
+      "single_use_next_stmt": 17,
+      "generated_lets": 46,
+      "depth_max": 6
+    },
+    {
+      "file": "test/EndToEnd/aggregate-init.c",
+      "statements": 163,
+      "free_temps": 16,
+      "single_use_next_stmt": 30,
+      "generated_lets": 46,
+      "depth_max": 6
+    }
+  ]
+}
