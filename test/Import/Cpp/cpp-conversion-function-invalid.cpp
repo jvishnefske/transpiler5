@@ -66,7 +66,7 @@ int use(int n) {
 // STATICCAST: static-cast-use.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported cast (UserDefinedConversion)
 struct C {
   int v;
-  operator int() const { return v; }
+  explicit operator int() const { return v; }
 };
 
 int use(int n) {
@@ -79,7 +79,7 @@ int use(int n) {
 // EXPLICIT: explicit-call.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conversion function
 struct C {
   int v;
-  operator int() const { return v; }
+  explicit operator int() const { return v; }
 };
 
 int use(int n) {
@@ -92,7 +92,7 @@ int use(int n) {
 // OUTOFLINE: out-of-line.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conversion function
 struct C {
   int v;
-  operator int() const;
+  explicit operator int() const;
 };
 
 C::operator int() const { return v; }

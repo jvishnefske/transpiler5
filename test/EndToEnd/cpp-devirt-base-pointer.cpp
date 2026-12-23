@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.19b: devirtualized single-object base pointer, end to end. THE
 // oracle for the wave: the emitted crate's stdout is diffed byte for
-// byte against a `clang++ -std=c++17` build of the identical source. The
+// byte against a `clang++ -std=c++23` build of the identical source. The
 // claim is that a pointer whose region binds EXACTLY ONE object has that
 // object's dynamic type statically, so resolving a VIRTUAL call to the
 // object's own final overrider -- as an ordinary `emitrust.method_call`,
@@ -30,31 +30,56 @@
 // Every value derives from argc and objects live at function scope, so
 // constant folding cannot pre-compute the answers and hide a miscompile
 // behind a compile-clean crate.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+//
+// Der's non-virtual `tag` hides Base::tag, so `p->tag()` binds Base::tag beside `d.tag()`. Static analysis reports a shadowing or
+// hiding member in every spelling (cpp:S1242), so this file is the program's
+// Sonar-clean TWIN, where the derived members have names of their own, and
+// emitrust-ast-probe's `hidden-der-tag` mutation renames them in the parsed clang
+// AST (every use already binds the member, as Sema binds the original
+// spelling's uses). The changed unit goes through emitrust-cc's own import,
+// lowering, actor lift and crate rendering
+// (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang++'s build of
+// the changed unit printed back as C++, whose stdout is also recorded in
+// Inputs/cpp-devirt-base-pointer.expected (scripts/ast-mutation-expected.py). PARITY shows the
+// probe's path prints, for the unchanged twin, what `emitrust-cc
+// --emit=rust` prints; REPARSE shows every changed function is the tree
+// clang builds from its C++; ORIGINAL pins the renamed members.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust hidden-der-tag %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check hidden-der-tag %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c hidden-der-tag %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: struct Der : Base {
+// ORIGINAL: int tag() const {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name cpp_devirt_base_pointer hidden-der-tag %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c hidden-der-tag %s > %t.orig.cpp
+// RUN: clang++ -std=c++23 %t.orig.cpp -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_devirt_base_pointer > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/cpp-devirt-base-pointer.expected %t.native.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int seed;
   virtual int calc() { return seed * 2; }
   virtual int fixed() { return 40 + seed; }
-  int tag() { return 100 + seed; }
+  int tag() const { return 100 + seed; }
 };
 
 struct Der : Base {
   int extra;
   int calc() override { return seed + extra; }
-  int tag() { return 200 + seed; }
+  int dtag() const { return 200 + seed; } // twin: renamed `tag`, hiding Base::tag
 };
 
 // The 00901 shape: virtual destructor AND a const virtual method.
 struct Shape {
   virtual int sides() const { return 0; }
-  virtual ~Shape() {}
+  virtual ~Shape() = default;
 };
 struct Tri : Shape {
   int sides() const override { return 3; }
@@ -65,18 +90,24 @@ struct S {
   virtual int f() { return 1 + k; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void rb_dtor_line(int a0) noexcept { std::println("~RB {}", a0); }
+
 // Droppy chain under a bound base pointer: the mutation through the
 // pointer must be visible in the destructor's output, and the drop must
 // run at the VALUE's scope exit (after "end"), exactly once.
 struct RB {
+  RB(const RB &) = delete;
+  RB &operator=(const RB &) = delete;
   int v;
-  RB(int i) : v(i) {}
+  explicit RB(int i) : v(i) {}
   int get() const { return v; }
   void add(int d) { v += d; }
-  virtual ~RB() { printf("~RB %d\n", v); }
+  virtual ~RB() { rb_dtor_line(v); }
 };
 struct RD : RB {
-  RD(int i) : RB(i) {}
+  explicit RD(int i) : RB(i) {}
 };
 
 int main(int argc, char **) {
@@ -86,21 +117,21 @@ int main(int argc, char **) {
   Base *p = &d;
   // Virtual-by-dynamic-type vs non-virtual-by-static-type through the
   // SAME pointer, with the value call's Der::tag answer beside it.
-  printf("%d %d %d %d\n", p->calc(), p->fixed(), p->tag(), d.tag());
+  std::println("{} {} {} {}", p->calc(), p->fixed(), p->tag(), d.dtag());
 
   Tri t;
-  Shape *s = &t;
-  printf("%d %d\n", s->sides(), t.sides());
+  const Shape *s = &t;
+  std::println("{} {}", s->sides(), t.sides());
 
   S sv;
   sv.k = argc + 4;
   S *q = &sv;
-  printf("%d %d\n", q->f(), (*q).f());
+  std::println("{} {}", q->f(), (*q).f());
 
   RD rd(argc + 7);
   RB *pr = &rd;
   pr->add(argc);
-  printf("%d\n", pr->get());
-  printf("end\n");
+  std::println("{}", pr->get());
+  std::println("end");
   return 0;
 }

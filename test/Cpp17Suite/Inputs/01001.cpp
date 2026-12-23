@@ -2,7 +2,7 @@
 // parameter, two distinct instantiations (int and double) of each of two
 // templates, with the second template's body calling the first (so
 // `scale<double>` must resolve to `add<double>`, not `add<int>`).
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 T add(T a, T b) {
@@ -22,6 +22,6 @@ int main() {
   double d = add(1.25, 2.5);
   int si = scale(4, 3);
   double sd = scale(0.5, 3);
-  printf("%d %.2f %d %.2f\n", i, d, si, sd);
+  std::println("{} {:.2f} {} {:.2f}", i, d, si, sd);
   return 0;
 }

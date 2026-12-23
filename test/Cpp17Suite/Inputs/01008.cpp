@@ -7,13 +7,18 @@
 // destructor printing BEFORE its base's pins the derived-body-then-base
 // order; and the empty droppy base pins the ~Shape line the old
 // empty-base skip used to lose outright.
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int x;
-  Base(int v) : x(v) { printf("ctor Base %d\n", x); }
+  explicit Base(int v) : x(v) { std::println("ctor Base {}", x); }
+  Base(const Base &) = delete;
+  Base &operator=(const Base &) = delete;
+  Base(Base &&) = delete;
+  Base &operator=(Base &&) = delete;
   int get() const { return x; }
-  ~Base() { printf("~Base %d\n", x); }
+  ~Base() { trace_drop_Base(); }
+  void trace_drop_Base() const noexcept { std::println("~Base {}", x); }
 };
 
 // No destructor of its own: only ~Base runs, once.
@@ -27,14 +32,24 @@ struct Plain : Base {
 struct Loud : Base {
   int z;
   Loud(int a, int b) : Base(a), z(b) {}
-  ~Loud() { printf("~Loud %d\n", z); }
+  Loud(const Loud &) = delete;
+  Loud &operator=(const Loud &) = delete;
+  Loud(Loud &&) = delete;
+  Loud &operator=(Loud &&) = delete;
+  ~Loud() { trace_drop_Loud(); }
+  void trace_drop_Loud() const noexcept { std::println("~Loud {}", z); }
 };
 
 // Three levels, destructors at the root and the middle only.
 struct Mid : Base {
   int m;
   Mid(int a, int b) : Base(a), m(b) {}
-  ~Mid() { printf("~Mid %d\n", m); }
+  Mid(const Mid &) = delete;
+  Mid &operator=(const Mid &) = delete;
+  Mid(Mid &&) = delete;
+  Mid &operator=(Mid &&) = delete;
+  ~Mid() { trace_drop_Mid(); }
+  void trace_drop_Mid() const noexcept { std::println("~Mid {}", m); }
 };
 struct Leaf : Mid {
   int l;
@@ -43,34 +58,40 @@ struct Leaf : Mid {
 
 // The empty droppy base.
 struct Shape {
-  ~Shape() { printf("~Shape\n"); }
+  Shape() = default;
+  Shape(const Shape &) = delete;
+  Shape &operator=(const Shape &) = delete;
+  Shape(Shape &&) = delete;
+  Shape &operator=(Shape &&) = delete;
+  ~Shape() { trace_drop_Shape(); }
+  void trace_drop_Shape() const noexcept { std::println("~Shape"); }
 };
 struct Circle : Shape {
   int r;
-  Circle(int v) : r(v) {}
+  explicit Circle(int v) : r(v) {}
 };
 
 static int plain_scope(int n) {
   Plain p(n, n + 1);
-  printf("plain body %d\n", p.sum());
+  std::println("plain body {}", p.sum());
   return p.y;
 }
 
 static int loud_scope(int n) {
   Loud q(n + 2, n + 3);
-  printf("loud body %d\n", q.z);
+  std::println("loud body {}", q.z);
   return q.z;
 }
 
 static int leaf_scope(int n) {
   Leaf f(n + 4, n + 5, n + 6);
-  printf("leaf body %d\n", f.l);
+  std::println("leaf body {}", f.l);
   return f.l;
 }
 
 static int circle_scope(int n) {
   Circle c(n + 7);
-  printf("circle body %d\n", c.r);
+  std::println("circle body {}", c.r);
   return c.r;
 }
 
@@ -79,6 +100,6 @@ int main() {
   s += loud_scope(2);
   s += leaf_scope(3);
   s += circle_scope(4);
-  printf("sum=%d\n", s);
+  std::println("sum={}", s);
   return 0;
 }

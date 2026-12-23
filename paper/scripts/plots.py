@@ -97,34 +97,20 @@ def save(fig, name):
 # --------------------------------------------------------------------------
 # E1: predicted colour against realised status
 # --------------------------------------------------------------------------
-def e1():
-    rows = read("e1_coloring_vs_outcome.csv")
-    if not rows:
-        return nodata("e1_confusion.pdf", "e1_coloring_vs_outcome.csv")
-
-    colours = ["green", "yellow", "red"]
-    statuses = ["ported", "stubbed", "missing", "declared", "dropped"]
-    grid = collections.Counter()
-    for row in rows:
-        grid[(row["predicted_color"], row["actual_status"])] += 1
-
-    fig, (ax, bx) = plt.subplots(
-        1, 2, figsize=(7.2, 2.4), gridspec_kw={"width_ratios": [1.55, 1]}
-    )
-
+def _e1_draw_confusion(ax, grid, colours, statuses, nrows):
     top = max(grid.values()) if grid else 1
+    palette = {"green": GREEN, "yellow": AMBER, "red": RED}
     for i, colour in enumerate(colours):
         for j, status in enumerate(statuses):
             count = grid[(colour, status)]
             # Shade by magnitude, but keep zero visually distinct from small.
             shade = 0.0 if count == 0 else 0.20 + 0.70 * (count / top) ** 0.35
-            base = {"green": GREEN, "yellow": AMBER, "red": RED}[colour]
             ax.add_patch(
                 Rectangle(
                     (j, -i),
                     1,
                     -1,
-                    facecolor=base,
+                    facecolor=palette[colour],
                     alpha=shade,
                     edgecolor="white",
                     lw=1.2,
@@ -142,7 +128,6 @@ def e1():
             )
 
     # The contract-violating cell: predicted red, actually ported.
-    fr = grid[("red", "ported")]
     ax.add_patch(
         Rectangle(
             (0, -2), 1, -1, fill=False, edgecolor=RED, lw=2.0, linestyle="--", zorder=5
@@ -181,12 +166,13 @@ def e1():
     ax.set_yticklabels(["green", "yellow", "red"])
     ax.set_xlabel("realised status")
     ax.set_ylabel("predicted colour")
-    ax.set_title("(a) all corpora, %d items" % len(rows))
+    ax.set_title("(a) all corpora, %d items" % nrows)
     for spine in ax.spines.values():
         spine.set_visible(False)
     ax.tick_params(length=0)
 
-    # Per-corpus error rates.
+
+def _e1_corpus_errors(rows):
     per = collections.defaultdict(lambda: collections.Counter())
     for row in rows:
         corpus = row["corpus"]
@@ -196,7 +182,26 @@ def e1():
             per[corpus]["fg"] += 1
         if pred == "red" and act == "ported":
             per[corpus]["fr"] += 1
+    return per
 
+
+def e1():
+    rows = read("e1_coloring_vs_outcome.csv")
+    if not rows:
+        return nodata("e1_confusion.pdf", "e1_coloring_vs_outcome.csv")
+
+    colours = ["green", "yellow", "red"]
+    statuses = ["ported", "stubbed", "missing", "declared", "dropped"]
+    grid = collections.Counter()
+    for row in rows:
+        grid[(row["predicted_color"], row["actual_status"])] += 1
+
+    fig, (ax, bx) = plt.subplots(
+        1, 2, figsize=(7.2, 2.4), gridspec_kw={"width_ratios": [1.55, 1]}
+    )
+    _e1_draw_confusion(ax, grid, colours, statuses, len(rows))
+
+    per = _e1_corpus_errors(rows)
     order = [c for c in CORPUS_ORDER if c in per]
     ys = range(len(order))
     fgs = [per[c]["fg"] for c in order]
@@ -256,7 +261,7 @@ def e1():
     )
     fig.tight_layout(rect=[0, 0.13, 1, 1])
     save(fig, "e1_confusion.pdf")
-    return {"false_red": fr, "items": len(rows)}
+    return {"false_red": grid[("red", "ported")], "items": len(rows)}
 
 
 # --------------------------------------------------------------------------
@@ -328,19 +333,45 @@ def e5():
 # --------------------------------------------------------------------------
 # E4: longitudinal progress on a fixed benchmark
 # --------------------------------------------------------------------------
+def _e4_spine_of(rs, corpus="all"):
+    out = [r for r in rs if r["corpus"] == corpus]
+    out.sort(key=lambda r: num(r["order"]))
+    return out
+
+
+def _e4_plot_corpus_series(bx, rows, xs):
+    for key, label, colour in (("cpp", "C++ projects", RED), ("c", "C programs", BLUE)):
+        rowset = _e4_spine_of(rows, key)
+        pxs, pct, lab = [], [], []
+        for x, r in zip(xs, rowset):
+            if (r.get("ported_total") or "").strip():
+                items = num(r["graph_items_total"], 1)
+                pxs.append(x)
+                pct.append(100.0 * num(r["ported_total"]) / items)
+                lab.append("%s/%s" % (r["ported_total"], r["graph_items_total"]))
+        if not pxs:
+            continue
+        bx.plot(pxs, pct, color=colour, lw=2, marker="o", ms=4, label=label)
+        for x, y, t in zip(pxs, pct, lab):
+            bx.annotate(
+                t,
+                (x, y),
+                textcoords="offset points",
+                xytext=(0, 6),
+                ha="center",
+                fontsize=6,
+                color=colour,
+            )
+
+
 def e4():
     rows = read("e4_totals.csv")
     if not rows:
         return nodata("e4_longitudinal.pdf", "e4_totals.csv")
     ctrl_rows = read("e4_totals_plainmode.csv") or []
 
-    def spine_of(rs, corpus="all"):
-        out = [r for r in rs if r["corpus"] == corpus]
-        out.sort(key=lambda r: num(r["order"]))
-        return out
-
-    treat = spine_of(rows)
-    ctrl = spine_of(ctrl_rows)
+    treat = _e4_spine_of(rows)
+    ctrl = _e4_spine_of(ctrl_rows)
     if not treat:
         return nodata("e4_longitudinal.pdf", "no 'all' rows in e4_totals.csv")
     xs = list(range(len(treat)))
@@ -413,28 +444,7 @@ def e4():
             ha="right",
         )
 
-    for key, label, colour in (("cpp", "C++ projects", RED), ("c", "C programs", BLUE)):
-        rowset = spine_of(rows, key)
-        pxs, pct, lab = [], [], []
-        for x, r in zip(xs, rowset):
-            if (r.get("ported_total") or "").strip():
-                items = num(r["graph_items_total"], 1)
-                pxs.append(x)
-                pct.append(100.0 * num(r["ported_total"]) / items)
-                lab.append("%s/%s" % (r["ported_total"], r["graph_items_total"]))
-        if not pxs:
-            continue
-        bx.plot(pxs, pct, color=colour, lw=2, marker="o", ms=4, label=label)
-        for x, y, t in zip(pxs, pct, lab):
-            bx.annotate(
-                t,
-                (x, y),
-                textcoords="offset points",
-                xytext=(0, 6),
-                ha="center",
-                fontsize=6,
-                color=colour,
-            )
+    _e4_plot_corpus_series(bx, rows, xs)
     if intro is not None and intro > 0:
         bx.axvspan(-0.4, intro - 0.5, color=GREY, alpha=0.30, lw=0)
         bx.text(
@@ -534,10 +544,7 @@ def e2():
 # --------------------------------------------------------------------------
 # E3: repair-search cost and benefit
 # --------------------------------------------------------------------------
-def e3():
-    rows = read("e3_search.csv")
-    if not rows:
-        return nodata("e3_search.pdf", "e3_search.csv")
+def _e3_collect_pairs(rows):
     pair = collections.defaultdict(dict)
     for row in rows:
         pair[(row["corpus"], row["project"])][row["mode"]] = row
@@ -552,6 +559,60 @@ def e3():
         if wo:
             overheads.append(wn / float(wo))
         probes.append(num(on["probes"]))
+    return gains, overheads, probes
+
+
+def _e3_plot_sweep(cx, sweep, improved):
+    by_bound = collections.defaultdict(lambda: [0, 0])
+    rescued = {g[1] for g in improved}
+    for row in sweep:
+        b = num(row["max_nodes"])
+        name = row["project"].split("/")[-1]
+        slot = by_bound[b]
+        slot[0] += num(row["probes"])
+        if name in rescued and num(row["ported"]) > 0:
+            slot[1] += 1
+    bounds = sorted(by_bound)
+    probes_tot = [by_bound[b][0] for b in bounds]
+    rescued_n = [by_bound[b][1] for b in bounds]
+    cx.plot(
+        bounds,
+        probes_tot,
+        color=RED,
+        lw=1.8,
+        marker="s",
+        ms=4,
+        label="probes spent (all projects)",
+    )
+    cx.set_xscale("log", base=2)
+    cx.set_xticks(bounds)
+    cx.set_xticklabels([str(b) for b in bounds])
+    cx.set_xlabel("--max-search-nodes")
+    cx.set_ylabel("total probes", color=RED)
+    cx.tick_params(axis="y", labelcolor=RED)
+    dx = cx.twinx()
+    dx.plot(bounds, rescued_n, color=GREEN, lw=2, marker="o", ms=4)
+    dx.set_ylabel("projects rescued", color=GREEN)
+    dx.tick_params(axis="y", labelcolor=GREEN)
+    dx.set_ylim(0, max(rescued_n) * 1.4 if rescued_n else 1)
+    dx.spines["right"].set_visible(True)
+    # The knee: every rescue is complete at 2, and nothing above it helps.
+    cx.axvline(2, color=DARK, lw=0.9, ls="--")
+    cx.text(
+        2.15,
+        max(probes_tot) * 0.55,
+        "all rescues\ncomplete at 2",
+        fontsize=6,
+        color=DARK,
+        style="italic",
+    )
+
+
+def e3():
+    rows = read("e3_search.csv")
+    if not rows:
+        return nodata("e3_search.pdf", "e3_search.csv")
+    gains, overheads, _ = _e3_collect_pairs(rows)
 
     improved = sorted([g for g in gains if g[4] > 0], key=lambda g: -g[4])
     regressed = [g for g in gains if g[4] < 0]
@@ -604,51 +665,8 @@ def e3():
     bx.set_title("(b) cost, n=%d" % len(overheads))
 
     if sweep:
-        cx = axes[2]
-        by_bound = collections.defaultdict(lambda: [0, 0])
-        rescued = set(g[1] for g in improved)
-        for row in sweep:
-            b = num(row["max_nodes"])
-            name = row["project"].split("/")[-1]
-            slot = by_bound[b]
-            slot[0] += num(row["probes"])
-            if name in rescued and num(row["ported"]) > 0:
-                slot[1] += 1
-        bounds = sorted(by_bound)
-        probes_tot = [by_bound[b][0] for b in bounds]
-        rescued_n = [by_bound[b][1] for b in bounds]
-        cx.plot(
-            bounds,
-            probes_tot,
-            color=RED,
-            lw=1.8,
-            marker="s",
-            ms=4,
-            label="probes spent (all projects)",
-        )
-        cx.set_xscale("log", base=2)
-        cx.set_xticks(bounds)
-        cx.set_xticklabels([str(b) for b in bounds])
-        cx.set_xlabel("--max-search-nodes")
-        cx.set_ylabel("total probes", color=RED)
-        cx.tick_params(axis="y", labelcolor=RED)
-        dx = cx.twinx()
-        dx.plot(bounds, rescued_n, color=GREEN, lw=2, marker="o", ms=4)
-        dx.set_ylabel("projects rescued", color=GREEN)
-        dx.tick_params(axis="y", labelcolor=GREEN)
-        dx.set_ylim(0, max(rescued_n) * 1.4 if rescued_n else 1)
-        dx.spines["right"].set_visible(True)
-        # The knee: every rescue is complete at 2, and nothing above it helps.
-        cx.axvline(2, color=DARK, lw=0.9, ls="--")
-        cx.text(
-            2.15,
-            max(probes_tot) * 0.55,
-            "all rescues\ncomplete at 2",
-            fontsize=6,
-            color=DARK,
-            style="italic",
-        )
-        cx.set_title("(c) budget: cost rises, benefit does not")
+        _e3_plot_sweep(axes[2], sweep, improved)
+        axes[2].set_title("(c) budget: cost rises, benefit does not")
 
     fig.tight_layout()
     save(fig, "e3_search.pdf")

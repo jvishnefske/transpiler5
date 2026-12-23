@@ -17,7 +17,7 @@
 // its typedef is resolved by the importer). UB-free (no index reaches the end of its allocation); distinct
 // values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_ptr_buffers > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 std::size_t Base128Size(std::size_t n) {
     std::size_t size = 1;
@@ -100,29 +101,29 @@ int main() {
     for (std::size_t v : vals) {
         StoreBase128(v, &off, buf.data());
     }
-    std::printf("off=%zu\n", off);
+    std::println("off={}", off);
     std::size_t pos = 3;
     std::size_t value = 7;
     while (ReadBase128(buf.data(), off, &pos, &value)) {
-        std::printf("%zu,", value);
+        std::print("{},", value);
     }
-    std::printf("\npos=%zu\n", pos);
+    std::println("\npos={}", pos);
     std::size_t rpos = 0;
     while (rpos + 2 <= off) {
-        std::printf("%d ", ReadUint16(buf.data(), &rpos));
+        std::print("{} ", ReadUint16(buf.data(), &rpos));
     }
     if (rpos < off) {
-        std::printf("%d", ReadUint8(buf.data(), &rpos));
+        std::print("{}", ReadUint8(buf.data(), &rpos));
     }
-    std::printf("\n");
+    std::println("");
     std::vector<std::uint8_t> eight = {11, 12, 13, 14, 15, 16, 17, 18};
-    std::printf("peek=%u mid=%u tail=%u\n", SumThenPeek(eight.data(), 4), SumThenPeek(eight.data() + 2, 3),
+    std::println("peek={} mid={} tail={}", SumThenPeek(eight.data(), 4), SumThenPeek(eight.data() + 2, 3),
                 SumThenPeek(eight.data() + 6, 1));
-    std::printf("end=%u all=%u\n", SumN(eight.data() + eight.size(), 0), SumN(eight.data(), eight.size()));
+    std::println("end={} all={}", SumN(eight.data() + eight.size(), 0), SumN(eight.data(), eight.size()));
     std::vector<std::uint8_t> empty;
-    std::printf("empty=%u\n", SumN(empty.data(), empty.size()));
+    std::println("empty={}", SumN(empty.data(), empty.size()));
     WriteUShort(&empty, 4660);
     WriteUShort(&empty, 65021);
-    std::printf("ushort=%zu %u\n", empty.size(), SumN(empty.data(), empty.size()));
+    std::println("ushort={} {}", empty.size(), SumN(empty.data(), empty.size()));
     return 0;
 }

@@ -33,20 +33,20 @@
 #include <vector>
 
 long long f(std::vector<int>& v, std::vector<long long>& w, int x) {
-    auto p = [x](int a) -> bool {
+    auto p = [x](int a) {
         return a < x;
     };
-    auto sq = [](int a) -> long long {
+    auto sq = [](int a) {
         return static_cast<long long>(a) * static_cast<long long>(a);
     };
-    auto desc = [](int a, int b) -> bool {
+    auto desc = [](int a, int b) {
         return a > b;
     };
-    std::sort(v.begin(), v.end(), desc);
-    std::fill(w.begin(), w.end(), 2);
-    std::transform(v.begin(), v.end(), std::back_inserter(w), sq);
-    bool none = std::none_of(v.begin(), v.end(), p) && v.end() == std::find(v.begin(), v.end(), x);
-    long long n = std::count(w.begin(), w.end(), 9) + std::accumulate(v.begin(), v.end(), 0LL);
-    int hi = std::max(*std::max_element(v.begin(), v.end()), x);
+    std::ranges::sort(v, desc);
+    std::ranges::fill(w, 2);
+    std::ranges::transform(v, std::back_inserter(w), sq);
+    bool none = std::ranges::none_of(v, p) && v.end() == std::ranges::find(v, x);
+    long long n = std::ranges::count(w, 9) + std::accumulate(v.begin(), v.end(), 0LL);
+    int hi = std::max(*std::ranges::max_element(v), x);
     return n + hi + (none ? 1LL : 0LL);
 }

@@ -1,24 +1,23 @@
-// RUN: split-file %s %t
-// RUN: emitrust-cc --recover --emit=rust %t/class-gate.cpp \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/class-gate.cpp \
 // RUN:   | FileCheck %s --check-prefix=GATE \
 // RUN:     --implicit-check-not="struct C" --implicit-check-not="impl Drop" \
 // RUN:     --implicit-check-not="c_dtor" --implicit-check-not="c_get"
-// RUN: emitrust-cc --recover --emit=rust %t/class-gate.cpp 2>&1 >/dev/null \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/class-gate.cpp 2>&1 >/dev/null \
 // RUN:   | FileCheck %s --check-prefix=GATEDIAG
-// RUN: emitrust-cc --recover --emit=mlir %t/class-gate.cpp 2>/dev/null \
+// RUN: emitrust-cc --recover --emit=mlir %S/Inputs/cpp-rejected-class-no-trace/class-gate.cpp 2>/dev/null \
 // RUN:   | FileCheck %s --check-prefix=GATEIR --implicit-check-not="struct_def"
-// RUN: emitrust-cc --recover --emit=rust %t/body-fail.cpp \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/body-fail.cpp \
 // RUN:   | FileCheck %s --check-prefix=BODY \
 // RUN:     --implicit-check-not="impl Drop" --implicit-check-not="fn c_bad"
-// RUN: emitrust-cc --recover --emit=rust %t/body-fail.cpp 2>&1 >/dev/null \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/body-fail.cpp 2>&1 >/dev/null \
 // RUN:   | FileCheck %s --check-prefix=BODYDIAG
-// RUN: emitrust-cc --recover --emit=rust %t/dtor-body-fail.cpp \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/dtor-body-fail.cpp \
 // RUN:   | FileCheck %s --check-prefix=DTORFAIL \
 // RUN:     --implicit-check-not="struct C" --implicit-check-not="impl Drop" \
 // RUN:     --implicit-check-not="c_dtor"
-// RUN: emitrust-cc --recover --emit=rust %t/dtor-body-fail.cpp 2>&1 >/dev/null \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/dtor-body-fail.cpp 2>&1 >/dev/null \
 // RUN:   | FileCheck %s --check-prefix=DTORFAILDIAG
-// RUN: emitrust-cc --recover --emit=rust %t/name-claim.cpp \
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-rejected-class-no-trace/name-claim.cpp \
 // RUN:   | FileCheck %s --check-prefix=CLAIM \
 // RUN:     --implicit-check-not="collides with the emitted name"
 
@@ -66,36 +65,7 @@
 // one kept and the live one discarded. Recovery is `--recover` throughout:
 // plain `--emit=rust` is strict and emits nothing at all.
 
-//--- class-gate.cpp
-extern "C" int printf(const char *, ...);
-
-// Rejected at the class level (the MOVE constructor -- the copy ctor
-// specimen this section used before W2.23 is admitted now, and a move
-// ctor is the same in-`importCXXMethods`, after-the-struct_def gate),
-// i.e. from inside `importCXXMethods`, AFTER the struct_def already
-// exists.
-struct C {
-  int v;
-  C() : v(1) {}
-  C(C &&o) : v(2) {}
-  int get() const;
-  ~C();
-};
-
-// Both out-of-line definitions are TOP-LEVEL items: they reach
-// `importFunction` on their own and were the third leg of the half-import.
-// With the class's name registration undone they take the located
-// `method of an unimported class` cascade instead.
-int C::get() const { return v; }
-C::~C() { printf("dtor %d\n", v); }
-
-int uses(int n) {
-  C c;
-  c.v = n;
-  return c.get();
-}
-
-int survivor(int n) { return n + 1; }
+// Input file Inputs/cpp-rejected-class-no-trace/class-gate.cpp.
 
 // GATE: fn survivor
 // GATEIR: emitrust.func @survivor
@@ -104,25 +74,7 @@ int survivor(int n) { return n + 1; }
 // GATEDIAG: class-gate.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: method of an unimported class (recovered: item dropped)
 // GATEDIAG: class-gate.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: struct 'C' was rejected, so a type naming it cannot be imported (recovered: emitted an unimplemented!() stub with the mapped signature)
 
-//--- body-fail.cpp
-// FR-112: the failure is in the BODY of an ORDINARY method, so the method
-// is omitted and the CLASS stays. The struct, its default constructor and
-// the untouched sibling method all emit; only the USER of the omitted
-// method is stubbed, on the located call-site rejection.
-struct C {
-  int v;
-  C() : v(1) {}
-  int bad() const { return *(int *)(long)v; }
-  int fine() const { return v + 1; }
-};
-
-int uses(int n) {
-  C c;
-  c.v = n;
-  return c.bad();
-}
-
-int survivor(int n) { return n + 2; }
+// Input file Inputs/cpp-rejected-class-no-trace/body-fail.cpp.
 
 // BODY: struct C {
 // BODY: fn survivor
@@ -132,50 +84,13 @@ int survivor(int n) { return n + 2; }
 // BODYDIAG: body-fail.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported pointer expression: CStyleCastExpr (omitted: method 'bad' of class 'C')
 // BODYDIAG: body-fail.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: call to unimported method 'c_bad' (recovered: emitted an unimplemented!() stub with the mapped signature)
 
-//--- dtor-body-fail.cpp
-// The surviving class-level BODY failure: a destructor is invoked
-// implicitly, so its failing body cannot be contained and the FR-118 undo
-// must still leave no trace.
-extern "C" int printf(const char *, ...);
-
-struct C {
-  int v;
-  C() : v(1) {}
-  ~C() { printf("dtor %d\n", *(int *)(long)v); }
-};
-
-int uses(int n) {
-  C c;
-  c.v = n;
-  return c.v;
-}
-
-int survivor(int n) { return n + 4; }
+// Input file Inputs/cpp-rejected-class-no-trace/dtor-body-fail.cpp.
 
 // DTORFAIL: fn survivor
 // DTORFAILDIAG: dtor-body-fail.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported pointer expression: CStyleCastExpr (recovered: item dropped)
 // DTORFAILDIAG: dtor-body-fail.cpp:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: struct 'C' was rejected, so a type naming it cannot be imported (recovered: emitted an unimplemented!() stub with the mapped signature)
 
-//--- name-claim.cpp
-// `C` is rejected (move ctor -- the W2.23-admitted copy ctor no longer
-// serves as the specimen); `struct c` idiomatically renames to the SAME
-// emitted name. On HEAD the rejected class kept the claim and this
-// importable POD was dropped as a name clash.
-struct C {
-  int v;
-  C() : v(1) {}
-  C(C &&o) : v(2) {}
-};
-
-struct c {
-  int w;
-};
-
-int good(int n) {
-  struct c q;
-  q.w = n;
-  return q.w;
-}
+// Input file Inputs/cpp-rejected-class-no-trace/name-claim.cpp.
 
 // CLAIM:      struct C {
 // CLAIM-NEXT:     w: i32,

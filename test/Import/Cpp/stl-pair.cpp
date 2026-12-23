@@ -11,8 +11,6 @@
 // materializing an anonymous temp place, field-initializing it, and
 // loading it whole for the by-value struct return.
 
-extern "C" int printf(const char *, ...);
-
 #include <utility>
 
 // CHECK: emitrust.struct_def @Pair_i32_i32 ["first", "second"] [i32, i32]
@@ -37,9 +35,12 @@ std::pair<int, int> divmod(int num, int den) {
 // CHECK: %[[PS:.*]] = emitrust.member %[[P]]["second"]
 // CHECK: emitrust.assign %[[PS]] = %{{.*}} : !emitrust.lvalue<i32>
 // CHECK: emitrust.variable named "mixed" : !emitrust.lvalue<!emitrust.struct<"Pair_i32_f64">>
+static int sum_of(const std::pair<int, int> &q) { return q.first + q.second; }
+static int first_of(const std::pair<int, double> &q) { return q.first; }
+
 int use_pair(void) {
   std::pair<int, int> p(3, 40);
   p.first += 2;
   std::pair<int, double> mixed(1, 2.5);
-  return p.first + p.second + mixed.first;
+  return sum_of(p) + first_of(mixed);
 }

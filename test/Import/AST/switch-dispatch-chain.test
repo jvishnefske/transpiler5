@@ -1,0 +1,136 @@
+# FR-207 pins the fall-through-chain bound on the DISPATCH path -- the
+# residual FR-198 left open. FR-198 bounded the plain-body path only, so a
+# chain whose labels are not top-level children of the switch body (nested
+# one compound down, or inside a loop as in Duff's device, or preceded by a
+# statement) routed to `emitDispatchSwitch`, where the chain was never
+# measured: no bound, no diagnostic, and the compile did not come back.
+#
+# The nesting changes the ROUTE, not the blowup. Re-measured on the shape of
+# `switch-nested-chain`, the dispatch path reproduces FR-197's plain-path
+# curve almost constant for constant -- 438/2285/6565/14300/44236/100283/
+# 190635 emitted lines and 0.11/0.11/0.31/1.11/9.72/48.26/192.70s at
+# N=8/16/24/32/48/64/80, against FR-197's 445/2292/6572/14307/../44243 for
+# the plain path -- and past N=80 it produces no output and no diagnostic at
+# all. A compile that neither returns nor diagnoses is the one outcome this
+# repo forbids unconditionally, so the same limit of 32 now applies here,
+# with the same justification (32 costs 1.11s on this path, 0.86s on the
+# plain one).
+#
+# The bodies are built from clang AST nodes by emitrust-ast-probe
+# (tools/emitrust-ast-probe/ChainCases.cpp): a 33-section switch is reported
+# by static analysis in every C spelling (more than 30 non-empty cases, and
+# Duff's labels below the switch body), so no C source is kept for them.
+# Each builder reproduces the former split-file input of this test node for
+# node -- `int chain(int x) { int acc = 0; switch (x) { ... } return acc; }`
+# with section k reading `case k: acc += k + 1;` -- and locates statement N
+# of it on line N of a blank canvas, so the positions below are the ones the
+# former input had. Imported, every case printed the same module and the
+# same diagnostics as that input did.
+#
+# The `timeout` on every RUN line is deliberate: a regression to hanging must
+# fail this test loudly and quickly instead of wedging the suite until lit's
+# 600s per-test cap.
+#
+# Each rejection carries a `note:` naming the clause that cost the body its
+# structured lowering, because that -- not the size -- is what a user would
+# have to change.
+
+RUN: emitrust-ast-probe --shape switch-nested-chain | FileCheck %s --check-prefix=SHAPE-NESTED
+RUN: emitrust-ast-probe --shape switch-duff-chain | FileCheck %s --check-prefix=SHAPE-DUFF
+RUN: emitrust-ast-probe --shape switch-prefix-chain | FileCheck %s --check-prefix=SHAPE-PREFIX
+RUN: not timeout 120 emitrust-ast-probe switch-nested-chain 2>&1 | FileCheck %s --check-prefix=NESTED
+RUN: not timeout 120 emitrust-ast-probe switch-duff-chain 2>&1 | FileCheck %s --check-prefix=DUFF
+RUN: not timeout 120 emitrust-ast-probe switch-prefix-chain 2>&1 | FileCheck %s --check-prefix=PREFIX
+RUN: timeout 120 emitrust-ast-probe switch-nested-at-limit | FileCheck %s --check-prefix=LIMIT
+RUN: timeout 120 emitrust-ast-probe switch-nested-wide | FileCheck %s --check-prefix=WIDE
+
+# The nested shapes bury their labels in a bare compound (still "nested one
+# compound down", so the route is unchanged) rather than under an `if` whose
+# condition the dispatch would skip as dead code; every section but the last
+# ends in an explicit fall-through annotation.
+SHAPE-NESTED:      case:
+SHAPE-NESTED-NEXT: function 'chain' 'int (int)'
+SHAPE-NESTED:        SwitchStmt
+SHAPE-NESTED:          CompoundStmt
+SHAPE-NESTED-NEXT:       CompoundStmt
+SHAPE-NESTED-NEXT:         CaseStmt
+SHAPE-NESTED-NEXT:           ConstantExpr 'int' prvalue
+SHAPE-NESTED-NEXT:             IntegerLiteral 'int' prvalue 0
+SHAPE-NESTED-NEXT:           CompoundAssignOperator 'int' prvalue '+='
+SHAPE-NESTED-NEXT:             DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-NESTED-NEXT:             IntegerLiteral 'int' prvalue 1
+SHAPE-NESTED-NEXT:         AttributedStmt
+SHAPE-NESTED-NEXT:           NullStmt
+SHAPE-NESTED-COUNT-32:     CaseStmt
+SHAPE-NESTED-NEXT:           ConstantExpr 'int' prvalue
+SHAPE-NESTED-NEXT:             IntegerLiteral 'int' prvalue 32
+SHAPE-NESTED-NEXT:           CompoundAssignOperator 'int' prvalue '+='
+SHAPE-NESTED-NEXT:             DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-NESTED-NEXT:             IntegerLiteral 'int' prvalue 33
+SHAPE-NESTED-NEXT:     ReturnStmt
+SHAPE-NESTED:      builder:
+SHAPE-NESTED:      shape: match
+
+# Duff's device: `case 0:` labels a do-while whose body opens with case 0's
+# own statement and holds every later label.
+SHAPE-DUFF:      function 'chain' 'int (int, int)'
+SHAPE-DUFF:        SwitchStmt
+SHAPE-DUFF:          CompoundStmt
+SHAPE-DUFF-NEXT:       CaseStmt
+SHAPE-DUFF-NEXT:         ConstantExpr 'int' prvalue
+SHAPE-DUFF-NEXT:           IntegerLiteral 'int' prvalue 0
+SHAPE-DUFF-NEXT:         DoStmt
+SHAPE-DUFF-NEXT:           CompoundStmt
+SHAPE-DUFF-NEXT:             CompoundAssignOperator 'int' prvalue '+='
+SHAPE-DUFF-NEXT:               DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-DUFF-NEXT:               IntegerLiteral 'int' prvalue 1
+SHAPE-DUFF-NEXT:             CaseStmt
+SHAPE-DUFF-NEXT:               ConstantExpr 'int' prvalue
+SHAPE-DUFF-NEXT:                 IntegerLiteral 'int' prvalue 1
+SHAPE-DUFF-COUNT-31:         CaseStmt
+SHAPE-DUFF-NEXT:               ConstantExpr 'int' prvalue
+SHAPE-DUFF-NEXT:                 IntegerLiteral 'int' prvalue 32
+SHAPE-DUFF-NEXT:               CompoundAssignOperator 'int' prvalue '+='
+SHAPE-DUFF-NEXT:                 DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-DUFF-NEXT:                 IntegerLiteral 'int' prvalue 33
+SHAPE-DUFF-NEXT:           BinaryOperator 'int' prvalue '>'
+SHAPE-DUFF-NEXT:             UnaryOperator 'int' prvalue '--'
+SHAPE-DUFF-NEXT:               DeclRefExpr 'int' lvalue ParmVar 'n'
+SHAPE-DUFF:      shape: match
+
+# The prefix shape: one statement, `acc += 100;`, before the first label.
+SHAPE-PREFIX:      SwitchStmt
+SHAPE-PREFIX:        CompoundStmt
+SHAPE-PREFIX-NEXT:     CompoundAssignOperator 'int' prvalue '+='
+SHAPE-PREFIX-NEXT:       DeclRefExpr 'int' lvalue Var 'acc'
+SHAPE-PREFIX-NEXT:       IntegerLiteral 'int' prvalue 100
+SHAPE-PREFIX-NEXT:     CaseStmt
+SHAPE-PREFIX:      shape: match
+
+NESTED: probe.c:3:3: error: unsupported: switch with a fall-through chain of 33 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
+NESTED-NEXT: probe.c:5:7: note: this label is nested inside a statement, so the switch takes the duplicating dispatch lowering
+NESTED-NOT: module
+
+DUFF: probe.c:3:3: error: unsupported: switch with a fall-through chain of 33 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
+DUFF-NEXT: probe.c:5:3: note: this label is nested inside a statement, so the switch takes the duplicating dispatch lowering
+DUFF-NOT: module
+
+PREFIX: probe.c:3:3: error: unsupported: switch with a fall-through chain of 33 cases (limit 32); structurizing it duplicates the tail into every arm and does not finish
+PREFIX-NEXT: probe.c:4:5: note: this statement precedes the first case label, so the switch takes the duplicating dispatch lowering
+PREFIX-NOT: module
+
+# The SAME nested shape one section shorter (32, and with no annotations)
+# still imports through the dispatch lowering: the bound is "> 32" and there
+# is no off-by-one over-rejection at the boundary.
+LIMIT-LABEL: func.func @chain
+LIMIT: cf.switch %{{.*}} : i32, [
+LIMIT-NEXT: default: ^bb{{[0-9]+}},
+
+# The bound measures the CHAIN, not the label count. This body nests TWICE as
+# many labels as the rejected one (64), but every section ends in `break`, so
+# there is no fall-through ladder to duplicate and it imports unchanged
+# (measured 3N + 11 emitted lines, 0.11s flat out to N=128). Bounding the
+# label count instead would have refused this, which is the over-rejection
+# this clause exists to rule out.
+WIDE-LABEL: func.func @chain
+WIDE: cf.switch %{{.*}} : i32, [

@@ -19,8 +19,8 @@
 // through the fn-ptr pass region views (`emitrust.slice_of`) exactly
 // like a direct call to a slice-classified callee.
 //
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | FileCheck --check-prefix=DEF %s
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/fnptr-slice-components.c.checks
+// RUN: emitrust-import-c %s | FileCheck --check-prefix=DEF %S/Inputs/fnptr-slice-components.c.checks
 
 #include <stdint.h>
 
@@ -28,7 +28,6 @@ struct Ops {
   void (*cb)(uint8_t *buf, unsigned len);
   int (*sum)(const uint8_t *buf, unsigned len);
 };
-// DEF: emitrust.struct_def @Ops ["cb", "sum"] [!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>, !emitrust.fn_ptr<(!emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32>]
 
 // Loop body: Slice by the body classification already; address-taken and
 // directly called with main's LOCAL array, so without the FR-76 owner
@@ -37,8 +36,6 @@ void fill(uint8_t *buf, unsigned len) {
   for (unsigned i = 0; i < len; i++)
     buf[i] = (uint8_t)(i * 3u + 1u);
 }
-// CHECK-LABEL: func.func @fill
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
 
 // Deref-only body: collectSliceParams alone keeps this ScalarRef
 // (`&mut u8`); the address-taken forcing makes it Slice so the binding
@@ -46,8 +43,6 @@ void fill(uint8_t *buf, unsigned len) {
 void poke_first(uint8_t *buf, unsigned len) {
   *buf = (uint8_t)(*buf + len);
 }
-// CHECK-LABEL: func.func @poke_first
-// CHECK-SAME: !emitrust.mut_ref<!emitrust.slice<ui8>>
 
 // Const form: `const uint8_t *` classifies as the SHARED byte slice.
 int sum_all(const uint8_t *buf, unsigned len) {
@@ -56,8 +51,6 @@ int sum_all(const uint8_t *buf, unsigned len) {
     s += buf[i];
   return s;
 }
-// CHECK-LABEL: func.func @sum_all
-// CHECK-SAME: !emitrust.ref<!emitrust.slice<ui8>>
 
 int main(void) {
   struct Ops ops;
@@ -65,36 +58,23 @@ int main(void) {
   // constant of the fn-ptr-over-slice-refs field type.
   ops.cb = fill;
   ops.sum = sum_all;
-  // CHECK-LABEL: func.func @c_main
-  // CHECK: emitrust.constant <#emitrust.opaque<"Some(fill)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>
-  // CHECK: emitrust.constant <#emitrust.opaque<"Some(sum_all)">> : !emitrust.fn_ptr<(!emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32>
   uint8_t b[4];
   // Direct call to the address-taken callee: same slice signature, same
   // region-view argument.
   fill(b, 4u);
-  // CHECK: emitrust.slice_of mut %{{.*}} : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
-  // CHECK: call @fill(%{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32) -> ()
   // Invocation through the field: the borrow argument is a region view
   // at the array's cursor, exactly like the direct call above.
   ops.cb(b, 4u);
-  // CHECK: emitrust.slice_of mut %{{.*}} : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<ui8>>
-  // CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>, !emitrust.mut_ref<!emitrust.slice<ui8>>, ui32) -> ()
   // Rebinding the field to the deref-only callback.
   ops.cb = poke_first;
   ops.cb(b, 4u);
-  // CHECK: emitrust.constant <#emitrust.opaque<"Some(poke_first)">> : !emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>
-  // CHECK: emitrust.call_indirect
   // A LOCAL of the same fn-ptr type: the position mattered before FR-76
   // (param/local/field all funneled into the same residual), so the
   // local flavor is pinned too.
   void (*held)(uint8_t *, unsigned) = poke_first;
   held(b, 4u);
-  // CHECK: emitrust.variable named "held" : !emitrust.lvalue<!emitrust.fn_ptr<(!emitrust.mut_ref<!emitrust.slice<ui8>>, ui32)>>
-  // CHECK: emitrust.call_indirect
   // Const form through the field: a SHARED region view feeds the call
   // and the i32 result flows out of the call_indirect.
   int s = ops.sum(b, 4u);
-  // CHECK: emitrust.slice_of %{{.*}} : (!emitrust.lvalue<!emitrust.array<4xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
-  // CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(!emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32>, !emitrust.ref<!emitrust.slice<ui8>>, ui32) -> i32
   return s & 1;
 }

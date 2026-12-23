@@ -6,10 +6,10 @@
 // methods through that base pointer. No dynamic allocation, so the only
 // thing standing between this program and the transpiler is the inheritance
 // and virtual-dispatch design itself.
-#include <cstdio>
 
 #include "report.hpp"
 #include "shape.hpp"
+#include <print>
 
 int main(void) {
   Rect r(6, 4);
@@ -22,6 +22,6 @@ int main(void) {
   items[2] = &t;
 
   int total = report(items, 3);
-  printf("total=%d.%02d\n", total / 100, total % 100);
+  std::println("total={}.{:02}", total / 100, total % 100);
   return 0;
 }

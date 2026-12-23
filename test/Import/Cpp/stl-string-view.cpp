@@ -15,8 +15,6 @@
 // its pre-mutation value: the `full` load of the len cell appears before
 // the mutation's stores, and the post-mutation size() re-loads the cell.
 
-extern "C" int printf(const char *, ...);
-
 #include <string_view>
 
 // CHECK-LABEL: func.func @view_ops

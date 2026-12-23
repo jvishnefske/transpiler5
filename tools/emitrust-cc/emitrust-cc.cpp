@@ -929,12 +929,10 @@ reportTestEntries(mlir::Location foldLoc, llvm::ArrayRef<std::string> entries,
         wrapped = true;
         break;
       }
-      if (report.op) {
-        if (!located)
-          located = &report;
-      } else if (!absent) {
+      if (report.op && !located)
+        located = &report;
+      else if (!report.op && !absent)
         absent = &report;
-      }
     }
     if (wrapped)
       continue;
@@ -1650,6 +1648,54 @@ static bool loadActorOverrides(
   return true;
 }
 
+/// Renders the item graph (or, for `--emit=actor-plan` in source mode, the
+/// actor plan over it) into `text`, running the FR-62 F1a round-trip oracle
+/// when requested.
+///
+/// \returns 0 on success, 1 after a printed error.
+static int renderProjectGraphText(const mlir::emitrust::ItemGraph &graph,
+                                  EmitKind emitKind,
+                                  llvm::ArrayRef<std::string> inputs,
+                                  std::string &text) {
+  if (emitKind == EmitKind::ActorPlan) {
+    // FR-62 source mode: the whole project is ONE planning unit —
+    // the joint graph already keys each TU's file-statics with its
+    // own `tu<i>_` tag, so no per-unit retagging is needed.
+    std::vector<std::pair<std::string, std::string>> overrides;
+    if (!loadActorOverrides(overrides))
+      return 1;
+    emitrustcc::ActorUnit unit;
+    unit.sourcePaths.assign(inputs.begin(), inputs.end());
+    unit.graphTexts.push_back(graph.print());
+    emitrustcc::ActorPlan plan = emitrustcc::planActors(unit, overrides);
+    for (const std::string &note : plan.notes)
+      llvm::errs() << "warning: actor plan: " << note << "\n";
+    text = emitrustcc::renderActorPlan(plan);
+  } else {
+    text = graph.print();
+    // FR-62 F1a: the parser round-trip oracle. print -> parse ->
+    // print must be byte-identity; checked here, where the real
+    // printer output exists, so every --emit=item-graph test input
+    // can pin it with one extra flag.
+    if (verifyItemGraphRoundtripFlag) {
+      std::string parseError;
+      mlir::FailureOr<mlir::emitrust::ItemGraph> reparsed =
+          mlir::emitrust::parseItemGraphText(text, parseError);
+      if (mlir::failed(reparsed)) {
+        llvm::errs() << "error: item-graph round-trip parse failed: "
+                     << parseError << "\n";
+        return 1;
+      }
+      if (reparsed->print() != text) {
+        llvm::errs() << "error: item-graph round-trip re-print is "
+                        "not byte-identical to the original\n";
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
 /// Parses the `--actor-mode-map` file (when given) into (lifted actor
 /// type name, mode) entries for FR-62 F3's per-actor mode selection —
 /// `loadActorOverrides`'s sibling, but keyed by the LIFTED actor type
@@ -1733,11 +1779,10 @@ collectLinkActorUnits(llvm::ArrayRef<std::string> inputs,
     std::optional<llvm::StringRef> graph =
         mlir::emitrust::getShardItemGraph(*shard.moduleOp);
     if (!graph) {
-      if (missingShard) {
-        if (missingShard->empty())
-          *missingShard = shard.name;
+      if (missingShard && missingShard->empty())
+        *missingShard = shard.name;
+      if (missingShard)
         continue;
-      }
       llvm::errs() << "error: shard '" << shard.name
                    << "' carries no item-graph metadata (artifact predates "
                       "FR-57d?)\n";
@@ -2956,44 +3001,9 @@ int main(int argc, char **argv) {
       mlir::FailureOr<mlir::emitrust::ItemGraph> graph =
           mlir::emitrust::buildItemGraph(inputs, extra, compilationDatabasePath,
                                          databaseError);
-      if ((ok = mlir::succeeded(graph))) {
-        if (emitKind == EmitKind::ActorPlan) {
-          // FR-62 source mode: the whole project is ONE planning unit —
-          // the joint graph already keys each TU's file-statics with its
-          // own `tu<i>_` tag, so no per-unit retagging is needed.
-          std::vector<std::pair<std::string, std::string>> overrides;
-          if (!loadActorOverrides(overrides))
-            return 1;
-          emitrustcc::ActorUnit unit;
-          unit.sourcePaths.assign(inputs.begin(), inputs.end());
-          unit.graphTexts.push_back(graph->print());
-          emitrustcc::ActorPlan plan = emitrustcc::planActors(unit, overrides);
-          for (const std::string &note : plan.notes)
-            llvm::errs() << "warning: actor plan: " << note << "\n";
-          text = emitrustcc::renderActorPlan(plan);
-        } else {
-          text = graph->print();
-          // FR-62 F1a: the parser round-trip oracle. print -> parse ->
-          // print must be byte-identity; checked here, where the real
-          // printer output exists, so every --emit=item-graph test input
-          // can pin it with one extra flag.
-          if (verifyItemGraphRoundtripFlag) {
-            std::string parseError;
-            mlir::FailureOr<mlir::emitrust::ItemGraph> reparsed =
-                mlir::emitrust::parseItemGraphText(text, parseError);
-            if (mlir::failed(reparsed)) {
-              llvm::errs() << "error: item-graph round-trip parse failed: "
-                           << parseError << "\n";
-              return 1;
-            }
-            if (reparsed->print() != text) {
-              llvm::errs() << "error: item-graph round-trip re-print is "
-                              "not byte-identical to the original\n";
-              return 1;
-            }
-          }
-        }
-      }
+      if ((ok = mlir::succeeded(graph)) &&
+          renderProjectGraphText(*graph, emitKind, inputs, text) != 0)
+        return 1;
     } else {
       mlir::FailureOr<mlir::emitrust::ItemColoring> coloring =
           mlir::emitrust::colorItems(inputs, extra, compilationDatabasePath,
@@ -3135,20 +3145,19 @@ int main(int argc, char **argv) {
       mlir::FailureOr<mlir::emitrust::ItemGraph> merged = mlir::failure();
       if (missingShard.empty())
         merged = mergeLinkUnitGraphs(units, graphError);
-      if (!missingShard.empty()) {
-        if (explicitLift)
-          llvm::errs() << "warning: actor plan: --link lift demoted every "
-                          "actor: shard '"
-                       << missingShard
-                       << "' carries no item-graph metadata (artifact "
-                          "predates FR-57d?)\n";
-      } else if (mlir::failed(merged)) {
-        if (explicitLift)
-          llvm::errs() << "warning: actor plan: --link lift demoted every "
-                          "actor: stored item-graph metadata is "
-                          "unreadable: "
-                       << graphError << "\n";
-      } else {
+      const bool demoted = !missingShard.empty() || mlir::failed(merged);
+      if (demoted && explicitLift)
+        llvm::errs() << "warning: actor plan: --link lift demoted every "
+                        "actor: "
+                     << (!missingShard.empty()
+                             ? "shard '" + missingShard +
+                                   "' carries no item-graph metadata "
+                                   "(artifact predates FR-57d?)"
+                             : "stored item-graph metadata is "
+                               "unreadable: " +
+                                   graphError)
+                     << "\n";
+      auto runLinkedLift = [&]() {
         emitrustcc::ActorPlan plan = emitrustcc::planActors(units, {});
         if (mlir::failed(runActorLiftTail(*moduleOp, context, *merged, plan,
                                           /*allowReifiedModes=*/false,
@@ -3292,15 +3301,14 @@ int main(int argc, char **argv) {
       // --search path below already has all three for the same reason.
       std::string databaseError;
       mlir::FailureOr<mlir::emitrust::SearchInputs> analyses = mlir::failure();
-      if (!searchInputs) {
+      if (!searchInputs)
         analyses = mlir::emitrust::buildSearchInputs(
             inputs, extra, compilationDatabasePath, databaseError);
-        if (mlir::failed(analyses))
-          llvm::errs() << "warning: cannot build the project item graph"
-                       << (databaseError.empty() ? "" : ": ") << databaseError
-                       << "; the progress report has no denominator "
-                          "(denominator_source: ledger-only)\n";
-      }
+      if (!searchInputs && mlir::failed(analyses))
+        llvm::errs() << "warning: cannot build the project item graph"
+                     << (databaseError.empty() ? "" : ": ") << databaseError
+                     << "; the progress report has no denominator "
+                        "(denominator_source: ledger-only)\n";
       const mlir::emitrust::SearchInputs *joined = nullptr;
       if (searchInputs)
         joined = &*searchInputs;

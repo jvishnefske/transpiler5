@@ -1,24 +1,23 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/member-beside-base.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERBASE
-// RUN: not emitrust-import-c %t/member-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERDERIVED
-// RUN: not emitrust-import-c %t/array-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYDERIVED
-// RUN: not emitrust-import-c %t/global-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALDERIVED
-// RUN: not emitrust-import-c %t/static-local-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=STATICDERIVED
-// RUN: not emitrust-import-c %t/byvalue-param-derived.cpp 2>&1 | FileCheck %s --check-prefix=BYVALPARAM
-// RUN: not emitrust-import-c %t/byvalue-return-derived.cpp 2>&1 | FileCheck %s --check-prefix=BYVALRET
-// RUN: not emitrust-import-c %t/value-copy-derived.cpp 2>&1 | FileCheck %s --check-prefix=VALUECOPY
-// RUN: not emitrust-import-c %t/bare-block-derived.cpp 2>&1 | FileCheck %s --check-prefix=BAREBLOCK
-// RUN: not emitrust-import-c %t/virtual-dtor-plus-method.cpp 2>&1 | FileCheck %s --check-prefix=MULTIVIRT
-// RUN: not emitrust-import-c %t/empty-droppy-base-ctor.cpp 2>&1 | FileCheck %s --check-prefix=EMPTYCTOR
-// RUN: not emitrust-import-c %t/empty-droppy-base-call.cpp 2>&1 | FileCheck %s --check-prefix=EMPTYHOP
-// RUN: not emitrust-import-c %t/sizeof-polymorphic.cpp 2>&1 | FileCheck %s --check-prefix=SIZEOFPOLY
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/member-beside-base.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERBASE
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/member-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=MEMBERDERIVED
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/array-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=ARRAYDERIVED
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/global-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=GLOBALDERIVED
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/static-local-of-derived.cpp 2>&1 | FileCheck %s --check-prefix=STATICDERIVED
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/byvalue-param-derived.cpp 2>&1 | FileCheck %s --check-prefix=BYVALPARAM
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/byvalue-return-derived.cpp 2>&1 | FileCheck %s --check-prefix=BYVALRET
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/value-copy-derived.cpp 2>&1 | FileCheck %s --check-prefix=VALUECOPY
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/bare-block-derived.cpp 2>&1 | FileCheck %s --check-prefix=BAREBLOCK
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/virtual-dtor-plus-method.cpp 2>&1 | FileCheck %s --check-prefix=MULTIVIRT
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/empty-droppy-base-ctor.cpp 2>&1 | FileCheck %s --check-prefix=EMPTYCTOR
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/empty-droppy-base-call.cpp 2>&1 | FileCheck %s --check-prefix=EMPTYHOP
+// RUN: not emitrust-import-c %S/Inputs/inheritance-drop-invalid/sizeof-polymorphic.cpp 2>&1 | FileCheck %s --check-prefix=SIZEOFPOLY
 
 // W2.26 located-rejection ledger for the polymorphic-RAII value subset.
 // The wave admits exactly TWO new class shapes -- a derived class over a
 // destructor-carrying single base (with or without a destructor of its
 // own, to any chain depth, empty droppy base included) and a class whose
 // SOLE virtual member is its destructor -- because those are the shapes
-// measured byte-identical against `clang++ -std=c++17`
+// measured byte-identical against `clang++ -std=c++23`
 // (inheritance-drop.cpp, cpp-inheritance-drop.cpp). Everything below
 // stays a located rejection, now raised through the TRANSITIVE drop
 // predicate: every W2.17 use-site gate keyed on `userDeclaredDestructor`,
@@ -75,139 +74,28 @@
 //   as bit-fields and long double, closed HERE because admitting the
 //   sole-virtual-dtor class is what makes the fold reachable.
 
-//--- member-beside-base.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B(int v) : x(v) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct Mem {
-  int m;
-  Mem(int v) : m(v) {}
-  ~Mem() { printf("~M %d\n", m); }
-};
-struct D : B {
+// Input file Inputs/inheritance-drop-invalid/member-beside-base.cpp.
   // MEMBERBASE: member-beside-base.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct member of a class with a destructor
-  Mem m;
-  D(int v) : B(v), m(v) {}
-  ~D() { printf("~D\n"); }
-};
-int use(int n) { D d(n); return d.m.m; }
 
-//--- member-of-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B(int v) : x(v) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D(int v) : B(v), y(v) {}
-};
-struct Holder {
+// Input file Inputs/inheritance-drop-invalid/member-of-derived.cpp.
   // MEMBERDERIVED: member-of-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct member of a class with a destructor
-  D d;
-  Holder(int v) : d(v) {}
-};
-int use(int n) { Holder h(n); return h.d.y; }
 
-//--- array-of-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B() : x(0) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D() : y(0) {}
-};
-int use(int n) {
+// Input file Inputs/inheritance-drop-invalid/array-of-derived.cpp.
   // ARRAYDERIVED: array-of-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: array of a class with a destructor
-  D a[2];
-  a[0].y = n;
-  return a[0].y;
-}
 
-//--- global-of-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B() : x(0) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D() : y(0) {}
-};
+// Input file Inputs/inheritance-drop-invalid/global-of-derived.cpp.
 // GLOBALDERIVED: global-of-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: global or static object of a class with a destructor
-D g;
-int use(int n) { g.y = n; return g.y; }
 
-//--- static-local-of-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B() : x(0) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D() : y(0) {}
-};
-int use(int n) {
+// Input file Inputs/inheritance-drop-invalid/static-local-of-derived.cpp.
   // STATICDERIVED: static-local-of-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: global or static object of a class with a destructor
-  static D s;
-  s.y += n;
-  return s.y;
-}
 
-//--- byvalue-param-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B(int v) : x(v) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D(int v) : B(v), y(v) {}
-};
+// Input file Inputs/inheritance-drop-invalid/byvalue-param-derived.cpp.
 // BYVALPARAM: byvalue-param-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: class with a destructor passed or returned by value
-int takes(D d) { return d.y; }
-int use(int n) {
-  D d(n);
-  return takes(d);
-}
 
-//--- byvalue-return-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B(int v) : x(v) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D(int v) : B(v), y(v) {}
-};
+// Input file Inputs/inheritance-drop-invalid/byvalue-return-derived.cpp.
 // BYVALRET: byvalue-return-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: class with a destructor passed or returned by value
-D make(int n) { return D(n); }
-int use(int n) { return make(n).y; }
 
-//--- value-copy-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B(int v) : x(v) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D(int v) : B(v), y(v) {}
-};
+// Input file Inputs/inheritance-drop-invalid/value-copy-derived.cpp.
 // The reachable copy spelling rejects in `emitCXXConstructInit`, BEFORE
 // the W2.17 value-copy gate in `emitRValue` (which also went transitive,
 // as defense in depth for any rvalue-position copy that slips past the
@@ -215,91 +103,18 @@ struct D : B {
 // an object of a droppy-derived class can actually spell, and it is a
 // located rejection, measured -- not a silent move.
 // VALUECOPY: value-copy-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: copy/move construction
-int use(int n) {
-  D d(n);
-  D d2 = d;
-  return d2.y;
-}
 
-//--- bare-block-derived.cpp
-extern "C" int printf(const char *, ...);
-struct B {
-  int x;
-  B(int v) : x(v) {}
-  ~B() { printf("~B %d\n", x); }
-};
-struct D : B {
-  int y;
-  D(int v) : B(v), y(v) {}
-};
+// Input file Inputs/inheritance-drop-invalid/bare-block-derived.cpp.
 // BAREBLOCK: bare-block-derived.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: object of a class with a destructor outside a function, loop, or branch body
-int use(int n) {
-  int r = 0;
-  {
-    D d(n);
-    r = d.y;
-  }
-  return r;
-}
 
-//--- virtual-dtor-plus-method.cpp
-// W2.19a admits this class as a value and W2.19b admits the local
-// single-object pointer call (it devirtualizes); the pin moved FORWARD
-// again, to the pointer PARAMETER -- the caller set is open, so the
-// pointee's dynamic type is genuinely unknown and the call stays a
-// located rejection.
-extern "C" int printf(const char *, ...);
-struct S {
-  int id;
-  virtual ~S() { printf("~S %d\n", id); }
-  virtual int get() const { return id; }
-};
+// Input file Inputs/inheritance-drop-invalid/virtual-dtor-plus-method.cpp.
 // MULTIVIRT: virtual-dtor-plus-method.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: virtual method call through a pointer
-int use(S *p) {
-  return p->get();
-}
 
-//--- empty-droppy-base-ctor.cpp
-extern "C" int printf(const char *, ...);
-struct Shape {
-  Shape() { printf("shape ctor\n"); }
-  ~Shape() { printf("~Shape\n"); }
-};
-struct Circle : Shape {
-  int r;
+// Input file Inputs/inheritance-drop-invalid/empty-droppy-base-ctor.cpp.
   // EMPTYCTOR: empty-droppy-base-ctor.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: constructor of an empty base class
-  Circle(int v) : Shape(), r(v) {}
-};
-int use(int n) {
-  Circle c(n);
-  return c.r;
-}
 
-//--- empty-droppy-base-call.cpp
-extern "C" int printf(const char *, ...);
-struct Shape {
-  ~Shape() { printf("~Shape\n"); }
-  int id() const { return 1; }
-};
-struct Circle : Shape {
-  int r;
-  Circle(int v) : r(v) {}
-};
+// Input file Inputs/inheritance-drop-invalid/empty-droppy-base-call.cpp.
 // EMPTYHOP: empty-droppy-base-call.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: inherited member of an empty base class
-int use(int n) {
-  Circle c(n);
-  return c.id() + c.r;
-}
 
-//--- sizeof-polymorphic.cpp
-extern "C" int printf(const char *, ...);
-struct V {
-  int id;
-  V(int i) : id(i) {}
-  virtual ~V() { printf("~V %d\n", id); }
-};
-int use(int n) {
-  V v(n);
+// Input file Inputs/inheritance-drop-invalid/sizeof-polymorphic.cpp.
   // SIZEOFPOLY: sizeof-polymorphic.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: sizeof/alignof of a polymorphic class
-  return (int)sizeof(V) + v.id;
-}

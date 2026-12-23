@@ -68,14 +68,15 @@ static int sum6(const struct eth_addr *p) {
 }
 int defined_arg(void) { return sum6(&ethbroadcast); }
 
-// A cast + local pointer bound to `&g` and passed on (the etharp
-// `dest = (const struct eth_addr *)&ethbroadcast` flow): the pointer plan
-// resolves it to the same staged copy at the call.
+// A local pointer bound to `&g` and passed on (the etharp `dest =
+// &ethbroadcast` flow; etharp spells it with a same-type cast, which peels
+// transparently, see pointers-cast.c): the pointer plan resolves it to the
+// same staged copy at the call.
 // CHECK-LABEL: func.func @via_local
 // CHECK: emitrust.global_load @ethbroadcast : !emitrust.array<6xui8>
 // CHECK: call @ethernet_output
 int via_local(void) {
-  const struct eth_addr *dest = (const struct eth_addr *)&ethbroadcast;
+  const struct eth_addr *dest = &ethbroadcast;
   ethernet_output(dest);
   return 0;
 }

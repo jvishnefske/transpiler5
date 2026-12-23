@@ -14,19 +14,19 @@
 // `NsNsBox_i32`, which rustc's denied non_camel_case_types lint would
 // reject), at two argument types and through a nested namespace. Every
 // value derives from argc, so constant folding cannot hide a miscompile.
-// Byte-identical vs `clang++ -std=c++17`.
+// Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_namespace_class_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v; }
 };
 
@@ -34,30 +34,28 @@ namespace ns {
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v + 100; }
 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v + 7; }
 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
-  Box<int> g(seed);
-  ns::Box<int> n(seed);
-  Box<double> gd(0.5 * seed);
-  ns::Box<double> nd(0.5 * seed);
-  a::b::Box<int> deep(seed * 3);
-  printf("%d %d %.4f %.4f %d\n", g.get(), n.get(), gd.get(), nd.get(),
+  Box g(seed);
+  ns::Box n(seed);
+  Box gd(0.5 * seed);
+  ns::Box nd(0.5 * seed);
+  a::b::Box deep(seed * 3);
+  std::println("{} {} {:.4f} {:.4f} {}", g.get(), n.get(), gd.get(), nd.get(),
          deep.get());
   return 0;
 }

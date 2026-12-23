@@ -26,18 +26,18 @@
 // RUST: fn peek(&mut self) -> i32
 // RUST: G.with(
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int g = 7;
 
 struct S {
   int v;
-  S(int x) : v(x) {}
+  explicit S(int x) : v(x) {}
   int peek() { return g + v; }
 };
 
 int main(int argc, char **) {
   S s(argc);
-  printf("%d\n", s.peek());
+  std::println("{}", s.peek());
   return 0;
 }

@@ -131,10 +131,10 @@
 // CPP-NEXT:     std::printf("%d %lld %zu %zu %zu\n", k, w, all.size(), copy_of(v).size(), names.size());
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
+#include <print>
 
 void bump(int& x, const long long& by) {
     x += static_cast<int>(by);
@@ -177,7 +177,7 @@ std::vector<int> copy_of(const std::vector<int>& v) {
 int main() {
     int k = 3;
     bump(k, 10);
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     std::vector<std::string> names = {"a", "bb"};
     long long w = walk(v, names);
     std::vector<int> c = v;
@@ -190,6 +190,6 @@ int main() {
     std::string s = "x";
     names.push_back(s);
     names.push_back(std::move(s));
-    std::printf("%d %lld %zu %zu %zu\n", k, w, all.size(), copy_of(v).size(), names.size());
+    std::println("{} {} {} {} {}", k, w, all.size(), copy_of(v).size(), names.size());
     return 0;
 }

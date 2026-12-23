@@ -2,9 +2,9 @@
 // C99-45 (c-testsuite 00218 core): an enum : 8 bit-field with bit 7 set
 // must zero-extend on read. The stored code is computed from argc so no
 // constant folder can pre-decide the switch: 151 + argc == AMBIG_CONV
-// (152) at runtime, and the switch in convert_like_real must take the
-// AMBIG_CONV arm — a sign-extending read would see -104 and fall through
-// to the "broken" printf, diverging from the native binary. Also mirrors
+// (152) at runtime, and the comparison in convert_like_real must match
+// AMBIG_CONV — a sign-extending read would see -104 and fall through to
+// the "broken" printf, diverging from the native binary. Also mirrors
 // 00218's one-arm union carrying the struct, the Rust-keyword member
 // `type`, ->common.code chains, address-of-struct traffic, and a
 // flag write that must not clobber the neighbouring enum field.
@@ -43,13 +43,11 @@ enum cplus_tree_code {
 
 int matched(void) { return 41; }
 
-int convert_like_real(tree convs) {
-  switch ((enum tree_code)(convs)->common.code) {
-  case AMBIG_CONV:
+int convert_like_real(const union tree_node *convs) {
+  /* The enumerator is an `int` (C11 6.7.2.2p3) from another enum, so the
+     field is compared as the `int` it converts to. */
+  if ((int)convs->common.code == AMBIG_CONV)
     return matched();
-  default:
-    break;
-  }
   printf("unsigned enum bit-fields broken\n");
   return -1;
 }

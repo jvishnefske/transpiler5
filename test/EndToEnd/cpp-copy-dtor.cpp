@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.23: copy constructor x destructor INTERLEAVING, end to end. The
 // counting table (cpp-copy-ctor.cpp) proves copy COUNTS; this leg proves
-// copy/dtor ORDER -- a class that printf()s in its ctor, copy ctor, AND
+// copy/dtor ORDER -- a class that prints in its ctor, copy ctor, AND
 // dtor makes the full construction/destruction interleaving observable, so
 // the byte-diff sees reverse-declaration drop order AROUND return copies
 // and memberwise assignment, not just the copy tally.
@@ -20,18 +20,22 @@
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_copy_dtor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
+
+// std::println may throw (a failed write), and a destructor must not: the
+// destructor's line goes through a noexcept function.
+static void dtor_line(int id) noexcept { std::println("dtor {}", id); }
 
 struct Loud {
   int id;
-  Loud(int i) : id(i) { printf("ctor %d\n", id); }
-  Loud(const Loud &o) : id(o.id + 100) { printf("copy %d->%d\n", o.id, id); }
-  ~Loud() { printf("dtor %d\n", id); }
+  explicit Loud(int i) : id(i) { std::println("ctor {}", id); }
+  Loud(const Loud &o) : id(o.id + 100) { std::println("copy {}->{}", o.id, id); }
+  ~Loud() { dtor_line(id); }
 };
 
 Loud two_ret(int pick, int x) {
@@ -51,12 +55,12 @@ int main(int argc, char **argv) {
   // construction and t's.
   if (argc > 0) {
     Loud c = b;
-    printf("inner %d\n", c.id);
+    std::println("inner {}", c.id);
   }
   Loud t = two_ret(argc, argc + 10);
-  printf("got %d\n", t.id);
+  std::println("got {}", t.id);
   Loud m(argc + 50);
   m = a;
-  printf("assigned %d\n", m.id);
+  std::println("assigned {}", m.id);
   return 0;
 }

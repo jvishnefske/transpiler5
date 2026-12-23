@@ -2,15 +2,15 @@
 // Broad-capture regression: std::vector<double> end to end. stl-vector.cpp
 // already pins vector<int>; this widens the element-type coverage to a
 // floating element (push_back, size, and subscript). Byte-matches the
-// clang++-native build; main returns 0 and reports via printf.
+// clang++-native build; main returns 0 and reports via std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_vector_double > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 #include <vector>
+#include <print>
 
 int main() {
   std::vector<double> v;
@@ -18,8 +18,8 @@ int main() {
   v.push_back(2.25);
   v.push_back(-0.75);
   double s = 0;
-  for (unsigned i = 0; i < v.size(); i++)
-    s += v[i];
-  printf("%.2f %zu\n", s, v.size());
+  for (const double x : v)
+    s += x;
+  std::println("{:.2f} {}", s, v.size());
   return 0;
 }

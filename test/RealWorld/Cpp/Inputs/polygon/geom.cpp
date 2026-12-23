@@ -4,7 +4,7 @@
 
 long long shoelace_twice(const std::vector<Point> &pts) {
   long long acc = 0;
-  int n = (int)pts.size();
+  auto n = static_cast<int>(pts.size());
   for (int i = 0; i < n; i = i + 1) {
     int j = i + 1;
     if (j == n)
@@ -21,7 +21,7 @@ static int abs_int(int v) { return v < 0 ? -v : v; }
 
 long long perimeter_manhattan(const std::vector<Point> &pts) {
   long long acc = 0;
-  int n = (int)pts.size();
+  auto n = static_cast<int>(pts.size());
   for (int i = 0; i < n; i = i + 1) {
     int j = i + 1;
     if (j == n)

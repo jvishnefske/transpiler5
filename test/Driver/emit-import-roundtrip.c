@@ -58,9 +58,9 @@
 //--- lossy.c
 int on_ulonglong(unsigned long long v) {
   switch (v) {
-  case 0xFFFFFFFFFFFFFFFEull:
+  case 0xFFFFFFFFFFFFFFFEULL:
     return 1;
-  case 5ull:
+  case 5ULL:
     return 2;
   default:
     return 0;

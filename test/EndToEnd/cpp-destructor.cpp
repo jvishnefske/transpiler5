@@ -1,8 +1,8 @@
 // REQUIRES: cargo
 // W2.17: user-declared destructors -> `impl Drop`, end to end. THE oracle
 // for the wave: the emitted crate's stdout is diffed byte for byte against
-// a `clang++ -std=c++17` build of the identical source. A destructor that
-// printf()s makes DROP ORDER directly observable, so this differential is
+// a `clang++ -std=c++23` build of the identical source. A destructor that
+// prints makes DROP ORDER directly observable, so this differential is
 // not vacuous -- it is the only thing that can see the reverse-declaration
 // order, the per-iteration loop-body drop, and the branch-body drop that
 // the wave claims to reproduce.
@@ -20,52 +20,80 @@
 // Every value derives from argc, so no constant folding can pre-compute
 // the answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_destructor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void r_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct R {
+  R(const R &) = delete;
+  R &operator=(const R &) = delete;
   int id;
-  R(int i) : id(i) { printf("ctor %d\n", id); }
-  void bump(int d) { id += d; printf("bump -> %d\n", id); }
+  explicit R(int i) : id(i) { std::println("ctor {}", id); }
+  void bump(int d) { id += d; std::println("bump -> {}", id); }
   int get() const { return id; }
-  ~R() { printf("dtor %d\n", id); }
+  ~R() { r_dtor_line(id); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void guard_dtor_line() noexcept { std::println("guard dtor"); }
 
 // A field-less guard: no data, pure RAII.
 struct Guard {
-  Guard() { printf("guard ctor\n"); }
-  ~Guard() { printf("guard dtor\n"); }
+  Guard(const Guard &) = delete;
+  Guard &operator=(const Guard &) = delete;
+  Guard() { std::println("guard ctor"); }
+  ~Guard() { guard_dtor_line(); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void outl_dtor_line(int a0) noexcept { std::println("outl dtor {}", a0); }
 
 // A destructor DEFINED OUT OF LINE, in this same translation unit: the
 // FR-47 signature prepass leaves a body-less stub in the class walk, which
 // the top-level walk then fills in when it reaches `Outl::~Outl()`.
 struct Outl {
+  Outl(const Outl &) = delete;
+  Outl &operator=(const Outl &) = delete;
   int id;
-  Outl(int i) : id(i) { printf("outl ctor %d\n", id); }
+  explicit Outl(int i) : id(i) { std::println("outl ctor {}", id); }
   ~Outl();
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void manual_dtor_line(int a0) noexcept { std::println("manual dtor {}", a0); }
 
 // A member function literally spelled `drop`. It already owns the module
 // symbol `<Struct>_drop`, which is exactly why the destructor takes
 // `<Struct>_dtor` instead -- if the two collided, one of them would be
 // silently lost. Both must be callable/observable here.
 struct Manual {
+  Manual(const Manual &) = delete;
+  Manual &operator=(const Manual &) = delete;
   int id;
-  Manual(int i) : id(i) { printf("manual ctor %d\n", id); }
-  void drop() { printf("manual drop %d\n", id); }
-  ~Manual() { printf("manual dtor %d\n", id); }
+  explicit Manual(int i) : id(i) { std::println("manual ctor {}", id); }
+  void drop() const { std::println("manual drop {}", id); }
+  ~Manual() { manual_dtor_line(id); }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void box_dtor_line(int a0) noexcept { std::println("box dtor {}", a0); }
 template <typename T>
 struct Box {
+  Box(const Box &) = delete;
+  Box &operator=(const Box &) = delete;
   T v;
-  Box(T x) : v(x) { printf("box ctor %d\n", (int)v); }
-  ~Box() { printf("box dtor %d\n", (int)v); }
+  explicit Box(T x) : v(x) { std::println("box ctor {}", (int)v); }
+  ~Box() { box_dtor_line((int)v); }
 };
 
 // Reverse-declaration-order drop of three function-scope locals, plus a
@@ -81,11 +109,11 @@ static int scoped(int n) {
   }
   R d(n + 20);
   d.bump(3);
-  printf("scoped end %d\n", a.get() + b.get() + d.get());
+  std::println("scoped end {}", a.get() + b.get() + d.get());
   return a.get() + b.get() + d.get();
 }
 
-Outl::~Outl() { printf("outl dtor %d\n", id); }
+Outl::~Outl() { outl_dtor_line(id); }
 
 // A destructor-carrying object reached BY REFERENCE: a borrow never moves,
 // so the callee must not drop it and the caller must.
@@ -128,8 +156,8 @@ int main(int argc, char **argv) {
   m.drop();
   R seen(argc + 90);
   int lk = look(seen);
-  Box<int> bi(argc + 7);
+  Box bi(argc + 7);
   Box<long> bl(argc + 8);
-  printf("s=%d e=%d br=%d lk=%d bi=%d bl=%d\n", s, e, br, lk, bi.v, (int)bl.v);
+  std::println("s={} e={} br={} lk={} bi={} bl={}", s, e, br, lk, bi.v, (int)bl.v);
   return 0;
 }

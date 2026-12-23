@@ -20,7 +20,7 @@
 // CHECK-NEXT:   block
 // CHECK-NEXT:     print [spec(d flag='' width=None prec=None (call geo::Get 1:i32)), text ' ', spec(d flag='' width=None prec=None (const kWrap)), text ' ', spec(d flag='' width=None prec=None (cast i32 (const kNarrow))), text '\n']
 #include <cstdint>
-#include <cstdio>
+#include <print>
 
 static const int kA = 7;
 const std::uint32_t kWrap = 0xFFFFFFFFu + 2u;
@@ -30,12 +30,12 @@ namespace {
 const int kHidden = kA * 2;
 }
 int Get(int x) {
-    auto add = [x](int y) -> int { return x + y + kHidden; };
+    auto add = [x](int y) { return x + y + kHidden; };
     return add(::kA);
 }
 }  // namespace geo
 
 int main() {
-    std::printf("%d %u %d\n", geo::Get(1), kWrap, (int)kNarrow);
+    std::println("{} {} {}", geo::Get(1), kWrap, (int)kNarrow);
     return 0;
 }

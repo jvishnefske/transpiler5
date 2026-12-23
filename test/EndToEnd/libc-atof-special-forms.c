@@ -80,12 +80,10 @@ static int unordered(double a, double b) { return a != b; }
 
 int main(int argc, char **argv) {
   char buf[WIDTH];
-  int i;
-  int j;
   double d;
 
-  for (i = 0; i < NFORMS; i++) {
-    for (j = 0; j < WIDTH; j++) {
+  for (int i = 0; i < NFORMS; i++) {
+    for (int j = 0; j < WIDTH; j++) {
       buf[j] = forms[i + argc - 1][j];
     }
     d = atof(buf);

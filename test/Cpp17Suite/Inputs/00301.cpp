@@ -2,9 +2,9 @@
 // front/back on an empty vector is C++ UB, so the corpus only calls them
 // on non-empty vectors; a Rust panic-on-empty spelling is then a safe
 // refinement that byte-matches on every defined input.
-extern "C" int printf(const char *, ...);
 
 #include <vector>
+#include <print>
 
 int main() {
   std::vector<int> v;
@@ -16,6 +16,6 @@ int main() {
   v.pop_back();
   int b2 = v.back();
   int n = v.size();
-  printf("%d %d %d %d\n", f, b, b2, n);
+  std::println("{} {} {} {}", f, b, b2, n);
   return 0;
 }

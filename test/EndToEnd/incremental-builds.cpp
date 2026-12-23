@@ -21,10 +21,12 @@
 // RUN: %t.crate/target/release/incremental_builds; test $? -eq 42
 //
 // Without --incremental the same input yields nothing at all.
-// RUN: not emitrust-cc --emit=crate %s -o %t.strict.crate 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=STRICT
+// RUN: not emitrust-cc --emit=crate %s -o %t.strict.crate 2>&1 | FileCheck %s --check-prefix=STRICT
 
-extern "C" int printf(const char *, ...);
+#include <print>
+
+// A prototype the project declares and never defines (libc supplies it).
+extern "C" int abs(int);
 
 // --- In subset: a plain record and a free function over it.
 struct Counter {
@@ -44,7 +46,7 @@ public:
   int seed;
 };
 
-class Derived : Base {
+class Derived : private Base {
 public:
   int extra;
 };
@@ -61,8 +63,8 @@ int &pick(Counter &c) { return c.n; }
 // about working code rather than about a pile of stubs.
 int main(void) {
   Counter c;
-  c.n = total(20, 22);
-  printf("n=%d\n", c.n);
+  c.n = total(20, 22) + abs(0);
+  std::println("n={}", c.n);
   return c.n;
 }
 
@@ -73,7 +75,7 @@ int main(void) {
 // PORTING-NEXT: | dropped | 3 |
 // PORTING-NEXT: | missing | 0 |
 //
-// The `printf` prototype is `declared`: the project never defines it, so
+// The `abs` prototype is `declared`: the project never defines it, so
 // there is nothing to port and it is excluded from the fraction -- 6 portable
 // items out of 7 rows.
 // PORTING-NEXT: | declared | 1 |
@@ -116,6 +118,6 @@ int main(void) {
 // PORTING: | ported | green | `Counter` | record |
 // PORTING: | ported | green | `c_main` | function |
 // PORTING: | ported | green | `total` | function |
-// PORTING: | declared | grey | `printf` | function |
+// PORTING: | declared | grey | `abs` | function |
 
 // STRICT: error: unsupported: destructor with no definition in this translation unit

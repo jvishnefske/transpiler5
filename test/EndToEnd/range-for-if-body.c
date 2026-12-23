@@ -292,6 +292,9 @@ int switch_in_body(int n) {
     case 0:
       s += 1;
       break;
+    case 1:
+      s += 3;
+      break;
     default:
       s += 2;
       break;

@@ -53,7 +53,7 @@
 
 int printf(const char *, ...);
 
-struct P { int x, y; };
+struct P { int x; int y; };
 union U { int i; unsigned u; };
 
 // A by-value struct READ and WRITTEN in the body: the place lives in the

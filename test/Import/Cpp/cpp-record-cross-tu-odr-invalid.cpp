@@ -30,14 +30,13 @@
 //  * dtor-body theft: both sides droppy, different dtor bodies;
 //  * same-spelling method-body divergence through emitrust-import-c
 //    (rename OFF), so the sharpened key is pinned on both tools.
-// RUN: split-file %s %t
-// RUN: not emitrust-cc --emit=rust %t/droppy.cpp %t/pod.cpp 2>&1 | FileCheck %s --check-prefix=DTOR-DF
-// RUN: not emitrust-cc --emit=rust %t/pod.cpp %t/droppy.cpp 2>&1 | FileCheck %s --check-prefix=DTOR-PF
-// RUN: not emitrust-cc --emit=rust %t/method-lo.cpp %t/method-up.cpp 2>&1 | FileCheck %s --check-prefix=MBODY
-// RUN: not emitrust-cc --emit=rust %t/method-up.cpp %t/method-lo.cpp 2>&1 | FileCheck %s --check-prefix=MBODY-REV
-// RUN: not emitrust-cc --emit=rust %t/dtor-lo.cpp %t/dtor-up.cpp 2>&1 | FileCheck %s --check-prefix=DBODY
-// RUN: not emitrust-cc --emit=rust %t/dtor-up.cpp %t/dtor-lo.cpp 2>&1 | FileCheck %s --check-prefix=DBODY-REV
-// RUN: not emitrust-import-c %t/same-a.cpp %t/same-b.cpp 2>&1 | FileCheck %s --check-prefix=SAME
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/droppy.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/pod.cpp 2>&1 | FileCheck %s --check-prefix=DTOR-DF
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/pod.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/droppy.cpp 2>&1 | FileCheck %s --check-prefix=DTOR-PF
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/method-lo.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/method-up.cpp 2>&1 | FileCheck %s --check-prefix=MBODY
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/method-up.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/method-lo.cpp 2>&1 | FileCheck %s --check-prefix=MBODY-REV
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/dtor-lo.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/dtor-up.cpp 2>&1 | FileCheck %s --check-prefix=DBODY
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/dtor-up.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/dtor-lo.cpp 2>&1 | FileCheck %s --check-prefix=DBODY-REV
+// RUN: not emitrust-import-c %S/Inputs/cpp-record-cross-tu-odr-invalid/same-a.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/same-b.cpp 2>&1 | FileCheck %s --check-prefix=SAME
 
 // The FR-42/FR-52 recovery half: under --recover the conflicting record is
 // DROPPED (never merged), the function naming it takes a loud
@@ -46,33 +45,12 @@
 // lib/ImportC/RejectionLedger.cpp and test/RealWorld/run_realworld.py.
 // The `--implicit-check-not` on the POD body's `+ 5` proves the dropped
 // TU's member semantics never reach the emitted Rust under any mode.
-// RUN: emitrust-cc --recover --emit=rust %t/droppy.cpp %t/pod.cpp %t/rec-main.cpp | FileCheck %s --check-prefix=REC --implicit-check-not="+ 5i32"
-// RUN: emitrust-cc --recover --emit=rust %t/droppy.cpp %t/pod.cpp %t/rec-main.cpp 2>&1 >/dev/null | FileCheck %s --check-prefix=RECDIAG
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/droppy.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/pod.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/rec-main.cpp | FileCheck %s --check-prefix=REC --implicit-check-not="+ 5i32"
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-record-cross-tu-odr-invalid/droppy.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/pod.cpp %S/Inputs/cpp-record-cross-tu-odr-invalid/rec-main.cpp 2>&1 >/dev/null | FileCheck %s --check-prefix=RECDIAG
 
-//--- pod.cpp
-extern "C" int printf(const char *, ...);
-struct c {
-  int v;
-};
-int use_pod(int x) {
-  struct c p;
-  p.v = x + 5;
-  printf("pod %d\n", p.v);
-  return p.v;
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/pod.cpp.
 
-//--- droppy.cpp
-extern "C" int printf(const char *, ...);
-struct C {
-  int v;
-  ~C() { printf("dtor C %d\n", v); }
-};
-int use_droppy(int x) {
-  C d;
-  d.v = x + 1;
-  printf("droppy %d\n", d.v);
-  return d.v;
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/droppy.cpp.
 
 // Droppy TU first: the POD's TU is the second definer and carries the
 // located rejection. Before the fix this order gave the POD a phantom
@@ -83,60 +61,18 @@ int use_droppy(int x) {
 // DELETED the legitimate `dtor C 2` line from the program's output.
 // DTOR-PF: droppy.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'C' with a different shape in another translation unit
 
-//--- method-lo.cpp
-extern "C" int printf(const char *, ...);
-struct m {
-  int v;
-  int get() const { return v; }
-};
-int use_l(int x) {
-  m a;
-  a.v = x + 6;
-  printf("L %d\n", a.get());
-  return a.get();
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/method-lo.cpp.
 
-//--- method-up.cpp
-extern "C" int printf(const char *, ...);
-struct M {
-  int v;
-  int get() const { return v + 100; }
-};
-int use_u(int x) {
-  M a;
-  a.v = x;
-  printf("U %d\n", a.get());
-  return a.get();
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/method-up.cpp.
 
 // Method-BODY theft, the channel a drop bit cannot see (measured before
 // the fix: `L 7` -> `L 107`, `U 101` -> `U 1` depending on order).
 // MBODY: method-up.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'M' with a different shape in another translation unit
 // MBODY-REV: method-lo.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'M' with a different shape in another translation unit
 
-//--- dtor-lo.cpp
-extern "C" int printf(const char *, ...);
-struct d {
-  int v;
-  ~d() { printf("bye lower %d\n", v); }
-};
-int use_dl(int x) {
-  d a;
-  a.v = x + 6;
-  return a.v;
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/dtor-lo.cpp.
 
-//--- dtor-up.cpp
-extern "C" int printf(const char *, ...);
-struct D {
-  int v;
-  ~D() { printf("bye UPPER %d\n", v); }
-};
-int use_du(int x) {
-  D a;
-  a.v = x;
-  return a.v;
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/dtor-up.cpp.
 
 // Dtor-BODY theft: both sides droppy, so a has_drop bit agrees on both --
 // only the body hash can tell them apart (measured before the fix:
@@ -144,43 +80,16 @@ int use_du(int x) {
 // DBODY: dtor-up.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'D' with a different shape in another translation unit
 // DBODY-REV: dtor-lo.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'D' with a different shape in another translation unit
 
-//--- same-a.cpp
-struct M {
-  int v;
-  int get() const { return v; }
-};
-int use_s1(int x) {
-  M a;
-  a.v = x;
-  return a.get();
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/same-a.cpp.
 
-//--- same-b.cpp
-struct M {
-  int v;
-  int get() const { return v + 100; }
-};
-int use_s2(int x) {
-  M a;
-  a.v = x;
-  return a.get();
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/same-b.cpp.
 
 // Same spelling, divergent method bodies, rename OFF: an IFNDR input, but
 // "silently pick one body" is still a miscompile against either TU's
 // intent, so import-c rejects it under the same wording.
 // SAME: same-b.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of struct 'M' with a different shape in another translation unit
 
-//--- rec-main.cpp
-extern "C" int printf(const char *, ...);
-int use_pod(int);
-int use_droppy(int);
-int main(int argc, char **) {
-  int a = use_pod(argc);
-  int b = use_droppy(argc);
-  printf("sums %d %d\n", a, b);
-  return 0;
-}
+// Input file Inputs/cpp-record-cross-tu-odr-invalid/rec-main.cpp.
 
 // The surviving droppy record keeps its Drop impl; the POD's user is a
 // LOUD stub, never a silently re-bound body.

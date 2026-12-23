@@ -37,7 +37,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
 // RUN:   --crate-name=cabistructs %s -o %t.crate --build
-// RUN: clang -std=c11 -DC_ABI_NATIVE_MAIN %s -o %t.native
+// RUN: clang -std=c11 %S/Inputs/c-abi-exports-structs-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-structs-dlopen-host.c \
 // RUN:   -o %t.host -ldl
 //
@@ -105,28 +105,15 @@ int tflac_validate(struct tflac *t, int n) {
 
 /* Reads every field back with a different weight, so any two fields swapping
    places changes the answer. */
-unsigned tflac_peek(struct tflac *t) {
+unsigned tflac_peek(const struct tflac *t) {
   return t->cur_blocksize * 3u + t->channel_mode * 5u +
          t->partition_order * 7u + t->samplerate;
 }
 
-float span_width(struct span *s) {
+float span_width(const struct span *s) {
   return (s->hi.x - s->lo.x) + (s->hi.y - s->lo.y);
 }
 
-// The native oracle's entry point, compiled only for the native leg. It runs
-// the SAME driver body the dlopen host runs, so the two outputs are comparable
-// by construction.
-#ifdef C_ABI_NATIVE_MAIN
-#include <stdio.h>
-#include "Inputs/c-abi-exports-structs-dlopen-driver.h"
-
-int main(int argc, char **argv) {
-  (void)argv;
-  run_driver(argc);
-  return 0;
-}
-#endif
 
 // TOML:      [lib]
 // TOML-NEXT: name = "cabistructs"

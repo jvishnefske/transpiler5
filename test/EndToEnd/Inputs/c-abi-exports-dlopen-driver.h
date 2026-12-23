@@ -1,7 +1,7 @@
 /* FR-139: the ONE driver body of the c-abi-exports dlopen end-to-end test,
    compiled twice so that the two legs cannot drift apart.
 
-   In the NATIVE leg it is included by the library source itself, so every
+   In the NATIVE leg it is included right after the library source in one TU (the Inputs/<test>-native-main.c wrapper), so every
    call below binds to the C function directly. In the dlopen leg it is
    included by the host after the host has declared file-scope FUNCTION
    POINTERS under the very same names and filled them from dlsym, so the
@@ -15,10 +15,9 @@
 
 static void run_driver(int seed) {
   unsigned crc = 0xFFFFu;
-  int i;
   printf("scale=%d\n", scale(seed, 7));
   printf("scale=%d\n", scale(-seed, 3));
-  for (i = 0; i < 8; ++i)
+  for (int i = 0; i < 8; ++i)
     crc = crc_step(crc, (unsigned char)(seed * 31 + i * 17));
   printf("crc=%u\n", crc);
   printf("widen=%lld\n", widen(seed * 1000003, seed + 7));

@@ -1,4 +1,4 @@
-// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %s
+// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %S/Inputs/coloring-cpp-class-gates.cpp.checks
 
 // FR-118/FR-117: the two class-level screens FR-41's admissibility probe was
 // measurably OUT OF STEP with, one in each direction. Both divergences were
@@ -102,7 +102,7 @@ struct Movable {
 struct Delegating {
   int v;
   Delegating() : v(0) {}
-  Delegating(int n) : Delegating() { v = n; }
+  explicit Delegating(int n) : Delegating() { v = n; }
 };
 
 /// A DEFAULTED copy constructor is rejected too (the importer's gate runs on
@@ -188,23 +188,3 @@ struct HoldsInherits {
 };
 
 int main() { return 0; }
-
-// CHECK:      item Conv kind=record color=green reason=admissible
-// CHECK-NEXT: item Copyable kind=record color=green reason=admissible
-// CHECK-NEXT: item DefaultedCopy kind=record color=red reason=inadmissible construct=copy-move-constructor
-// CHECK-NEXT: item Delegating kind=record color=red reason=inadmissible construct=copy-move-constructor
-// CHECK-NEXT: item DropBase kind=record color=green reason=admissible
-// CHECK-NEXT: item HoldsInherits kind=record color=red reason=inadmissible construct=destructor
-// CHECK-NEXT: item Inherits kind=record color=green reason=admissible
-// CHECK-NEXT: item MemberBesideBase kind=record color=red reason=inadmissible construct=destructor
-// CHECK-NEXT: item Movable kind=record color=red reason=inadmissible construct=copy-move-constructor
-// CHECK-NEXT: item MultiVirt kind=record color=green reason=admissible
-// CHECK-NEXT: item NonConstCopy kind=record color=red reason=inadmissible construct=copy-move-constructor
-// CHECK-NEXT: item OpStruct kind=record color=green reason=admissible
-// CHECK-NEXT: item Plain kind=record color=green reason=admissible
-// CHECK-NEXT: item SoleVirt kind=record color=green reason=admissible
-// CHECK-NEXT: item UnionOp kind=record color=green reason=admissible
-// CHECK-NEXT: item VirtMethod kind=record color=green reason=admissible
-// CHECK-NEXT: item c_main kind=function color=green reason=admissible
-// CHECK-NEXT: tally green=11 yellow=0 red=6
-// CHECK-NOT:  item

@@ -397,7 +397,7 @@ def test_census_counts_only_main_file_functions_and_callers_of_rejected_ones(
 def _run_native(tmp_path, name, srcs):
     exe = tmp_path / name
     subprocess.run(
-        ["clang++", "-std=c++17", "-O1"] + [str(s) for s in srcs] + ["-o", str(exe)],
+        ["clang++", "-std=c++23", "-O1"] + [str(s) for s in srcs] + ["-o", str(exe)],
         check=True,
         capture_output=True,
         cwd=str(tmp_path),

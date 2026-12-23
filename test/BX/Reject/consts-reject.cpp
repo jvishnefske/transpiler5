@@ -10,12 +10,14 @@
 // -- because Rust treats that name as a PATTERN (rustc E0005/E0530 even for
 // an equal value); an anonymous-namespace constant referenced from outside
 // (rustc E0603); and a constant whose definition N13's namespace merge moves
-// after its use (C++ defines a constant before its use).
+// after its use (C++ defines a constant before its use). A use of a refused
+// global keeps the "global variable" refusal at the use.
 // RUN: not %emitrust-bx %s -o %t.rs 2> %t.err
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
-// COUNT: {{^}}15{{$}}
+// COUNT: {{^}}19{{$}}
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -27,8 +29,8 @@ extern const int kExtern;
 const volatile int kVolatile = 1;
 // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:1: error: unsupported: global variable
 thread_local const int kTls = 2;
-// CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:1: error: unsupported: constant of non-kernel type 'const std::uint8_t[3]'
-static const std::uint8_t kTable[] = {1, 2, 3};
+// CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:1: error: unsupported: constant of non-kernel type 'const std::array<std::uint8_t, 3>'
+static const std::array<std::uint8_t, 3> kTable = {1, 2, 3};
 // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:1: error: unsupported: constant of non-kernel type 'const int *const'
 const int* const kPtr = &counter;
 // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:1: error: unsupported: constant of non-kernel type 'const float'
@@ -67,7 +69,7 @@ int Loop(int x) {
         x += kOk;
     }
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:21: error: unsupported: variable 'kOk' has the name of a constant
-    auto f = [](int kOk) -> int { return kOk; };
+    auto f = [](int kOk) { return kOk; };
     return f(x);
 }
 
@@ -86,6 +88,11 @@ const int k3 = k0 + k1;
 int main() {
     // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:28: error: unsupported: 'geo::kHidden' is internal to namespace 'geo' (a C++ anonymous-namespace member, a private Rust `const`) and is referenced from outside it
     std::printf("%d %d\n", geo::kHidden, geo::k3);
+    // CHECK-NEXT: consts-reject.cpp:[[@LINE+4]]:35: error: unsupported: global variable
+    // CHECK-NEXT: consts-reject.cpp:[[@LINE+3]]:41: error: unsupported: global variable
+    // CHECK-NEXT: consts-reject.cpp:[[@LINE+2]]:57: error: unsupported: global variable
+    // CHECK-NEXT: consts-reject.cpp:[[@LINE+1]]:83: error: unsupported: global variable
+    std::printf("%d %zu %d %f\n", kTls, kTable.size(), *kPtr, static_cast<double>(kHalf));
     return 0;
 }
 // CHECK-NOT: error

@@ -3,7 +3,7 @@
 // omitted BODY-FAIL method, with `main` touching neither, must go from an
 // EMPTY emitted crate (the whole class plus everything naming it rejected,
 // pre-FR-112) to a full one in STRICT mode -- and the full one must be
-// byte-identical to the `clang++ -std=c++17` native. `cargo build` success
+// byte-identical to the `clang++ -std=c++23` native. `cargo build` success
 // alone cannot see a miscompile, so the stdout diff is the oracle; every
 // printed value derives from argc so no constant fold can pre-compute the
 // answers on both sides and hide a wiring bug.
@@ -22,21 +22,21 @@
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build 2>%t.err
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_contained_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Vec2 {
-  int x;
-  int y;
-  Vec2() : x(0), y(0) {}
+  int x = 0;
+  int y = 0;
+  Vec2() = default;
   void set(int a, int b) { x = a; y = b; }
   int sum() const { return x + y; }
   // Omitted silently: non-identifier DeclarationName.
-  bool operator==(const Vec2 &o) const { return x == o.x && y == o.y; }
+  bool operator==(const Vec2 &) const = default;
   // Omitted loudly: the body fails on the pointer cast.
   int bad() const { return *(int *)(long)x; }
 };
@@ -44,10 +44,10 @@ struct Vec2 {
 int main(int argc, char **argv) {
   Vec2 v;
   v.set(argc, argc * 2 + 1);
-  printf("sum=%d\n", v.sum());
+  std::println("sum={}", v.sum());
   Vec2 w;
   w.set(v.sum(), argc);
-  printf("x=%d y=%d\n", w.x, w.y);
+  std::println("x={} y={}", w.x, w.y);
   return 0;
 }
 

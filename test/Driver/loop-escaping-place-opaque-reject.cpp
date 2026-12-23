@@ -23,8 +23,8 @@
 // side effect for the import-time gate to catch.
 // RUN: not emitrust-cc --emit=rust %s -o - 2>&1 | FileCheck %s
 
-#include <cstdio>
 #include <string>
+#include <print>
 
 int f(int n) {
   for (;;) {
@@ -44,6 +44,6 @@ int f(int n) {
 // CHECK-NOT: failed to legalize operation 'scf.while'
 
 int main() {
-  printf("%d\n", f(1));
+  std::println("{}", f(1));
   return 0;
 }

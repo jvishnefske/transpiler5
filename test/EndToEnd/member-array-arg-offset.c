@@ -30,22 +30,19 @@ struct S {
 };
 
 static void fill(unsigned char *p, unsigned int n, unsigned char seed) {
-  unsigned int i;
-  for (i = 0u; i < n; i++)
+  for (unsigned int i = 0u; i < n; i++)
     p[i] = (unsigned char)(seed + i);
 }
 
 static unsigned int sum(const unsigned char *p, unsigned int n) {
-  unsigned int i;
   unsigned int t = 0u;
-  for (i = 0u; i < n; i++)
+  for (unsigned int i = 0u; i < n; i++)
     t += (unsigned int)p[i];
   return t;
 }
 
 static void dump(const unsigned char *p, unsigned int n) {
-  unsigned int i;
-  for (i = 0u; i < n; i++)
+  for (unsigned int i = 0u; i < n; i++)
     printf("%u\n", (unsigned int)p[i]);
 }
 

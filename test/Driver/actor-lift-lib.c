@@ -48,7 +48,7 @@ int poke(void) {
 
 int get_flags(void) { return flags; }
 
-int (*hook(void))(void) { return poke; }
+int (*hook(void))(void) { return &poke; }
 
 // Cross client: direct footprint empty, closure reads COUNTER (exported)
 // and FLAGS (demoted) — it gains the &mut parameter only for the exported

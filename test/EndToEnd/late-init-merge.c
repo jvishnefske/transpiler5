@@ -34,7 +34,8 @@ int helper(int v) { return v * 3 + 1; }
 void twiddle(int *p) { *p = *p + 1; }
 
 struct Pt {
-  int x, y;
+  int x;
+  int y;
 };
 
 struct Pt mkpt(int n) {

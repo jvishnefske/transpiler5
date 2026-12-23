@@ -1,0 +1,49 @@
+; FileCheck patterns for union-opaque-arm-access.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-DAG: emitrust.struct_def @[[U:([A-Za-z0-9_]+_)?U]] ["opaque"] [!emitrust.array<20xui8>] {{.*}}emitrust.opaque_union}
+CHECK-LABEL: func.func @read4
+CHECK: emitrust.member %{{.*}}["u"] : (!emitrust.lvalue<!emitrust.struct<"{{([A-Za-z0-9_]+_)?}}Rec">>) -> !emitrust.lvalue<!emitrust.struct<"[[U]]">>
+CHECK: emitrust.member %{{.*}}["opaque"] : (!emitrust.lvalue<!emitrust.struct<"[[U]]">>) -> !emitrust.lvalue<!emitrust.array<20xui8>>
+CHECK: emitrust.call_opaque "u32::from_ne_bytes"(%{{.*}}) : (!emitrust.array<4xui8>) -> ui32
+CHECK-LABEL: func.func @write4
+CHECK: emitrust.member %{{.*}}["opaque"]
+CHECK: emitrust.call_opaque "u32::to_ne_bytes"(%{{.*}}) : (ui32) -> !emitrust.array<4xui8>
+CHECK-LABEL: func.func @read6
+CHECK: emitrust.member %{{.*}}["opaque"]
+CHECK: arith.muli
+CHECK: emitrust.call_opaque "u32::from_ne_bytes"
+CHECK-LABEL: func.func @write6
+CHECK: arith.muli
+CHECK: emitrust.call_opaque "u32::to_ne_bytes"
+CHECK-LABEL: func.func @read6c
+CHECK: arith.constant 12 : i64
+CHECK: emitrust.call_opaque "u32::from_ne_bytes"
+CHECK-LABEL: func.func @readz
+CHECK: arith.constant 16 : i64
+CHECK: emitrust.subscript %{{.*}} : (!emitrust.lvalue<!emitrust.array<20xui8>>, i64) -> !emitrust.lvalue<ui8>
+CHECK-NOT: ne_bytes
+CHECK-LABEL: func.func @writez
+CHECK: arith.constant 16 : i64
+CHECK: emitrust.subscript %{{.*}} : (!emitrust.lvalue<!emitrust.array<20xui8>>, i64) -> !emitrust.lvalue<ui8>
+CHECK-NOT: ne_bytes
+CHECK-LABEL: func.func @local_pun
+CHECK: emitrust.variable named "r" : !emitrust.lvalue<!emitrust.struct<"{{([A-Za-z0-9_]+_)?}}Rec">>
+CHECK: emitrust.call_opaque "u32::to_ne_bytes"
+CHECK: emitrust.call_opaque "u32::from_ne_bytes"
+CHECK-LABEL: func.func @comp
+CHECK: emitrust.call_opaque "u32::from_ne_bytes"
+CHECK: emitrust.call_opaque "u32::to_ne_bytes"
+CHECK-LABEL: func.func @bump
+CHECK: emitrust.subscript
+CHECK: emitrust.assign
+CHECK-NOT: ne_bytes
+CHECK-LABEL: func.func @gw
+CHECK: emitrust.global_load @g
+CHECK: emitrust.call_opaque "u32::to_ne_bytes"
+CHECK: emitrust.global_store %{{.*}}, @g
+CHECK-LABEL: func.func @gr
+CHECK: emitrust.global_load @g
+CHECK: emitrust.call_opaque "u32::from_ne_bytes"
+CHECK-NOT: emitrust.global_store
+CHECK-NOT: ["ip4"]
+CHECK-NOT: ["ip6"]

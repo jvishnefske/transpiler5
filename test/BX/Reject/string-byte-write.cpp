@@ -10,8 +10,8 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}2{{$}}
-#include <cstdio>
 #include <string>
+#include <print>
 
 int main() {
     std::string s = "abc";
@@ -20,6 +20,6 @@ int main() {
     s[1] = 'x';
     // CHECK-NEXT: string-byte-write.cpp:[[@LINE+1]]:5: error: unsupported: assignment to a std::string element (Rust has no safe String byte write)
     s[2] += 1;
-    std::printf("%s %d\n", s.c_str(), first);
+    std::println("{} {:d}", s.c_str(), first);
     return 0;
 }

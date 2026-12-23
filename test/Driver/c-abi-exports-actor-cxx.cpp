@@ -41,7 +41,7 @@
 // RUN: grep -c no_mangle %t.cabi/src/lib.rs > %t.cabi.count
 // RUN: FileCheck %s --check-prefix=COUNT --input-file=%t.cabi.count
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Box {
   int v;
@@ -60,7 +60,7 @@ int add_to_tally(int d) { tally = tally + d; return tally; }
 int main(int argc, char **) {
   Box b;
   b.v = argc;
-  printf("%d %d\n", b.step(argc), add_to_tally(argc));
+  std::println("{} {}", b.step(argc), add_to_tally(argc));
   return 0;
 }
 

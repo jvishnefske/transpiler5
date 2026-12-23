@@ -2329,6 +2329,15 @@ private:
   FailureOr<const clang::VarDecl *>
   classifyFnPtrPointerResult(const clang::FunctionType *fnType, Location loc);
 
+  /// The parameter / result halves of the function-pointer type mapping
+  /// in `mapType`: each component maps and validates, or one located
+  /// rejection is emitted.
+  LogicalResult mapFnPtrInputs(const clang::FunctionProtoType *proto,
+                               Location loc, bool classifyComponents,
+                               SmallVectorImpl<Type> &inputs);
+  LogicalResult mapFnPtrResult(const clang::FunctionType *fnType, Location loc,
+                               SmallVectorImpl<Type> &results);
+
   /// Returns the single-global-base routed to by an erased-pointer-return
   /// call (CTS-S, 00089), or null: `expr` (stripped of trivia) must be a
   /// call whose direct callee classified to the erased global-return kind,
@@ -3310,6 +3319,49 @@ private:
   /// clean slate of the FR-112 containment fixpoint in `importCXXMethods`.
   void eraseImportedMethodFuncs(const clang::CXXRecordDecl *record);
 
+  /// The recovery-mode replacement symbol for a function whose emitted
+  /// `name` collides with another's (FR-195): non-empty only for a recovery
+  /// stub, empty (reject) otherwise.
+  std::string reserveRecoveryCollisionName(const clang::FunctionDecl *func,
+                                           llvm::StringRef name);
+
+  /// The FR-209 per-parameter delegation records attached to the imported
+  /// function `built` (one per slice parameter delegated to a callee).
+  SmallVector<Attribute>
+  sliceParamDelegationRecords(const clang::FunctionDecl *body,
+                              FunctionType built);
+
+  /// One BASE initializer of a C++ constructor (`Derived() : Base(a)`),
+  /// constructed in place against `self.base`.
+  LogicalResult
+  emitCtorBaseInitializer(const clang::CXXCtorInitializer *init,
+                          emitrust::StructType cxxOwnerStructType);
+
+  /// FR-126 (channel 2): ledgers a failed template specialization (its own
+  /// row when `ledgerFailedRow`) and every LATER sibling definition the
+  /// aborted walk never visited, attributed to the failed one.
+  void
+  ledgerSpecializationFailure(const clang::Decl *failed, bool ledgerFailedRow,
+                              Location failLoc, const std::string &failReason,
+                              llvm::ArrayRef<const clang::Decl *> laterSpecs);
+
+  /// Whether `call` passes `*param` to a callee parameter that maps to a
+  /// mutable reference (FR-153's mutable-borrow demand).
+  bool callForwardsCursorDerefAsMut(const clang::CallExpr *call,
+                                    const clang::FunctionDecl *callee,
+                                    const clang::ParmVarDecl *param);
+
+  /// The two inputs (region slice, in-out cursor) a planned cursor
+  /// parameter lowers to in `importFunction`'s signature.
+  LogicalResult appendCursorParamInputs(const clang::ParmVarDecl *param,
+                                        unsigned index,
+                                        const clang::FunctionDecl *definition,
+                                        SmallVectorImpl<Type> &inputTypes);
+
+  /// The W2.2 member-shape gate of `collectRecordFields` (destructor and
+  /// constructor name-clash checks), one located rejection per violation.
+  LogicalResult checkCxxMemberShapes(const clang::CXXRecordDecl *cxxRecord);
+
   /// W2.2: the per-(class, overload-signature) mangled `func.func`/
   /// `emitrust.impl` symbol name for `method`:
   /// `<StructName>_<methodBaseName>[_<overloadSuffix>]`. `<StructName>` is
@@ -3619,7 +3671,12 @@ private:
   /// for the `==` spelling), without ever materializing an iterator.
   /// `findCall` is the matched `find` member call.
   FailureOr<Value> emitStlFindEndTest(const clang::CXXOperatorCallExpr *call,
-                                      const clang::CXXMemberCallExpr *findCall);
+                                      const clang::CXXMemberCallExpr *findCall,
+                                      bool negated = false);
+  /// FR-292: a C++20 `CXXRewrittenBinaryOperator` (`a != b` as `!(a == b)`,
+  /// `a < b` as `(a <=> b) < 0`) lowers as its semantic form.
+  FailureOr<Value>
+  emitRewrittenComparison(const clang::CXXRewrittenBinaryOperator *rewritten);
 
   /// W2.20: rejects a store through a `std::map::at()` place, whose Rust
   /// image is a SHARED reference. Called from the three write positions
@@ -4499,6 +4556,13 @@ private:
                                      ArrayAttr fieldTypes, unsigned &typeIndex,
                                      SmallVectorImpl<Attribute> &fields,
                                      Location loc);
+
+  /// One anonymous struct/union member of `convertRecordAPValue`: a struct
+  /// recurses, a union converts its single aliased storage slot.
+  LogicalResult convertAnonymousMemberAPValue(
+      const clang::APValue &fieldValue, const clang::RecordDecl *member,
+      ArrayAttr fieldTypes, unsigned &typeIndex,
+      SmallVectorImpl<Attribute> &fields, Location loc);
 
   /// Converts the constant value of a union — a flattened anonymous
   /// union member, or a named/untagged union type imported as a
@@ -5739,6 +5803,35 @@ private:
       const clang::StringLiteral *literal, unsigned firstArgIndex,
       SmallVectorImpl<Value> &operands, bool allowRawBypass = false,
       bool *rawBypassed = nullptr);
+  /// FR-292: the same translation over a format and an argument list that
+  /// need not come from one call (`std::print` feeds the printf twin of its
+  /// std::format string and its re-ordered arguments). `firstArgNumber` is
+  /// the call-argument number of `args[0]`, used only in diagnostics.
+  FailureOr<std::string> translatePrintfFormat(
+      Location loc, llvm::StringRef format,
+      llvm::ArrayRef<const clang::Expr *> args, unsigned firstArgNumber,
+      SmallVectorImpl<Value> &operands, bool allowRawBypass, bool *rawBypassed);
+
+  /// FR-292: lowers a statement-position C++23 `std::print` /
+  /// `std::println` call (to stdout, or to the literal `stdout` / `stderr`
+  /// stream) by rewriting its std::format string into the exact printf twin
+  /// (StdFormatString.h) and lowering that through `translatePrintfFormat`.
+  /// Every field without an exact printf twin is a located rejection.
+  LogicalResult emitStdPrint(const clang::CallExpr *call, bool newline);
+  /// FR-292: C++23 `std::to_underlying(e)`, defined as
+  /// `static_cast<std::underlying_type_t<E>>(e)`: the enum value cast to the
+  /// call's (underlying integer) type.
+  FailureOr<Value> emitStdToUnderlying(const clang::CallExpr *call);
+  /// The read of a scalar glvalue as its lvalue-to-rvalue conversion to
+  /// `valueType` performs it.
+  FailureOr<Value> emitScalarRead(const clang::Expr *sub,
+                                  clang::QualType valueType, Location loc);
+  Value emitDeclRefReadShortcut(const clang::Expr *sub, Location loc);
+  FailureOr<Value> emitPlaceRead(const clang::Expr *sub,
+                                 clang::QualType valueType, Location loc);
+  /// FR-292: the `std::print` argument as the printf lowering consumes it
+  /// (a temporary's initializer in place of the temporary).
+  static const clang::Expr *stdPrintArgAsPrintfArg(const clang::Expr *arg);
 
   /// Lowers a definition-less `sprintf(dest, fmt, ...)` call (CTS-P9,
   /// 00186). The format must be an ordinary string literal and translates
@@ -6606,6 +6699,19 @@ private:
   /// before this point), globals, arithmetic on pointers to arrays
   /// (rows), and every other pointer source are located rejections.
   FailureOr<PtrExprValue> emitPointerRValue(const clang::Expr *expr);
+  /// The read of a pointer GLVALUE as its lvalue-to-rvalue conversion
+  /// performs it (shared with FR-292's glvalue std::print arguments). Sets
+  /// `unmodeled`, with no diagnostic, when the glvalue is none of the
+  /// modeled shapes, so the caller raises its own located rejection.
+  FailureOr<PtrExprValue> emitPointerLValueRead(const clang::Expr *glvalue,
+                                                Location loc, bool &unmodeled);
+  FailureOr<PtrExprValue> emitPointerMemberRead(const clang::Expr *glvalue,
+                                                const clang::FieldDecl *field,
+                                                Location loc);
+  FailureOr<PtrExprValue> emitPointerDerefRead(const clang::Expr *sub,
+                                               Location loc, bool &unmodeled);
+  FailureOr<PtrExprValue> emitPointerVarRead(const clang::VarDecl *var,
+                                             Location loc);
 
   /// Returns whether `expr` is a C null pointer constant (`NULL`, `0`,
   /// `(void*)0` in a pointer context).
@@ -8420,6 +8526,17 @@ static inline bool containsLabelStmt(const clang::Stmt *stmt) {
   return false;
 }
 
+static inline bool declStmtHasVarOfType(const clang::ASTContext &context,
+                                        const clang::DeclStmt *declStmt,
+                                        clang::QualType type) {
+  for (const clang::Decl *decl : declStmt->decls()) {
+    const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+    if (var && context.hasSameType(var->getType().getCanonicalType(), type))
+      return true;
+  }
+  return false;
+}
+
 /// Returns true when the statement tree rooted at `body` touches C's
 /// va_list machinery: a `va_arg` read (`VAArgExpr`), a call to any of the
 /// va_start/va_end/va_copy builtins, or a declaration of a variable of the
@@ -8457,12 +8574,9 @@ static inline bool bodyUsesVaList(const clang::ASTContext &context,
         break;
       }
     }
-    if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(current))
-      for (const clang::Decl *decl : declStmt->decls())
-        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-          if (context.hasSameType(var->getType().getCanonicalType(),
-                                  vaListType))
-            return true;
+    if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(current);
+        declStmt && declStmtHasVarOfType(context, declStmt, vaListType))
+      return true;
     for (const clang::Stmt *child : current->children())
       worklist.push_back(child);
   }
@@ -8557,11 +8671,12 @@ collectLocalPointerDecls(const clang::Stmt *stmt,
   if (!stmt)
     return;
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt))
-    for (const clang::Decl *decl : declStmt->decls())
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        if (var->hasLocalStorage() && isPointerType(var->getType()) &&
-            !isFunctionPointer(var->getType()))
-          locals.push_back(var);
+    for (const clang::Decl *decl : declStmt->decls()) {
+      const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+      if (var && var->hasLocalStorage() && isPointerType(var->getType()) &&
+          !isFunctionPointer(var->getType()))
+        locals.push_back(var);
+    }
   for (const clang::Stmt *child : stmt->children())
     collectLocalPointerDecls(child, locals);
 }
@@ -8580,6 +8695,15 @@ static inline const clang::Expr *stripTrivia(const clang::Expr *expr) {
     }
     if (const auto *cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(expr)) {
       expr = cleanups->getSubExpr();
+      continue;
+    }
+    // FR-292: C++23's simpler implicit move (P2266) wraps a returned local
+    // (`return x;`) in an xvalue no-op cast; for a scalar the value category
+    // changes nothing, so the reference underneath is the expression.
+    if (const auto *move = llvm::dyn_cast<clang::ImplicitCastExpr>(expr);
+        move && move->getCastKind() == clang::CK_NoOp && move->isXValue() &&
+        move->getType()->isScalarType()) {
+      expr = move->getSubExpr();
       continue;
     }
     return expr;
@@ -8758,6 +8882,44 @@ static inline bool isFallThroughAnnotation(const clang::Stmt *stmt) {
   });
 }
 
+/// C++20 `using enum E;` (a `UsingEnumDecl`) and the `UsingShadowDecl`s it
+/// adds to the enclosing context, one per enumerator. Neither has a run-time
+/// image: a use of an enumerator it brought into scope is still a DeclRefExpr
+/// naming the EnumConstantDecl itself, which the importer already lowers, so
+/// both are skipped like a typedef. A shadow of anything but an enumerator
+/// (a `using ns::f;`) is not matched and keeps its rejection.
+static inline bool isUsingEnumDeclaration(const clang::Decl *decl) {
+  if (llvm::isa<clang::UsingEnumDecl>(decl))
+    return true;
+  const auto *shadow = llvm::dyn_cast<clang::UsingShadowDecl>(decl);
+  return shadow && llvm::isa<clang::UsingEnumDecl>(shadow->getIntroducer()) &&
+         llvm::isa<clang::EnumConstantDecl>(shadow->getTargetDecl());
+}
+
+/// Peels a chain of `case`/`default` labels off `stmt`.
+static inline const clang::Stmt *peelSwitchCaseChain(const clang::Stmt *stmt) {
+  while (const auto *label = llvm::dyn_cast<clang::SwitchCase>(stmt))
+    stmt = label->getSubStmt();
+  return stmt;
+}
+
+/// Peels a chain of goto labels and `case`/`default` labels off `stmt`.
+static inline const clang::Stmt *
+peelLabelAndCaseChain(const clang::Stmt *stmt) {
+  while (stmt) {
+    if (const auto *inner = llvm::dyn_cast<clang::LabelStmt>(stmt)) {
+      stmt = inner->getSubStmt();
+      continue;
+    }
+    if (const auto *inner = llvm::dyn_cast<clang::SwitchCase>(stmt)) {
+      stmt = inner->getSubStmt();
+      continue;
+    }
+    break;
+  }
+  return stmt;
+}
+
 /// Whether control leaving `stmt` can reach the statement that textually
 /// follows it. The list is the set of statements that transfer control
 /// unconditionally somewhere else; note that a `break` or `continue` here
@@ -8830,9 +8992,7 @@ collectDispatchSwitchSections(const clang::Stmt *stmt, bool mayFallIn,
         // Peel a label chain off the predecessor so that `case 0: break;`
         // is recognised as ending the flow, matching how the plain path
         // measures a section whose statements are already peeled.
-        const clang::Stmt *tail = previous;
-        while (const auto *label = llvm::dyn_cast<clang::SwitchCase>(tail))
-          tail = label->getSubStmt();
+        const clang::Stmt *tail = peelSwitchCaseChain(previous);
         childFallsIn = tail && switchStmtFallsThrough(tail);
       }
       collectDispatchSwitchSections(child, childFallsIn, sections);
@@ -8963,18 +9123,7 @@ static inline void collectGotoLabelSections(
       if (previous) {
         // Peel any label chain (`L: case 0: break;`) off the predecessor so
         // that a section ending the flow is recognised as ending it.
-        const clang::Stmt *tail = previous;
-        while (tail) {
-          if (const auto *inner = llvm::dyn_cast<clang::LabelStmt>(tail)) {
-            tail = inner->getSubStmt();
-            continue;
-          }
-          if (const auto *inner = llvm::dyn_cast<clang::SwitchCase>(tail)) {
-            tail = inner->getSubStmt();
-            continue;
-          }
-          break;
-        }
+        const clang::Stmt *tail = peelLabelAndCaseChain(previous);
         childFallsIn = tail && switchStmtFallsThrough(tail);
       }
       collectGotoLabelSections(child, childFallsIn, sections);
@@ -9995,6 +10144,18 @@ static inline bool isForwardedArrayPointerParam(const clang::Expr *expr) {
                       ->isConstantArrayType();
 }
 
+static inline const clang::FunctionDecl *
+usableSliceCalleeDef(const clang::CallExpr *call) {
+  const clang::FunctionDecl *callee = call->getDirectCallee();
+  if (!callee)
+    return nullptr;
+  const clang::FunctionDecl *def = callee->getDefinition();
+  if (def && def->hasBody() && !def->isVariadic() &&
+      def->getNumParams() == call->getNumArgs())
+    return def;
+  return nullptr;
+}
+
 /// Recursive walk of `classifyPointerParams`: collects every pointer
 /// parameter whose use demands the whole element run. A direct dereference
 /// (`*p`) or arrow (`p->f`) is benign and keeps the parameter a scalar
@@ -10068,13 +10229,8 @@ static inline void collectSliceParamsImpl(
     // body-less or other-TU callee, a variadic one, an arity mismatch)
     // records no edge, so the argument falls through to the conservative
     // slice demand below and keeps its historical located rejection.
-    const clang::FunctionDecl *calleeDef = nullptr;
-    if (edges)
-      if (const clang::FunctionDecl *callee = call->getDirectCallee())
-        if (const clang::FunctionDecl *def = callee->getDefinition();
-            def && def->hasBody() && !def->isVariadic() &&
-            def->getNumParams() == call->getNumArgs())
-          calleeDef = def;
+    const clang::FunctionDecl *calleeDef =
+        edges ? usableSliceCalleeDef(call) : nullptr;
     llvm::SmallPtrSet<const clang::Expr *, 4> deferred;
     for (auto [index, arg] : llvm::enumerate(call->arguments())) {
       if (isForwardedArrayPointerParam(arg)) {
@@ -10086,10 +10242,13 @@ static inline void collectSliceParamsImpl(
       const clang::ParmVarDecl *fwd = asPointerParamRef(arg);
       if (!fwd)
         continue;
-      if (!fwd->getType()
-               .getCanonicalType()
-               ->getPointeeType()
-               ->isArithmeticType()) {
+      bool scalarPointee = fwd->getType()
+                               .getCanonicalType()
+                               ->getPointeeType()
+                               ->isArithmeticType();
+      if (!scalarPointee && !notes)
+        continue;
+      if (!scalarPointee) {
         // FR-209: NO behavior change here -- the parameter still falls
         // through to the conservative slice demand below, exactly as it has
         // since FR-100. What is recorded is WHY, because this is the one
@@ -10110,12 +10269,10 @@ static inline void collectSliceParamsImpl(
         // every recorded parameter is in the seed set by construction, and
         // `helper(c); return c[1].a;` would be told the forward made it a
         // slice when the subscript did.
-        if (notes) {
-          notes->try_emplace(fwd,
-                             SliceParamDelegation{calleeDef, call->getExprLoc(),
-                                                  /*soleReason=*/false});
-          deferred.insert(arg);
-        }
+        notes->try_emplace(fwd,
+                           SliceParamDelegation{calleeDef, call->getExprLoc(),
+                                                /*soleReason=*/false});
+        deferred.insert(arg);
         continue;
       }
       edges->emplace_back(fwd, calleeDef->getParamDecl(index));
@@ -10125,9 +10282,13 @@ static inline void collectSliceParamsImpl(
       // Walk the callee and the non-forwarding arguments only; the
       // forwarded references carry no local demand of their own.
       collectSliceParamsImpl(call->getCallee(), sliceParams, edges, notes);
-      for (const clang::Expr *arg : call->arguments())
-        if (!deferred.contains(arg))
-          collectSliceParamsImpl(arg, sliceParams, edges, notes);
+      SmallVector<const clang::Expr *, 8> remaining;
+      llvm::copy_if(call->arguments(), std::back_inserter(remaining),
+                    [&](const clang::Expr *candidate) {
+                      return !deferred.contains(candidate);
+                    });
+      for (const clang::Expr *arg : remaining)
+        collectSliceParamsImpl(arg, sliceParams, edges, notes);
       return;
     }
   }
@@ -10254,6 +10415,46 @@ static inline bool voidParamOnlyTruthTested(const clang::Stmt *stmt,
 /// class, CTS-P3).
 static inline bool voidParamByteUsesOk(const clang::Stmt *stmt,
                                        const clang::ParmVarDecl *param,
+                                       clang::QualType &elem);
+
+/// The `memset`/`memcpy`/`memmove`/`memcmp` arm of `voidParamByteUsesOk`:
+/// the first `regionArgs` argument positions may consume the bare parameter.
+static inline bool voidParamMemCallOk(const clang::CallExpr *call,
+                                      const clang::ParmVarDecl *param,
+                                      clang::QualType &elem,
+                                      unsigned regionArgs) {
+  clang::ASTContext &ctx = param->getASTContext();
+  for (auto [index, arg] : llvm::enumerate(call->arguments())) {
+    // The region positions accept the bare parameter reference
+    // under the implicit value/qualification/void* adjustments a
+    // call argument carries; anything else in ANY position walks
+    // generally (so clause (a) still consumes a cast shape, and an
+    // unconsumed reference still disqualifies).
+    const clang::Expr *e = stripTrivia(arg);
+    while (const auto *argCast = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+      if (argCast->getCastKind() != clang::CK_LValueToRValue &&
+          argCast->getCastKind() != clang::CK_NoOp &&
+          argCast->getCastKind() != clang::CK_BitCast)
+        break;
+      e = stripTrivia(argCast->getSubExpr());
+    }
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
+    if (index < regionArgs && ref && ref->getDecl() == param) {
+      clang::QualType pointee = ctx.UnsignedCharTy;
+      if (elem.isNull())
+        elem = pointee;
+      else if (!ctx.hasSameType(elem, pointee))
+        return false; // Mixed with an i8 cast elsewhere in the body.
+      continue;       // The region position consumed the reference.
+    }
+    if (!voidParamByteUsesOk(arg, param, elem))
+      return false;
+  }
+  return voidParamByteUsesOk(call->getCallee(), param, elem);
+}
+
+static inline bool voidParamByteUsesOk(const clang::Stmt *stmt,
+                                       const clang::ParmVarDecl *param,
                                        clang::QualType &elem) {
   if (!stmt)
     return true;
@@ -10267,37 +10468,8 @@ static inline bool voidParamByteUsesOk(const clang::Stmt *stmt,
         regionArgs = 1;
       else if (name == "memcpy" || name == "memmove" || name == "memcmp")
         regionArgs = 2;
-      if (regionArgs) {
-        clang::ASTContext &ctx = param->getASTContext();
-        for (auto [index, arg] : llvm::enumerate(call->arguments())) {
-          // The region positions accept the bare parameter reference
-          // under the implicit value/qualification/void* adjustments a
-          // call argument carries; anything else in ANY position walks
-          // generally (so clause (a) still consumes a cast shape, and an
-          // unconsumed reference still disqualifies).
-          const clang::Expr *e = stripTrivia(arg);
-          while (const auto *argCast =
-                     llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
-            if (argCast->getCastKind() != clang::CK_LValueToRValue &&
-                argCast->getCastKind() != clang::CK_NoOp &&
-                argCast->getCastKind() != clang::CK_BitCast)
-              break;
-            e = stripTrivia(argCast->getSubExpr());
-          }
-          const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
-          if (index < regionArgs && ref && ref->getDecl() == param) {
-            clang::QualType pointee = ctx.UnsignedCharTy;
-            if (elem.isNull())
-              elem = pointee;
-            else if (!ctx.hasSameType(elem, pointee))
-              return false; // Mixed with an i8 cast elsewhere in the body.
-            continue;       // The region position consumed the reference.
-          }
-          if (!voidParamByteUsesOk(arg, param, elem))
-            return false;
-        }
-        return voidParamByteUsesOk(call->getCallee(), param, elem);
-      }
+      if (regionArgs)
+        return voidParamMemCallOk(call, param, elem, regionArgs);
     }
   }
   if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt))
@@ -10382,6 +10554,27 @@ static inline bool nullableParamUsesOk(const clang::Stmt *stmt,
                                        const clang::ParmVarDecl *param,
                                        bool nonNull, bool &sawTest,
                                        bool &sawUse);
+
+/// The `memcpy`/`memmove`/`memcmp` arm of `nullableParamUsesOk`: source
+/// positions from `firstSource` consume the bare parameter reference.
+static inline bool nullableMemCallOk(const clang::CallExpr *call,
+                                     const clang::ParmVarDecl *param,
+                                     bool nonNull, bool &sawTest, bool &sawUse,
+                                     unsigned firstSource) {
+  for (auto [index, arg] : llvm::enumerate(call->arguments())) {
+    if (index >= firstSource && index < 2 &&
+        nullableParamRefUnder(arg) == param) {
+      if (!nonNull)
+        return false; // A region use outside every proven guard.
+      sawUse = true;
+      continue; // The source position consumed the reference.
+    }
+    if (!nullableParamUsesOk(arg, param, nonNull, sawTest, sawUse))
+      return false;
+  }
+  return nullableParamUsesOk(call->getCallee(), param, nonNull, sawTest,
+                             sawUse);
+}
 
 /// FR-88: what the truth of a guard condition proves about `param`.
 enum class NullGuardClass {
@@ -10566,15 +10759,15 @@ static inline bool nullableParamUsesOk(const clang::Stmt *stmt,
     // is an unconsumed use — so the fact can never be invalidated).
     bool flag = nonNull;
     for (const clang::Stmt *child : compound->body()) {
-      if (const auto *childIf = llvm::dyn_cast<clang::IfStmt>(child)) {
-        bool provenAfter = false;
-        if (!nullableIfOk(childIf, param, flag, sawTest, sawUse, provenAfter))
-          return false;
-        flag |= provenAfter;
-        continue;
-      }
-      if (!nullableParamUsesOk(child, param, flag, sawTest, sawUse))
+      const auto *childIf = llvm::dyn_cast<clang::IfStmt>(child);
+      bool provenAfter = false;
+      bool ok =
+          childIf
+              ? nullableIfOk(childIf, param, flag, sawTest, sawUse, provenAfter)
+              : nullableParamUsesOk(child, param, flag, sawTest, sawUse);
+      if (!ok)
         return false;
+      flag |= provenAfter;
     }
     return true;
   }
@@ -10606,21 +10799,9 @@ static inline bool nullableParamUsesOk(const clang::Stmt *stmt,
         firstSource = 1;
       else if (name == "memcmp")
         firstSource = 0;
-      if (firstSource < 2) {
-        for (auto [index, arg] : llvm::enumerate(call->arguments())) {
-          if (index >= firstSource && index < 2 &&
-              nullableParamRefUnder(arg) == param) {
-            if (!nonNull)
-              return false; // A region use outside every proven guard.
-            sawUse = true;
-            continue; // The source position consumed the reference.
-          }
-          if (!nullableParamUsesOk(arg, param, nonNull, sawTest, sawUse))
-            return false;
-        }
-        return nullableParamUsesOk(call->getCallee(), param, nonNull, sawTest,
-                                   sawUse);
-      }
+      if (firstSource < 2)
+        return nullableMemCallOk(call, param, nonNull, sawTest, sawUse,
+                                 firstSource);
     }
   }
   if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))

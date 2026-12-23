@@ -29,6 +29,10 @@
 #include <set>
 #include <string>
 
+namespace clang {
+class ASTUnit;
+} // namespace clang
+
 namespace mlir {
 class MLIRContext;
 
@@ -509,6 +513,26 @@ OwningOpRef<ModuleOp> importCProject(llvm::ArrayRef<std::string> paths,
                                      llvm::ArrayRef<std::string> extraClangArgs,
                                      const ImportOptions &options,
                                      MLIRContext &context);
+
+/// The functional core of `importCProject`: imports translation units the
+/// caller has already parsed, with exactly the importer set-up, whole-program
+/// pre-passes and per-TU tags `importCProject` uses after its own parse.
+/// `importCProject` is this function applied to the ASTs of
+/// `buildProjectASTs`; a caller that changes a parsed AST before import (the
+/// test-only emitrust-ast-probe) reaches the same import through it.
+///
+/// \param asts the parsed translation units, in project order; they must
+///        stay alive until this returns and must carry no clang error.
+/// \param firstSource the first unit's path, which locates the module.
+/// \param options recovery and external-requirement knobs (the
+///        compilation-database field is unused here: parsing is done).
+/// \param context the MLIR context that owns the created module.
+/// \returns the merged, verified module, or null on failure with
+///          diagnostics already emitted.
+OwningOpRef<ModuleOp> importCProjectASTs(llvm::ArrayRef<clang::ASTUnit *> asts,
+                                         llvm::StringRef firstSource,
+                                         const ImportOptions &options,
+                                         MLIRContext &context);
 
 } // namespace emitrust
 } // namespace mlir

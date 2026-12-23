@@ -4,7 +4,7 @@
 // External c-testsuite conformance ledger.  This file has a .c suffix only so
 // lit discovers it (test/lit.cfg.py sets config.suffixes = [".mlir", ".c"]);
 // it contains no C code.  The real work is run_c_testsuite.py, which runs
-// every tests/single-exec/*.c of the c-testsuite corpus through
+// every tests/single-exec/NAME.c of the c-testsuite corpus through
 // emitrust-cc --emit=crate --build and enforces the expected-pass.txt ledger.
 //
 // Corpus location: c-testsuite is a pinned flake input (flake.nix /

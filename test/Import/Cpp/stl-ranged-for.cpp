@@ -12,8 +12,6 @@
 // DIRECTLY to the per-iteration subscript place, so element writes land
 // in the container; and the std::array form bounding on the constant N.
 
-extern "C" int printf(const char *, ...);
-
 #include <vector>
 #include <array>
 

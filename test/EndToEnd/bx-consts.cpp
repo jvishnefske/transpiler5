@@ -17,7 +17,7 @@
 // values come from an LCG; UB-free (signed arithmetic stays in range, every
 // overflow is on unsigned values).
 // RUN: %emitrust-bx --normalize --project-root=%S --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_consts > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -27,6 +27,8 @@
 #include <cstdio>
 
 #include "Inputs/bx-consts.h"
+#include <numbers>
+#include <print>
 
 const std::uint32_t kWrapAdd = 0xFFFFFFFFu + 2u;
 const std::uint32_t kWrapSub = 1u - 3u;
@@ -34,7 +36,7 @@ const std::uint32_t kWrapNeg = 0u - 5u;
 const std::uint32_t kShl = 0xF0000001u << 4;
 const std::uint8_t kNarrow = 300;
 const std::int8_t kSigned = 200;
-static const double kSqrt2 = 1.414213562;
+static const double kSqrt2 = std::numbers::sqrt2;
 static const int kFixed = static_cast<int>(kSqrt2 * codec::kPrec);
 const std::size_t kLeft = std::size_t(1) << (codec::kMaxBits - std::size_t(9));
 constexpr int kRows = 12;
@@ -55,18 +57,18 @@ int next(int x) {
 int main() {
     int seed = 7;
     std::uint32_t h = kWrapSub;
-    auto scale = [](int v) -> int { return v * kSigned + kNarrow; };
+    auto scale = [](int v) { return v * kSigned + kNarrow; };
     for (int i = 0; i < kRows; ++i) {
         seed = next(seed);
         h = mix::Hash(h, static_cast<std::uint32_t>(seed)) - kWrapNeg;
-        std::printf("%d %u %d %d\n", seed, h, scale(seed % 100), codec::Quantize(seed));
+        std::println("{} {} {} {}", seed, h, scale(seed % 100), codec::Quantize(seed));
     }
     std::size_t bits = 0;
     while (bits < codec::kMaxBits) {
         bits = bits + 4;
     }
-    std::printf("%u %u %u %u\n", kWrapAdd, kWrapSub, kWrapNeg, kShl);
-    std::printf("%d %d %d %.3f\n", static_cast<int>(kNarrow), static_cast<int>(kSigned), kFixed, kSqrt2);
-    std::printf("%zu %zu %d %u\n", kLeft, bits, static_cast<int>(kWide), mix::kMul);
+    std::println("{} {} {} {}", kWrapAdd, kWrapSub, kWrapNeg, kShl);
+    std::println("{} {} {} {:.3f}", static_cast<int>(kNarrow), static_cast<int>(kSigned), kFixed, kSqrt2);
+    std::println("{} {} {} {}", kLeft, bits, static_cast<int>(kWide), mix::kMul);
     return 0;
 }

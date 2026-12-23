@@ -14,7 +14,7 @@
 int logf_(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  int x = va_arg(ap, int);
+  int x = fmt[0] == '%' ? va_arg(ap, int) : 0;
   va_end(ap);
   return x;
 }

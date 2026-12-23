@@ -11,15 +11,15 @@ int cast_peel(void) {
   int arr[2];
   int *p = (int *)arr;
   p[0] = 5;
-  int *q;
-  q = (int *)(p + 1);
+  const int *q;
+  q = (const int *)(p + 1);
   return q[-1];
 }
 // CHECK-LABEL: func.func @cast_peel
 //   `(int *)arr` binds the array base; p[0] subscripts it at the cursor.
 // CHECK: %[[ARR:.*]] = emitrust.variable named "arr" : !emitrust.lvalue<!emitrust.array<2xi32>>
 // CHECK: emitrust.subscript %[[ARR]][{{.*}}] : (!emitrust.lvalue<!emitrust.array<2xi32>>, i64) -> !emitrust.lvalue<i32>
-//   `(int *)(p + 1)` joins q into the same region with cursor arithmetic.
+//   `(const int *)(p + 1)` joins q into the same region with cursor arithmetic.
 // CHECK: arith.addi
 // CHECK: emitrust.subscript %[[ARR]][{{.*}}] : (!emitrust.lvalue<!emitrust.array<2xi32>>, i64) -> !emitrust.lvalue<i32>
 

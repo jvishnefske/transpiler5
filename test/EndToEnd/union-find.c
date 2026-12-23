@@ -66,8 +66,8 @@ void uf_union(struct uf_node *node1, struct uf_node *node2) {
 }
 
 int connected(struct uf_node *a, struct uf_node *b) {
-  struct uf_node *root1 = uf_find(a);
-  struct uf_node *root2 = uf_find(b);
+  const struct uf_node *root1 = uf_find(a);
+  const struct uf_node *root2 = uf_find(b);
   return root1 == root2 ? 1 : 0;
 }
 
@@ -75,7 +75,7 @@ int connected(struct uf_node *a, struct uf_node *b) {
 
 int main(void) {
   struct uf_node nodes[N];
-  int i, j;
+  int i;
 
   for (i = 0; i < N; i++)
     uf_node_init(&nodes[i]);
@@ -87,7 +87,7 @@ int main(void) {
   uf_union(&nodes[6], &nodes[7]);
 
   for (i = 0; i < N; i++)
-    for (j = 0; j < N; j++)
+    for (int j = 0; j < N; j++)
       printf("connected(%d,%d)=%d\n", i, j, connected(&nodes[i], &nodes[j]));
 
   for (i = 0; i < N; i++)

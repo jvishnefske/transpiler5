@@ -22,12 +22,12 @@
 // rustc's denied `non_camel_case_types` lint.
 // RUN: emitrust-cc --emit=item-graph %s -o - | FileCheck %s
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct Box {
   T v;
-  Box(T x) : v(x) {}
+  explicit Box(T x) : v(x) {}
   T get() const { return v; }
 };
 
@@ -45,11 +45,11 @@ struct Wrap {
 };
 
 int main() {
-  Box<int> bi(4);
-  Box<double> bd(0.5);
+  Box bi(4);
+  Box bd(0.5);
   Wrap<Point> w;
   w.v.x = 3;
-  printf("%d %.2f %d\n", bi.get(), bd.get(), w.v.x);
+  std::println("{} {:.2f} {}", bi.get(), bd.get(), w.v.x);
   return 0;
 }
 

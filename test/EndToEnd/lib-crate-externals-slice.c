@@ -27,10 +27,8 @@
 // TRAIT:      let v[[R1:[0-9]+]]: &mut [u8] = &mut b[1i64 as usize..];
 // TRAIT-NEXT: E::helper(v[[R1]], 3u32);
 //
-// RUN: rustc --edition=2021 --crate-type=rlib \
-// RUN:   --crate-name=lib_crate_externals_slice %t.crate/src/lib.rs -o %t.rlib
-// RUN: rustc --edition=2021 --extern lib_crate_externals_slice=%t.rlib \
-// RUN:   %S/Inputs/lib-crate-externals-slice-consumer.rs -o %t.consumer
+// RUN: rustc --edition=2021 --crate-type=rlib --crate-name=lib_crate_externals_slice %t.crate/src/lib.rs -o %t.rlib
+// RUN: rustc --edition=2021 --extern lib_crate_externals_slice=%t.rlib %S/Inputs/lib-crate-externals-slice-consumer.rs -o %t.consumer
 // RUN: %t.consumer > %t.rust.out
 // RUN: %t.consumer seed extra > %t.rust3.out
 //
@@ -57,8 +55,7 @@ int use_it(int seed) {
 int printf(const char *, ...);
 
 void helper(unsigned char *buf, unsigned int len) {
-  unsigned int i;
-  for (i = 0; i < len; i++)
+  for (unsigned int i = 0; i < len; i++)
     buf[i] = (unsigned char)(buf[i] * 2u + i);
 }
 

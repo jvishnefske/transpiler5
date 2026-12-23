@@ -17,10 +17,9 @@ int printf(const char *, ...);
 
 static int A[4];
 
-int sum4(int *a) {
+int sum4(const int *a) {
   int s = 0;
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     s = s + a[i];
   return s;
 }
@@ -29,8 +28,7 @@ int sum4(int *a) {
 int use_sum4(void);
 
 int main(void) {
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     A[i] = i + 1;
   int sa = sum4(A);
   int sb = use_sum4();

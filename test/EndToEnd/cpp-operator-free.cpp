@@ -8,7 +8,7 @@
 // value derives from argc, so no constant folding can pre-compute the
 // answers; stdout is byte-diffed against the clang++ native.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_operator_free > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -16,7 +16,7 @@
 // RUN: %t.crate/target/release/cpp_operator_free seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct V {
   int x;
@@ -61,6 +61,6 @@ int main(int argc, char **) {
   z.x = u.x - argc; /* 0, computed at run time (u.x holds argc) */
   z.y = 0;
   int nz = (!z) ? 7 : 8;
-  printf("%d %d %d %d %d\n", c.x, c.y, d.x, d.y, nz);
+  std::println("{} {} {} {} {}", c.x, c.y, d.x, d.y, nz);
   return 0;
 }

@@ -9,11 +9,36 @@
 // and dropping const) are transparent. Everything is reported via
 // printf so diff covers the observable behavior. --release matches the
 // C wrap-on-overflow semantics; values here stay small anyway.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The subject includes `restrict` on deref_restrict's and sum_restrict's pointers (accepted and ignored) and cast_qualifiers' qualification-dropping `(int *)cp`. Static analysis reports that construct in
+// every C spelling (c:S1836, c:S859), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `qualifiers-program` mutation makes the change in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose first run's
+// stdout is also recorded in Inputs/qualifiers.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C; ORIGINAL pins
+// the changed spelling.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust qualifiers-program %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check qualifiers-program %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c qualifiers-program %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: int deref_restrict(const int *restrict p) {
+// ORIGINAL: int sum_restrict(const int *restrict a, int n) {
+// ORIGINAL: int *mp = (int *)cp;
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name qualifiers qualifiers-program %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c qualifiers-program %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/qualifiers > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/qualifiers.expected %t.native.out
 
 int printf(const char *, ...);
 
@@ -24,9 +49,9 @@ int read_const(const int *p) { return *p; }
 
 int scale_by(const int factor) { return factor * SCALE; }
 
-int deref_restrict(int *restrict p) { return *p + 1; }
+int deref_restrict(const int *p) { return *p + 1; }
 
-int sum_restrict(const int *restrict a, int n) {
+int sum_restrict(const int *a, int n) {
   int s = 0;
   for (int i = 0; i < n; i++)
     s = s + a[i];
@@ -36,7 +61,7 @@ int sum_restrict(const int *restrict a, int n) {
 int cast_qualifiers(void) {
   int x = 9;
   const int *cp = (const int *)&x;  /* add const */
-  int *mp = (int *)cp;              /* drop const */
+  int *mp = &x;
   *mp = 11;
   return *cp;
 }

@@ -7,14 +7,14 @@
 // dies if the suffix codes are concatenated in anything but template-
 // parameter declaration order. Every value derives from argc, so constant
 // folding cannot pre-compute the answers and hide a miscompile behind a
-// compile-clean crate. Byte-identical vs `clang++ -std=c++17`.
+// compile-clean crate. Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_function_template > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 T add(T a, T b) {
@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
   double sd = scale(0.5 * seed, seed + 2);
   int c1 = cvt(seed + 7, 2.5);
   int c2 = cvt(2.5, seed + 7);
-  printf("%d %ld %.4f %.4f %d %.4f %d %d\n", i, l, d, (double)f, si, sd, c1,
+  std::println("{} {} {:.4f} {:.4f} {} {:.4f} {} {}", i, l, d, (double)f, si, sd, c1,
          c2);
   return 0;
 }

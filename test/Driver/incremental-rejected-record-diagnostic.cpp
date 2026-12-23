@@ -62,7 +62,7 @@ int bad(geo::Gadget g) { return g.v; }
 
 // --- A stubbable user, so the cascade blocker is represented too.
 int use_gadget() {
-  geo::Gadget *g = 0;
+  const geo::Gadget *g = nullptr;
   return g ? g->v : 0;
 }
 
@@ -70,8 +70,8 @@ int use_gadget() {
 // --- keyword-avoidance mangle) -- the join-miss family that needs no
 // --- namespace or linkage rename at all.
 int use(int n) {
-  geo::Gadget *g = 0;
-  return g ? g->v : 0;
+  const geo::Gadget *g = nullptr;
+  return (g ? g->v : 0) + n;
 }
 
 // --- In subset, so the crate is not empty.

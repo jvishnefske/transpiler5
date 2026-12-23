@@ -15,8 +15,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}3{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Bag {
     std::vector<int> items;
@@ -43,7 +43,7 @@ int main() {
     }
     Bag b = {{4, 5}, 0};
     for (std::size_t i = 0; i < b.items.size(); ++i) {
-        b.items[i] += 1;
+        b.items[i] += static_cast<int>(i);
         b.n += 1;
     }
     // CHECK-NEXT: len-bound-paths.cpp:[[@LINE+1]]:5: error: unsupported: counting loop body modifies or shadows 'b', whose size is the bound
@@ -52,6 +52,6 @@ int main() {
             b.items.push_back(7);
         }
     }
-    std::printf("%zu %zu %d\n", v[0].size(), v[1].size(), b.n);
+    std::println("{} {} {}", v[0].size(), v[1].size(), b.n);
     return 0;
 }

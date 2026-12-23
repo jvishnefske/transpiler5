@@ -2,7 +2,7 @@
 // W2.24: `try`/`throw`/`catch` as Result threading (a synthesized closed
 // data enum, `ThrowsI32` here), end to end. THE oracle for the wave: the
 // emitted crate's stdout AND stderr are diffed byte for byte against a
-// `clang++ -std=c++17` build of the identical source — a compile-clean
+// `clang++ -std=c++23` build of the identical source — a compile-clean
 // `cargo build` cannot see a dropped or misrouted exception, and every
 // leg below is a CONTROL-FLOW divergence a FileCheck over IR could
 // rationalize away. The two streams are captured to SEPARATE files and
@@ -29,13 +29,13 @@
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // unused (its use is a hard rejection).
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/cpp_exceptions > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out
 // RUN: diff %t.native.err %t.rust.err
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int level1(int x) {
   if (x < 2)
@@ -62,6 +62,7 @@ int rethrower(int x) {
       throw x + 2;
     r = x;
   } catch (int e) {
+    std::println("rethrowing {}", e);
     throw;
   }
   return r;
@@ -77,17 +78,17 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = e;
   }
-  printf("A %d %d\n", ok, caught);
+  std::println("A {} {}", ok, caught);
 
   // Leg B: depth 3, throw taken at the bottom (argc - 1 == 0 for the
   // standard run); the pending ok assignment must NOT happen, so ok keeps
-  // leg A's value in the printf below.
+  // leg A's value in the print below.
   try {
     ok = level3(argc - 1);
   } catch (int e) {
     caught = e;
   }
-  printf("B %d %d\n", ok, caught);
+  std::println("B {} {}", ok, caught);
 
   // Leg C: throw from inside a loop in a try; ok keeps the partial sum.
   try {
@@ -100,7 +101,7 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = caught + e;
   }
-  printf("C %d %d\n", ok, caught);
+  std::println("C {} {}", ok, caught);
 
   // Leg D: namespaced thrower, statement position, catch(...) discards.
   try {
@@ -109,7 +110,7 @@ int main(int argc, char **) {
   } catch (...) {
     caught = caught + 1000;
   }
-  printf("D %d %d\n", ok, caught);
+  std::println("D {} {}", ok, caught);
 
   // Leg E: rethrow inside a catch, caught again here.
   try {
@@ -117,7 +118,7 @@ int main(int argc, char **) {
   } catch (int e) {
     caught = e;
   }
-  printf("E %d %d\n", ok, caught);
+  std::println("E {} {}", ok, caught);
 
   return 0;
 }

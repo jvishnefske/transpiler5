@@ -1,0 +1,19 @@
+Checks for ../c-abi-exports-structs-multi-tu.c, kept here so that the FileCheck patterns are not read as
+source code.
+
+CABI:      #[repr(C)]
+CABI-NEXT: #[derive(Clone, Copy, Default)]
+CABI-NEXT: pub struct Inner {
+CABI:      const _: () = assert!(core::mem::size_of::<Inner>() == 8);
+CABI:      #[repr(C)]
+CABI-NEXT: #[derive(Clone, Copy, Default)]
+CABI-NEXT: pub struct Wrap {
+CABI-NEXT:     pub in_: Inner,
+CABI-NEXT:     pub k: i32,
+CABI-NEXT: }
+CABI-NEXT: const _: () = assert!(core::mem::size_of::<Wrap>() == 12);
+CABI-NEXT: const _: () = assert!(core::mem::align_of::<Wrap>() == 4);
+CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Wrap, in_) == 0);
+CABI-NEXT: const _: () = assert!(core::mem::offset_of!(Wrap, k) == 8);
+CABI:      #[export_name = "inner_sum"]
+CABI:      #[export_name = "wrap_sum"]

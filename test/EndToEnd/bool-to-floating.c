@@ -36,11 +36,35 @@
 // diff against the clang-built native is the oracle for defect 2.
 // --release is load-bearing: debug Rust panics on integer overflow where C
 // wraps.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The already-correct sibling rows `t * 2.5` and `1.0 + t` put a `_Bool` straight into floating arithmetic; the twin spells the promotion as an explicit `(int)`, which the mutation turns back into the IntegralCast the usual arithmetic conversions insert. Static analysis reports that construct in
+// every C spelling (c:S872), so this file is the program's Sonar-clean
+// TWIN and emitrust-ast-probe's `implicit-bool-arithmetic` mutation makes the change in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose first run's
+// stdout is also recorded in Inputs/bool-to-floating.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C; ORIGINAL pins
+// the changed spelling.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust implicit-bool-arithmetic %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check implicit-bool-arithmetic %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c implicit-bool-arithmetic %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: double mul = t * 2.5;
+// ORIGINAL: double sum = 1. + t;
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name bool_to_floating implicit-bool-arithmetic %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c implicit-bool-arithmetic %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bool_to_floating > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/bool-to-floating.expected %t.native.out
 // RUN: %t.native a b c > %t.native4.out
 // RUN: %t.crate/target/release/bool_to_floating a b c > %t.rust4.out
 // RUN: diff %t.native4.out %t.rust4.out
@@ -76,8 +100,8 @@ int main(int argc, char **argv) {
   /* The already-correct sibling path: the usual arithmetic conversions
      insert a `_Bool` -> `int` node, so these were never broken. They are
      pinned so the fix cannot regress them. */
-  double mul = t * 2.5;
-  double sum = 1.0 + t;
+  double mul = (int)t * 2.5;
+  double sum = 1.0 + (int)t;
 
   /* A struct member and an array element as the conversion source. */
   struct Flags fl;

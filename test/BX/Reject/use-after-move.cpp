@@ -11,9 +11,9 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}4{{$}}
-#include <cstdio>
 #include <utility>
 #include <vector>
+#include <print>
 
 std::vector<int> take(std::vector<int>& v) {
     // CHECK: use-after-move.cpp:[[@LINE+1]]:12: error: unsupported: move out of reference 'v' (the subset copies it: C++ copy, Rust `.clone()`)
@@ -21,19 +21,19 @@ std::vector<int> take(std::vector<int>& v) {
 }
 
 int main() {
-    std::vector<int> a = {1, 2};
+    std::vector a = {1, 2};
     // CHECK-NEXT: use-after-move.cpp:[[@LINE+1]]:26: error: unsupported: 'a' is used after it is moved (std::move(a) <=> a requires no later mention of a)
     std::vector<int> b = std::move(a);
     a.push_back(3);
-    const std::vector<int> c = {4};
+    const std::vector c = {4};
     // CHECK-NEXT: use-after-move.cpp:[[@LINE+1]]:26: error: unsupported: std::move of a const object (it copies)
     std::vector<int> d = std::move(c);
-    std::vector<int> e = {5};
+    std::vector e = {5};
     std::vector<std::vector<int>> all;
     for (int i = 0; i < 2; ++i) {
         // CHECK-NEXT: use-after-move.cpp:[[@LINE+1]]:23: error: unsupported: move of 'e' inside a loop it was declared outside of
         all.push_back(std::move(e));
     }
-    std::printf("%zu %zu %zu\n", b.size(), d.size(), all.size());
+    std::println("{} {} {}", b.size(), d.size(), all.size());
     return 0;
 }

@@ -1,7 +1,7 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | FileCheck %s --check-prefix=NODTOR
-// RUN: emitrust-cc --emit=rust %s | FileCheck %s --check-prefix=RUST
-// RUN: emitrust-cc --emit=rust %s | FileCheck %s --check-prefix=RUSTNODROP
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/inheritance-drop.checks
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/inheritance-drop.checks --check-prefix=NODTOR
+// RUN: emitrust-cc --emit=rust %s | FileCheck %S/Inputs/inheritance-drop.checks --check-prefix=RUST
+// RUN: emitrust-cc --emit=rust %s | FileCheck %S/Inputs/inheritance-drop.checks --check-prefix=RUSTNODROP
 
 // W2.26: polymorphic RAII, value-only subset -- TRANSITIVE has_drop. This
 // file pins the import-level shape of destructor-carrying INHERITANCE
@@ -36,33 +36,34 @@
 //    (virtual-methods-values.cpp); the dynamic uses stay pinned in
 //    inheritance-drop-invalid.cpp.
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
-// CHECK-DAG: emitrust.struct_def @B ["x"] [i32] {{.*}}emitrust.has_drop}
 struct B {
   int x;
-  B(int v) : x(v) { printf("ctor B %d\n", x); }
-  ~B() { printf("~B %d\n", x); }
+  explicit B(int v) : x(v) { std::println("ctor B {}", x); }
+  ~B() { trace_drop_B(); }
+  B(const B &) = delete;
+  B &operator=(const B &) = delete;
+  void trace_drop_B() const noexcept { std::println("~B {}", x); }
 };
 
 // Merely inheriting: transitive has_drop, no dtor func of its own.
-// CHECK-DAG: emitrust.struct_def @D ["base", "y"] [!emitrust.struct<"B">, i32] {{.*}}emitrust.has_drop}
 struct D : B {
   int y;
   D(int a, int b) : B(a), y(b) {}
 };
 
 // Derived WITH its own destructor: has_drop plus a real drop_impl.
-// CHECK-DAG: emitrust.struct_def @E ["base", "z"] [!emitrust.struct<"B">, i32] {{.*}}emitrust.has_drop}
 struct E : B {
   int z;
   E(int a, int b) : B(a), z(b) {}
-  ~E() { printf("~E %d\n", z); }
+  ~E() { trace_drop_E(); }
+  E(const E &) = delete;
+  E &operator=(const E &) = delete;
+  void trace_drop_E() const noexcept { std::println("~E {}", z); }
 };
 
 // Three levels, droppy ROOT only: the recursion walks the whole chain.
-// CHECK-DAG: emitrust.struct_def @M ["base", "m"] [!emitrust.struct<"B">, i32] {{.*}}emitrust.has_drop}
-// CHECK-DAG: emitrust.struct_def @L ["base", "l"] [!emitrust.struct<"M">, i32] {{.*}}emitrust.has_drop}
 struct M : B {
   int m;
   M(int a, int b) : B(a), m(b) {}
@@ -73,22 +74,26 @@ struct L : M {
 };
 
 // The EMPTY droppy base, materialized as a true zero-field struct.
-// CHECK-DAG: emitrust.struct_def @Shape [] [] {{.*}}emitrust.has_drop}
-// CHECK-DAG: emitrust.struct_def @Circle ["base", "r"] [!emitrust.struct<"Shape">, i32] {{.*}}emitrust.has_drop}
 struct Shape {
-  ~Shape() { printf("~Shape\n"); }
+  ~Shape() { trace_drop_Shape(); }
+  Shape() = default;
+  Shape(const Shape &) = delete;
+  Shape &operator=(const Shape &) = delete;
+  void trace_drop_Shape() const noexcept { std::println("~Shape"); }
 };
 struct Circle : Shape {
   int r;
-  Circle(int v) : r(v) {}
+  explicit Circle(int v) : r(v) {}
 };
 
 // Sole-virtual-destructor class as a VALUE.
-// CHECK-DAG: emitrust.struct_def @V ["id"] [i32] {{.*}}emitrust.has_drop}
 struct V {
   int id;
-  V(int i) : id(i) {}
-  virtual ~V() { printf("~V %d\n", id); }
+  explicit V(int i) : id(i) {}
+  virtual ~V() { trace_drop_V(); }
+  V(const V &) = delete;
+  V &operator=(const V &) = delete;
+  void trace_drop_V() const noexcept { std::println("~V {}", id); }
 };
 
 int use(int n) {
@@ -101,43 +106,11 @@ int use(int n) {
 }
 
 // The classes that DO declare a destructor carry a drop_impl func...
-// CHECK-DAG: func.func @B_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"B">>) attributes {emitrust.drop_impl, emitrust.method_of = "B"}
-// CHECK-DAG: func.func @E_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"E">>) attributes {emitrust.drop_impl, emitrust.method_of = "E"}
-// CHECK-DAG: func.func @Shape_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"Shape">>) attributes {emitrust.drop_impl, emitrust.method_of = "Shape"}
-// CHECK-DAG: func.func @V_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"V">>) attributes {emitrust.drop_impl, emitrust.method_of = "V"}
 
 // ...and the merely-inheriting ones carry NONE: their `~B` runs through
 // Rust's field-drop glue, exactly once.
-// NODTOR-NOT: @D_dtor
-// NODTOR-NOT: @M_dtor
-// NODTOR-NOT: @L_dtor
-// NODTOR-NOT: @Circle_dtor
 
 // The emitted Rust: the transitive attr's one observable is the derive
 // list -- Copy is SUPPRESSED on every class in a droppy chain (a plain
 // class keeps (Clone, Copy, Default)), and the merely-inheriting classes
 // get NO `impl Drop`.
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct B {
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct D {
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct E {
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct M {
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct L {
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct Shape {}
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct Circle {
-// RUST: #[derive(Clone, Default)]
-// RUST-NEXT: struct V {
-// RUST: impl Drop for B {
-// RUST: impl Drop for E {
-// RUST: impl Drop for Shape {
-// RUST: impl Drop for V {
-// RUSTNODROP-NOT: impl Drop for D
-// RUSTNODROP-NOT: impl Drop for M
-// RUSTNODROP-NOT: impl Drop for L
-// RUSTNODROP-NOT: impl Drop for Circle

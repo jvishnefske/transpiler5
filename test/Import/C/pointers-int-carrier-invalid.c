@@ -17,7 +17,7 @@
 //--- deref.c
 typedef unsigned long size_t;
 int deref(size_t v) {
-  int *p = (int *)v;
+  const int *p = (int *)v;
   return *p;
 }
 
@@ -29,7 +29,7 @@ typedef unsigned long size_t;
 int arith(size_t v) {
   char *p = (char *)v;
   p = p + 1;
-  return 0;
+  return p != 0;
 }
 
 // A pointer with a real address base cannot also absorb an
@@ -41,9 +41,10 @@ int arith(size_t v) {
 typedef unsigned long size_t;
 int mixed(size_t v) {
   int x = 3;
-  int *p = &x;
+  const int *p = &x;
+  int y = *p;
   p = (int *)v;
-  return x;
+  return p != 0 ? y : 0;
 }
 
 // Only a pointer-width (64-bit) integer rides as a carrier: a
@@ -54,6 +55,6 @@ int mixed(size_t v) {
 
 //--- narrow.c
 int narrow(int v) {
-  int *p = (int *)v;
+  const int *p = (int *)v;
   return p != 0;
 }

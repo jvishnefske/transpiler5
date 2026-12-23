@@ -22,11 +22,11 @@
 //    test/EndToEnd/cpp-method-names.cpp), never a silent misbinding.
 // RUN: emitrust-cc --emit=rust %s -o - | FileCheck %s
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class BoxI32 {
 public:
-  BoxI32(int v) : value(v) {}
+  explicit BoxI32(int v) : value(v) {}
   int get() const { return value; }
   void set(int v) { value = v; }
   static int origin() { return 0; }
@@ -38,10 +38,13 @@ private:
 
 struct Noisy {
   int id;
-  Noisy(int i) : id(i) { printf("ctor %d\n", id); }
-  void drop() { printf("user drop %d\n", id); }
+  explicit Noisy(int i) : id(i) { std::println("ctor {}", id); }
+  void drop() { std::println("user drop {}", id); }
   int clone() const { return id; }
-  ~Noisy() { printf("bye %d\n", id); }
+  Noisy(const Noisy &) = delete;
+  Noisy &operator=(const Noisy &) = delete;
+  static void say_bye(int v) noexcept { std::println("bye {}", v); }
+  ~Noisy() { say_bye(id); }
 };
 
 int main(int argc, char **argv) {
@@ -54,7 +57,7 @@ int main(int argc, char **argv) {
   Noisy n(argc);
   n.drop();
   int c = n.clone();
-  printf("%d %d %d %d\n", v, e, o, c);
+  std::println("{} {} {} {}", v, e, o, c);
   return 0;
 }
 

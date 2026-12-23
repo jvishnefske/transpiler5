@@ -8,7 +8,7 @@
 // call site.
 // RUN: rustc -O --edition 2021 %s -o %t.rsbin
 // RUN: %emitrust-bx --emit=cpp %s -o %t.cpp
-// RUN: clang++ -std=c++17 %t.cpp -o %t.native
+// RUN: clang++ -std=c++23 %t.cpp -o %t.native
 // RUN: %t.rsbin > %t.rs.out
 // RUN: %t.native > %t.native.out
 // RUN: diff %t.rs.out %t.native.out
@@ -29,11 +29,11 @@ fn pong(n: i32, acc: i64) -> i64 {
 fn ackermann(m: i64, n: i64) -> i64 {
     if m == 0i64 {
         return n + 1i64;
-    } else if n == 0i64 {
-        return ackermann(m - 1i64, 1i64);
-    } else {
-        return ackermann(m - 1i64, ackermann(m, n - 1i64));
     }
+    if n == 0i64 {
+        return ackermann(m - 1i64, 1i64);
+    }
+    return ackermann(m - 1i64, ackermann(m, n - 1i64));
 }
 
 fn scan(limit: i32, skip: i32) {
@@ -67,6 +67,10 @@ fn main() {
         for c in r..6usize {
             if r.wrapping_add(c) % 2usize == 0usize {
                 grid = grid.wrapping_add(r.wrapping_mul(10usize)).wrapping_add(c);
+            } else if c == 5usize {
+                grid = grid.wrapping_add(1000usize);
+            } else {
+                grid = grid.wrapping_add(1usize);
             }
         }
     }

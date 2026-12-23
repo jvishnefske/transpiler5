@@ -1,0 +1,45 @@
+; FileCheck patterns for fn-pointers.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @local_fn_ptr
+CHECK: %[[FP:.*]] = emitrust.variable named "fp" : !emitrust.lvalue<!emitrust.fn_ptr<(i32, i32) -> i32>>
+CHECK: %[[ADDR:.*]] = emitrust.constant <#emitrust.opaque<"Some(add)">> : !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK: emitrust.assign %[[FP]] = %[[ADDR]]
+CHECK: %[[SUB:.*]] = emitrust.constant <#emitrust.opaque<"Some(sub)">> : !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK: emitrust.assign %[[FP]] = %[[SUB]]
+CHECK: %[[VAL:.*]] = emitrust.load %[[FP]]
+CHECK: emitrust.call_indirect %[[VAL]](%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(i32, i32) -> i32>, i32, i32) -> i32
+CHECK-LABEL: func.func @member_fn_ptr
+CHECK: %[[V:.*]] = emitrust.variable named "v" : !emitrust.lvalue<!emitrust.struct<"S">>
+CHECK: %[[M:.*]] = emitrust.member %[[V]]["op"]
+CHECK: emitrust.assign %[[M]] = %{{.*}} : !emitrust.lvalue<!emitrust.fn_ptr<(i32, i32) -> i32>>
+CHECK: %[[M2:.*]] = emitrust.member %[[V]]["op"]
+CHECK: %[[MV:.*]] = emitrust.load %[[M2]]
+CHECK: emitrust.call_indirect %[[MV]](%{{.*}}, %{{.*}})
+CHECK: emitrust.global @gp <#emitrust.opaque<"None">> : !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK-LABEL: func.func @global_fn_ptr
+CHECK: %[[G:.*]] = emitrust.global_load @gp : !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK: %[[NONE:.*]] = emitrust.constant <#emitrust.opaque<"None">> : !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK: emitrust.cmp ne, %[[G]], %[[NONE]]
+CHECK: emitrust.global_store %{{.*}}, @gp : !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK: %[[G2:.*]] = emitrust.global_load @gp
+CHECK: emitrust.call_indirect %[[G2]](%{{.*}}, %{{.*}})
+CHECK-LABEL: func.func @apply
+CHECK-SAME: (%{{.*}}: !emitrust.fn_ptr<(i32, i32) -> i32>, %{{.*}}: i32, %{{.*}}: i32) -> i32
+CHECK: emitrust.call_indirect
+CHECK-LABEL: func.func @pick
+CHECK-SAME: (%{{.*}}: i32) -> !emitrust.fn_ptr<(i32, i32) -> i32>
+CHECK: emitrust.constant <#emitrust.opaque<"Some(add)">>
+CHECK: emitrust.constant <#emitrust.opaque<"None">>
+CHECK-LABEL: func.func @noproto_fn_ptr
+CHECK: emitrust.variable named "np" : !emitrust.lvalue<!emitrust.fn_ptr<() -> i32>>
+CHECK: emitrust.constant <#emitrust.opaque<"Some(zero)">> : !emitrust.fn_ptr<() -> i32>
+CHECK: emitrust.call_indirect %{{.*}}() : (!emitrust.fn_ptr<() -> i32>) -> i32
+CHECK-LABEL: func.func @compare_fn_ptr
+CHECK: emitrust.cmp eq, %{{.*}}, %{{.*}} : (!emitrust.fn_ptr<(i32, i32) -> i32>, !emitrust.fn_ptr<(i32, i32) -> i32>) -> i1
+CHECK: emitrust.cmp ne, %{{.*}}, %{{.*}} : (!emitrust.fn_ptr<(i32, i32) -> i32>, !emitrust.fn_ptr<(i32, i32) -> i32>) -> i1
+CHECK: emitrust.global @ops <[#emitrust.opaque<"Some(add)">, #emitrust.opaque<"None">, 5 : i32]> : !emitrust.struct<"Ops">
+CHECK: emitrust.global @zeroed <[#emitrust.opaque<"Some(add)">, #emitrust.opaque<"None">, 0 : i32]> : !emitrust.struct<"Ops">
+CHECK-LABEL: func.func @call_field
+CHECK: emitrust.global_load @ops : !emitrust.struct<"Ops">
+CHECK: emitrust.member {{.*}}["bin"]
+CHECK: emitrust.call_indirect %{{.*}}(%{{.*}}, %{{.*}}) : (!emitrust.fn_ptr<(i32, i32) -> i32>, i32, i32) -> i32

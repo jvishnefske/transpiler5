@@ -10,12 +10,13 @@
 // N14), so `Tally` is an ordinary root struct. UB-free; distinct values at
 // every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_struct_anon > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <vector>
+#include <print>
 
 namespace {
 
@@ -73,6 +74,6 @@ int main() {
     Tally t = {0, 0};
     const int a = codec::decode(5, t);
     const int b = codec::decode(12, t);
-    std::printf("%d %d hits=%d misses=%d\n", a, b, t.hits, t.misses);
+    std::println("{} {} hits={} misses={}", a, b, t.hits, t.misses);
     return 0;
 }

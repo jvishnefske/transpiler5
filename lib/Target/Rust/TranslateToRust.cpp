@@ -1869,11 +1869,12 @@ bool RustEmitter::methodCallMutatesReceiver(emitrust::MethodCallOp call) {
     if (call.getMethod() != "as_ref" && call.getMethod() != "as_mut") {
       llvm::StringRef spelling =
           cast<emitrust::OpaqueType>(valueType).getValue();
-      if (spelling.starts_with("Box<") && spelling.ends_with(">")) {
-        llvm::StringRef payload = spelling.drop_front(4).drop_back(1);
-        if (!payload.contains('<'))
-          valueType = emitrust::StructType::get(call.getContext(), payload);
-      }
+      const bool isBox =
+          spelling.starts_with("Box<") && spelling.ends_with(">");
+      llvm::StringRef payload =
+          isBox ? spelling.drop_front(4).drop_back(1) : llvm::StringRef();
+      if (isBox && !payload.contains('<'))
+        valueType = emitrust::StructType::get(call.getContext(), payload);
     }
     if (!isa<emitrust::StructType>(valueType))
       // A recognized STL container: classify by the (closed) method-name
@@ -2156,12 +2157,12 @@ RustEmitter::analyzeSeq(Block::iterator begin, Block::iterator end,
         written = true;
         anyWritten = true;
         ++writes;
-      } else if (projectionBase(target) == binding) {
+      } else if (projectionBase(target) == binding && partialWriteBlocks &&
+                 !written) {
         // A partial write (`v.x = ..`). It reads nothing of the binding, but
         // Rust forbids it before the binding is initialized (E0381), so under
         // `partialWriteBlocks` it blocks deferral.
-        if (partialWriteBlocks && !written)
-          r.readFirst = true;
+        r.readFirst = true;
       }
       if (!written && projectionBase(assign.getValue()) == binding)
         r.readFirst = true; // the assigned value reads the binding
@@ -2171,12 +2172,11 @@ RustEmitter::analyzeSeq(Block::iterator begin, Block::iterator end,
     // read/write is attributed to the load/store/borrow that consumes it. Only
     // a non-base operand (e.g. an index that is the binding) reads it here.
     unsigned baseOperands = isPlaceProjection(op) ? 1 : 0;
-    if (!written)
-      for (unsigned i = baseOperands, e = op->getNumOperands(); i < e; ++i)
-        if (projectionBase(op->getOperand(i)) == binding) {
-          r.readFirst = true;
-          break;
-        }
+    if (!written &&
+        llvm::any_of(
+            llvm::drop_begin(op->getOperands(), baseOperands),
+            [&](Value operand) { return projectionBase(operand) == binding; }))
+      r.readFirst = true;
     if (op->getNumRegions() > 0) {
       Liveness sub = analyzeControl(op, binding, written, anyWritten, brk,
                                     partialWriteBlocks);
@@ -3770,6 +3770,21 @@ void RustEmitter::considerLateInitMerge(Operation *op) {
       inlinedOps.count(op) || op == tailFoldCandidate)
     return;
   Value binding = op->getResult(0);
+  // Does any op between the declaration and the write `cur` leave a may-drop
+  // value alive that the merge would not consume?
+  auto gapBlocksMerge = [&](Operation *cur) {
+    for (Operation *gap = op->getNextNode(); gap != cur;
+         gap = gap->getNextNode()) {
+      // Skip what renders no binding of its own at this point.
+      if (isPlaceProjection(gap) || inlinedOps.count(gap) ||
+          droppedOps.count(gap))
+        continue;
+      for (Value res : gap->getResults())
+        if (typeMayDrop(res.getType()) && !gapValueIsConsumedByMerge(res, cur))
+          return true;
+    }
+    return false;
+  };
   // Walk forward IN THE SAME BLOCK. Leaving the block is not an option: the
   // initializing write inside an `if`/`match`/`loop` region would sink the
   // declaration into that region and put the binding out of scope for every
@@ -3788,19 +3803,8 @@ void RustEmitter::considerLateInitMerge(Operation *op) {
       // destructors. Measured on the two hand-written orderings of one
       // program under rustc -O: `dtor 1; dtor 2` became `dtor 2; dtor 1`,
       // and BOTH crates compiled clean -- a miscompile no build can see.
-      if (typeMayDrop(binding.getType())) {
-        for (Operation *gap = op->getNextNode(); gap != cur;
-             gap = gap->getNextNode()) {
-          // Skip what renders no binding of its own at this point.
-          if (isPlaceProjection(gap) || inlinedOps.count(gap) ||
-              droppedOps.count(gap))
-            continue;
-          for (Value res : gap->getResults())
-            if (typeMayDrop(res.getType()) &&
-                !gapValueIsConsumedByMerge(res, cur))
-              return;
-        }
-      }
+      if (typeMayDrop(binding.getType()) && gapBlocksMerge(cur))
+        return;
       lateInitMerges[op] = cur;
       lateInitOwner[cur] = op;
       return;
@@ -6501,6 +6505,23 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
     if (opDiverges(&bodyOp))
       break;
   }
+  // The cond op consumed by `def` immediately precedes the tail return and
+  // the return is the only READ of `returned` (every other use is an arm
+  // assignment the cond-expression rendering consumes).
+  auto condExprFoldsIntoReturn = [&](Operation *def, Value returned,
+                                     emitrust::ReturnOp finalReturn) {
+    Operation *condOp = condExprBindings.lookup(def);
+    if (condOp->getNextNode() != finalReturn)
+      return false;
+    for (OpOperand &use : returned.getUses()) {
+      Operation *owner = use.getOwner();
+      if (isBindingWrite(owner, returned))
+        continue; // an arm assignment, consumed by the rendering
+      if (owner != finalReturn)
+        return false;
+    }
+    return true;
+  };
   if (auto finalReturn = dyn_cast_or_null<emitrust::ReturnOp>(lastEmitted)) {
     tailReturn = finalReturn;
     if (finalReturn->getNumOperands() == 1) {
@@ -6509,7 +6530,8 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
       if (def && def == finalReturn->getPrevNode() && returned.hasOneUse() &&
           def->getNumResults() == 1 && isTailFoldableProducer(def)) {
         tailFoldCandidate = def;
-      } else if (def && condExprBindings.count(def)) {
+      } else if (def && condExprBindings.count(def) &&
+                 condExprFoldsIntoReturn(def, returned, finalReturn)) {
         // FR-61d slice 3 (FR-215: `emitrust.switch` too): a cond-expression
         // binding whose consumed `if`/`switch` immediately precedes the tail
         // return, and whose only READ is that return (its other uses are
@@ -6523,21 +6545,7 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
         // not the declaration, because that is where the expression renders
         // (the declaration is sunk and renders nothing); the declaration
         // therefore no longer has to be adjacent to it.
-        Operation *condOp = condExprBindings.lookup(def);
-        if (condOp->getNextNode() == finalReturn) {
-          bool returnIsOnlyRead = true;
-          for (OpOperand &use : returned.getUses()) {
-            Operation *owner = use.getOwner();
-            if (isBindingWrite(owner, returned))
-              continue; // an arm assignment, consumed by the rendering
-            if (owner != finalReturn) {
-              returnIsOnlyRead = false;
-              break;
-            }
-          }
-          if (returnIsOnlyRead)
-            tailFoldCandidate = condOp;
-        }
+        tailFoldCandidate = condExprBindings.lookup(def);
       }
     }
   }
@@ -7506,14 +7514,14 @@ LogicalResult RustEmitter::emitAssign(emitrust::AssignOp assignOp) {
           // anything the purity walker cannot prove keeps the plain form).
           // `a = a + e` and `a += e` both evaluate `e`, read `a`, add, and
           // store -- only the operand order of the commutative op differs.
-          if (!selfRef && binOp->getOperand(1) == var &&
+          const bool commutes =
+              !selfRef && binOp->getOperand(1) == var &&
               isa<IntegerType>(binOp->getResult(0).getType()) &&
               isa<emitrust::AddOp, emitrust::MulOp, emitrust::AndOp,
                   emitrust::OrOp, emitrust::XorOp>(binOp) &&
-              isPureRenderedValue(binOp->getOperand(0))) {
-            selfRef = true;
-            foldOperandZero = true;
-          }
+              isPureRenderedValue(binOp->getOperand(0));
+          selfRef = selfRef || commutes;
+          foldOperandZero = commutes;
         } else {
           Value op0val = binOp->getOperand(0);
           Operation *op0 = op0val.getDefiningOp();
@@ -7523,12 +7531,10 @@ LogicalResult RustEmitter::emitAssign(emitrust::AssignOp assignOp) {
         }
       }
       if (selfRef) {
-        if (isa<emitrust::LValueType>(var.getType())) {
-          if (failed(emitPlaceExpr(loc, var, /*derefNeedsParens=*/false)))
-            return failure();
-        } else if (failed(emitOperand(loc, var, ExprPos::stmt()))) {
+        if (failed(isa<emitrust::LValueType>(var.getType())
+                       ? emitPlaceExpr(loc, var, /*derefNeedsParens=*/false)
+                       : emitOperand(loc, var, ExprPos::stmt())))
           return failure();
-        }
         os << " " << sym << " ";
         if (failed(emitOperand(loc, binOp->getOperand(foldOperandZero ? 0 : 1),
                                ExprPos::stmt())))

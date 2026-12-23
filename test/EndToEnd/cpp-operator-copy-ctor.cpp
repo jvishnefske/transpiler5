@@ -10,7 +10,7 @@
 // shape. Every value derives from
 // argc; stdout is byte-diffed against the clang++ native.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_operator_copy_ctor > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -18,20 +18,15 @@
 // RUN: %t.crate/target/release/cpp_operator_copy_ctor seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct P {
-  int a;
-  int b;
-  P() {
-    a = 0;
-    b = 0;
+  int a = 0;
+  int b = 0;
+  P() = default;
+  P(const P &o) : a(o.a + 1), b(o.b) {
   }
-  P(const P &o) {
-    a = o.a + 1;
-    b = o.b;
-  }
-  bool operator==(const P &o) const { return a == o.a && b == o.b; }
+  bool operator==(const P &) const = default;
   bool operator<(const P &o) const { return a < o.a; }
 };
 
@@ -44,6 +39,6 @@ int main(int argc, char **) {
   const P *same = &q; /* a second name for q */
   int e2 = (q == *same) ? 3 : 4;
   int e3 = (p < q) ? 5 : 6;
-  printf("%d %d %d %d %d\n", p.a, q.a, e1, e2, e3);
+  std::println("{} {} {} {} {}", p.a, q.a, e1, e2, e3);
   return 0;
 }

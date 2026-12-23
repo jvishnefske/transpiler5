@@ -208,7 +208,56 @@ _MSG_OPERATOR = "operator '%s'"
 _MSG_REJECTED_DECL = "use of a rejected declaration"
 _MSG_ARITY = "%s with %d arguments"
 _OP_INDEX = "operator[]"
+_OP_EQ = "operator=="
+# FR-292: the C++20 range algorithms imported as their classic twins
+RANGES_ALGORITHMS = (
+    "sort",
+    "stable_sort",
+    "reverse",
+    "fill",
+    "for_each",
+    "transform",
+    "count",
+    "count_if",
+    "any_of",
+    "all_of",
+    "none_of",
+    "find",
+    "max_element",
+    "min_element",
+)
+# C++20 <numbers>: the double each std::numbers constant is (correctly
+# rounded, [numbers.syn]); repr() is the shortest spelling of that double
+STD_NUMBERS = {
+    "e": 2.718281828459045,
+    "log2e": 1.4426950408889634,
+    "log10e": 0.4342944819032518,
+    "pi": 3.141592653589793,
+    "inv_pi": 0.3183098861837907,
+    "inv_sqrtpi": 0.5641895835477563,
+    "ln2": 0.6931471805599453,
+    "ln10": 2.302585092994046,
+    "sqrt2": 1.4142135623730951,
+    "sqrt3": 1.7320508075688772,
+    "inv_sqrt3": 0.5773502691896257,
+    "egamma": 0.5772156649015329,
+    "phi": 1.618033988749895,
+}
+_BX_RANGES_CONTAINS = "BxRangesContains"
+
+
+def is_std_numbers_double(v):
+    """A `<numbers>` VarDecl this importer knows the double value of."""
+    spelled = (v.get("type") or {}).get("qualType", "")
+    return (
+        v.get("kind") == "VarDecl"
+        and v.get("name") in STD_NUMBERS
+        and spelled.replace(_CONST_PREFIX, "") == "double"
+    )  # a desugared std::ranges::contains
+
+
 _OP_NE = "operator!="
+_OP_SPACESHIP = "operator<=>"
 _OP_CALL = "operator()"
 _OP_ASSIGN = "operator="
 
@@ -339,7 +388,7 @@ def run_clang(path, clang="clang++"):
     # `--` ends clang's options: the source is an input whatever its name.
     cmd = [
         clang,
-        "-std=c++17",
+        "-std=c++23",
         "-fsyntax-only",
         "-Xclang",
         "-ast-dump=json",
@@ -353,6 +402,16 @@ def run_clang(path, clang="clang++"):
     if p.returncode != 0:
         raise ClangError(p.stderr.decode("utf-8", "replace"))
     return json.loads(p.stdout, object_hook=_drop_comments)
+
+
+def has_default_arg(p):
+    """Does the ParmVarDecl ``p`` carry a default argument? Its `inner` is the
+    default argument's expression; a `[[maybe_unused]]` is an UnusedAttr
+    there too, and it is no default argument (only a spelling: the parameter
+    is the same, used or not)."""
+    if p.get("init"):
+        return True
+    return any(c.get("kind") != "UnusedAttr" for c in p.get("inner", []))
 
 
 def _drop_comments(node):
@@ -617,6 +676,9 @@ class CxxImporter:
         self.bad_funcs = (
             set()
         )  # FR-252: decl ids of rejected function templates (pattern + instances)
+        # decl ids of the functions inside a refused namespace: a call of one
+        # is a cascade of the namespace's own report, not a library call
+        self.bad_ns_funcs = set()
         self._std = (
             None  # FR-253: ids of the functions declared directly in namespace std
         )
@@ -802,6 +864,7 @@ class CxxImporter:
                 mains.append(n)
         if self.normalize:
             mains = self.eliminate_typedefs(top, mains)
+        self.desugar_ranges(mains)  # FR-292
         # FR-260: every namespace decl (any file) -> (path, internal)
         self.ns_index = {}
         for n in top:
@@ -1346,6 +1409,7 @@ class CxxImporter:
             name = n.get("name") or ""
             if n.get("isInline"):
                 items.append(K.ResidualItem("inline namespace", self.loc(n)))
+                self.reject_namespace_funcs(n)
                 return
             if name and internal:
                 items.append(
@@ -1353,6 +1417,7 @@ class CxxImporter:
                         "named namespace inside an anonymous namespace", self.loc(n)
                     )
                 )
+                self.reject_namespace_funcs(n)
                 return
             if name:
                 p = TC.ident_problem(name) or (
@@ -1362,6 +1427,7 @@ class CxxImporter:
                 )
                 if p:
                     items.append(K.ResidualItem("namespace name: " + p, self.loc(n)))
+                    self.reject_namespace_funcs(n)
                     return
             inner_ns, inner_internal = (ns + (name,), internal) if name else (ns, True)
             self.cpath.append(name or "(anonymous namespace)")
@@ -1884,7 +1950,7 @@ class CxxImporter:
             bs = self.rejected_struct(ty)
             if bs is not None:
                 pre.append(K.ResidualStmt(STRUCT_USE % bs, pl))
-            if p.get("init") or p.get("inner"):
+            if has_default_arg(p):
                 pre.append(K.ResidualStmt(_MSG_DEFAULT_ARG, pl))
             mut = not const and not isinstance(ty, K.RefT)
             params.append(K.Param(pname, ty, mut, pl))
@@ -2151,6 +2217,9 @@ class CxxImporter:
                 return [self.printf(n)]
             if c == "fprintf":
                 return [self.printf(n, True)]
+            sp = self.std_print_callee(n)
+            if sp is not None:
+                return [self.std_print(n, sp)]  # FR-292
             st = self.alg_stmt(n)  # FR-253
             if st is not None:
                 return [st]
@@ -2698,6 +2767,184 @@ class CxxImporter:
             return K.Spec("f", e, "", None, prec), None
         return K.Spec("c", e), None
 
+    # ------------------------------------------------------ std::print
+    def std_print_callee(self, n):
+        """FR-292: 'print' / 'println' for a call to the C++23 library
+        `std::print` / `std::println` (a library template taking a
+        `std::format_string`), else None."""
+        c = n.get("inner", [None])[0]
+        c = self.strip(c)
+        while (
+            isinstance(c, dict)
+            and c.get("kind") == "ImplicitCastExpr"
+            and c.get("castKind") == "FunctionToPointerDecay"
+        ):
+            c = self.strip(c["inner"][0])
+        if not isinstance(c, dict) or c.get("kind") != "DeclRefExpr":
+            return None
+        rd = c.get("referencedDecl", {})
+        if rd.get("name") not in ("print", "println") or self.decl_main.get(
+            rd.get("id")
+        ):
+            return None
+        if "format_string<" not in (self.qual(rd.get("type")) or ""):
+            return None
+        return rd["name"]
+
+    def std_format_literal(self, a):
+        """The StringLiteral a `std::format_string` argument is built from."""
+        while isinstance(a, dict) and a.get("kind") in (
+            "ImplicitCastExpr",
+            "ConstantExpr",
+            "CXXConstructExpr",
+            "ExprWithCleanups",
+            "MaterializeTemporaryExpr",
+            "CXXBindTemporaryExpr",
+        ):
+            inner = a.get("inner") or [None]
+            a = inner[0]
+        if isinstance(a, dict) and a.get("kind") == "StringLiteral":
+            return a
+        return None
+
+    def std_print(self, n, name):
+        """FR-292: `std::print(..)` / `std::println(..)` <=> `print!(..)`, the
+        same Kernel Print as printf; each field maps onto a Spec only where
+        printf's conversion is exact for the argument type."""
+        args = n.get("inner", [])[1:]
+        err = False
+        if args and (self.qual(self.strip(args[0]).get("type")) or "").endswith("*"):
+            if not self.is_stderr(args[0]):
+                return self.rstmt(
+                    n, "std::%s to a FILE* stream other than stderr" % name
+                )
+            err = True
+            args = args[1:]
+        parts = self.std_print_parts(n, name, args[0] if args else None)
+        if isinstance(parts, K.ResidualStmt):
+            return parts
+        fields = [p for p in parts if not isinstance(p, str)]
+        if [f.arg_id for f in fields] != list(range(len(args) - 1)):
+            return self.rstmt(
+                n, "std::format string that reorders, repeats or skips its arguments"
+            )
+        specs = [self.std_spec(p, a) for p, a in zip(fields, args[1:])]
+        for spec in specs:
+            if isinstance(spec, K.ResidualStmt):
+                return spec
+        ai = iter(specs)
+        segs = [K.Text(p) if isinstance(p, str) else next(ai) for p in parts]
+        return K.Print(tuple(segs), self.loc(n), err)
+
+    def std_print_parts(self, n, name, format_arg):
+        """The parsed std::format string of a std::print call (println's
+        newline appended), or a ResidualStmt."""
+        lit = self.std_format_literal(format_arg) if format_arg else None
+        if lit is None:
+            return self.rstmt(n, "std::%s with a non-literal format" % name)
+        try:
+            text = fmt.c_unescape_literal(lit.get("value", ""))
+            if any(not (1 <= ord(c) <= 0x7F) for c in text):
+                raise fmt.FormatError(
+                    "std::format string with non-ASCII or NUL characters"
+                )
+            return fmt.parse_std_format(text + ("\n" if name == "println" else ""))
+        except fmt.FormatError as ex:
+            return self.rstmt(n, str(ex))
+
+    def std_spec(self, f, a):
+        """The Kernel Spec printing argument node ``a`` the way std::format
+        field ``f`` does, or a ResidualStmt naming why there is none."""
+        a = self.strip_tmp(a)
+        spelled = (self.qual(a.get("type")) or "").replace(_CONST_PREFIX, "")
+        # the DESUGARED spelling decides char: `v[i]` of a std::vector<char>
+        # is a `value_type` lvalue, and std::format prints it as a char
+        at = a.get("type") if isinstance(a.get("type"), dict) else {}
+        desugared = (at.get("desugaredQualType") or spelled).replace(_CONST_PREFIX, "")
+        if f.fill != " " or f.align == "^":
+            return self.rstmt(
+                a, "std::format fill or centre alignment in '%s'" % f.spelling()
+            )
+        if spelled in ("const char *", "char *") or spelled.startswith("char["):
+            return self.std_spec_str(f, a)
+        if spelled in ("std::string", "std::basic_string<char>", "string"):
+            return self.std_spec_str(f, a)
+        e = self.expr(a)
+        t = self.ty_of(e)
+        if "char" in (spelled, desugared):
+            return self.std_spec_char(f, a, e)
+        if t in K.SMALL_INT:
+            e, t = K.Cast(K.I32, e, getattr(e, "loc", None)), K.I32
+        if t in K.ARITH_INT:
+            return self.std_spec_int(f, a, e)
+        if t == K.F64 and f.type == "f":
+            return self.std_spec_float(f, a, e)
+        return self.rstmt(
+            a, "std::format field '%s' of type '%s'" % (f.spelling(), spelled or t)
+        )
+
+    def std_spec_int(self, f, a, e):
+        if f.type not in (None, "d") or f.sign or f.alt or f.prec is not None:
+            return self.rstmt(a, "std::format integer field '%s'" % f.spelling())
+        flag = ""
+        if f.align == "<":
+            flag = "-"
+        elif f.zero and f.align is None:
+            flag = "0"
+        if f.width is not None and not 1 <= f.width <= 99:
+            return self.rstmt(a, "std::format width in '%s'" % f.spelling())
+        return K.Spec("d", e, flag if f.width is not None else "", f.width, None)
+
+    def std_spec_char(self, f, a, e):
+        if f.type == "d":
+            # P2909 (libstdc++ 14+): a char under an integer presentation
+            # prints its UNSIGNED CHAR value, so `{:d}` of (char)-56 is 200
+            L = getattr(e, "loc", None)
+            return self.std_spec_int(f, a, K.Cast(K.I32, K.Cast(K.U8, e, L), L))
+        if (
+            f.type not in (None, "c")
+            or f.width is not None
+            or f.sign
+            or f.alt
+            or f.zero
+        ):
+            return self.rstmt(a, "std::format char field '%s'" % f.spelling())
+        return K.Spec("c", K.Cast(K.I32, e, getattr(e, "loc", None)))
+
+    def std_spec_float(self, f, a, e):
+        if f.width is not None or f.sign or f.alt or f.zero or f.align:
+            return self.rstmt(a, "std::format floating field '%s'" % f.spelling())
+        prec = 6 if f.prec is None else f.prec
+        if prec > 30:
+            return self.rstmt(a, "std::format precision in '%s'" % f.spelling())
+        return K.Spec("f", e, "", None, prec)
+
+    def std_spec_str(self, f, a):
+        if f.type not in (None, "s") or f.width is not None or f.prec is not None:
+            return self.rstmt(a, "std::format string field '%s'" % f.spelling())
+        sl = self.string_lit(a)
+        if sl is not None:
+            try:
+                sv = fmt.c_unescape_literal(sl.get("value", ""))
+            except fmt.FormatError as ex:
+                return self.rstmt(a, str(ex))
+            if any(not (1 <= ord(c) <= 0x7F) for c in sv):
+                return self.rstmt(
+                    a, "std::format string literal with non-ASCII or NUL characters"
+                )
+            return K.Spec("s", K.StrLit(sv, self.loc(sl)))
+        cs = self.c_str_base(a)
+        if cs is not None:
+            return K.Spec("s", self.borrowed(cs) if isinstance(cs, dict) else cs)
+        if a.get("valueCategory") == "lvalue" and "string" in (
+            self.qual(a.get("type")) or ""
+        ):
+            return K.Spec("s", self.borrowed(a))
+        return self.rstmt(
+            a,
+            "std::format string field of something other than a string literal or std::string",
+        )
+
     # -------------------------------------------------------------- exprs
     def truthy(self, e):
         t = self.ty_of(e)
@@ -2717,6 +2964,8 @@ class CxxImporter:
         L = self.loc(n)
         if k in ("ParenExpr", "ExprWithCleanups", "ConstantExpr"):
             return self.expr(n["inner"][0])
+        if k == _BX_RANGES_CONTAINS:
+            return self.ranges_contains(n)
         if k == "ImplicitCastExpr":
             ck = n.get("castKind")
             if ck in ("LValueToRValue", "NoOp"):
@@ -2806,6 +3055,8 @@ class CxxImporter:
             rk = rd.get("kind")
             if rk == "VarDecl" and rd.get("id") in self.const_ids:
                 return K.ConstRef(self.const_ids[rd["id"]], L)
+            if rk == "VarDecl" and rd.get("id") in self.std_numbers():
+                return K.FloatLit(self.std_numbers()[rd["id"]], L)
             if rk == "VarDecl":
                 return self.rexpr(n, _MSG_GLOBAL_VAR)
             if rk == "EnumConstantDecl":
@@ -2881,6 +3132,10 @@ class CxxImporter:
                 return K.ResidualExpr(
                     "call of a rejected function template", L, cascade=True
                 )
+            if fname is None and rd.get("id") in self.bad_ns_funcs:
+                return K.ResidualExpr(
+                    "call of a function in a rejected namespace", L, cascade=True
+                )
             if fname is None and rd.get("id") in self.hdr_bad:
                 return self.rexpr(n, HDR_CALL % self.hdr_bad[rd["id"]])
             if fname is None:
@@ -2911,6 +3166,8 @@ class CxxImporter:
             return self.member_expr(n)
         if k == "CXXOperatorCallExpr":
             return self.operator_expr(n)
+        if k == "CXXRewrittenBinaryOperator":
+            return self.rewritten_operator(n)
         if k in (
             "CXXConstructExpr",
             "CXXTemporaryObjectExpr",
@@ -3733,6 +3990,8 @@ class CxxImporter:
                     else self.consume(args[0], rt.elem)
                 )
                 return K.Push(recv, v, L)
+            if name == "emplace_back":
+                return self.emplace_back(n, recv, rt.elem, args, L)
             if name == "pop_back" and not args:
                 return K.Pop(recv, L)
             if name == "clear" and not args:
@@ -3755,6 +4014,45 @@ class CxxImporter:
             return K.ResidualStmt(e.reason, e.loc)
         return self.rstmt(n, _MSG_NO_EFFECT_EXPR)
 
+    def emplace_back(self, n, recv, el, args, loc):
+        """FR-294: `v.emplace_back(args..)` constructs the element in place
+        from forwarded arguments, which carry no conversion node; the rows
+        whose construction the subset already spells are the push_back of
+        that value: a std::string from a string literal, a std::vector<T>
+        (count, value), or an argument already of the element type."""
+        value = self.emplaced_value(n, el, args)
+        if isinstance(value, K.ResidualStmt):
+            return value
+        return K.Push(recv, value, loc)
+
+    def emplaced_value(self, n, el, args):
+        """The element `emplace_back(args..)` constructs, or a ResidualStmt."""
+        if el == K.STRING and len(args) == 1:
+            v, bad = self.literal_value(args[0])
+            if bad is not None:
+                return K.ResidualStmt(bad.reason, bad.loc)
+            if v is not None:
+                return K.StrFrom(v, self.loc(args[0]))
+        if isinstance(el, K.VecT) and len(args) == 2:
+            return self.emplaced_fill(n, el, args)
+        if len(args) == 1:
+            a = self.strip_tmp(args[0])
+            if self.map_type(a.get("type"))[0] == el:
+                return self.copied(a, el) if K.is_copy(el) else self.consume(a, el)
+        return self.rstmt(
+            n,
+            "std::vector::emplace_back constructing its element from %d argument(s)"
+            % len(args),
+        )
+
+    def emplaced_fill(self, n, el, args):
+        """`emplace_back(count, value)` into a vector of vectors."""
+        count = self.expr(args[0])
+        if self.ty_of(count) in K.ARITH_INT and self.ty_of(count) != K.USIZE:
+            # the forwarded count converts to size_type in the constructor
+            count = K.Cast(K.USIZE, count, self.loc(args[0]))
+        return K.VecFill(self.copied(args[1], el.elem), count, self.loc(n))
+
     def str_operand(self, a, allow_lit):
         v, bad = self.literal_value(a)
         if bad is not None:
@@ -3768,7 +4066,7 @@ class CxxImporter:
         return self.borrowed(a)
 
     CMP_OPS = {
-        "operator==": "eq",
+        _OP_EQ: "eq",
         _OP_NE: "ne",
         "operator<": "lt",
         "operator<=": "le",
@@ -3776,13 +4074,78 @@ class CxxImporter:
         "operator>=": "ge",
     }
 
+    def rewritten_operator(self, n):
+        """FR-292: under C++20 clang spells `a != b` over a type with only an
+        `operator==` as `!(a == b)`, and `a < b` over a type with an
+        `operator<=>` as `(a <=> b) < 0` (or reversed, `0 < (b <=> a)`), inside
+        a CXXRewrittenBinaryOperator.  Each is imported as the comparison the
+        source wrote, exactly as C++17's direct `operator!=` / `operator<`
+        call was, so the Kernel (and every emitted byte) is unchanged.  A
+        REVERSED candidate (`"x" == s` calling `operator==(s, "x")`) carries
+        its operands swapped; they are put back in source order."""
+        sem = self.strip(n["inner"][0])
+        if sem.get("kind") == "UnaryOperator" and sem.get("opcode") == "!":
+            call = self.strip_tmp(sem["inner"][0])
+            if self.op_name_or_none(call) == _OP_EQ:
+                return self.operator_expr(self.as_written(call, _OP_NE))
+        if self.op_name_or_none(sem) == _OP_EQ:
+            return self.operator_expr(self.as_written(sem, _OP_EQ))
+        spaceship, name = self.spaceship_operand(sem)
+        if spaceship is not None:
+            return self.operator_expr(self.as_written(spaceship, name))
+        return self.rexpr(n, "C++20 rewritten comparison operator")
+
+    def spaceship_operand(self, sem):
+        """(the `<=>` call, the relational operator name) of a rewritten
+        `(a <=> b) @ 0` / `0 @ (b <=> a)`, else (None, None).  A library
+        ordering type (std::strong_ordering) compares with 0 through its own
+        operator@, a built-in one through a BinaryOperator."""
+        relational = ("operator<", "operator<=", "operator>", "operator>=")
+        if sem.get("kind") == "BinaryOperator":
+            name, operands = "operator" + sem.get("opcode", ""), sem["inner"][:2]
+        else:
+            name, operands = self.op_name_or_none(sem), sem.get("inner", [])[1:3]
+        if name not in relational or len(operands) != 2:
+            return None, None
+        for side in (self.strip_tmp(x) for x in operands):
+            if self.op_name_or_none(side) == _OP_SPACESHIP:
+                return side, name
+        return None, None
+
+    def op_name_or_none(self, n):
+        if not isinstance(n, dict) or n.get("kind") != "CXXOperatorCallExpr":
+            return None
+        return self.op_name(n)
+
+    @staticmethod
+    def src_offset(n):
+        """The source offset a node begins at, or None."""
+        begin = n.get("range", {}).get("begin", {}) if isinstance(n, dict) else {}
+        begin = begin.get("spellingLoc", begin)
+        return begin.get("offset")
+
+    def as_written(self, call, name):
+        """The operator call the source WROTE behind a C++20 rewrite: ``call``
+        (the semantic form's two-operand call) re-labelled as ``name`` with
+        its operands in source order (a reversed candidate swaps them)."""
+        callee, args = call["inner"][0], call["inner"][1:]
+        if len(args) == 2:
+            first, second = (self.src_offset(a) for a in args)
+            if first is not None and second is not None and first > second:
+                args = args[::-1]
+        ref = dict(self.callee_decl(call), name=name)
+        relabelled = {"kind": "DeclRefExpr", "referencedDecl": ref}
+        if isinstance(callee, dict) and "range" in callee:
+            relabelled["range"] = callee["range"]
+        return dict(call, inner=[relabelled] + list(args))
+
     def operator_expr(self, n):
         L = self.loc(n)
         name = self.op_name(n)
         args = n.get("inner", [])[1:]
         if name == _OP_CALL:
             return self.closure_call(n, args)
-        if name in ("operator==", _OP_NE) and len(args) == 2:
+        if name in (_OP_EQ, _OP_NE) and len(args) == 2:
             found = self.find_compare(n, name, args)  # FR-253
             if found is not None:
                 return found
@@ -3984,9 +4347,8 @@ class CxxImporter:
                 n, "range-based for over something other than a variable or element"
             )
         t = self.ty_of(it)
-        if t == K.STRING:
-            return self.rstmt(n, "range-based for over a std::string")
-        if not isinstance(t, K.VecT):
+        elem = K.foreach_elem(t)  # FR-295: a std::string's char too
+        if elem is None:
             return self.rstmt(n, _MSG_RANGE_FOR)
         vt, const, spelled = self.map_type(vd.get("type"))
         name = vd.get("name")
@@ -3994,13 +4356,19 @@ class CxxImporter:
             mode, mutable = ("mut" if vt.mutable else "ref"), False
         else:
             mode, mutable = "copy", not const
-        if vt is None or K.deref(vt) != t.elem:
+        if t == K.STRING and mode != "copy":
+            return self.rstmt(
+                n,
+                "range-based for over a std::string by reference (only a char copy, "
+                "`for (char c : s)`)",
+            )
+        if vt is None or K.deref(vt) != elem:
             return K.ResidualStmt(
                 "range-for variable of type '%s' over a %s" % (spelled, t), self.loc(vd)
             )
         saved = self.scope
         self.scope = saved.child()
-        self.scope.declare(name, vt if mode != "copy" else t.elem, mutable)
+        self.scope.declare(name, vt if mode != "copy" else elem, mutable)
         self.locals[vd["id"]] = name
         try:
             if body.get("kind") == "CompoundStmt":
@@ -4037,17 +4405,66 @@ class CxxImporter:
         closure's operator(); clang prints `auto (int) const -> int` for a
         written trailing return type and `int (int) const` for a deduced one."""
         q = self.qual(op.get("type")) or ""
-        if ") const ->" in q or ") ->" in q or ") mutable ->" in q:
+        written = ") const ->" in q or ") ->" in q or ") mutable ->" in q
+        if written:
             rs = q.rsplit("->", 1)[1].strip()
         else:
             rs = q[: q.find("(")].strip() if "(" in q else q
         ret = TYPE_MAP.get(rs) or parse_cxx_type(rs, self.struct_written, self.td_ok)[0]
+        if ret is None and not written:
+            # A DEDUCED return type keeps the sugar of the returned
+            # expression: `[&v]() { return v[0]; }` reads `value_type ()
+            # const` and `return v.size();` reads `size_type () const`, with
+            # no desugared spelling on the function type. The returned
+            # expression's own type carries it (`int`, `unsigned long`).
+            ds = self.deduced_return_spelling(op)
+            if ds is not None:
+                dret = (
+                    TYPE_MAP.get(ds)
+                    or parse_cxx_type(ds, self.struct_written, self.td_ok)[0]
+                )
+                if dret is not None:
+                    rs, ret = ds, dret
         ptys = [
             self.map_type(p.get("type"))
             for p in op.get("inner", [])
             if p.get("kind") == "ParmVarDecl"
         ]
         return ptys, ret, rs
+
+    def reject_namespace_funcs(self, ns_node):
+        """Record every function declared in a refused namespace (nested
+        namespaces included), so that a call of one cascades."""
+        todo = list(ns_node.get("inner", []))
+        while todo:
+            c = todo.pop()
+            if c.get("kind") == "FunctionDecl":
+                self.bad_ns_funcs.add(c.get("id"))
+            elif c.get("kind") == "NamespaceDecl":
+                todo.extend(c.get("inner", []))
+
+    @staticmethod
+    def deduced_return_spelling(op):
+        """The desugared type of the first `return e;` in a closure body
+        (None when there is no such return or its type has no spelling)."""
+        body = next(
+            (c for c in op.get("inner", []) if c.get("kind") == "CompoundStmt"), None
+        )
+        todo = [body] if body is not None else []
+        while todo:
+            n = todo.pop()
+            if n.get("kind") == "LambdaExpr":
+                continue
+            if n.get("kind") == "ReturnStmt":
+                e = (n.get("inner") or [None])[0]
+                t = e.get("type") if isinstance(e, dict) else None
+                if not isinstance(t, dict):
+                    return None
+                return t.get("desugaredQualType") or t.get("qualType")
+            todo.extend(
+                reversed([c for c in n.get("inner", []) if isinstance(c, dict)])
+            )
+        return None
 
     def capture_list(self, lam, rec, inits):
         """The explicit list a default capture stands for, read off the
@@ -4180,7 +4597,7 @@ class CxxImporter:
                         % spelled,
                         pl,
                     )
-                if p.get("init") or p.get("inner"):
+                if has_default_arg(p):
                     return K.ResidualStmt(_MSG_DEFAULT_ARG, pl)
                 params.append(K.Param(pname, pty, not const, pl))
                 self.scope.declare(pname, pty, not const)
@@ -4273,6 +4690,106 @@ class CxxImporter:
                         )
             self._std = out
         return self._std
+
+    def header_std_namespaces(self):
+        """The `namespace std` declarations that come from a header."""
+        for n in self.ast.get("inner", []):
+            if (
+                n.get("kind") == "NamespaceDecl"
+                and n.get("name") == "std"
+                and not self.decl_main.get(n.get("id"), True)
+            ):
+                yield n
+
+    def std_numbers(self):
+        """FR-294: {id: Rust f64 literal} of the C++20 <numbers> double
+        constants (`std::numbers::pi` ...) declared in a header: each is a
+        correctly rounded double, so its shortest round-trip spelling IS the
+        value (Python's repr of the same double)."""
+        if getattr(self, "_numbers", None) is None:
+            self._numbers = {
+                v.get("id"): repr(STD_NUMBERS[v.get("name")])
+                for std in self.header_std_namespaces()
+                for ns in std.get("inner", [])
+                if ns.get("kind") == "NamespaceDecl" and ns.get("name") == "numbers"
+                for v in ns.get("inner", [])
+                if is_std_numbers_double(v)
+            }
+        return self._numbers
+
+    def std_function_id(self, name):
+        """The id of the function (template) ``name`` declared directly in
+        namespace std in a header, or None."""
+        for n in self.ast.get("inner", []):
+            if n.get("kind") != "NamespaceDecl" or n.get("name") != "std":
+                continue
+            for c in n.get("inner", []):
+                if c.get("name") == name and c.get("id") in self.std_ids():
+                    return c["id"]
+        return None
+
+    def desugar_ranges(self, nodes):
+        """FR-292: rewrite every C++20 `std::ranges::X(r, args..)` niebloid
+        call below ``nodes`` (in place) into `std::X(r.begin(), r.end(),
+        args..)`.  libstdc++ implements each ranges algorithm the subset
+        knows by calling the classic one on the range's iterators, with the
+        same comparator and an identity projection, so the import (and every
+        FR-253 rule and refusal) is the classic call's.  An explicit
+        projection is an extra argument, refused by the classic call's
+        arity check."""
+        stack = [n for n in nodes if isinstance(n, dict)]
+        while stack:
+            inner = stack.pop().get("inner")
+            for i, child in enumerate(inner or []):
+                classic = self.ranges_as_classic(child)
+                if classic is not None:
+                    inner[i] = child = classic
+                if isinstance(child, dict):
+                    stack.append(child)
+
+    def ranges_as_classic(self, n):
+        """The classic std:: call a ranges niebloid call ``n`` is, or None."""
+        if not isinstance(n, dict) or n.get("kind") != "CXXOperatorCallExpr":
+            return None
+        args = n.get("inner", [])[1:]
+        obj = self.strip(args[0]) if args and self.op_name(n) == _OP_CALL else {}
+        ref = obj.get("referencedDecl", {}) if obj.get("kind") == "DeclRefExpr" else {}
+        spelled = (ref.get("type") or {}).get("desugaredQualType", "")
+        name = ref.get("name")
+        if name not in RANGES_ALGORITHMS + ("contains",) or len(args) < 2:
+            return None
+        if not spelled.startswith("const std::ranges::__"):
+            return None
+        rng = args[1]
+        where = rng.get("range", {})
+
+        def member(which):
+            access = {"kind": "MemberExpr", "name": which, "isArrow": False}
+            access.update(range=where, inner=[rng])
+            return {"kind": "CXXMemberCallExpr", "range": where, "inner": [access]}
+
+        if name == "contains":
+            # C++23 std::ranges::contains(r, x) has no classic twin: it is
+            # the `std::find(..) != r.end()` row (N26), Kernel `contains`
+            rest = self.real_args({"inner": args[2:]})
+            return dict(
+                n,
+                kind=_BX_RANGES_CONTAINS,
+                inner=[member("begin"), member("end")] + rest,
+            )
+        fid = self.std_function_id(name)
+        if fid is None:
+            return None
+
+        callee = {
+            "kind": "DeclRefExpr",
+            "range": n.get("range", {}),
+            "referencedDecl": {"id": fid, "kind": "FunctionDecl", "name": name},
+        }
+        rest = self.real_args({"inner": args[2:]})
+        return dict(
+            n, kind="CallExpr", inner=[callee, member("begin"), member("end")] + rest
+        )
 
     def std_name(self, n):
         """The name of the namespace-std function CallExpr ``n`` calls, or None."""
@@ -4603,6 +5120,20 @@ class CxxImporter:
             return x
         c = K.Alg("contains", v, (x,), L)
         return c if opname == _OP_NE else K.Unary("not", c, L)
+
+    def ranges_contains(self, n):
+        """FR-292: `std::ranges::contains(v, x)` <=> Kernel `contains`."""
+        what = "std::ranges::contains"
+        inner = n.get("inner", [])
+        if len(inner) != 3:
+            return self.rexpr(n, "%s with a projection" % what)
+        v, bad = self.whole(n, inner[0], inner[1], what)
+        if bad is not None:
+            return bad
+        x = self.alg_elem_value(inner[2], self.ty_of(v).elem, what)
+        if isinstance(x, K.ResidualExpr):
+            return x
+        return K.Alg("contains", v, (x,), self.loc(n))
 
     def extreme(self, call):
         """`*std::max_element(v.begin(), v.end())` (dereferenced at once)."""

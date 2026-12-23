@@ -34,7 +34,7 @@
 // CHECK: emitrust.struct_def @Counter ["n"] [i32]
 struct Counter {
   int n;
-  Counter(int v) : n(v) {}
+  explicit Counter(int v) : n(v) {}
   int get() const { return n; }
   void bump(int d) { n += d; }
 };

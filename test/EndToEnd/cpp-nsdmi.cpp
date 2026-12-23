@@ -8,14 +8,14 @@
 // `emitRValue` to the initializer). Byte-matches the clang++-native build.
 // Only NSDMI-initialized fields are read (a field without an NSDMI would be
 // indeterminate in C++ and is deliberately not observed). main returns 0 and
-// reports via printf.
+// reports via std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_nsdmi > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct D {
   int x = 5;
@@ -26,9 +26,9 @@ struct D {
 
 int main() {
   D d;
-  printf("%d %d %u %ld\n", d.x, d.y, d.u, d.w);
+  std::println("{} {} {} {}", d.x, d.y, d.u, d.w);
   d.x += 1;
   d.u += 8u;
-  printf("%d %u\n", d.x, d.u);
+  std::println("{} {}", d.x, d.u);
   return 0;
 }

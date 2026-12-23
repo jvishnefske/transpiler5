@@ -10,7 +10,7 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}2{{$}}
-#include <cstdio>
+#include <print>
 
 struct Meter {
     int x;
@@ -22,6 +22,6 @@ struct Meter {
 
 int main() {
     Meter m = {3};
-    std::printf("%d %d\n", m.into(4), m.try_into());
+    std::println("{} {}", m.into(4), m.try_into());
     return 0;
 }

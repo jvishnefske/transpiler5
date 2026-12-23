@@ -109,9 +109,9 @@ by the lit tier). Reject tests are indexed completely in section 3.
 | Namespaces | named namespaces and anonymous ones (internal linkage); no `inline`, no nesting an named one in an anonymous one; reopened ones merge (N13) | RC5 | `cxx_import:CxxImporter.collect`, `typecheck:_Checker.check_visibility` | `test/BX/Roundtrip/namespaces.cpp` | `test/BX/Reject/ns-names.cpp`, `test/BX/Reject/ns-inline.cpp`, `test/BX/Reject/ns-anon-named.cpp`, `test/BX/Reject/ns-anon-outside.cpp` |
 | Constants | namespace-scope `const T k = e;` of a scalar, in definition order; no `static` data, `extern`, `volatile`, `constexpr` function call, mutable global | RC4 | `cxx_import:CxxImporter.const_item`, `cxx_import:CxxImporter.const_problem`, `typecheck:_Checker.check_consts` | `test/BX/Roundtrip/consts.cpp` | `test/BX/Reject/consts-reject.cpp` |
 | Lambdas | `auto f = [k, &acc](T a) mutable -> R { .. };` called by name or passed to a callable parameter (`template <typename F>`); no `[=]` / `[&]`, nesting, generic lambdas | RC30..RC33 | `cxx_import:CxxImporter.closure_decl`, `typecheck:_Checker.closure` | `test/BX/Roundtrip/closures.cpp` | `test/BX/Reject/closure-captures.cpp`, `test/BX/Reject/closure-alias.cpp` |
-| `<algorithm>` / `<numeric>` | `sort stable_sort reverse fill transform for_each find count count_if any_of all_of none_of accumulate max_element min_element max min` over whole vectors | RC34..RC37 | `cxx_import:CxxImporter.alg_stmt`, `cxx_import:CxxImporter.alg_value`, `typecheck:_Checker.alg_stmt` | `test/BX/Roundtrip/algorithms.cpp` | `test/BX/Reject/algorithms.cpp` |
-| Range `for` | `for (T x : v)`, `const T`, `const T&`, `T&`; the body never changes the vector | RC29 | `cxx_import:CxxImporter.range_for`, `typecheck:_Checker.foreach` | `test/BX/Roundtrip/vectors.cpp` | `test/BX/Reject/foreach-mutation.cpp` |
-| Output | `std::printf` with `%d %u %lld %llu %zu %s %c %f %.Nf`, `%%`; evaluation-order hazards refused | RC38, RC39 | `cxx_import:CxxImporter.printf`, `typecheck:calls_printing` | `test/BX/Roundtrip/printf.cpp` | `test/BX/Reject/print-order.cpp` |
+| `<algorithm>` / `<numeric>` | `sort stable_sort reverse fill transform for_each find count count_if any_of all_of none_of accumulate max_element min_element max min` over whole vectors; the C++20 `std::ranges::` overloads of the first fourteen over a whole vector (FR-292: imported as the classic call) | RC34..RC37 | `cxx_import:CxxImporter.alg_stmt`, `cxx_import:CxxImporter.alg_value`, `cxx_import:CxxImporter.desugar_ranges`, `typecheck:_Checker.alg_stmt` | `test/BX/Roundtrip/algorithms.cpp`, `test/EndToEnd/bx-cpp23-ranges.cpp` | `test/BX/Reject/algorithms.cpp` |
+| Range `for` | `for (T x : v)`, `const T`, `const T&`, `T&`; over a std::string only a char copy, `for (char c : s)` / `const char` (FR-295); the body never changes the vector or string | RC29 | `cxx_import:CxxImporter.range_for`, `typecheck:_Checker.foreach` | `test/BX/Roundtrip/vectors.cpp` | `test/BX/Reject/foreach-mutation.cpp` |
+| Output | `std::printf` with `%d %u %lld %llu %zu %s %c %f %.Nf`, `%%`; C++23 `std::print` / `std::println` (FR-292) with `{}` / `{:d}`, a width, `<` / `>` / `0` on integers, `{:f}` / `{:.Nf}` on double, `{}` / `{:c}` on char, `{}` on a string; evaluation-order hazards refused | RC38, RC39 | `cxx_import:CxxImporter.printf`, `cxx_import:CxxImporter.std_print`, `typecheck:calls_printing` | `test/BX/Roundtrip/printf.cpp` | `test/BX/Reject/print-order.cpp`, `test/BX/Reject/std-print.cpp` |
 
 Every row is a statement about what is *refused outside it*, not only about what is
 accepted: the neighbour of each accepted form is a located `unsupported:` reason with its own
@@ -121,7 +121,7 @@ the ranking instrument").
 
 ### 3. Index of the reject tests
 
-`test/BX/Reject` holds 54 files. Each pins located refusals with `CHECK` lines (399 in all);
+`test/BX/Reject` holds 55 files. Each pins located refusals with `CHECK` lines (414 in all);
 a `.rs` file is the Rust side of the same fence. The index is complete: the doc-test fails
 if a file is added without a row here.
 
@@ -174,6 +174,7 @@ if a file is added without a row here.
 | `test/BX/Reject/rust-side.rs` | FR-250 | a typed-literal mismatch and an unsigned `+` |
 | `test/BX/Reject/self-index-write.cpp` | FR-251 | an element write whose index reads the same vector |
 | `test/BX/Reject/spellings-fr259.cpp` | FR-259 | neighbours of the typedef, `static` / `inline` and `auto` normal forms |
+| `test/BX/Reject/std-print.cpp` | FR-292 | C++23 `std::print` / `std::println` fields with no exact printf twin, a reordering arg-id, a stream other than `stderr` |
 | `test/BX/Reject/string-byte-write.cpp` | FR-251 | a write through `s[i]` |
 | `test/BX/Reject/struct-members.cpp` | FR-257 | class features outside the struct subset (each with its own wording) |
 | `test/BX/Reject/struct-names.cpp` | FR-257 | struct names with no 1:1 spelling |
@@ -222,8 +223,8 @@ tool** that fail the run whatever the ledger says.
 
 | Verdict | Meaning | Samples |
 |---|---|---|
-| `canonical` | in the subset; both programs print the same bytes | 14 |
-| `normal-form` | accepted through the normal forms; same bytes | 28 |
+| `canonical` | in the subset; both programs print the same bytes | 13 |
+| `normal-form` | accepted through the normal forms; same bytes | 29 |
 | `refused:N` | N located refusals, nothing emitted | 78 |
 | `clang-refused` | clang itself rejects the sample | 1 |
 | `ub-input/rust-panics` | the C++ is undefined on this input (sanitizer report); the Rust panics | 10 |
@@ -362,7 +363,7 @@ The full table, generated from the samples and the ledger by
 | `order_logical_short.cpp` | evaluation order | `&&` and `\|\|` short-circuit left to right on both sides. | canonical | both print 'note1 note3 0 1\n' |
 | `order_member_init.cpp` | evaluation order | aggregate initializers that both print. | refused:1 | 15:26: unsupported: two calls that may print in one statement without a sequence point between them (C++ leaves their order unspecified; normalizer: evaluate each into a local first) |
 | `order_ternary.cpp` | evaluation order | `?:` evaluates only the chosen arm. | canonical | both print 'say1 1\n' |
-| `param_by_value_mutation.cpp` | value semantics | a by-value vector parameter is the callee's own copy. | canonical | both print '3 2\n' |
+| `param_by_value_mutation.cpp` | value semantics | a by-value vector parameter is the callee's own copy. | normal-form | both print '3 2\n' |
 | `printf_d_unsigned.cpp` | printf | `%d` of an unsigned value prints it as signed in C++ (-1294967296); a Rust `{}` of a u32 prints 3000000000. | refused:1 | 6:25: unsupported: printf argument of type 'unsigned int' for '%d' |
 | `printf_hex.cpp` | printf | `%x` (hex) is not in the subset: a located refusal. | refused:1 | 6:5: unsupported: printf conversion '%x' |
 | `printf_mismatch.cpp` | printf | a `%d` given a long long. | refused:1 | 6:25: unsupported: printf argument of type 'long long' for '%d' |

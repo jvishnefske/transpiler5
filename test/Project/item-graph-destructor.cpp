@@ -8,17 +8,20 @@
 // accounting failure W2.15/W2.16 closed from the other direction.
 // RUN: emitrust-cc --emit=item-graph %s -o - | FileCheck %s
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Tracer {
   int id;
-  Tracer(int i) : id(i) { printf("ctor %d\n", id); }
-  ~Tracer() { printf("dtor %d\n", id); }
+  explicit Tracer(int i) : id(i) { std::println("ctor {}", id); }
+  Tracer(const Tracer &) = delete;
+  Tracer &operator=(const Tracer &) = delete;
+  static void say_bye(int v) noexcept { std::println("dtor {}", v); }
+  ~Tracer() { say_bye(id); }
 };
 
 int main() {
   Tracer a(3);
-  printf("%d\n", a.id);
+  std::println("{}", a.id);
   return 0;
 }
 

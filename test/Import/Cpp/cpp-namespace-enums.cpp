@@ -36,48 +36,49 @@
 // RUN: emitrust-cc --emit=rust --namespace-modules %s | FileCheck %s --check-prefix=MOD
 // RUN: emitrust-cc --emit=item-graph %s | FileCheck %s --check-prefix=GRAPH
 
-extern "C" int printf(const char *, ...);
+#include <print>
+#include <utility>
 
-enum Color { Blue = 1, Black = 2 };
+enum class Color : unsigned { Blue = 1, Black = 2 };
 
 namespace ns {
-enum Color { Red = 10, Green = 20 };
+enum class Color : unsigned { Red = 10, Green = 20 };
 } // namespace ns
 
-namespace a {
-namespace b {
-enum Depth { Two = 3 };
-} // namespace b
-} // namespace a
+namespace a::b {
+enum class Depth : unsigned { Two = 3 };
+} // namespace a::b
 
 namespace {
-enum Hidden { Shy = 4 };
+enum class Hidden : unsigned { Shy = 4 };
 } // namespace
 
 namespace cfgns {
 extern "C" {
-enum Cfg { CfgOn = 5 };
+enum class Cfg : unsigned { CfgOn = 5 };
 }
 } // namespace cfgns
 
 namespace p {
-enum E { A = 6 };
+enum class E : unsigned { A = 6 };
 } // namespace p
 
 namespace q {
-enum E { A = 7 };
+enum class E : unsigned { A = 7 };
 } // namespace q
 
-int main(int argc, char **argv) {
-  Color g = Blue;
-  ns::Color n = ns::Red;
-  a::b::Depth d = a::b::Two;
-  Hidden h = Shy;
-  cfgns::Cfg c = cfgns::CfgOn;
-  p::E pe = p::A;
-  q::E qe = q::A;
-  printf("%d %d %d %d %d %d %d\n", (int)g, (int)n, (int)d, (int)h, (int)c,
-         (int)pe, (int)qe);
+int main() {
+  Color g = Color::Blue;
+  ns::Color n = ns::Color::Red;
+  a::b::Depth d = a::b::Depth::Two;
+  Hidden h = Hidden::Shy;
+  cfgns::Cfg c = cfgns::Cfg::CfgOn;
+  p::E pe = p::E::A;
+  q::E qe = q::E::A;
+  std::println("{} {} {} {} {} {} {}", std::to_underlying(g),
+               std::to_underlying(n), std::to_underlying(d),
+               std::to_underlying(h), std::to_underlying(c),
+               std::to_underlying(pe), std::to_underlying(qe));
   return 0;
 }
 

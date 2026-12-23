@@ -136,100 +136,96 @@ def cargo_build(d: Path):
     return run(["cargo", "build", "--release", "--offline"], cwd=str(d))
 
 
-def measure(p, timed_reps=1):
-    """Run everything for one project.  timed_reps=3 -> best-of-3 wall clock."""
-    key = f"{p['corpus']}__{p['name']}".replace("/", "_")
-    wd = WORK / key
-    if wd.exists():
-        shutil.rmtree(wd)
-    wd.mkdir(parents=True)
-    res = dict(p)
-    res.pop("inputs")
-    res.pop("cwd")
+def _cc_cmd(p, extra, outdir=None):
+    a = [str(CC)] + extra + p["inputs"]
+    if outdir:
+        a += ["-o", str(outdir)]
+    return a
 
-    def cc(extra, outdir=None):
-        a = [str(CC)] + extra + p["inputs"]
-        if outdir:
-            a += ["-o", str(outdir)]
-        return a
 
-    # ---- E2: strict ----
+def _timed_run(cmd, cwd, timed_reps, clean_dir=None):
+    best = None
+    rc, so, se = 0, "", ""
+    for _ in range(timed_reps):
+        if clean_dir is not None and clean_dir.exists():
+            shutil.rmtree(clean_dir)
+        rc, so, se, ms = run(cmd, cwd)
+        best = ms if best is None else min(best, ms)
+    return rc, so, se, round(best, 1)
+
+
+def _measure_strict(p, wd, res):
     sdir = wd / "strict"
-    rc, so, se, _ = run(cc(["--emit=crate"], sdir), p["cwd"])
+    rc, _, se, _ = run(_cc_cmd(p, ["--emit=crate"], sdir), p["cwd"])
     res["strict_ok"] = int(rc == 0 and crate_ok(sdir))
     res["strict_kind"] = crate_kind(sdir) if res["strict_ok"] else ""
     res["strict_builds"] = 0
     res["strict_err"] = (se.strip().splitlines() or [""])[-1][:200] if rc else ""
-    if res["strict_ok"]:
-        crc, _, cse, _ = cargo_build(sdir)
-        res["strict_builds"] = int(crc == 0)
-        if crc:
-            res["strict_build_err"] = (
-                cse.strip().splitlines()[-1][:200] if cse.strip() else ""
-            )
+    if not res["strict_ok"]:
+        return
+    crc, _, cse, _ = cargo_build(sdir)
+    res["strict_builds"] = int(crc == 0)
+    if crc:
+        res["strict_build_err"] = (
+            cse.strip().splitlines()[-1][:200] if cse.strip() else ""
+        )
 
-    # ---- E2/E6: incremental (timed) ----
+
+_PROGRESS_KEYS = (
+    "graph_items",
+    "ported",
+    "stubbed",
+    "dropped",
+    "missing",
+    "declared",
+    "ported_permille",
+)
+
+
+def _measure_incremental(p, wd, timed_reps, res):
     idir = wd / "incr"
-    best = None
-    for i in range(timed_reps):
-        if idir.exists():
-            shutil.rmtree(idir)
-        rc, so, se, ms = run(cc(["--emit=crate", "--incremental"], idir), p["cwd"])
-        best = ms if best is None else min(best, ms)
-    res["incremental_ms"] = round(best, 1)
+    rc, _, _, best = _timed_run(
+        _cc_cmd(p, ["--emit=crate", "--incremental"], idir), p["cwd"], timed_reps, idir
+    )
+    res["incremental_ms"] = best
     res["incr_emitted"] = int(rc == 0 and crate_ok(idir))
     res["incr_kind"] = crate_kind(idir) if res["incr_emitted"] else ""
     res["incr_rc"] = rc
-    for k in (
-        "graph_items",
-        "ported",
-        "stubbed",
-        "dropped",
-        "missing",
-        "declared",
-        "ported_permille",
-    ):
+    for k in _PROGRESS_KEYS:
         res[k] = ""
     pj = idir / "emitrust-progress.json"
     if pj.exists():
         try:
             t = json.loads(pj.read_text())["totals"]
-            for k in (
-                "graph_items",
-                "ported",
-                "stubbed",
-                "dropped",
-                "missing",
-                "declared",
-                "ported_permille",
-            ):
+            for k in _PROGRESS_KEYS:
                 res[k] = t.get(k, "")
         except Exception:
             pass
     res["incr_builds"] = 0
     res["cargo_ms"] = ""
-    if res["incr_emitted"]:
-        crc, _, cse, cms = cargo_build(idir)
-        res["incr_builds"] = int(crc == 0)
-        res["cargo_rc"] = crc
-        res["cargo_ms"] = round(cms, 1)
-        if crc:
-            res["incr_build_err"] = "\n".join(
-                line for line in cse.splitlines() if line.startswith("error")
-            )[:400]
+    if not res["incr_emitted"]:
+        return
+    crc, _, cse, cms = cargo_build(idir)
+    res["incr_builds"] = int(crc == 0)
+    res["cargo_rc"] = crc
+    res["cargo_ms"] = round(cms, 1)
+    if crc:
+        res["incr_build_err"] = "\n".join(
+            line for line in cse.splitlines() if line.startswith("error")
+        )[:400]
 
-    # ---- E3: search on ----
+
+def _measure_search(p, wd, timed_reps, res):
     xdir = wd / "search"
-    best = None
-    for i in range(timed_reps):
-        if xdir.exists():
-            shutil.rmtree(xdir)
-        rc, so, se, ms = run(
-            cc(["--emit=crate", "--incremental", "--search", "--search-trace=-"], xdir),
-            p["cwd"],
-        )
-        best = ms if best is None else min(best, ms)
-    res["search_ms"] = round(best, 1)
+    rc, _, se, best = _timed_run(
+        _cc_cmd(
+            p, ["--emit=crate", "--incremental", "--search", "--search-trace=-"], xdir
+        ),
+        p["cwd"],
+        timed_reps,
+        xdir,
+    )
+    res["search_ms"] = best
     res["search_emitted"] = int(rc == 0 and crate_ok(xdir))
     res["search_kind"] = crate_kind(xdir) if res["search_emitted"] else ""
     m = re.search(r"^summary probes=(\d+) generated=(\d+) pruned=(\d+)", se, re.M)
@@ -253,21 +249,37 @@ def measure(p, timed_reps=1):
         crc, _, _, _ = cargo_build(xdir)
         res["search_builds"] = int(crc == 0)
 
-    # ---- E6: item-graph / coloring (timed) ----
-    best = None
-    for i in range(timed_reps):
-        rc, so, se, ms = run(cc(["--emit=item-graph", "-o", "-"]), p["cwd"])
-        best = ms if best is None else min(best, ms)
-    res["graph_ms"] = round(best, 1)
+
+def _measure_graph_coloring(p, timed_reps, res):
+    rc, so, _, best = _timed_run(
+        _cc_cmd(p, ["--emit=item-graph", "-o", "-"]), p["cwd"], timed_reps
+    )
+    res["graph_ms"] = best
     res["graph_rc"] = rc
     res["nodes"] = sum(1 for line in so.splitlines() if line.startswith("node "))
     res["edges"] = sum(1 for line in so.splitlines() if line.startswith("edge "))
-    best = None
-    for i in range(timed_reps):
-        rc, so, se, ms = run(cc(["--emit=coloring", "-o", "-"]), p["cwd"])
-        best = ms if best is None else min(best, ms)
-    res["coloring_ms"] = round(best, 1)
+    rc, _, _, best = _timed_run(
+        _cc_cmd(p, ["--emit=coloring", "-o", "-"]), p["cwd"], timed_reps
+    )
+    res["coloring_ms"] = best
     res["coloring_rc"] = rc
+
+
+def measure(p, timed_reps=1):
+    """Run everything for one project.  timed_reps=3 -> best-of-3 wall clock."""
+    key = f"{p['corpus']}__{p['name']}".replace("/", "_")
+    wd = WORK / key
+    if wd.exists():
+        shutil.rmtree(wd)
+    wd.mkdir(parents=True)
+    res = dict(p)
+    res.pop("inputs")
+    res.pop("cwd")
+
+    _measure_strict(p, wd, res)
+    _measure_incremental(p, wd, timed_reps, res)
+    _measure_search(p, wd, timed_reps, res)
+    _measure_graph_coloring(p, timed_reps, res)
 
     shutil.rmtree(wd, ignore_errors=True)
     return res

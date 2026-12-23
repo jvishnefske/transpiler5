@@ -16,9 +16,10 @@
 // the synthesized-return path.
 
 _Noreturn void die(void);
+int last_seen;
 
 int falls_off(int x) {
-  x = x + 1;
+  last_seen = x + 1;
   die();
 }
 

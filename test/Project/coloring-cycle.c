@@ -52,7 +52,7 @@ int pong(int n) {
   return n <= 0 ? 1 : ping(n - 1);
 }
 
-int walk(struct Node *n) { return n ? n->value : 0; }
+int walk(const struct Node *n) { return n ? n->value : 0; }
 
 int main(void) { return ping(3) + walk(0); }
 

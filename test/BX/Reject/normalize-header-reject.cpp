@@ -20,10 +20,10 @@
 // RUN: not grep -q Unreached %t.err
 // RUN: not test -e %t.rs
 // RUN: not %emitrust-bx --normalize %s 2>&1 | FileCheck --check-prefix=OFF %s
-// COUNT: {{^}}16{{$}}
-#include <cstdio>
+// COUNT: {{^}}15{{$}}
 
 #include "Inputs/normalize-header-reject.h"
+#include <print>
 
 double Scale(double v) {
     return v * 2.0;
@@ -58,7 +58,7 @@ int UsesOk() {
 }
 
 int main() {
-    std::printf("%d %d %d %d %d %d %d %f\n", UsesCounter(), UsesStore(), UsesScale(), UsesOuter(), UsesTwice(),
+    std::println("{} {} {} {} {} {} {} {:f}", UsesCounter(), UsesStore(), UsesScale(), UsesOuter(), UsesTwice(),
                 UsesId(), UsesOk(), Scale(1.5));
     return 0;
 }
@@ -78,8 +78,7 @@ int main() {
 // CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:12:12: error: unsupported: header function 'Store16' is overloaded (normalize header-inline: the subset has one function per name)
 // CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:16:12: error: unsupported: header function 'Store16' is overloaded (normalize header-inline: the subset has one function per name)
 // CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:20:12: error: unsupported: header function 'Scale' has the same name as a function of the main file (normalize header-inline: the subset has one function per name)
-// CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:25:5: error: unsupported: variable of type 'int[2]'
-// CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:26:12: error: unsupported: array subscript
+// CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:25:5: error: unsupported: variable of type 'float'
 // CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:30:12: error: unsupported: call of a rejected header function 'Inner'
 // CHECK-NEXT: {{.*}}Inputs{{/|\\}}normalize-header-reject.h:33:15: error: unsupported: constexpr function
 // CHECK-NOT: error

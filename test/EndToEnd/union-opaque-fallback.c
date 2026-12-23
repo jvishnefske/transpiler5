@@ -95,15 +95,15 @@ struct AggMix g_agg;
 struct PtrArm g_ptr;
 
 void width_store_long(struct WidthMix *p, long v) { p->u.l = v; }
-int width_load_int(struct WidthMix *p) { return p->u.i; }
+int width_load_int(const struct WidthMix *p) { return p->u.i; }
 void width_store_int(struct WidthMix *p, int v) { p->u.i = v; }
-long width_load_long(struct WidthMix *p) { return p->u.l; }
+long width_load_long(const struct WidthMix *p) { return p->u.l; }
 
 void agg_store_pair(struct AggMix *p, int a, int b) {
   p->u.n.a = a;
   p->u.n.b = b;
 }
-int agg_load_int(struct AggMix *p) { return p->u.i; }
+int agg_load_int(const struct AggMix *p) { return p->u.i; }
 
 int main(int argc, char **argv) {
   unsigned seed = 2654435761u * (unsigned)argc;
@@ -116,7 +116,6 @@ int main(int argc, char **argv) {
   struct AnonPtrArm ap;
   struct UnnamedArm un;
   struct WidthMix wcopy;
-  int i;
 
 
   /* --- differing widths: write the WHOLE 8 bytes first, then pun. --- */
@@ -164,7 +163,7 @@ int main(int argc, char **argv) {
   g_width.tag = argc;
   g_agg.tag = argc;
   g_ptr.tag = argc;
-  for (i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; i++) {
     g_width.u.l = wide + (long)i;
     g_agg.u.n.a = lo + i;
     g_agg.u.n.b = hi - i;

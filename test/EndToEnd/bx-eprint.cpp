@@ -10,7 +10,7 @@
 // prints is called once per statement (FR-263: two printing calls in one
 // statement are refused).
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/bx_eprint > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out
@@ -18,9 +18,10 @@
 // RUN: test -s %t.native.err
 // RUN: not grep -q unsafe %t.crate/src/main.rs
 #include <cstdio>
+#include <print>
 
 int report(int code, unsigned line) {
-    std::fprintf(stderr, "error %d at line %u\n", code, line);
+    std::println(stderr, "error {} at line {}", code, line);
     return code;
 }
 
@@ -29,7 +30,7 @@ int step(int x) {
         report(x, 10U * static_cast<unsigned>(x));
         return -1;
     }
-    std::printf("step %d\n", x);
+    std::println("step {}", x);
     return x * 2;
 }
 
@@ -41,7 +42,7 @@ int main() {
             total += r;
         }
     }
-    std::fprintf(stderr, "total=%d big=%lld c=%c s=%s f=%.3f w=[%5d]\n", total, 4000000000LL, 'q', "lit", 2.5, 42);
-    std::printf("total %d\n", total);
+    std::println(stderr, "total={} big={} c={} s={} f={:.3f} w=[{:5}]", total, 4000000000LL, 'q', "lit", 2.5, 42);
+    std::println("total {}", total);
     return 0;
 }

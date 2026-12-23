@@ -21,7 +21,7 @@
 //
 // REQUIRES: cargo
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_lambda_capture_range_for > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -32,6 +32,7 @@
 // CHECK: for {{_?i}} in 0i32..4i32
 
 #include <cstdio>
+#include <print>
 
 int main() {
   int n = 3;
@@ -41,6 +42,6 @@ int main() {
       s += n + k + i;
     return s;
   };
-  std::printf("%d\n", g(2));
+  std::println("{}", g(2));
   return 0;
 }

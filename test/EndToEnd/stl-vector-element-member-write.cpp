@@ -57,15 +57,15 @@
 // pre-compute the answers and hide a miscompile behind a compile-clean
 // crate. argc only -- no argv.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_vector_element_member_write > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <array>
 #include <vector>
+#include <print>
 
 struct Inner {
   int a;
@@ -108,7 +108,7 @@ static P makeP(int seed) {
 
 static void dump(const char *tag, const std::vector<P> &v) {
   for (unsigned i = 0; i < v.size(); i++)
-    printf("%s[%u] %d %d %d %d %d %d %d\n", tag, i, v[i].x, v[i].y, v[i].in.a,
+    std::println("{}[{}] {} {} {} {} {} {} {}", tag, i, v[i].x, v[i].y, v[i].in.a,
            v[i].arr[0], v[i].arr[1], v[i].arr[2], v[i].z);
 }
 
@@ -164,7 +164,7 @@ static void doubly_indexed(int argc) {
   g[1][1].in.a = argc + 7;
   for (int i = 0; i < 2; i++)
     for (int j = 0; j < 2; j++)
-      printf("g%d%d %d %d %d\n", i, j, g[i][j].x, g[i][j].y, g[i][j].in.a);
+      std::println("g{}{} {} {} {}", i, j, g[i][j].x, g[i][j].y, g[i][j].in.a);
 }
 
 // The shape real code takes, and the shape that printed `total=0`.
@@ -180,10 +180,10 @@ static void loop_write(int argc) {
     v[i].count = v[i].id * argc + 1;
   int total = 0;
   for (unsigned i = 0; i < v.size(); i++) {
-    printf("item %u %d %d\n", i, v[i].id, v[i].count);
+    std::println("item {} {} {}", i, v[i].id, v[i].count);
     total += v[i].count;
   }
-  printf("total=%d\n", total);
+  std::println("total={}", total);
 }
 
 // An `IndexMut` destination fed from an `Index` read of the same vector.
@@ -203,7 +203,7 @@ static void control_scalar(int argc) {
   si.push_back(argc + 1);
   si[0] = argc + 30;
   si[1] += argc;
-  printf("scal %d %d\n", si[0], si[1]);
+  std::println("scal {} {}", si[0], si[1]);
 }
 
 // CONTROL 2: a WHOLE-element write. Worked before FR-196. Uses the flat
@@ -220,7 +220,7 @@ static void control_whole_element(int argc) {
   q.a = argc + 100;
   q.b = argc + 101;
   v[0] = q;
-  printf("whole %d %d\n", v[0].a, v[0].b);
+  std::println("whole {} {}", v[0].a, v[0].b);
 }
 
 // CONTROL 3: a mutating range-for over references. Worked before FR-196.
@@ -250,7 +250,7 @@ static void array_element_member(int argc) {
   a[0].in.a = argc + 22;
   a[1].arr[2] = argc + 23;
   a[argc > 0].z++; /* index 1, computed at run time */
-  printf("arr %d %d %d %d %d %d\n", a[0].x, a[0].in.a, a[1].y, a[1].arr[2],
+  std::println("arr {} {} {} {} {} {}", a[0].x, a[0].in.a, a[1].y, a[1].arr[2],
          a[1].z, a[0].z);
 }
 
@@ -261,7 +261,7 @@ static void control_method_call(int argc) {
   c.n = argc;
   cs.push_back(c);
   cs[0].bump(argc + 5);
-  printf("meth %d\n", cs[0].n);
+  std::println("meth {}", cs[0].n);
 }
 
 int main(int argc, char **) {

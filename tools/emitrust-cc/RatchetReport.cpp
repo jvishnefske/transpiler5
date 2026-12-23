@@ -195,6 +195,14 @@ bool emitrustcc::parseRatchetManifest(llvm::StringRef text,
     }
     return true;
   };
+  auto parseShardToken = [&](llvm::StringRef token, unsigned &admitted,
+                             unsigned &rejected) {
+    if (token.consume_front("admitted="))
+      return parseCount(token, admitted);
+    if (token.consume_front("rejected="))
+      return parseCount(token, rejected);
+    return true;
+  };
   for (llvm::StringRef line : llvm::split(text, '\n')) {
     line = line.trim();
     if (line.empty() || line.starts_with("#"))
@@ -222,15 +230,9 @@ bool emitrustcc::parseRatchetManifest(llvm::StringRef text,
     } else if (line.consume_front("shard '")) {
       auto [key, rest] = line.split("':");
       unsigned admitted = 0, rejected = 0;
-      for (llvm::StringRef token : llvm::split(rest.trim(), ' ')) {
-        if (token.consume_front("admitted=")) {
-          if (!parseCount(token, admitted))
-            return false;
-        } else if (token.consume_front("rejected=")) {
-          if (!parseCount(token, rejected))
-            return false;
-        }
-      }
+      for (llvm::StringRef token : llvm::split(rest.trim(), ' '))
+        if (!parseShardToken(token, admitted, rejected))
+          return false;
       manifest.shards.emplace_back(key.str(),
                                    std::make_pair(admitted, rejected));
     } else if (line.consume_front("tag '")) {

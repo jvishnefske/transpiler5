@@ -37,8 +37,8 @@ int f(int n) {
     } while (n > 0);
     // CHECK-NEXT: normalize-guards.cpp:[[@LINE+2]]:5: error: unsupported: `for` loop with a condition variable (normalize for->while: no rule)
     // OFF-NEXT: normalize-guards.cpp:[[@LINE+1]]:5: error: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
-    for (; int r = n - s;) {
-        s += r;
+    for (int t = 0; int r = n - s; t += r) {
+        s += t;
     }
     // the `continue` is bound to the nested canonical `for`: this loop IS
     // rewritten, and (FR-285 R6) its step's comma operator is split into two
@@ -47,7 +47,7 @@ int f(int n) {
     // NOTE-NEXT: normalize-guards.cpp:[[@LINE+3]]:28: note: normalized: comma-stmt
     // NOTE-NOT: note:
     // OFF-NEXT: normalize-guards.cpp:[[@LINE+1]]:5: error: unsupported: `for` loop outside the canonical counting form `for (int i = a; i < b; ++i)`
-    for (int i = 0; i < n; i += 1, s += 2) {
+    for (int i = 0; i < n; ++i, i += 1) {
         for (int j = 0; j < 3; ++j) {
             if (j == 1) {
                 continue;

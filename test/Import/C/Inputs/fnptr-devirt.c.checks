@@ -1,0 +1,21 @@
+; FileCheck patterns for fnptr-devirt.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-NOT: emitrust.global @addptr
+CHECK-NOT: emitrust.global @fprintfptr
+CHECK-NOT: @stdout
+CHECK-LABEL: func.func @direct_devirt
+CHECK-NOT: emitrust.call_indirect
+CHECK: call @add(%{{.*}}, %{{.*}}) : (i32, i32) -> i32
+CHECK: call @add(%{{.*}}, %{{.*}}) : (i32, i32) -> i32
+CHECK: arith.addi
+CHECK-NOT: emitrust.call_indirect
+CHECK-NOT: !emitrust.fn_ptr
+CHECK-LABEL: func.func @devirt_print
+CHECK: emitrust.call_opaque "println!"(%{{.*}}) {args = ["direct {}", 0 : index]} : (i32) -> ()
+CHECK: %[[R:.*]] = call @add(%{{.*}}, %{{.*}}) : (i32, i32) -> i32
+CHECK: emitrust.call_opaque "println!"(%[[R]]) {args = ["value {}", 0 : index]} : (i32) -> ()
+CHECK-NOT: emitrust.call_indirect
+CHECK-LABEL: func.func @devirt_two
+CHECK: emitrust.call_opaque "println!"(%{{.*}}, %{{.*}}) {args = ["a={} b={}", 0 : index, 1 : index]} : (i32, i32) -> ()
+CHECK-NOT: emitrust.global @addptr
+CHECK-NOT: emitrust.global @fprintfptr

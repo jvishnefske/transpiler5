@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.18: single non-virtual inheritance -> the base as an ordinary FIRST
 // field, end to end. THE oracle for the wave: the emitted crate's stdout is
-// diffed byte for byte against a `clang++ -std=c++17` build of the identical
+// diffed byte for byte against a `clang++ -std=c++23` build of the identical
 // source. Rust has no inheritance at all, so every inherited access in this
 // file is a REWRITE (`get()` -> `self.base.base_get()`, `x` ->
 // `self.base.x`, `Base(a)` -> `self.base.base_ctor(a)`) -- exactly the class
@@ -24,16 +24,16 @@
 // Every value derives from argc, so no constant folding can pre-compute
 // the answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_inheritance > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Base {
   int x;
-  Base(int v) : x(v) {}
+  explicit Base(int v) : x(v) {}
   int get() const { return x; }
   void bump(int d) { x += d; }
 };
@@ -89,39 +89,44 @@ struct NsdmiDerived : Nsdmi {
 // force, `base` is the only field whose drop is observable at all.
 struct Plain {
   int p;
-  Plain(int v) : p(v) {}
+  explicit Plain(int v) : p(v) {}
   int twice() const { return p * 2; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void tracked_dtor_line(int a0, int a1) noexcept { std::println("drop {} {}", a0, a1); }
 struct Tracked : Plain {
+  Tracked(const Tracked &) = delete;
+  Tracked &operator=(const Tracked &) = delete;
   int t;
   Tracked(int a, int b) : Plain(a), t(b) {}
-  ~Tracked() { printf("drop %d %d\n", p, t); }
+  ~Tracked() { tracked_dtor_line(p, t); }
 };
 
 int main(int argc, char **) {
   Derived d(argc + 2, argc * 4);
-  printf("%d\n", d.sum());
-  printf("%d\n", d.scaled());
+  std::println("{}", d.sum());
+  std::println("{}", d.scaled());
   d.grow(argc + 1);
-  printf("%d %d\n", d.get(), d.y);
-  printf("%d\n", d.viaThis());
-  printf("%d\n", d.viaQualified());
+  std::println("{} {}", d.get(), d.y);
+  std::println("{}", d.viaThis());
+  std::println("{}", d.viaQualified());
   Third t(argc * 10, argc * 20, argc * 30);
-  printf("%d\n", t.total());
-  printf("%d\n", t.sum());
+  std::println("{}", t.total());
+  std::println("{}", t.sum());
 
   Holder h;
   h.extra = argc * 5;
-  printf("%d %d\n", h.seed() + argc, h.s + h.extra);
+  std::println("{} {}", h.seed() + argc, h.s + h.extra);
 
   NsdmiDerived nd;
   nd.tail += argc;
-  printf("%d %d\n", nd.n * argc, nd.tail);
+  std::println("{} {}", nd.n * argc, nd.tail);
 
   Tracked first(argc, argc * 2);
   Tracked second(argc * 3, argc * 4);
-  printf("%d %d\n", first.twice(), second.twice());
-  printf("end\n");
+  std::println("{} {}", first.twice(), second.twice());
+  std::println("end");
   return 0;
 }

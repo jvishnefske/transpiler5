@@ -17,14 +17,14 @@
 // namespace global (lowered through the mutable-global machinery, every
 // derived spelling snake-clean). Every value derives from argc so constant
 // folding cannot pre-compute the answers and hide a miscompile behind a
-// compile-clean crate. Byte-identical vs `clang++ -std=c++17`.
+// compile-clean crate. Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_namespace_camelcase > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace Game {
 
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
   Game::high = Game::score(seed) + PreGameSetup::init(seed);
   Game::Box b;
   b.v = seed * 5;
-  printf("%d %d %d %d\n", Game::readBack(), b.get(),
+  std::println("{} {} {} {}", Game::readBack(), b.get(),
          Game::Input::poll(seed + 6), Game::high);
   return 0;
 }

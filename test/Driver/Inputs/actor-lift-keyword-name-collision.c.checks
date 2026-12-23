@@ -1,0 +1,9 @@
+Checks for ../actor-lift-keyword-name-collision.c, kept here so that the FileCheck patterns are not read as
+source code.
+
+No actor struct is synthesized; both cells stay thread-local and stay
+DISTINCT.
+CHECK-NOT: struct PubActor
+CHECK: static PUB: std::cell::Cell<i32> = const { std::cell::Cell::new(5) };
+CHECK: static PUB_: std::cell::Cell<i32> = const { std::cell::Cell::new(7) };
+CHECK-NOT: struct PubActor

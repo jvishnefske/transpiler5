@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.21: std::unique_ptr -> Box<T> and std::make_unique -> Box::new, end
 // to end. THE oracle for the wave: the emitted crate's stdout is diffed
-// byte for byte against a `clang++ -std=c++17` build of the identical
+// byte for byte against a `clang++ -std=c++23` build of the identical
 // source. `cargo build` succeeding proves nothing here — every hazard
 // below is invisible to a compile-clean crate.
 //
@@ -14,7 +14,7 @@
 // test/Import/Cpp/stl-unique-ptr-invalid.cpp.
 //
 // What each line is here to catch:
-//  - DROP TIMING, the whole reason a printf destructor is in this file. A
+//  - DROP TIMING, the whole reason a printing destructor is in this file. A
 //    Box drops its payload, so the C++ destructor and the Rust `Drop`
 //    must fire at the same program point. The boxes sit in a LOOP body
 //    (one ctor/dtor pair per iteration, interleaved with the body's own
@@ -57,30 +57,39 @@
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // a hard rejection here — argc only.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_unique_ptr > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
-
 #include <memory>
+#include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct Node {
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
   int id;
   int tag;
-  Node(int i, int t) : id(i), tag(t) { printf("ctor %d/%d\n", id, tag); }
-  void bump(int d) { id += d; printf("bump -> %d\n", id); }
+  Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
+  void bump(int d) { id += d; std::println("bump -> {}", id); }
   int get() const { return id; }
-  ~Node() { printf("dtor %d\n", id); }
+  ~Node() { node_dtor_line(id); }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void cell_dtor_line(int a0) noexcept { std::println("cell dtor {}", a0); }
 template <typename T> struct Cell {
+  Cell(const Cell &) = delete;
+  Cell &operator=(const Cell &) = delete;
   T v;
-  Cell(T x) : v(x) { printf("cell ctor %d\n", (int)v); }
+  explicit Cell(T x) : v(x) { std::println("cell ctor {}", (int)v); }
   T get() const { return v; }
   void set(T x) { v = x; }
-  ~Cell() { printf("cell dtor %d\n", (int)v); }
+  ~Cell() { cell_dtor_line((int)v); }
 };
 
 struct Pod {
@@ -103,14 +112,14 @@ static int byvalsum(Pod q) { return q.a + q.b * 5; }
 // value-initializing zero-argument make_unique.
 static int scalars(int seed) {
   auto n = std::make_unique<int>(seed * 7);
-  printf("n=%d\n", *n);
+  std::println("n={}", *n);
   *n += 2;
   *n = *n * 2;
-  printf("n=%d\n", *n);
+  std::println("n={}", *n);
   auto z = std::make_unique<int>();
-  printf("z=%d\n", *z);
-  std::unique_ptr<int> e = std::make_unique<int>(seed + 1);
-  printf("e=%d\n", *e);
+  std::println("z={}", *z);
+  auto e = std::make_unique<int>(seed + 1);
+  std::println("e={}", *e);
   return *n + *z + *e;
 }
 
@@ -119,10 +128,10 @@ static int scalars(int seed) {
 // Deref/DerefMut borrow.
 static int pod(int seed) {
   auto p = std::make_unique<Pod>();
-  printf("pod0=%d,%d\n", p->a, p->b);
+  std::println("pod0={},{}", p->a, p->b);
   p->a = seed;
   p->b = p->a + 4;
-  printf("pod1=%d,%d\n", p->a, p->b);
+  std::println("pod1={},{}", p->a, p->b);
   return p->a + p->b;
 }
 
@@ -130,10 +139,10 @@ static int pod(int seed) {
 // MONOMORPHIZED struct, and the destructor must still fire on scope exit.
 static int templated(int seed) {
   auto c = std::make_unique<Cell<int>>(seed + 40);
-  printf("cell=%d\n", c->get());
+  std::println("cell={}", c->get());
   c->set(c->get() + 1);
-  printf("cell=%d\n", (*c).get());
-  printf("before cell scope end\n");
+  std::println("cell={}", (*c).get());
+  std::println("before cell scope end");
   return c->get();
 }
 
@@ -141,27 +150,27 @@ static int templated(int seed) {
 // `p->bump(p->get())` and the P0145R3 shape `p->id = p->get() + 1`.
 static int timing(int seed) {
   auto p = std::make_unique<Node>(seed + 10, seed);
-  printf("field=%d tag=%d\n", p->id, p->tag);
+  std::println("field={} tag={}", p->id, p->tag);
   p->bump(p->get());
-  printf("method=%d\n", p->get());
+  std::println("method={}", p->get());
   (*p).bump(5);
-  printf("deref=%d\n", (*p).get());
+  std::println("deref={}", (*p).get());
   p->id = p->get() + 1;
   p->tag += 3;
   p->tag++;
-  printf("assigned=%d tag=%d\n", p->id, p->tag);
+  std::println("assigned={} tag={}", p->id, p->tag);
   for (int i = 0; i < 3; i++) {
     auto q = std::make_unique<Node>(100 + i * seed, i);
     q->bump(i);
-    printf("loop %d -> %d\n", i, q->get());
+    std::println("loop {} -> {}", i, q->get());
   }
-  printf("after loop\n");
+  std::println("after loop");
   if (seed > 0) {
     auto b = std::make_unique<Node>(200 + seed, 9);
-    printf("branch=%d\n", b->get());
+    std::println("branch={}", b->get());
   }
-  printf("after branch\n");
-  printf("before fn end\n");
+  std::println("after branch");
+  std::println("before fn end");
   return p->get();
 }
 
@@ -170,8 +179,8 @@ static int timing(int seed) {
 static int hold(int seed) {
   auto first = std::make_unique<Node>(300 + seed, 1);
   auto second = std::make_unique<Node>(301 + seed, 2);
-  printf("held %d %d\n", first->get(), second->get());
-  printf("before hold end\n");
+  std::println("held {} {}", first->get(), second->get());
+  std::println("before hold end");
   return first->get() + second->get();
 }
 
@@ -194,27 +203,27 @@ static int hold(int seed) {
 // not be left alone.
 static int refargs(int seed) {
   auto p = std::make_unique<Node>(seed + 60, seed + 61);
-  printf("refargs const=%d\n", constsum(*p));
-  printf("refargs field=%d\n", constfield(p->id));
-  printf("refargs tagfield=%d\n", constfield(p->tag));
+  std::println("refargs const={}", constsum(*p));
+  std::println("refargs field={}", constfield(p->id));
+  std::println("refargs tagfield={}", constfield(p->tag));
   auto q = std::make_unique<Pod>();
   q->a = seed + 62;
   q->b = seed + 63;
-  printf("refargs byval=%d\n", byvalsum(*q));
+  std::println("refargs byval={}", byvalsum(*q));
   auto s = std::make_unique<int>(seed + 70);
-  printf("refargs scalar=%d\n", constfield(*s));
-  printf("refargs untouched=%d,%d,%d,%d\n", p->id, p->tag, q->a, q->b);
-  printf("before refargs end\n");
+  std::println("refargs scalar={}", constfield(*s));
+  std::println("refargs untouched={},{},{},{}", p->id, p->tag, q->a, q->b);
+  std::println("before refargs end");
   return constsum(*p) + byvalsum(*q) + *s;
 }
 
 int main(int argc, char **) {
-  printf("scalars=%d\n", scalars(argc));
-  printf("pod=%d\n", pod(argc));
-  printf("templated=%d\n", templated(argc));
-  printf("timing=%d\n", timing(argc));
-  printf("hold=%d\n", hold(argc));
-  printf("refargs=%d\n", refargs(argc));
-  printf("main end\n");
+  std::println("scalars={}", scalars(argc));
+  std::println("pod={}", pod(argc));
+  std::println("templated={}", templated(argc));
+  std::println("timing={}", timing(argc));
+  std::println("hold={}", hold(argc));
+  std::println("refargs={}", refargs(argc));
+  std::println("main end");
   return 0;
 }

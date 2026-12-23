@@ -6,14 +6,14 @@
 // and load it whole). The parameter case also pins pass-by-value COPY
 // semantics: the callee's mutation of `p` must not be visible to the caller's
 // `q`. Byte-matches the clang++-native build; main returns 0 and reports via
-// printf.
+// std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_byvalue_struct > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Point {
   int x;
@@ -39,6 +39,6 @@ int main() {
   int s = sum(q);
   Point m = make(5, 9);
   // s == 107; q is unchanged (3,4); m == (5,9).
-  printf("%d %d %d %d %d\n", s, q.x, q.y, m.x, m.y);
+  std::println("{} {} {} {} {}", s, q.x, q.y, m.x, m.y);
   return 0;
 }

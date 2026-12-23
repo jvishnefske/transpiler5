@@ -15,14 +15,14 @@
 // so it must keep the enclosing namespace's prefix and no more). Every
 // value derives from argc, so constant folding cannot pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
-// Byte-identical vs `clang++ -std=c++17`.
+// Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_namespace_records > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Box {
   int v;
@@ -38,14 +38,12 @@ struct Box {
 };
 } // namespace ns
 
-namespace a {
-namespace b {
+namespace a::b {
 struct Pt {
   int x;
   int get() const { return x + 5; }
 };
-} // namespace b
-} // namespace a
+} // namespace a::b
 
 namespace {
 struct Tally {
@@ -78,7 +76,7 @@ int main(int argc, char **argv) {
   t.n = seed + 4;
   cfgns::Cfg c;
   c.v = seed * 11;
-  printf("%d %d %d %d %d\n", g.get(), n.get(), p.get(), t.get(), c.v);
-  printf("%d\n", sum_boxes(g, n));
+  std::println("{} {} {} {} {}", g.get(), n.get(), p.get(), t.get(), c.v);
+  std::println("{}", sum_boxes(g, n));
   return 0;
 }

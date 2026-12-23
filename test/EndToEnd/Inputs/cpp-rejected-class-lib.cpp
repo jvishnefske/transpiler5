@@ -15,7 +15,11 @@
 // runs implicitly at scope exit; there is no call node to reject), so the
 // class-level undo -- and this byte-diff's original premise -- still has a
 // live body-failure channel to pin.
-extern "C" int printf(const char *, ...);
+#include <print>
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void c_dtor_line(int a0) noexcept { std::println("lib dtor C {}", a0); }
 
 // Class-level gate: a MOVE constructor (the pre-W2.23 copy-ctor specimen
 // is admitted now; the gate and its wording are unchanged). Rejected inside
@@ -23,18 +27,24 @@ extern "C" int printf(const char *, ...);
 struct C {
   int v;
   C() : v(1) {}
-  C(C &&o) : v(2) {}
+  C(C &&) noexcept : v(2) {}
   ~C();
 };
 
-C::~C() { printf("lib dtor C %d\n", v); }
+C::~C() { c_dtor_line(v); }
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void d_dtor_line(int a0) noexcept { std::println("lib dtor D {}", a0); }
 
 // Body-level failure that survives FR-112 containment: an unsupported
 // pointer expression inside the DESTRUCTOR. No class-level predicate can
 // hoist this one, which is why the fix had to be the undo rather than a
 // check moved earlier.
 struct D {
-  int w;
-  D() : w(1) {}
-  ~D() { printf("lib dtor D %d\n", *(int *)(long)w); }
+  int w = 1;
+  D() = default;
+  D(const D &) = delete;
+  D &operator=(const D &) = delete;
+  ~D() { d_dtor_line(*(int *)(long)w); }
 };

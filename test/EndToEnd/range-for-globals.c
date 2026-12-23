@@ -56,7 +56,7 @@ int printf(const char *, ...);
 int g_counter = 0;
 static int s_table[8] = {1, 2, 3, 4, 5, 6, 7, 8};
 static unsigned g_mask = 0xf;
-struct Pt { int x, y; };
+struct Pt { int x; int y; };
 static struct Pt g_pt = {3, 4};
 
 // Reading a global array and a global unsigned scalar.

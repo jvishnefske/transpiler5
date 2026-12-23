@@ -8,7 +8,7 @@
 // RUN: FileCheck %s --input-file=%t.err
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // COUNT: {{^}}4{{$}}
-#include <cstdio>
+#include <print>
 
 struct S { int a; };
 
@@ -17,7 +17,8 @@ void assign() {
     int* p = &x;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     x = 5;
-    std::printf("%d\n", *p);
+    *p += 1;
+    std::println("{}", *p);
 }
 
 void compound() {
@@ -25,7 +26,8 @@ void compound() {
     int* p = &x;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     x += 5;
-    std::printf("%d\n", *p);
+    *p += 1;
+    std::println("{}", *p);
 }
 
 void incr() {
@@ -33,7 +35,8 @@ void incr() {
     int* p = &x;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     ++x;
-    std::printf("%d\n", *p);
+    *p += 1;
+    std::println("{}", *p);
 }
 
 void field() {
@@ -41,7 +44,8 @@ void field() {
     S* p = &s;
     // CHECK: pointer-root-assign.cpp:[[@LINE+1]]:5: error: unsupported: 's' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     s.a = 4;
-    std::printf("%d\n", p->a);
+    p->a += 1;
+    std::println("{}", p->a);
 }
 
 int main() {

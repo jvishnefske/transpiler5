@@ -34,10 +34,10 @@ public:
 class Rect : public Shape {
 public:
   Rect(int w, int h);
-  ~Rect();
-  int area_x100() const;
-  int perimeter_x100() const;
-  const char *tag() const;
+  ~Rect() override;
+  int area_x100() const override;
+  int perimeter_x100() const override;
+  const char *tag() const override;
 
 private:
   int w_;
@@ -47,11 +47,11 @@ private:
 /// A circle with an integer radius; pi is approximated as 314/100.
 class Circle : public Shape {
 public:
-  Circle(int r);
-  ~Circle();
-  int area_x100() const;
-  int perimeter_x100() const;
-  const char *tag() const;
+  explicit Circle(int r);
+  ~Circle() override;
+  int area_x100() const override;
+  int perimeter_x100() const override;
+  const char *tag() const override;
 
 private:
   int r_;
@@ -61,10 +61,10 @@ private:
 class RightTriangle : public Shape {
 public:
   RightTriangle(int a, int b);
-  ~RightTriangle();
-  int area_x100() const;
-  int perimeter_x100() const;
-  const char *tag() const;
+  ~RightTriangle() override;
+  int area_x100() const override;
+  int perimeter_x100() const override;
+  const char *tag() const override;
 
 private:
   int a_;

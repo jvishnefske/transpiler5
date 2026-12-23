@@ -17,7 +17,7 @@
 //                                     GREEN, and porting it is a real item
 //                                     the old rule threw away.
 //
-// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %s
+// RUN: emitrust-cc --emit=coloring %s -o - | FileCheck %S/Inputs/coloring-field-indirect.c.checks
 //
 // The second half of the claim: the crate the coloring describes is the crate
 // the importer actually produces. Without this, "Cursor is Green" would be a
@@ -45,17 +45,6 @@ struct Cursor {
 int use(int x) { return x + 1; }
 
 int main(void) { return use(1); }
-
-// CHECK:      item Atom kind=record color=red reason=inadmissible construct=atomic-type
-// CHECK-NEXT: item Cursor kind=record color=green reason=admissible
-
-// Not Yellow either. Yellow means "emits, but calls a stub", and a record
-// calls nothing -- so a `FieldIndirect` edge into a Red target carries no
-// poison in either direction.
-// CHECK-NEXT: item Holder kind=record color=red reason=red-type via=Atom edge=Field chain=Holder->Atom construct=atomic-type
-// CHECK-NEXT: item c_main kind=function color=green reason=admissible
-// CHECK-NEXT: item use_ kind=function color=green reason=admissible
-// CHECK-NEXT: tally green=3 yellow=0 red=2
 
 // `Cursor` really is in the crate, with its pointer member erased to an
 // integer; `Holder` and `Atom` really are not.

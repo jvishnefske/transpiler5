@@ -44,7 +44,9 @@ static int MyFn(int x) { return x + 1000000; }
 
 int main(int argc, char **argv) {
   int s = argc; // 1 on a bare run, but the compiler cannot know that.
-  Fn a = my_fn, b = myFn, c = MyFn;
+  Fn a = my_fn;
+  Fn b = myFn;
+  Fn c = MyFn;
   printf("equal=%d %d %d\n", a == b, a == c, b == c);
   printf("survivor=%d\n", a(s));
   printf("dropped=%d\n", b(s));

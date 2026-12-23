@@ -6,7 +6,8 @@
 
 struct Tree {
   int val;
-  struct Tree *left, *right;
+  struct Tree *left;
+  struct Tree *right;
 };
 
 static struct Tree *insert(struct Tree *root, int v) {

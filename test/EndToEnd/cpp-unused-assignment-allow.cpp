@@ -11,13 +11,12 @@
 // `impl` instead would not suppress the lint on the method's body, and the
 // FR-53 crate deny would still fail the build.
 //
-// The native leg is clang++ (the source is C++); `printf` is declared
-// `extern "C"` so the native build links libc's printf. All seeds derive
+// The native leg is clang++ (the source is C++). All seeds derive
 // from argc so constant folding cannot pre-compute the scan; the stdout
 // diff against the native is the correctness oracle, not `cargo build`.
 // Deterministic, no UB.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_unused_assignment_allow > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -33,21 +32,21 @@
 // CHECK-NEXT:     {{^}}    fn scan(
 // CHECK-NOT:      allow(unused_assignments)
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 static unsigned char buf[64];
 static short idx[32];
 
 struct Matcher {
   unsigned short maxlen;
-  unsigned short scan(unsigned short start, unsigned short end) {
+  unsigned short scan(unsigned short start, unsigned short end) const {
     unsigned short match_maxlen = 0;
     unsigned short match_index = 0xFFFF;
     unsigned short len = 0;
-    unsigned char *const needlepoint = &buf[end];
+    const unsigned char *const needlepoint = &buf[end];
     short pos = idx[end];
     while (pos - (short)start >= 0) {
-      unsigned char *const pospoint = &buf[pos];
+      const unsigned char *const pospoint = &buf[pos];
       /* Dead on the `continue` path below, live on every other. */
       len = 0;
       if (pospoint[match_maxlen] != needlepoint[match_maxlen]) {
@@ -64,7 +63,7 @@ struct Matcher {
       }
       pos = idx[pos];
     }
-    printf("maxlen=%u index=%u\n", match_maxlen, match_index);
+    std::println("maxlen={} index={}", match_maxlen, match_index);
     return match_index;
   }
 };
@@ -76,8 +75,8 @@ int main(int argc, char **argv) {
   for (i = 0; i < 32; i++) idx[i] = (short)(i - argc * 3);
   Matcher m;
   m.maxlen = 8;
-  printf("r=%u\n", m.scan(0, (unsigned short)(16 + argc)));
+  std::println("r={}", m.scan(0, (unsigned short)(16 + argc)));
   m.maxlen = 4;
-  printf("r=%u\n", m.scan(1, (unsigned short)(20 - argc)));
+  std::println("r={}", m.scan(1, (unsigned short)(20 - argc)));
   return 0;
 }

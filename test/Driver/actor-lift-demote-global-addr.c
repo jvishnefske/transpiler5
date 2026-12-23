@@ -24,7 +24,9 @@ int printf(const char *, ...);
 
 struct Counter {
   int value;
-} state = {5};
+};
+
+struct Counter state = {5};
 
 struct Counter *expose(void) { return &state; }
 

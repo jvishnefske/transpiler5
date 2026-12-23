@@ -1,9 +1,9 @@
 // Cpp17Suite 00702: task-007 stretch target (spike-gated) -- ranged-for
 // with a reference loop variable mutating the elements in place. Enters
 // the manifest only if the task-007 spike GOes on the mutation form.
-extern "C" int printf(const char *, ...);
 
 #include <vector>
+#include <print>
 
 int main() {
   std::vector<int> v;
@@ -13,6 +13,6 @@ int main() {
   for (int &x : v) {
     x = x * 10;
   }
-  printf("%d %d %d\n", v[0], v[1], v[2]);
+  std::println("{} {} {}", v[0], v[1], v[2]);
   return 0;
 }

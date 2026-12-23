@@ -21,7 +21,7 @@
 // That collision is why this file is a POSITIVE pin and not just a rejection
 // pin: the two-conversion-function class below did not import AT ALL in
 // strict mode before this change, and now does. It is byte-diffed against
-// `clang++ -std=c++17` in test/EndToEnd/cpp-conversion-function.cpp.
+// `clang++ -std=c++23` in test/EndToEnd/cpp-conversion-function.cpp.
 //
 // Omission (rather than rejecting the whole class) is sound because every
 // USE of a conversion function is already a located rejection -- an implicit
@@ -42,8 +42,8 @@ struct C {
   void set(int n) { v = n; }
 
   // Both omitted.
-  operator int() const { return v; }
-  operator long() const { return v + 1; }
+  explicit operator int() const { return v; }
+  explicit operator long() const { return v + 1; }
 };
 
 int use(int n) {

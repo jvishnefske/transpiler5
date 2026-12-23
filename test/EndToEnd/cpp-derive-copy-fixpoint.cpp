@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // FR-124: the derive-Copy fixpoint, end to end. THE oracle for the fix:
 // the emitted crate's stdout diffed byte for byte against a
-// `clang++ -std=c++17` build of the identical source. This is exactly the
+// `clang++ -std=c++23` build of the identical source. This is exactly the
 // corpus channel measured in the spike: a `virtual ~B() = default` base
 // (user-DECLARED dtor -> B carries has_drop and loses Copy) under a
 // dtor-less derived D (the inherited walk counts only user-PROVIDED
@@ -21,12 +21,12 @@
 // pre-compute the output and hide a miscompile behind a compile-clean
 // crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_derive_copy_fixpoint > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct B {
   int tag;
@@ -51,6 +51,6 @@ int main(int argc, char **) {
   Pod p;
   p.a = argc;
   p.b = 3;
-  printf("%d %f %d\n", d.tag, d.weight, use_pod(p));
+  std::println("{} {:f} {}", d.tag, d.weight, use_pod(p));
   return 0;
 }

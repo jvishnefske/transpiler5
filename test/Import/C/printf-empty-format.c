@@ -1,5 +1,5 @@
-// RUN: emitrust-import-c %s | FileCheck %s
-// RUN: emitrust-import-c %s | FileCheck %s --check-prefix=NOBARE
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/printf-empty-format.c.checks
+// RUN: emitrust-import-c %s | FileCheck %S/Inputs/printf-empty-format.c.checks --check-prefix=NOBARE
 
 // FR-131: the EMPTY printf format string. `emitPrintMacro` folds a trailing
 // newline into the `ln` macro variant and then renders a leftover-empty
@@ -18,20 +18,15 @@
 
 int printf(const char *fmt, ...);
 
-// CHECK-LABEL: func.func @c_main() -> i32
 int main(void) {
   // The empty format keeps a (zero-length) format literal in the args array.
-  // CHECK: emitrust.call_opaque "print!"() {args = [""]} : () -> ()
   printf("");
 
   // The fold residue keeps the bare form: an EMPTY args array.
-  // CHECK: emitrust.call_opaque "println!"() {args = []} : () -> ()
   printf("\n");
 
   // A non-empty format is unaffected either way.
-  // CHECK: emitrust.call_opaque "print!"() {args = ["x"]} : () -> ()
   printf("x");
-  // CHECK: emitrust.call_opaque "println!"() {args = ["y"]} : () -> ()
   printf("y\n");
 
   return 0;
@@ -40,5 +35,3 @@ int main(void) {
 // The invalid `print!()` spelling (an empty args array on the non-`ln`
 // macro) must appear nowhere in the module -- that is the exact byte rustc
 // rejects.
-// NOBARE-NOT: emitrust.call_opaque "print!"() {args = []}
-// NOBARE-NOT: emitrust.call_opaque "eprint!"() {args = []}

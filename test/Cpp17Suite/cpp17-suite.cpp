@@ -1,7 +1,13 @@
 // REQUIRES: cargo
 // RUN: %python %S/run_cpp17_suite.py --emitrust-cc emitrust-cc --suite %S/Inputs --manifest %S/expected-pass.txt --known-miscompiles %S/known-miscompiles.txt --workdir %t
 //
-// In-repo C++17 feature-corpus conformance ledger.  This file has a .cpp
+// In-repo C++17 feature-corpus conformance ledger.  The corpus is named for
+// the C++17 FEATURES it covers; since FR-292/FR-293 every entry is written
+// and built as C++23 (std::print / std::println output, the spellings the
+// owner's SonarCloud bar asks for: explicit constructors, the rule of five
+// with `= default` / `= delete`, class template argument deduction,
+// contains(), std::to_underlying), and its .expected files are byte-identical
+// across that port.  This file has a .cpp
 // suffix only so lit discovers it (test/lit.cfg.py sets config.suffixes =
 // [".mlir", ".c", ".cpp"]); it contains no C++ code.  The real work is
 // run_cpp17_suite.py, which runs every Inputs/NNNNN.cpp through
@@ -27,7 +33,7 @@
 // The committed NNNNN.cpp.expected files are the native-clang++ reference
 // stdout, generated ONCE at corpus-authoring time and committed; regenerate
 // one with:
-//   nix develop -c sh -c 'clang++ -std=c++17 test/Cpp17Suite/Inputs/NNNNN.cpp \
+//   nix develop -c sh -c 'clang++ -std=c++23 test/Cpp17Suite/Inputs/NNNNN.cpp \
 //     -o /tmp/nnnnn && /tmp/nnnnn > test/Cpp17Suite/Inputs/NNNNN.cpp.expected'
 // After extending the transpiler, ratchet the ledger with:
 //   python3 test/Cpp17Suite/run_cpp17_suite.py --emitrust-cc build/tools/emitrust-cc \

@@ -14,7 +14,7 @@
 // The 00144 int arms: a plain integer conditional with a long arm
 // truncated back into an int.
 int int_arm_widen(int i) {
-  i = i ? 0 : 0l;
+  i = i ? 0 : 0L;
   return i;
 }
 // CHECK-LABEL: func.func @int_arm_widen
@@ -23,15 +23,22 @@ int int_arm_widen(int i) {
 // The 00144 pointer chain: every arm is a null constant (in both arm
 // orders, with `void *` and qualification variants) or a pointer that is
 // itself null-only. The united region is base-less, so no flag cell or
-// cursor cell exists, `if (q)` folds to a constant-false branch, and
+// cursor cell exists, every `if (p)` / `if (q)` folds to a constant-false
+// branch (each test reads the value the store before it wrote), and
 // `(long) q` folds to the constant 0.
 long null_only_ternaries(int i) {
   int *q;
   void *p;
   p = i ? (void *) 0 : 0;
+  if (p)
+    return 2;
   p = i ? 0 : (void *) 0;
+  if (p)
+    return 3;
   p = i ? 0 : (const void *) 0;
   q = i ? 0 : p;
+  if (q)
+    return 4;
   q = i ? p : 0;
   q = i ? q : 0;
   q = i ? 0 : q;
@@ -48,7 +55,7 @@ long null_only_ternaries(int i) {
 
 // An equality null test of a statically-null pointer folds to true.
 int null_test_eq(int i) {
-  int *q;
+  const int *q;
   q = i ? (int *) 0 : 0;
   if (q == 0)
     return 7;
@@ -65,7 +72,7 @@ int null_test_eq(int i) {
 // null test reads the flag, and the deref is guarded.
 int ternary_real_base(int i) {
   int x = 7;
-  int *q;
+  const int *q;
   q = i ? &x : 0;
   if (q)
     return *q;
@@ -88,7 +95,7 @@ int ternary_real_base(int i) {
 // arm (else) stores true.
 int ternary_real_base_swapped(int i) {
   int y = 9;
-  int *q;
+  const int *q;
   q = i ? 0 : &y;
   if (q != 0)
     return *q;

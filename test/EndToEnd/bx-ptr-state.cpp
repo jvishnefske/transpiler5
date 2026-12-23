@@ -11,7 +11,7 @@
 // a data member (`&w.nbits` <=> `from_mut(&mut w.nbits)`) and a `const
 // State*` reader. UB-free; distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_ptr_state > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <print>
 
 struct BitWriter;
 void Flush(BitWriter* w);
@@ -59,8 +60,8 @@ void Flush(BitWriter* w) {
 
 unsigned Checksum(const BitWriter* w) {
     unsigned h = 17;
-    for (std::size_t i = 0; i < w->bytes.size(); ++i) {
-        h = h * 31 + w->bytes[i];
+    for (const std::uint8_t b : w->bytes) {
+        h = h * 31 + b;
     }
     return h + static_cast<unsigned>(w->calls);
 }
@@ -75,13 +76,13 @@ int main() {
     PutBits(&w, 7, 99);
     PutByte(&w, 200);
     PutBits(&w, 4, 9);
-    std::printf("pending=%d bytes=%zu\n", w.pending(), w.bytes.size());
+    std::println("pending={} bytes={}", w.pending(), w.bytes.size());
     w.finish();
     Bump(&w.nbits, 11);
-    std::printf("bytes=%zu nbits=%d calls=%zu sum=%u\n", w.bytes.size(), w.nbits, w.calls, Checksum(&w));
-    for (std::size_t i = 0; i < w.bytes.size(); ++i) {
-        std::printf("%d ", static_cast<int>(w.bytes[i]));
+    std::println("bytes={} nbits={} calls={} sum={}", w.bytes.size(), w.nbits, w.calls, Checksum(&w));
+    for (const std::uint8_t b : w.bytes) {
+        std::print("{} ", static_cast<int>(b));
     }
-    std::printf("\n");
+    std::println("");
     return 0;
 }

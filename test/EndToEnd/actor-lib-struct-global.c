@@ -16,12 +16,8 @@
 // unsigned, exact-representable negative double, and a nested array with
 // an implicit zero tail — new() must reproduce them all.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate
-// RUN: rustc --edition=2021 --crate-type=rlib \
-// RUN:   --crate-name=actor_lib_struct_global %t.crate/src/lib.rs \
-// RUN:   --out-dir %t.crate
-// RUN: rustc --edition=2021 \
-// RUN:   --extern actor_lib_struct_global=%t.crate/libactor_lib_struct_global.rlib \
-// RUN:   %S/Inputs/actor-lib-struct-global-consumer.rs -o %t.consumer
+// RUN: rustc --edition=2021 --crate-type=rlib --crate-name=actor_lib_struct_global %t.crate/src/lib.rs --out-dir %t.crate
+// RUN: rustc --edition=2021 --extern actor_lib_struct_global=%t.crate/libactor_lib_struct_global.rlib %S/Inputs/actor-lib-struct-global-consumer.rs -o %t.consumer
 // RUN: %t.consumer > %t.rust.out
 //
 // RUN: clang -std=c11 -DLIB_CRATE_MAIN %s -o %t.native

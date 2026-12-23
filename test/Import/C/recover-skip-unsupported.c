@@ -12,10 +12,10 @@
 
 int supported(int x) { return x + 1; }
 
-// Rejected for its volatile local (C99-7). The SIGNATURE (i32) -> i32 maps
+// Rejected for its _Atomic local (C11 atomics). The SIGNATURE (i32) -> i32 maps
 // perfectly, so this is the stubbable case.
 int unsupported(int x) {
-  volatile int v = x;
+  _Atomic int v = x;
   return v;
 }
 
@@ -27,12 +27,12 @@ int main(void) { return supported(1) + unsupported(2); }
 
 // The rejected function survives as a stub with the identical signature and
 // an `unimplemented!()` body carrying the verbatim rejection text. No part
-// of the half-built real body (the volatile local's cell, its store) is left
+// of the half-built real body (the _Atomic local's cell, its store) is left
 // behind.
 // CHECK-LABEL: func.func @unsupported(
 // CHECK-SAME: i32) -> i32 {
 // CHECK-NEXT: emitrust.call_opaque "unimplemented!"()
-// CHECK-SAME: unsupported: volatile-qualified type
+// CHECK-SAME: unsupported: _Atomic-qualified type
 // CHECK-NEXT: return
 // CHECK-NEXT: }
 // CHECK-NOT: memref.alloca
@@ -42,9 +42,9 @@ int main(void) { return supported(1) + unsupported(2); }
 // CHECK: call @supported
 // CHECK: call @unsupported
 
-// DIAG: recover-skip-unsupported.c:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: volatile-qualified type (recovered: emitted an unimplemented!() stub with the mapped signature)
+// DIAG: recover-skip-unsupported.c:{{[0-9]+}}:{{[0-9]+}}: warning: unsupported: _Atomic-qualified type (recovered: emitted an unimplemented!() stub with the mapped signature)
 // DIAG-NOT: error:
 // DIAG: recovered 1 rejected top-level item:
-// DIAG: stubbed 'unsupported' [other] unsupported: volatile-qualified type
+// DIAG: stubbed 'unsupported' [other] unsupported: _Atomic-qualified type
 // DIAG: blocker tabulation (recovered items by tag):
 // DIAG: other 1

@@ -11,28 +11,28 @@
 // the BARE name (a zero-arg C++ signature is unique in its set by
 // construction). Every value derives from argc, so constant folding
 // cannot pre-compute the answers and hide a miscompile behind a
-// compile-clean crate. Byte-identical vs `clang++ -std=c++17`.
+// compile-clean crate. Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_free_overload > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int g(int x) { return x * 2; }
 double g(double x) { return x * 2.0; }
 
 double random_double() { return 0.5; }
-double random_double(double lo, double hi) { return lo + (hi - lo) * 0.25; }
+double random_double(double lo, double hi) { return (lo * 3.0 + hi) / 4.0; }
 
 int main(int argc, char **argv) {
   int seed = argc; /* 1 at run time, opaque to the folder */
   int a = g(seed);              /* g_i32: 2 */
   double d = g(seed * 2.0);     /* g_d: 4 */
-  printf("%d %g\n", a, d);
+  std::println("{} {:g}", a, d);
   double r0 = random_double();          /* 0.5 */
   double r2 = random_double(r0, d + seed); /* 0.5 + 4.5*0.25 = 1.625 */
-  printf("%g %g\n", r0, r2);
+  std::println("{:g} {:g}", r0, r2);
   return 0;
 }

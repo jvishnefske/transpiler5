@@ -584,8 +584,11 @@ const clang::CXXDestructorDecl *transitiveDestructor(clang::ASTContext &context,
       llvm::dyn_cast_or_null<clang::CXXRecordDecl>(type->getAsRecordDecl());
   if (!record || !record->hasDefinition())
     return nullptr;
+  // FR-293: a destructor explicitly defaulted into a TRIVIAL one is the
+  // implicit destructor under another spelling (mirrors the importer's
+  // `userDeclaredDestructor`).
   if (record->hasUserDeclaredDestructor())
-    return record->getDestructor();
+    return record->hasTrivialDestructor() ? nullptr : record->getDestructor();
   if (record->getNumBases() != 1)
     return nullptr;
   const clang::CXXBaseSpecifier &base = *record->bases_begin();
@@ -643,6 +646,9 @@ bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
   // left to double-tag.)
   if (record->isUnion())
     return false;
+  // FR-293: `~T() = default;` that is trivial needs no `impl Drop` at all.
+  if (destructor->isDefaulted() && record->hasTrivialDestructor())
+    return true;
   // An uncalled, undefined method is silently dropped from emission, so a
   // body-less destructor would emit no `impl Drop` at all.
   if (!destructor->hasBody())
@@ -656,6 +662,18 @@ bool admitsDestructorAsDrop(const clang::CXXRecordDecl *record,
                                 other->getDeclName().isIdentifier() &&
                                 other->getName() == "dtor";
                        });
+}
+
+/// FR-118's copy/move/delegating-constructor screen for one method of a
+/// non-std record (see the comment at the call site in `probeRecord`).
+bool rejectedAsCopyMoveConstructor(const clang::CXXRecordDecl *record,
+                                   const clang::CXXMethodDecl *method) {
+  if (record->isInStdNamespace())
+    return false;
+  const auto *ctor = llvm::dyn_cast<clang::CXXConstructorDecl>(method);
+  return ctor &&
+         (ctor->isCopyOrMoveConstructor() || ctor->isDelegatingConstructor()) &&
+         !admitsCopyConstructorAsMethod(ctor);
 }
 
 void AdmissibilityProbe::probeRecord(const clang::RecordDecl *record,
@@ -718,14 +736,9 @@ void AdmissibilityProbe::probeRecord(const clang::RecordDecl *record,
       // `T(const T&)` copy ctor imports -- and this screen narrowed in
       // lockstep (`admitsCopyConstructorAsMethod` above), or every
       // admitted copy-ctor class would mint a fresh false Red.
-      if (!cxxRecord->isInStdNamespace())
-        if (const auto *ctor =
-                llvm::dyn_cast<clang::CXXConstructorDecl>(method))
-          if ((ctor->isCopyOrMoveConstructor() ||
-               ctor->isDelegatingConstructor()) &&
-              !admitsCopyConstructorAsMethod(ctor))
-            verdicts.reject(symbol, tag::CopyMoveConstructor,
-                            /*signatureLevel=*/false);
+      if (rejectedAsCopyMoveConstructor(cxxRecord, method))
+        verdicts.reject(symbol, tag::CopyMoveConstructor,
+                        /*signatureLevel=*/false);
     }
   }
   for (const clang::FieldDecl *field : record->fields()) {
@@ -1047,31 +1060,32 @@ void ColoringSolver::runColorFixpoint() {
   // nodes and edges are visited in, which is the determinism guarantee the
   // search above this depends on.
   bool changed = true;
+  auto applyRules = [&](unsigned index, const Successor &successor) {
+    // Rule 1: an edge into a Red type/global/unstubbable function makes
+    // the source Red. This is the single rule the header's asymmetry is
+    // stated as; `BodyType`, `SigType`, `Field`, `Base`, `ReadsGlobal`,
+    // `WritesGlobal`, and a call to an unstubbable function are all just
+    // instances of it.
+    if (!red[index] && poisonsRed(successor)) {
+      red[index] = true;
+      changed = true;
+    }
+    // Rule 2: a signature that names a Red type cannot be written, so not
+    // even a stub survives. This is what makes a `SigType` dependency
+    // poison the item's CALLERS Red while a `BodyType` one leaves them
+    // Yellow.
+    if (successor.kind == EdgeKind::SigType && red[successor.to] &&
+        !signatureBroken[index]) {
+      signatureBroken[index] = true;
+      changed = true;
+    }
+  };
   while (changed) {
     changed = false;
     for (unsigned index = 0, count = graph.nodes.size(); index != count;
-         ++index) {
-      for (const Successor &successor : successors[index]) {
-        // Rule 1: an edge into a Red type/global/unstubbable function makes
-        // the source Red. This is the single rule the header's asymmetry is
-        // stated as; `BodyType`, `SigType`, `Field`, `Base`, `ReadsGlobal`,
-        // `WritesGlobal`, and a call to an unstubbable function are all just
-        // instances of it.
-        if (!red[index] && poisonsRed(successor)) {
-          red[index] = true;
-          changed = true;
-        }
-        // Rule 2: a signature that names a Red type cannot be written, so not
-        // even a stub survives. This is what makes a `SigType` dependency
-        // poison the item's CALLERS Red while a `BodyType` one leaves them
-        // Yellow.
-        if (successor.kind == EdgeKind::SigType && red[successor.to] &&
-            !signatureBroken[index]) {
-          signatureBroken[index] = true;
-          changed = true;
-        }
-      }
-    }
+         ++index)
+      for (const Successor &successor : successors[index])
+        applyRules(index, successor);
   }
 }
 
@@ -1079,6 +1093,11 @@ void ColoringSolver::runRankFixpoint() {
   // Least fixpoint again, so the ranks — and therefore the blame chains — are
   // a function of the graph's content alone.
   bool changed = true;
+  auto relaxRank = [&](unsigned best, const Successor &successor) {
+    if (!poisonsRed(successor) || rank[successor.to] == kNoRank)
+      return best;
+    return std::min(best, rank[successor.to] + 1);
+  };
   while (changed) {
     changed = false;
     for (unsigned index = 0, count = graph.nodes.size(); index != count;
@@ -1086,11 +1105,8 @@ void ColoringSolver::runRankFixpoint() {
       if (!red[index])
         continue;
       unsigned best = rank[index];
-      for (const Successor &successor : successors[index]) {
-        if (!poisonsRed(successor) || rank[successor.to] == kNoRank)
-          continue;
-        best = std::min(best, rank[successor.to] + 1);
-      }
+      for (const Successor &successor : successors[index])
+        best = relaxRank(best, successor);
       if (best < rank[index]) {
         rank[index] = best;
         changed = true;

@@ -19,8 +19,7 @@ int printf(const char *, ...);
 int main(void) {
   int x = 40;
   int *p = 0;
-  int i;
-  for (i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     if (p != 0) {
       *p = *p + 1;
       printf("p set: %d\n", *p);

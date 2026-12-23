@@ -27,7 +27,7 @@ relative to the llvm-test-suite root, as test/CppStdSuite/run_cppstd_suite.py
 resolves them).  Reports name a corpus file as llvm-test-suite/<relpath>, so
 a table does not carry the store hash.  Files are
 deduplicated by realpath; a file that does not pass
-`clang++ -std=c++17 -fsyntax-only` standalone is NOT_A_PROGRAM and is
+`clang++ -std=c++23 -fsyntax-only` standalone is NOT_A_PROGRAM and is
 reported separately, never mixed into the blocker tables.
 
 Run inside the dev shell (emitrust-bx calls clang++ from PATH):
@@ -1201,7 +1201,7 @@ def analyze(job):
     t0 = time.time()
     try:
         p = subprocess.run(
-            [clang, "-std=c++17", "-fsyntax-only", "-Xclang", "-ast-dump=json", path],
+            [clang, "-std=c++23", "-fsyntax-only", "-Xclang", "-ast-dump=json", path],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,

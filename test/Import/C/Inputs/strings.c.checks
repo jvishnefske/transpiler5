@@ -1,0 +1,27 @@
+; FileCheck patterns for strings.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK: emitrust.global @greeting <[104 : i8, 105 : i8, 0 : i8]> : !emitrust.array<3xi8>
+CHECK: %[[BUF:.*]] = emitrust.variable named "buf" : !emitrust.lvalue<!emitrust.array<4xi8>>
+CHECK: emitrust.subscript %[[BUF]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<4xi8>>, i64) -> !emitrust.lvalue<i8>
+CHECK: arith.constant 97 : i8
+CHECK: arith.constant 98 : i8
+CHECK: arith.constant 0 : i8
+CHECK-NOT: emitrust.subscript %[[BUF]]{{.*}}i8>{{$}}
+CHECK: %[[L0:.*]] = emitrust.literal "\22she\22" : !emitrust.opaque<"&'static str">
+CHECK: %[[L1:.*]] = emitrust.literal "\22hi\22" : !emitrust.opaque<"&'static str">
+CHECK: emitrust.call_opaque "println!"(%[[L0]], %[[L1]]) {args = ["{} says {}", 0 : index, 1 : index]}
+CHECK: %[[SL:.*]] = emitrust.slice_of %[[BUF]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<4xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"(%[[SL]]) : (!emitrust.ref<!emitrust.slice<i8>>) -> ()
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: emitrust.global_load @greeting
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: %[[P:.*]] = emitrust.literal "\22brace {x} quote \\\22q\\\22\22" : !emitrust.opaque<"&'static str">
+CHECK: emitrust.call_opaque "println!"(%[[P]]) {args = ["{}", 0 : index]}
+CHECK: emitrust.call_opaque "__emitrust_cstr_out"
+CHECK: emitrust.call_opaque "println!"() {args = []}
+CHECK: %[[CH:.*]] = arith.trunci %{{.*}} : i32 to i8
+CHECK: emitrust.call_opaque "__emitrust_byte_out"(%[[CH]]) : (i8) -> ()
+CHECK: emitrust.verbatim "fn __emitrust_cstr_out(s: &[i8]) {
+CHECK-SAME: position(|&b| b == 0)
+CHECK: emitrust.verbatim "fn __emitrust_byte_out(b: i8) {
+CHECK-SAME: __emitrust_out_write(&[b as u8])

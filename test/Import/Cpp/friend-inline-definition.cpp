@@ -1,37 +1,36 @@
-// RUN: split-file %s %t
 //
 // The admitted friend operator imports, under the SAME symbol as the free
 // spelling, and its use resolves.
-// RUN: emitrust-import-c %t/op.cpp 2>&1 \
+// RUN: emitrust-import-c %S/Inputs/friend-inline-definition/op.cpp 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=OP \
 // RUN:     --implicit-check-not="error" --implicit-check-not="INVALID EMPTY SYMBOL"
 // The acceptance criterion, stated as a byte-diff rather than as a pattern:
 // the friend spelling and the free spelling emit the IDENTICAL crate.
-// RUN: emitrust-cc --emit=rust %t/op.cpp > %t/op.rs
-// RUN: emitrust-cc --emit=rust %t/opfree.cpp > %t/opfree.rs
-// RUN: diff %t/op.rs %t/opfree.rs
+// RUN: emitrust-cc --emit=rust %S/Inputs/friend-inline-definition/op.cpp > %t.op.rs
+// RUN: emitrust-cc --emit=rust %S/Inputs/friend-inline-definition/opfree.cpp > %t.opfree.rs
+// RUN: diff %t.op.rs %t.opfree.rs
 //
 // A NAMED (non-operator) friend function rides the same channel and is
 // admitted with it, again byte-identical to its free spelling.
-// RUN: emitrust-cc --emit=rust %t/named.cpp > %t/named.rs
-// RUN: emitrust-cc --emit=rust %t/namedfree.cpp > %t/namedfree.rs
-// RUN: diff %t/named.rs %t/namedfree.rs
+// RUN: emitrust-cc --emit=rust %S/Inputs/friend-inline-definition/named.cpp > %t.named.rs
+// RUN: emitrust-cc --emit=rust %S/Inputs/friend-inline-definition/namedfree.cpp > %t.namedfree.rs
+// RUN: diff %t.named.rs %t.namedfree.rs
 //
 // A genuine friend OVERLOAD SET splits on FR-114's per-parameter suffixes,
 // exactly as the free spelling does, and each call resolves to its own.
-// RUN: emitrust-import-c %t/overload.cpp 2>&1 \
+// RUN: emitrust-import-c %S/Inputs/friend-inline-definition/overload.cpp 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=OVERLOAD --implicit-check-not="error"
 //
 // A body-less friend PROTOTYPE plus an out-of-class definition must import
 // the operator exactly ONCE (the out-of-class definition is already a
 // top-level declaration; the prototype must not double-import it).
-// RUN: emitrust-import-c %t/proto.cpp 2>&1 \
+// RUN: emitrust-import-c %S/Inputs/friend-inline-definition/proto.cpp 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=PROTO \
 // RUN:     --implicit-check-not="error" \
 // RUN:     --implicit-check-not="conflicting definition"
 //
 // A friend CLASS declaration declares no code and stays a no-op.
-// RUN: emitrust-import-c %t/fclass.cpp 2>&1 \
+// RUN: emitrust-import-c %S/Inputs/friend-inline-definition/fclass.cpp 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=FCLASS --implicit-check-not="error"
 //
 // A hidden friend defined in a HEADER two translation units include is the
@@ -39,9 +38,9 @@
 // visible. It must land on the SAME located rejection an `inline` free
 // function in the same header earns -- never a silent merge of two
 // definitions, and never the pre-FR-123 call-site error blaming the caller.
-// RUN: not emitrust-cc --emit=rust %t/mtu-a.cpp %t/mtu-b.cpp 2>&1 \
+// RUN: not emitrust-cc --emit=rust %S/Inputs/friend-inline-definition/mtu-a.cpp %S/Inputs/friend-inline-definition/mtu-b.cpp 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=MTU
-// RUN: not emitrust-cc --emit=rust %t/mtu-c.cpp %t/mtu-d.cpp 2>&1 \
+// RUN: not emitrust-cc --emit=rust %S/Inputs/friend-inline-definition/mtu-c.cpp %S/Inputs/friend-inline-definition/mtu-d.cpp 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=MTUFREE
 
 // FR-123. A friend function DEFINED INLINE in a class was SILENTLY
@@ -92,7 +91,7 @@
 //    ("unsupported: struct definition outside file or function scope"), so
 //    nothing is lost silently behind it.
 
-//--- op.cpp
+// Input file Inputs/friend-inline-definition/op.cpp.
 // The hidden-friend spelling. Before FR-123: `emitrust-cc --emit=rust`
 // exited 0 emitting `struct V` and `c_main` with NO `op_add` and NO
 // diagnostic, and a USE rejected with "call to unimported function
@@ -102,62 +101,14 @@
 // OP-SAME: !emitrust.ref<!emitrust.struct<"V">>, %{{.*}}: !emitrust.ref<!emitrust.struct<"V">>) -> !emitrust.struct<"V">
 // OP: func.func @use_
 // OP: call @op_add(
-struct V {
-  int x;
-  friend V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; return r; }
-};
-int use(int n) {
-  V a;
-  a.x = n;
-  V b;
-  b.x = n + 1;
-  V c = a + b;
-  return c.x;
-}
 
-//--- opfree.cpp
-// The free spelling of the very same program: byte-identical emission is
-// the acceptance criterion, so this file must stay a character-for-
-// character copy of op.cpp with the operator moved out of the class.
-struct V {
-  int x;
-};
-V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; return r; }
-int use(int n) {
-  V a;
-  a.x = n;
-  V b;
-  b.x = n + 1;
-  V c = a + b;
-  return c.x;
-}
+// Input file Inputs/friend-inline-definition/opfree.cpp.
 
-//--- named.cpp
-// A NAMED friend function was lost through the identical channel (measured
-// pre-fix: "call to unimported function 'total'"), so it is admitted with
-// the operators rather than left as a second silent hole.
-struct V {
-  int x;
-  friend int total(const V &a) { return a.x + 1; }
-};
-int use(int n) {
-  V a;
-  a.x = n;
-  return total(a);
-}
+// Input file Inputs/friend-inline-definition/named.cpp.
 
-//--- namedfree.cpp
-struct V {
-  int x;
-};
-int total(const V &a) { return a.x + 1; }
-int use(int n) {
-  V a;
-  a.x = n;
-  return total(a);
-}
+// Input file Inputs/friend-inline-definition/namedfree.cpp.
 
-//--- overload.cpp
+// Input file Inputs/friend-inline-definition/overload.cpp.
 // Two hidden friends sharing one synthesized base: the FR-114 suffixes
 // split them, and they are computed from `overloadSetSize`'s
 // `DeclContext::lookup`, which DOES see a hidden friend — which is why
@@ -169,22 +120,8 @@ int use(int n) {
 // OVERLOAD: func.func @use_
 // OVERLOAD: call @op_add_rv_rv(
 // OVERLOAD: call @op_add_rv_i32(
-struct V {
-  int x;
-  friend V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; return r; }
-  friend V operator+(const V &a, int b) { V r; r.x = a.x + b; return r; }
-};
-int use(int n) {
-  V a;
-  a.x = n;
-  V b;
-  b.x = n + 1;
-  V c = a + b;
-  V d = a + n;
-  return c.x + d.x;
-}
 
-//--- proto.cpp
+// Input file Inputs/friend-inline-definition/proto.cpp.
 // The no-double-import clause. The friend declaration has no body, so the
 // friend walk skips it entirely and the out-of-class definition imports
 // once, exactly as it did before FR-123.
@@ -192,21 +129,8 @@ int use(int n) {
 // PROTO: func.func @op_add(
 // PROTO: func.func @use_
 // PROTO-NOT: func.func @op_add(
-struct V {
-  int x;
-  friend V operator+(const V &a, const V &b);
-};
-V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; return r; }
-int use(int n) {
-  V a;
-  a.x = n;
-  V b;
-  b.x = n + 1;
-  V c = a + b;
-  return c.x;
-}
 
-//--- fclass.cpp
+// Input file Inputs/friend-inline-definition/fclass.cpp.
 // A friend TYPE declaration grants access and declares no code; it has no
 // `FunctionDecl` at all, so the walk contributes nothing for it. Pinned so
 // the friend walk cannot start minting items for access grants.
@@ -214,39 +138,15 @@ int use(int n) {
 // FCLASS: emitrust.struct_def @V
 // FCLASS: func.func @use_
 // FCLASS-NOT: func.func
-struct W;
-struct V {
-  int x;
-  friend class W;
-};
-struct W {
-  int y;
-};
-int use(int n) {
-  V a;
-  a.x = n;
-  W w;
-  w.y = n + 1;
-  return a.x + w.y;
-}
 
-//--- mtu.h
+// Input file Inputs/friend-inline-definition/mtu.h.
 // MTU: mtu.h:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of 'op_add' (already defined in another translation unit)
-struct V {
-  int x;
-  friend V operator+(const V &a, const V &b) { V r; r.x = a.x + b.x; return r; }
-};
 
-//--- mtu-a.cpp
-#include "mtu.h"
-int adda(int n) { V a; a.x = n; V b; b.x = n + 1; V c = a + b; return c.x; }
+// Input file Inputs/friend-inline-definition/mtu-a.cpp.
 
-//--- mtu-b.cpp
-#include "mtu.h"
-int adda(int n);
-int main(void) { return adda(1); }
+// Input file Inputs/friend-inline-definition/mtu-b.cpp.
 
-//--- mtufree.h
+// Input file Inputs/friend-inline-definition/mtufree.h.
 // The control: an ordinary `inline` FREE function in the same position
 // earns the identical wording at the identical kind of location, which is
 // what makes the hidden-friend result the pre-existing gap rather than a
@@ -254,16 +154,7 @@ int main(void) { return adda(1); }
 // "call to unimported function 'op_add'", blaming the CALLER for a
 // definition nobody had emitted.)
 // MTUFREE: mtufree.h:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: conflicting definition of 'plus_w' (already defined in another translation unit)
-struct W {
-  int x;
-};
-inline W plus_w(const W &a, const W &b) { W r; r.x = a.x + b.x; return r; }
 
-//--- mtu-c.cpp
-#include "mtufree.h"
-int addc(int n) { W a; a.x = n; W b; b.x = n + 1; W c = plus_w(a, b); return c.x; }
+// Input file Inputs/friend-inline-definition/mtu-c.cpp.
 
-//--- mtu-d.cpp
-#include "mtufree.h"
-int addc(int n);
-int main(void) { return addc(1); }
+// Input file Inputs/friend-inline-definition/mtu-d.cpp.

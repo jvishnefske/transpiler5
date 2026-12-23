@@ -59,10 +59,21 @@ import epoch as epoch_mod  # noqa: E402  (the epoch/drift authority is shared)
 
 EMITRUST_CC = os.environ.get("EMITRUST_CC", "./build/tools/emitrust-cc")
 
-# The authoritative ratchet baseline. Pinned to epoch-8: epoch-7's population
-# of the union corpus test/EndToEnd x {.c,.cpp} re-pinned at the bytes the
-# Sonar cleanup left (292 files, 104 exclusions; epoch-8.exclude.txt says why).
-# Epoch-7 was CLOSED when that cleanup edited 32 pinned tests. Before it:
+# The authoritative ratchet baseline. Pinned to epoch-12: epoch-11's
+# population of the union corpus test/EndToEnd x {.c,.cpp}, less two files
+# that became unmeasurable twins, re-pinned at the bytes the test/EndToEnd
+# batch-3 Sonar cleanup (sonar/t5-endtoend-3) left (290 files, 111
+# exclusions; epoch-12.exclude.txt says why). Epoch-11 was
+# CLOSED when that cleanup edited 34 pinned tests. Epoch-11 was itself
+# epoch-10's population re-pinned at the bytes the batch-E1 C++23 Sonar
+# cleanup (sonar/t5-endtoend-cpp) left, after it edited 77 pinned C++ tests.
+# Epoch-10 was itself epoch-9's
+# population re-pinned at the bytes the batch-A Sonar cleanup
+# (sonar/t5-endtoend-c) left, after it edited 112 pinned tests. Epoch-9 was itself epoch-8's population
+# re-pinned at the bytes FR-292 (the C++23 foundation) left, after FR-292
+# moved the C++ oracles to -std=c++23, editing 77 pinned tests. Epoch-8 was
+# itself epoch-7's population re-pinned after the Sonar cleanup (sonar-te2e)
+# edited 32 pinned tests. Before it:
 # epoch-7 (FR-188 rev, the union corpus measurability-filtered).
 # Epoch-5 was CLOSED when FR-188 legitimately edited a pinned EndToEnd test
 # (stl-unique-ptr.cpp) and FR-185's deferred comment fix touched another
@@ -73,7 +84,7 @@ EMITRUST_CC = os.environ.get("EMITRUST_CC", "./build/tools/emitrust-cc")
 # name this same document -- this default, signals.py's DEFAULT_CLIPPY, and
 # controller.py's CLIPPY_BASELINE, which `--update`s and COMMITS it. If they
 # diverge, the controller commits a file the ratchet never reads.
-DEFAULT_BASELINE = os.path.join(HERE, "clippy-baseline-epoch8.json")
+DEFAULT_BASELINE = os.path.join(HERE, "clippy-baseline-epoch12.json")
 
 
 class PinError(Exception):
@@ -276,6 +287,68 @@ def _updated_baseline(baseline, report, doc, slices):
     return fresh
 
 
+def _write_updated_baseline(
+    baseline_arg, baseline_path, baseline, report, doc, paired, slices
+):
+    if doc is not None and (paired or baseline is None):
+        fresh = _updated_baseline(baseline, report, doc, slices)
+    elif is_pinned(baseline):
+        print(
+            "REFUSING TO --update a pinned baseline from a partial "
+            "population: measure the whole epoch (drop --file-list)."
+        )
+        return 2
+    else:
+        fresh = report
+    with open(baseline_path, "w") as f:
+        json.dump(fresh, f, indent=2)
+        f.write("\n")
+    print(f"baseline written: {baseline_arg}")
+    return 0
+
+
+def _evaluate_ratchet(baseline_arg, baseline, report, paired):
+    if not is_pinned(baseline):
+        print(
+            f"REFUSING TO RATCHET against {baseline_arg}: the baseline is "
+            "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
+            "evidence it measured the same population and the delta would "
+            "be attributable to nothing (FR-144). Use the epoch-pinned "
+            "baseline, or freeze an epoch and --update a new one."
+        )
+        return 2
+    if not paired:
+        print(
+            "measurement only: the file list is not the pinned population, "
+            "so this is NOT a paired comparison and the ratchet was not "
+            "evaluated."
+        )
+        return 0
+    if report["crates_skipped"] or (
+        report["crates_linted"] != baseline["crates_linted"]
+    ):
+        print(
+            f"POPULATION CHANGED: {baseline['crates_linted']} crates linted "
+            f"at baseline, {report['crates_linted']} now "
+            f"({report['crates_skipped']} skipped). Every pinned file was "
+            "measurable when the epoch was frozen, so a file that stopped "
+            "producing a crate is an emitter regression AND makes the "
+            "totals incomparable. Refusing to ratchet."
+        )
+        return 2
+
+    prev = baseline["total_warnings"]
+    cur = report["total_warnings"]
+    delta = cur - prev
+    print(f"ratchet: {prev} -> {cur} ({delta:+d})")
+    if delta > 0:
+        print("RATCHET FIRED: clippy debt rose. Fix or --update deliberately.")
+        return 1
+    if delta < 0:
+        print(f"improvement: -{-delta}. Run with --update to lower the baseline.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -307,9 +380,7 @@ def main():
         with open(baseline_path) as f:
             baseline = json.load(f)
 
-    file_list = None
-    if args.file_list:
-        file_list = epoch_mod.read_path_list(args.file_list)
+    file_list = epoch_mod.read_path_list(args.file_list) if args.file_list else None
 
     # Resolve the population. A pinned baseline supplies it from the epoch
     # document -- and the epoch is re-hashed BEFORE anything is measured, so a
@@ -356,61 +427,11 @@ def main():
     slices = _slice_subtotals(doc, per_file) if paired else None
 
     if args.update or baseline is None:
-        if doc is not None and (paired or baseline is None):
-            fresh = _updated_baseline(baseline, report, doc, slices)
-        elif is_pinned(baseline):
-            print(
-                "REFUSING TO --update a pinned baseline from a partial "
-                "population: measure the whole epoch (drop --file-list)."
-            )
-            return 2
-        else:
-            fresh = report
-        with open(baseline_path, "w") as f:
-            json.dump(fresh, f, indent=2)
-            f.write("\n")
-        print(f"baseline written: {args.baseline}")
-        return 0
+        return _write_updated_baseline(
+            args.baseline, baseline_path, baseline, report, doc, paired, slices
+        )
 
-    if not is_pinned(baseline):
-        print(
-            f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
-            "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
-            "evidence it measured the same population and the delta would "
-            "be attributable to nothing (FR-144). Use the epoch-pinned "
-            "baseline, or freeze an epoch and --update a new one."
-        )
-        return 2
-    if not paired:
-        print(
-            "measurement only: the file list is not the pinned population, "
-            "so this is NOT a paired comparison and the ratchet was not "
-            "evaluated."
-        )
-        return 0
-    if report["crates_skipped"] or (
-        report["crates_linted"] != baseline["crates_linted"]
-    ):
-        print(
-            f"POPULATION CHANGED: {baseline['crates_linted']} crates linted "
-            f"at baseline, {report['crates_linted']} now "
-            f"({report['crates_skipped']} skipped). Every pinned file was "
-            "measurable when the epoch was frozen, so a file that stopped "
-            "producing a crate is an emitter regression AND makes the "
-            "totals incomparable. Refusing to ratchet."
-        )
-        return 2
-
-    prev = baseline["total_warnings"]
-    cur = report["total_warnings"]
-    delta = cur - prev
-    print(f"ratchet: {prev} -> {cur} ({delta:+d})")
-    if delta > 0:
-        print("RATCHET FIRED: clippy debt rose. Fix or --update deliberately.")
-        return 1
-    if delta < 0:
-        print(f"improvement: -{-delta}. Run with --update to lower the baseline.")
-    return 0
+    return _evaluate_ratchet(args.baseline, baseline, report, paired)
 
 
 if __name__ == "__main__":

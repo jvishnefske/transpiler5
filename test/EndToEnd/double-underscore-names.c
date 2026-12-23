@@ -55,8 +55,7 @@ static int mix__up(int a__b, int c__d) {
 }
 
 static void fill__pts(struct pt__t *p__ts, int n__um, int base__v) {
-  int i__x;
-  for (i__x = 0; i__x < n__um; ++i__x) {
+  for (int i__x = 0; i__x < n__um; ++i__x) {
     p__ts[i__x].x__c = mix__up(base__v + i__x, g__seed);
     p__ts[i__x].y__c = p__ts[i__x].x__c - i__x * 3;
   }
@@ -64,11 +63,10 @@ static void fill__pts(struct pt__t *p__ts, int n__um, int base__v) {
 
 int main(int argc, char **argv) {
   struct pt__t p__ts[6];
-  int i__x;
   int sum__all = 0;
   g__seed = argc * 5 + 1;
   fill__pts(p__ts, 6, argc);
-  for (i__x = 0; i__x < 6; ++i__x) {
+  for (int i__x = 0; i__x < 6; ++i__x) {
     printf("%d %d\n", p__ts[i__x].x__c, p__ts[i__x].y__c);
     sum__all += p__ts[i__x].x__c + p__ts[i__x].y__c;
   }

@@ -20,8 +20,8 @@
 // SHAPE: let mut c: Counter = Counter { hits: 3 };
 // SHAPE: clear_all(std::slice::from_mut(&mut c), 9);
 // SHAPE: print!("{} {}\n", sum(&v[1usize..], 2usize), c.hits);
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Counter;
 void clear_all(Counter* c, int v);
@@ -46,10 +46,10 @@ int sum(const int* p, std::size_t n) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     Counter c = {3};
     c.reset();
     clear_all(&c, 9);
-    std::printf("%d %d\n", sum(v.data() + 1, 2), c.hits);
+    std::println("{} {}", sum(v.data() + 1, 2), c.hits);
     return 0;
 }

@@ -82,11 +82,11 @@
 // CPP-NEXT:     std::printf("%d %.1f\n", rows(g, e), f[static_cast<std::size_t>(1)]);
 // CPP-NEXT:     return 0;
 // CPP-NEXT: }
-#include <cstdio>
 #include <vector>
+#include <print>
 
 std::vector<int> make(int n, int fill) {
-    std::vector<int> v(n, fill);
+    std::vector v(n, fill);
     return v;
 }
 
@@ -100,8 +100,8 @@ int rows(const std::vector<std::vector<int>>& g, std::vector<int>& out) {
 
 int main() {
     std::vector<int> e;
-    std::vector<int> v = {3, 1, 4};
-    std::vector<double> f(2, 0.5);
+    std::vector v = {3, 1, 4};
+    std::vector f(2, 0.5);
     std::vector<std::vector<int>> g = {{1}, {2, 3}};
     v.push_back(1);
     v.pop_back();
@@ -114,7 +114,7 @@ int main() {
     g.push_back(std::vector<int>{5, 6});
     g.push_back(std::vector<int>());
     bool same = v == make(5, 9);
-    std::printf("%zu %d %d %d %d\n", v.size(), v.empty(), e.empty(), same, v != e);
-    std::printf("%d %.1f\n", rows(g, e), f[1]);
+    std::println("{} {} {} {} {}", v.size(), static_cast<int>(v.empty()), static_cast<int>(e.empty()), static_cast<int>(same), static_cast<int>(v != e));
+    std::println("{} {:.1f}", rows(g, e), f[1]);
     return 0;
 }

@@ -4,7 +4,7 @@
 // instances and through a static-into-ctor composition, then builds a Rust
 // crate through the full import + conversion + Rust-emission +
 // `cargo build --release` pipeline and diffs its stdout against a
-// `clang++ -std=c++17` build of the identical source, byte for byte.
+// `clang++ -std=c++23` build of the identical source, byte for byte.
 // Exercises: a static method feeding a ctor argument (`Acc a(Acc::seed())`),
 // one instance's const accessor result feeding another instance's mutating
 // method (`b.add(a.value())`), and `add` overloaded three ways by both
@@ -12,17 +12,17 @@
 // `add(bool)`). Every reported value is data-dependent and distinct, so a
 // mis-threaded argument surfaces as a diff mismatch.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_chains > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class Acc {
 public:
   Acc() : value_(0) {}
-  Acc(int start) : value_(start) {}
+  explicit Acc(int start) : value_(start) {}
   void add(int x) { value_ = value_ + x; }
   int add(int x, int y) {
     value_ = value_ + x + y;
@@ -49,6 +49,6 @@ int main(void) {
 
   int av = a.value(); // 58
 
-  printf("av=%d r=%d bv=%d\n", av, r, bv);
+  std::println("av={} r={} bv={}", av, r, bv);
   return 0;
 }

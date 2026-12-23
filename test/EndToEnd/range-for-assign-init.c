@@ -37,7 +37,8 @@ int printf(const char *, ...);
 // CHECK:         for {{i|_i}} in 0i32..
 // CHECK-NOT:     while
 int dead_after(int n) {
-  int s = 0, i;
+  int s = 0;
+  int i;
   for (i = 0; i < n; i++)
     s += i;
   return s;
@@ -48,7 +49,8 @@ int dead_after(int n) {
 // CHECK-LABEL: fn read_after
 // CHECK:         while
 int read_after(int n) {
-  int s = 0, i;
+  int s = 0;
+  int i;
   for (i = 0; i < n; i++)
     s += i;
   return s + i;
@@ -62,7 +64,8 @@ int read_after(int n) {
 // CHECK:         for {{i|_i}}{{_?[0-9]*}} in 0i32..
 // CHECK-NOT:     while
 int reused_by_later_loop(int n) {
-  int s = 0, i;
+  int s = 0;
+  int i;
   for (i = 0; i < n; i++)
     s += i;
   for (i = 0; i < n; i++)
@@ -81,7 +84,8 @@ int reused_by_later_loop(int n) {
 // CHECK-LABEL: fn early_exit_then_read
 // CHECK:         while
 int early_exit_then_read(int n, int c) {
-  int s = 0, i;
+  int s = 0;
+  int i;
   for (i = 0; i < n; i++)
     s += i;
   if (c)
@@ -99,7 +103,8 @@ int early_exit_then_read(int n, int c) {
 // CHECK-LABEL: fn kill_then_read
 // CHECK:         for {{i|_i}} in 0i32..
 int kill_then_read(int n) {
-  int s = 0, i;
+  int s = 0;
+  int i;
   for (i = 0; i < n; i++)
     s += i;
   i = 5;
@@ -113,10 +118,11 @@ int kill_then_read(int n) {
 // CHECK-LABEL: fn address_taken
 // CHECK:         {{while |loop \{}}
 int address_taken(int n) {
-  int s = 0, i;
+  int s = 0;
+  int i;
   for (i = 0; i < n; i++)
     s += i;
-  int *p = &i;
+  const int *p = &i;
   return s + *p;
 }
 

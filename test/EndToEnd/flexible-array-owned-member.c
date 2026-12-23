@@ -48,8 +48,7 @@ struct enc {
  * builds the chain walk() follows (index[0] = -1 terminates it). */
 static void do_index(struct enc *hse) {
   struct hs_index *hsi = hse->search_index;
-  unsigned short i;
-  for (i = 0; i < hse->input_size; i++) {
+  for (unsigned short i = 0; i < hse->input_size; i++) {
     hsi->index[i] = (short)((short)i - 1);
     hse->buffer[i] = (unsigned char)(hse->buffer[i] + i);
   }
@@ -57,8 +56,8 @@ static void do_index(struct enc *hse) {
 
 /* find_longest_match's shape: chain-walk reads pos = hsi->index[pos] while
  * the container's buffer is read live in the same scope. */
-static unsigned short walk(struct enc *hse, unsigned short start) {
-  struct hs_index *hsi = hse->search_index;
+static unsigned short walk(const struct enc *hse, unsigned short start) {
+  const struct hs_index *hsi = hse->search_index;
   short pos = hsi->index[start];
   unsigned short acc = (unsigned short)hse->buffer[start];
   while (pos >= 0) {
@@ -104,7 +103,7 @@ int main(int argc, char **argv) {
   if (e->search_index != NULL) {
     do_index(e);
     long sum = 0;
-    struct hs_index *hsi = e->search_index;
+    const struct hs_index *hsi = e->search_index;
     for (unsigned short i = 0; i < e->input_size; i++) {
       sum += hsi->index[i];
     }

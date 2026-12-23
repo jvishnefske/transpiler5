@@ -52,10 +52,9 @@ static void add_at(int *p, int k, int by) { p[k] = p[k] + by; }
 int main(int argc, char **argv) {
   int a[3];
   int b[3];
-  int i;
   const int *pa;
   const int *pb;
-  for (i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     a[i] = (i + 1) * 10 + argc;
     b[i] = (i + 1) + argc;
   }

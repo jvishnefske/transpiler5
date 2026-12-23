@@ -1,7 +1,7 @@
 /* FR-208: the ONE driver body of the c-abi-exports-mixed-case dlopen
    end-to-end test, compiled three times so the legs cannot drift apart.
 
-   In the NATIVE leg it is included by the library source itself, so every
+   In the NATIVE leg it is included right after the library source in one TU (the Inputs/<test>-native-main.c wrapper), so every
    call below binds to the C function directly. In each dlopen leg (the
    idiomatic-rename crate and the `--preserve-c-names` crate) it is included
    by the host after the host has declared file-scope FUNCTION POINTERS under
@@ -19,11 +19,10 @@
 
 static void run_driver(int seed) {
   unsigned crc = 0xFFFFu;
-  int i;
   spx_pair p;
   printf("add=%d\n", SPX_add(seed, seed * 7 + 1));
   printf("add=%d\n", SPX_add(-seed, 3));
-  for (i = 0; i < 8; ++i)
+  for (int i = 0; i < 8; ++i)
     crc = SPX_crcStep(crc, (unsigned char)(seed * 31 + i * 17));
   printf("crc=%u\n", crc);
   printf("widen=%lld\n", spxWiden(seed * 1000003, seed + 7));

@@ -14,9 +14,9 @@
 // HELPERS: pub fn push_byte(s: &mut String, c: i8) {
 // HELPERS: pub fn substr(s: &str, pos: usize, n: usize) -> String {
 // HELPERS: pub fn substr_from(s: &str, pos: usize) -> String {
-#include <cstdio>
 #include <string>
 #include <vector>
+#include <print>
 
 void bump(std::vector<int>& v, const std::string& s) {
     for (int& x : v) {
@@ -25,10 +25,10 @@ void bump(std::vector<int>& v, const std::string& s) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     std::string s = "abc";
     s.push_back('d');
     bump(v, s);
-    std::printf("%s %s %d\n", s.substr(1, 2).c_str(), s.substr(2).c_str(), v[0]);
+    std::println("{} {} {}", s.substr(1, 2).c_str(), s.substr(2).c_str(), v[0]);
     return 0;
 }

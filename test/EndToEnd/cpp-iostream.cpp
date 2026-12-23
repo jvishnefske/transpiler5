@@ -1,7 +1,7 @@
 // REQUIRES: cargo
 // W2.22: `std::cout` / `std::cerr` `<<` chains -> Rust `print!`/`eprint!`,
 // end to end. THE oracle for the wave: the emitted crate's stdout AND
-// stderr are diffed byte for byte against a `clang++ -std=c++17` build of
+// stderr are diffed byte for byte against a `clang++ -std=c++23` build of
 // the identical source. Nothing else can see these bugs -- every hazard
 // below is a FORMATTING divergence or an ORDERING divergence, and a
 // compile-clean `cargo build` is blind to both.
@@ -36,7 +36,7 @@
 // answers and hide a miscompile behind a compile-clean crate. argv is a
 // hard rejection here -- argc only.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/cpp_iostream > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out
@@ -44,14 +44,13 @@
 
 #include <iostream>
 #include <string>
-
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // A chain operand that WRITES to stdout itself: the ordering oracle.
 static int trace = 0;
 int bump(int k) {
   trace = trace * 10 + k;
-  printf("<b%d>", k);
+  std::print("<b{}>", k);
   return trace;
 }
 
@@ -61,20 +60,20 @@ int main(int argc, char **) {
   unsigned u = (unsigned)i + 4000000000u;
   long long ll = (long long)i * -1000000000000LL;
   unsigned long long ull = (unsigned long long)i * 1000000000000ULL;
-  short sh = (short)(i - 100);
-  unsigned short ush = (unsigned short)(60000 + i);
+  auto sh = static_cast<short>(i - 100);
+  auto ush = static_cast<unsigned short>(60000 + i);
   bool on = i > 0;
   bool off = i < 0;
-  char c = (char)('A' + (i % 26));
-  char hi = (char)(200 + i - i);
-  signed char sc = (signed char)(-56 + i - i);
-  unsigned char uc = (unsigned char)(199 + i - i);
+  auto c = static_cast<char>('A' + (i % 26));
+  auto hi = static_cast<char>(200 + i - i);
+  auto sc = static_cast<signed char>(-56 + i - i);
+  auto uc = static_cast<unsigned char>(199 + i - i);
   std::string s = "abc";
   s += "de";
   double third = (double)i / 3.0;
   double big = (double)i * 1e12;
   double tiny = (double)i * 1e-9;
-  double whole = (double)i;
+  auto whole = static_cast<double>(i);
   float f = (float)i / 4.0f;
 
   std::cout << "i=" << i << " l=" << l << " u=" << u << std::endl;

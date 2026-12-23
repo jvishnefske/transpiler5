@@ -62,7 +62,7 @@ int sum_param(const int *a, int n) {
 // CHECK:         return
 int sum_nullable(int n, int pick) {
   static int arr[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-  int *p = 0;
+  const int *p = 0;
   if (pick)
     p = arr;
   // The trip count is zero whenever the pointer stays null, so the loop

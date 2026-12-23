@@ -2,7 +2,7 @@
 // baseline until W2.24 flipped it (exceptions as Result threading through
 // a synthesized closed data enum) -- the LAST frontier marker; the ledger
 // stands complete at 35/35.
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int checked_div(int num, int den) {
   if (den == 0)
@@ -19,6 +19,6 @@ int main() {
   } catch (int e) {
     caught = e;
   }
-  printf("%d %d\n", ok, caught);
+  std::println("{} {}", ok, caught);
   return 0;
 }

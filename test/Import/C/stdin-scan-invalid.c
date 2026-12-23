@@ -1,35 +1,36 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/conv-long-double.c 2>&1 | FileCheck %s --check-prefix=LONGDOUBLE
-// RUN: not emitrust-import-c %t/conv-lc.c 2>&1 | FileCheck %s --check-prefix=LENGTHLC
-// RUN: not emitrust-import-c %t/type-float.c 2>&1 | FileCheck %s --check-prefix=TYPEFLOAT
-// RUN: not emitrust-import-c %t/type-double.c 2>&1 | FileCheck %s --check-prefix=TYPEDOUBLE
-// RUN: not emitrust-import-c %t/conv-string.c 2>&1 | FileCheck %s --check-prefix=STR
-// RUN: not emitrust-import-c %t/conv-i.c 2>&1 | FileCheck %s --check-prefix=CONVI
-// RUN: not emitrust-import-c %t/conv-x.c 2>&1 | FileCheck %s --check-prefix=CONVX
-// RUN: not emitrust-import-c %t/conv-o.c 2>&1 | FileCheck %s --check-prefix=CONVO
-// RUN: not emitrust-import-c %t/conv-p.c 2>&1 | FileCheck %s --check-prefix=CONVP
-// RUN: not emitrust-import-c %t/conv-n.c 2>&1 | FileCheck %s --check-prefix=CONVN
-// RUN: not emitrust-import-c %t/conv-set.c 2>&1 | FileCheck %s --check-prefix=CONVSET
-// RUN: not emitrust-import-c %t/conv-percent.c 2>&1 | FileCheck %s --check-prefix=PERCENT
-// RUN: not emitrust-import-c %t/conv-trailing.c 2>&1 | FileCheck %s --check-prefix=TRAILING
-// RUN: not emitrust-import-c %t/width.c 2>&1 | FileCheck %s --check-prefix=WIDTH
-// RUN: not emitrust-import-c %t/suppress.c 2>&1 | FileCheck %s --check-prefix=SUPPRESS
-// RUN: not emitrust-import-c %t/length-l.c 2>&1 | FileCheck %s --check-prefix=LENGTHL
-// RUN: not emitrust-import-c %t/length-h.c 2>&1 | FileCheck %s --check-prefix=LENGTHH
-// RUN: not emitrust-import-c %t/nonliteral.c 2>&1 | FileCheck %s --check-prefix=NONLIT
-// RUN: not emitrust-import-c %t/literal-match.c 2>&1 | FileCheck %s --check-prefix=LITMATCH
-// RUN: not emitrust-import-c %t/count-mismatch.c 2>&1 | FileCheck %s --check-prefix=COUNT
-// RUN: not emitrust-import-c %t/count-extra.c 2>&1 | FileCheck %s --check-prefix=EXTRA
-// RUN: not emitrust-import-c %t/sscanf.c 2>&1 | FileCheck %s --check-prefix=SSCANF
-// RUN: not emitrust-import-c %t/arg-element.c 2>&1 | FileCheck %s --check-prefix=ARGELEM
-// RUN: not emitrust-import-c %t/arg-field.c 2>&1 | FileCheck %s --check-prefix=ARGFIELD
-// RUN: not emitrust-import-c %t/arg-global.c 2>&1 | FileCheck %s --check-prefix=ARGGLOBAL
-// RUN: not emitrust-import-c %t/arg-pointer.c 2>&1 | FileCheck %s --check-prefix=ARGPTR
-// RUN: not emitrust-import-c %t/arg-cast.c 2>&1 | FileCheck %s --check-prefix=ARGCAST
-// RUN: not emitrust-import-c %t/type-long.c 2>&1 | FileCheck %s --check-prefix=TYPELONG
-// RUN: not emitrust-import-c %t/type-unsigned.c 2>&1 | FileCheck %s --check-prefix=TYPEU
-// RUN: not emitrust-import-c %t/type-char.c 2>&1 | FileCheck %s --check-prefix=TYPEC
-// RUN: not emitrust-import-c %t/fscanf-stream.c 2>&1 | FileCheck %s --check-prefix=FSCANFSTREAM
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-long-double.c 2>&1 | FileCheck %s --check-prefix=LONGDOUBLE
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-lc.c 2>&1 | FileCheck %s --check-prefix=LENGTHLC
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/type-float.c 2>&1 | FileCheck %s --check-prefix=TYPEFLOAT
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/type-double.c 2>&1 | FileCheck %s --check-prefix=TYPEDOUBLE
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-string.c 2>&1 | FileCheck %s --check-prefix=STR
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-i.c 2>&1 | FileCheck %s --check-prefix=CONVI
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-x.c 2>&1 | FileCheck %s --check-prefix=CONVX
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-o.c 2>&1 | FileCheck %s --check-prefix=CONVO
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-p.c 2>&1 | FileCheck %s --check-prefix=CONVP
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-n.c 2>&1 | FileCheck %s --check-prefix=CONVN
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-set.c 2>&1 | FileCheck %s --check-prefix=CONVSET
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-percent.c 2>&1 | FileCheck %s --check-prefix=PERCENT
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/conv-trailing.c 2>&1 | FileCheck %s --check-prefix=TRAILING
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/width.c 2>&1 | FileCheck %s --check-prefix=WIDTH
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/suppress.c 2>&1 | FileCheck %s --check-prefix=SUPPRESS
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/length-l.c 2>&1 | FileCheck %s --check-prefix=LENGTHL
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/length-h.c 2>&1 | FileCheck %s --check-prefix=LENGTHH
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/nonliteral.c 2>&1 | FileCheck %s --check-prefix=NONLIT
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/literal-match.c 2>&1 | FileCheck %s --check-prefix=LITMATCH
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/count-mismatch.c 2>&1 | FileCheck %s --check-prefix=COUNT
+// RUN: not emitrust-ast-probe scanf-count-extra %S/Inputs/stdin-scan-invalid/count-extra.c 2>&1 | FileCheck %s --check-prefix=EXTRA
+// RUN: emitrust-ast-probe --twin scanf-count-extra %S/Inputs/stdin-scan-invalid/count-extra.c | FileCheck %s --check-prefix=EXTRA-TWIN
+// RUN: emitrust-ast-probe --shape scanf-count-extra %S/Inputs/stdin-scan-invalid/count-extra.c | FileCheck %s --check-prefix=EXTRA-SHAPE
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/sscanf.c 2>&1 | FileCheck %s --check-prefix=SSCANF
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-element.c 2>&1 | FileCheck %s --check-prefix=ARGELEM
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-field.c 2>&1 | FileCheck %s --check-prefix=ARGFIELD
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-global.c 2>&1 | FileCheck %s --check-prefix=ARGGLOBAL
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-pointer.c 2>&1 | FileCheck %s --check-prefix=ARGPTR
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/arg-cast.c 2>&1 | FileCheck %s --check-prefix=ARGCAST
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/type-long.c 2>&1 | FileCheck %s --check-prefix=TYPELONG
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/type-unsigned.c 2>&1 | FileCheck %s --check-prefix=TYPEU
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/type-char.c 2>&1 | FileCheck %s --check-prefix=TYPEC
+// RUN: not emitrust-import-c %S/Inputs/stdin-scan-invalid/fscanf-stream.c 2>&1 | FileCheck %s --check-prefix=FSCANFSTREAM
 
 // FR-183 (standard input): the ADMITTED scanf grammar is deliberately tiny --
 // a definition-less `scanf`, or `fscanf` on the literal `stdin`; an ordinary
@@ -63,300 +64,108 @@
 //
 // The wordings below are authored by this RED phase and are binding on GREEN.
 
-//--- conv-long-double.c
-// `L` selects `long double`, which is x87 80-bit on this target: there is no
-// Rust type that holds it, let alone a correctly-rounded parser for it, so
-// it stays refused even though `%Lf` is spelled like the admitted family.
-#include <stdio.h>
-int main(void) {
-  long double v = 0;
-  scanf("%Lf", &v);
-  return (int)v;
-}
+// Input file Inputs/stdin-scan-invalid/conv-long-double.c.
 // LONGDOUBLE: conv-long-double.c:7:3: error: unsupported: scanf length modifier in '%Lf'
 
-//--- conv-lc.c
-// `l` is admitted ONLY as the float family's `double` selector; before any
-// other conversion it is the same length-modifier rejection as before.
-#include <stdio.h>
-#include <wchar.h>
-int main(void) {
-  wchar_t w = 0;
-  scanf("%lc", &w);
-  return (int)w;
-}
+// Input file Inputs/stdin-scan-invalid/conv-lc.c.
 // LENGTHLC: conv-lc.c:7:3: error: unsupported: scanf length modifier in '%lc'
 
-//--- conv-string.c
-#include <stdio.h>
-int main(void) {
-  char b[8];
-  scanf("%7s", b);
-  return b[0];
-}
+// Input file Inputs/stdin-scan-invalid/conv-string.c.
 // STR: conv-string.c:4:3: error: unsupported: scanf conversion '%s' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-i.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%i", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/conv-i.c.
 // CONVI: conv-i.c:4:3: error: unsupported: scanf conversion '%i' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-x.c
-#include <stdio.h>
-int main(void) {
-  unsigned int x = 0;
-  scanf("%x", &x);
-  return (int)x;
-}
+// Input file Inputs/stdin-scan-invalid/conv-x.c.
 // CONVX: conv-x.c:4:3: error: unsupported: scanf conversion '%x' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-o.c
-#include <stdio.h>
-int main(void) {
-  unsigned int x = 0;
-  scanf("%o", &x);
-  return (int)x;
-}
+// Input file Inputs/stdin-scan-invalid/conv-o.c.
 // CONVO: conv-o.c:4:3: error: unsupported: scanf conversion '%o' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-p.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%p", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/conv-p.c.
 // CONVP: conv-p.c:4:3: error: unsupported: scanf conversion '%p' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-n.c
-#include <stdio.h>
-int main(void) {
-  int n = 0;
-  scanf("%n", &n);
-  return n;
-}
+// Input file Inputs/stdin-scan-invalid/conv-n.c.
 // CONVN: conv-n.c:4:3: error: unsupported: scanf conversion '%n' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-set.c
-#include <stdio.h>
-int main(void) {
-  char b[8];
-  scanf("%[abc]", b);
-  return b[0];
-}
+// Input file Inputs/stdin-scan-invalid/conv-set.c.
 // CONVSET: conv-set.c:4:3: error: unsupported: scanf conversion '%[' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-percent.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%%%d", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/conv-percent.c.
 // PERCENT: conv-percent.c:4:3: error: unsupported: scanf conversion '%%' (only %d, %u, %c and %a/%e/%f/%g are supported)
 
-//--- conv-trailing.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%d%", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/conv-trailing.c.
 // TRAILING: conv-trailing.c:4:3: error: unsupported: trailing '%' in a scanf format
 
-//--- width.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%3d", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/width.c.
 // WIDTH: width.c:4:3: error: unsupported: scanf field width in '%3d'
 
-//--- suppress.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%*d%d", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/suppress.c.
 // SUPPRESS: suppress.c:4:3: error: unsupported: scanf assignment suppression in '%*d'
 
-//--- length-l.c
-#include <stdio.h>
-int main(void) {
-  long v = 0;
-  scanf("%ld", &v);
-  return (int)v;
-}
+// Input file Inputs/stdin-scan-invalid/length-l.c.
 // LENGTHL: length-l.c:4:3: error: unsupported: scanf length modifier in '%ld'
 
-//--- length-h.c
-#include <stdio.h>
-int main(void) {
-  short v = 0;
-  scanf("%hd", &v);
-  return v;
-}
+// Input file Inputs/stdin-scan-invalid/length-h.c.
 // LENGTHH: length-h.c:4:3: error: unsupported: scanf length modifier in '%hd'
 
-//--- nonliteral.c
-#include <stdio.h>
-int main(void) {
-  const char *fmt = "%d";
-  int x = 0;
-  scanf(fmt, &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/nonliteral.c. The format is a
+// const pointer to a literal: the compiler can still check it, but the
+// importer reads only a literal written at the call.
 // NONLIT: nonliteral.c:5:3: error: unsupported: scanf format must be an ordinary string literal
 
-//--- literal-match.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("x=%d", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/literal-match.c.
 // LITMATCH: literal-match.c:4:3: error: unsupported: literal-match character 'x' in a scanf format
 
-//--- count-mismatch.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%d %d", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/count-mismatch.c.
 // COUNT: count-mismatch.c:4:3: error: unsupported: scanf conversion count does not match the argument count
 
-//--- count-extra.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  int y = 0;
-  scanf("%d", &x, &y);
-  return x + y;
-}
+// Input file Inputs/stdin-scan-invalid/count-extra.c. Static analysis
+// reports an argument the format does not use in every spelling, so the
+// file passes two arguments to "%d %d" and emitrust-ast-probe's
+// `scanf-count-extra` case shortens the parsed format to "%d" (-SHAPE);
+// --twin shows the matching call is accepted.
+// EXTRA-TWIN: func.func @c_main
+// EXTRA-SHAPE-LABEL: case:
+// EXTRA-SHAPE:         StringLiteral 'char[3]' lvalue "%d"
+// EXTRA-SHAPE-LABEL: parsed:
+// EXTRA-SHAPE:         StringLiteral 'char[6]' lvalue "%d %d"
 // EXTRA: count-extra.c:5:3: error: unsupported: scanf conversion count does not match the argument count
 
-//--- sscanf.c
-#include <stdio.h>
-int main(void) {
-  char b[8];
-  int x = 0;
-  b[0] = 0;
-  sscanf(b, "%d", &x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/sscanf.c.
 // SSCANF: sscanf.c:6:3: error: unsupported: 'sscanf' (only scanf and fscanf on stdin are supported)
 
-//--- arg-element.c
-#include <stdio.h>
-int main(void) {
-  int a[4];
-  scanf("%d", &a[1]);
-  return a[1];
-}
+// Input file Inputs/stdin-scan-invalid/arg-element.c.
 // ARGELEM: arg-element.c:4:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-//--- arg-field.c
-#include <stdio.h>
-struct pt {
-  int x;
-};
-int main(void) {
-  struct pt p;
-  scanf("%d", &p.x);
-  return p.x;
-}
+// Input file Inputs/stdin-scan-invalid/arg-field.c.
 // ARGFIELD: arg-field.c:7:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-//--- arg-global.c
-#include <stdio.h>
-int g;
-int main(void) {
-  scanf("%d", &g);
-  return g;
-}
+// Input file Inputs/stdin-scan-invalid/arg-global.c.
 // ARGGLOBAL: arg-global.c:4:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-//--- arg-pointer.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  int *p = &x;
-  scanf("%d", p);
-  return *p;
-}
+// Input file Inputs/stdin-scan-invalid/arg-pointer.c.
 // ARGPTR: arg-pointer.c:5:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-//--- arg-cast.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  scanf("%d", (int *)&x);
-  return x;
-}
+// Input file Inputs/stdin-scan-invalid/arg-cast.c. A cast around the
+// address (int * to unsigned *, the type %u stores through) hides the
+// variable just the same.
 // ARGCAST: arg-cast.c:4:15: error: unsupported: a scanf argument must be the address of a function-local scalar variable
 
-//--- type-long.c
-#include <stdio.h>
-int main(void) {
-  long v = 0;
-  scanf("%d", &v);
-  return (int)v;
-}
+// Input file Inputs/stdin-scan-invalid/type-long.c.
 // TYPELONG: type-long.c:4:15: error: unsupported: scanf conversion '%d' requires an 'int' argument
 
-//--- type-unsigned.c
-#include <stdio.h>
-int main(void) {
-  int v = 0;
-  scanf("%u", &v);
-  return v;
-}
+// Input file Inputs/stdin-scan-invalid/type-unsigned.c.
 // TYPEU: type-unsigned.c:4:15: error: unsupported: scanf conversion '%u' requires an 'unsigned int' argument
 
-//--- type-char.c
-#include <stdio.h>
-int main(void) {
-  int v = 0;
-  scanf("%c", &v);
-  return v;
-}
+// Input file Inputs/stdin-scan-invalid/type-char.c.
 // TYPEC: type-char.c:4:15: error: unsupported: scanf conversion '%c' requires a character argument
 
-//--- type-float.c
-// scanf is variadic, so no implicit conversion ever repairs a mismatch: a
-// `double *` passed to `%f` would have glibc write four bytes into an eight
-// byte object in C too.
-#include <stdio.h>
-int main(void) {
-  double v = 0;
-  scanf("%f", &v);
-  return (int)v;
-}
+// Input file Inputs/stdin-scan-invalid/type-float.c.
 // TYPEFLOAT: type-float.c:7:15: error: unsupported: scanf conversion '%f' requires a 'float' argument
 
-//--- type-double.c
-#include <stdio.h>
-int main(void) {
-  float v = 0;
-  scanf("%lf", &v);
-  return (int)v;
-}
+// Input file Inputs/stdin-scan-invalid/type-double.c.
 // TYPEDOUBLE: type-double.c:4:16: error: unsupported: scanf conversion '%lf' requires a 'double' argument
 
-//--- fscanf-stream.c
-#include <stdio.h>
-int main(void) {
-  int x = 0;
-  FILE *f = fopen("fr183_fscanf.txt", "r");
-  fscanf(f, "%d", &x);
-  fclose(f);
-  return x;
-}
-// FSCANFSTREAM: fscanf-stream.c:5:10: error: unsupported: fscanf on a FILE* stream other than stdin
+// Input file Inputs/stdin-scan-invalid/fscanf-stream.c.
+// FSCANFSTREAM: fscanf-stream.c:7:10: error: unsupported: fscanf on a FILE* stream other than stdin

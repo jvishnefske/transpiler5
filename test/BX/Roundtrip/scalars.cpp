@@ -4,8 +4,8 @@
 // an explicit `as` cast, bool-context ints normalizing to `!= 0`, the literal
 // suffix rule, and unsigned arithmetic spelled .wrapping_*().
 // RUN: %emitrust-bx --check-roundtrip %s | FileCheck %s
-#include <cstdio>
 #include <cstddef>
+#include <print>
 
 long long widen(int a, char c, unsigned char uc, bool b) {
     long long r = a + c;
@@ -31,7 +31,7 @@ int main() {
     while (n) {
         n = n / 2;
     }
-    std::printf("%lld %u\n", widen(-3, c, 200, true), mix(5u, 9ull, 44, 3.75));
+    std::println("{} {}", widen(-3, c, 200, true), mix(5U, 9ULL, 44, 3.75));
     return 0;
 }
 

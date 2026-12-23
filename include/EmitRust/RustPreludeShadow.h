@@ -136,6 +136,29 @@ inline llvm::StringRef preludeSpelling(llvm::StringRef name,
   return shadowed.contains(name) ? preludeQualifiedPath(name) : name;
 }
 
+/// Copies the double-quoted literal starting at `text[i]` into `out`,
+/// honouring backslash escapes so an escaped quote does not end it early.
+/// Leaves `i` just past the closing quote (or at the end of `text`).
+inline void copyQuotedLiteral(llvm::StringRef text, size_t &i,
+                              std::string &out) {
+  const size_t n = text.size();
+  out += text[i];
+  ++i;
+  while (i < n) {
+    if (text[i] == '\\' && i + 1 < n) {
+      out += text[i];
+      out += text[i + 1];
+      i += 2;
+      continue;
+    }
+    out += text[i];
+    bool closing = text[i] == '"';
+    ++i;
+    if (closing)
+      break;
+  }
+}
+
 /// Rewrites every SHADOWED prelude name in `text` to its qualified path.
 ///
 /// For emitter-owned Rust fragments: opaque type spellings (`Vec<i8>`,
@@ -170,21 +193,7 @@ qualifyShadowedPreludeNames(llvm::StringRef text,
     if (c == '"') {
       // Copy the whole literal, honouring backslash escapes so an escaped
       // quote does not end it early.
-      out += c;
-      ++i;
-      while (i < n) {
-        if (text[i] == '\\' && i + 1 < n) {
-          out += text[i];
-          out += text[i + 1];
-          i += 2;
-          continue;
-        }
-        out += text[i];
-        bool closing = text[i] == '"';
-        ++i;
-        if (closing)
-          break;
-      }
+      copyQuotedLiteral(text, i, out);
       continue;
     }
     if (!isIdentStart(c)) {

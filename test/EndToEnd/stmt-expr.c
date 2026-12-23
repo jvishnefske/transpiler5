@@ -10,11 +10,32 @@
 // (a division by a nonzero value), so nothing undefined is left for
 // either side to stumble on. Byte-identical stdout and exit codes against the clang-built
 // native binary are required.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --crate-name stmt_expr_e2e --build
-// RUN: clang -std=c11 -w %s -o %t.native
+//
+// label_loop's backward goto to a label inside the statement expression is part of the subject. Static analysis reports those in every C
+// spelling (c:S999), so this file is the program's Sonar-clean TWIN and
+// emitrust-ast-probe's `stmt-expr-goto` mutation
+// (tools/emitrust-ast-probe/EndToEndCases.cpp) makes the original in the
+// parsed clang AST, the way Sema builds it from the original spelling. The
+// changed unit goes through emitrust-cc's own import, lowering, actor lift
+// and crate rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native
+// is clang's build of the changed unit printed back as C, whose stdout is
+// also recorded in Inputs/stmt-expr.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows every changed function is
+// the tree clang builds from its C.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust stmt-expr-goto %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check stmt-expr-goto %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name stmt_expr_e2e stmt-expr-goto %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c stmt-expr-goto %s > %t.orig.c
+// RUN: clang -std=c11 -w %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stmt_expr_e2e > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/stmt-expr.expected %t.native.out
 
 extern int printf(const char *, ...);
 
@@ -35,20 +56,23 @@ static int accum(int n) {
 }
 
 static int label_loop(int n) {
+  /* Twin: the mutation turns the do-while into `again: ...; if (n > 0)
+     goto again;`, a label inside the statement expression targeted by a
+     goto within it. */
   int r = ({
     int acc = 0;
-  again:
-    acc = acc + n;
-    n = n - 1;
-    if (n > 0)
-      goto again;
+    do {
+      acc = acc + n;
+      n = n - 1;
+    } while (n > 0);
     acc;
   });
   return r;
 }
 
 int main(void) {
-  int x = 4, y = 9;
+  int x = 4;
+  int y = 9;
   SWAP_ADD(x, y);
   printf("x=%d y=%d\n", x, y);
   printf("max=%d min=%d\n", MAXV(x + 1, y - 2), MINV(x - y, y));

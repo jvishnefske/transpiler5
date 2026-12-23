@@ -20,8 +20,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}12{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Acc {
     int a;
@@ -41,7 +41,7 @@ int bump(int* p) {
     return *p;
 }
 
-void two(int* p, int* q) {
+void two(int* p, const int* q) {
     *p += *q;
 }
 
@@ -57,7 +57,7 @@ void r1(std::vector<int>& v, int x) {
     Acc acc = {1, 2};
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'acc' is passed by reference to 'add', a non-const member function called on it (aliasing)
     acc.add(&acc.b);
-    std::printf("%d\n", y);
+    std::println("{}", y);
 }
 
 void r2(int* p, std::vector<int>& v, Acc* s, std::size_t* sp) {
@@ -68,13 +68,14 @@ void r2(int* p, std::vector<int>& v, Acc* s, std::size_t* sp) {
     const int* w = v.data();
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is modified or moved while 'w', a pointer into it, is in scope (a borrow conflict in Rust)
     v.push_back(3);
-    std::printf("%d\n", w[0]);
+    std::println("{}", w[0]);
     int* t = &s->a;
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: 's' is used while 't', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     s->b = 4;
     *t = 5;
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: a mutable slice of 'sp' starts at an offset that reads 'sp' (a second borrow in Rust)
     sp += sp[0];
+    sp[0] = 1;
 }
 
 int bounds(std::vector<std::vector<int>>& vv, int n) {
@@ -83,7 +84,7 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
     for (std::size_t i = 0; i < vv[0].size(); ++i) {
         std::vector<std::vector<int>>* pv = &vv;
         (*pv)[0].push_back(7);
-        t += 1;
+        t += static_cast<int>(i);
     }
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: counting loop body assigns or shadows the bound 'n'
     for (int i = 0; i < n; ++i) {
@@ -91,7 +92,7 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
         *pn = 2;
         t += 1;
     }
-    std::vector<int> v = {1, 2};
+    std::vector v = {1, 2};
     // CHECK-NEXT: pointer-alias.cpp:[[@LINE+1]]:5: error: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
     for (int x : v) {
         int* q = v.data();
@@ -101,13 +102,13 @@ int bounds(std::vector<std::vector<int>>& vv, int n) {
 }
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     r1(v, 4);
     std::vector kv = {5, 6}; // r2 writes p[0] and p[1]
     Acc acc = {6, 7};
     std::size_t z = 0;
     r2(kv.data(), v, &acc, &z);
     std::vector<std::vector<int>> vv = {{8}};
-    std::printf("%d\n", bounds(vv, 9));
+    std::println("{}", bounds(vv, 9));
     return 0;
 }

@@ -56,6 +56,62 @@ def _key(item):
     )
 
 
+def _realpath(cache, f):
+    if f not in cache:
+        cache[f] = os.path.realpath(f)
+    return cache[f]
+
+
+def _initial_bad_headers(errs, spans):
+    real = {}
+    bad = set()
+    for loc, _ in errs:
+        if loc is None or loc.file is None:
+            continue
+        loc_real = _realpath(real, loc.file)
+        for path, (f, l0, l1) in spans.items():
+            if _realpath(real, f) == loc_real and l0 <= loc.line <= l1:
+                bad.add(path)
+    return bad
+
+
+def _collect_func_header_uses(fn, spans, hconsts):
+    caller = (
+        fn.path
+        if (fn.loc is not None and fn.loc.file is not None and fn.path in spans)
+        else None
+    )
+    uses = []
+    for n in K.walk(fn.body):
+        if isinstance(n, K.Call) and n.name in spans and n.name not in hconsts:
+            uses.append((n.name, caller, n.loc, False))
+        elif isinstance(n, K.ConstRef) and n.path in hconsts:
+            uses.append((n.path, caller, n.loc, True))
+    return uses
+
+
+def _collect_header_uses(prog, spans, hconsts):
+    uses = []  # (callee or constant, caller path if a header function / constant else None, loc, is_const)
+    for fn in prog.all_funcs():
+        uses.extend(_collect_func_header_uses(fn, spans, hconsts))
+    for c in prog.consts():
+        caller = c.path if c.path in hconsts else None
+        for n in K.walk(c.value):
+            if isinstance(n, K.ConstRef) and n.path in hconsts:
+                uses.append((n.path, caller, n.loc or c.loc, True))
+    return uses
+
+
+def _propagate_bad_headers(bad, uses):
+    changed = True
+    while changed:
+        changed = False
+        for callee, caller, _, _ in uses:
+            if callee in bad and caller is not None and caller not in bad:
+                bad.add(caller)
+                changed = True
+
+
 def header_cascade(prog, spans, errs):
     """FR-254 R4: the calls of imported header functions that have an error
     (their own, or a call of another such function), as located refusals at
@@ -65,49 +121,14 @@ def header_cascade(prog, spans, errs):
     (its own initializer, or a use of another such constant)."""
     if not spans:
         return []
-    real = {}
-
-    def rp(f):
-        if f not in real:
-            real[f] = os.path.realpath(f)
-        return real[f]
-
-    bad = set()
-    for loc, _ in errs:
-        if loc is None or loc.file is None:
-            continue
-        for path, (f, l0, l1) in spans.items():
-            if rp(f) == rp(loc.file) and l0 <= loc.line <= l1:
-                bad.add(path)
+    bad = _initial_bad_headers(errs, spans)
     hconsts = {
         c.path
         for c in prog.consts()
         if c.loc is not None and c.loc.file is not None and c.path in spans
     }
-    uses = []  # (callee or constant, caller path if a header function / constant else None, loc, is_const)
-    for fn in prog.all_funcs():
-        caller = (
-            fn.path
-            if (fn.loc is not None and fn.loc.file is not None and fn.path in spans)
-            else None
-        )
-        for n in K.walk(fn.body):
-            if isinstance(n, K.Call) and n.name in spans and n.name not in hconsts:
-                uses.append((n.name, caller, n.loc, False))
-            elif isinstance(n, K.ConstRef) and n.path in hconsts:
-                uses.append((n.path, caller, n.loc, True))
-    for c in prog.consts():
-        caller = c.path if c.path in hconsts else None
-        for n in K.walk(c.value):
-            if isinstance(n, K.ConstRef) and n.path in hconsts:
-                uses.append((n.path, caller, n.loc or c.loc, True))
-    changed = True
-    while changed:
-        changed = False
-        for callee, caller, _, _ in uses:
-            if callee in bad and caller is not None and caller not in bad:
-                bad.add(caller)
-                changed = True
+    uses = _collect_header_uses(prog, spans, hconsts)
+    _propagate_bad_headers(bad, uses)
     return [
         (
             loc,
@@ -256,7 +277,7 @@ def check_subset(path, lang, clang):
     return subset.EXIT[v.status]
 
 
-def main(argv=None):
+def _parse_args(argv):
     ap = argparse.ArgumentParser(prog="emitrust-bx")
     ap.add_argument("--from", dest="src_lang", choices=["cpp", "rust"])
     ap.add_argument("--emit", choices=["kernel", "rust", "cpp", "crate"])
@@ -268,7 +289,10 @@ def main(argv=None):
     ap.add_argument("--project-root", dest="project_root")
     ap.add_argument("--clang", default="clang++")
     ap.add_argument("src")
-    a = ap.parse_args(argv)
+    return ap.parse_args(argv)
+
+
+def _check_arg_paths(a):
     # Every path and program from argv is checked before anything reads,
     # writes or runs it (safe_args: the allowed roots, a real clang driver).
     try:
@@ -279,46 +303,28 @@ def main(argv=None):
             a.project_root = safe_args.checked_path(a.project_root)
     except safe_args.UnsafeArgument as ex:
         sys.stderr.write(_ERR_FMT % ex)
-        return 1
+        return False
+    return True
 
-    lang = a.src_lang
-    if lang is None:
-        lang = "rust" if a.src.endswith(".rs") else "cpp"
-    emit = a.emit or ("cpp" if lang == "rust" else "rust")
+
+def _validate_flag_combos(a, lang, emit):
     if a.build and emit != "crate":
-        sys.stderr.write("error: --build is only valid with --emit=crate\n")
-        return 1
+        return "error: --build is only valid with --emit=crate\n"
     if a.normalize and lang != "cpp":
-        sys.stderr.write("error: --normalize applies to C++ input only\n")
-        return 1
+        return "error: --normalize applies to C++ input only\n"
     if a.project_root is not None and not a.normalize:
-        sys.stderr.write("error: --project-root needs --normalize\n")
-        return 1
+        return "error: --project-root needs --normalize\n"
     if a.check_subset and (a.normalize or a.emit or a.out or a.build):
-        sys.stderr.write(
+        return (
             "error: --check-subset only answers in/out; it takes no "
             "--normalize/--emit/-o/--build\n"
         )
-        return 1
     if emit == "crate" and not a.out:
-        sys.stderr.write("error: --emit=crate needs -o DIR\n")
-        return 1
+        return "error: --emit=crate needs -o DIR\n"
+    return None
 
-    # clang runs for C++ input and for every round-trip law (--check-subset
-    # checks them too); a Rust-only run never starts it, so it needs none.
-    # The checked driver is kept apart from the parsed arguments, so only
-    # the value checked_clang built ever reaches a child process.
-    clang = None
-    if lang == "cpp" or a.check_roundtrip or a.check_subset:
-        try:
-            clang = safe_args.checked_clang(a.clang)
-        except safe_args.UnsafeArgument as ex:
-            sys.stderr.write(_ERR_FMT % ex)
-            return 1
 
-    if a.check_subset:
-        return check_subset(a.src, lang, clang)
-
+def _load_program(a, lang, clang):
     notes = []
     try:
         if lang == "cpp":
@@ -328,25 +334,21 @@ def main(argv=None):
     except ClangError as ex:
         sys.stderr.write(str(ex))
         sys.stderr.write("error: clang failed on %s\n" % a.src)
-        return 1
+        return None
     except OSError as ex:
         sys.stderr.write(_ERR_FMT % ex)
-        return 1
+        return None
     report_notes(a.src, notes)
     if errs:
         report(a.src, errs)
-        return 1
+        return None
+    return prog
 
-    if a.check_roundtrip:
-        fails = check_roundtrip(prog, clang)
-        if fails:
-            for f in fails:
-                sys.stderr.write("error: round-trip law failed: " + f + "\n")
-            return 2
 
+def _emit_program(a, prog, emit):
     if emit == "kernel":
         out = K.dump(prog)
-    elif emit == "rust" or emit == "crate":
+    elif emit in ("rust", "crate"):
         out = RSP.rs_print(prog)
     else:
         out = CP.cxx_print(prog)
@@ -371,3 +373,55 @@ def main(argv=None):
     else:
         sys.stdout.write(out)
     return 0
+
+
+def _resolve_clang(a, lang):
+    # clang runs for C++ input and for every round-trip law (--check-subset
+    # checks them too); a Rust-only run never starts it, so it needs none.
+    # The checked driver is kept apart from the parsed arguments, so only
+    # the value checked_clang built ever reaches a child process.
+    if not (lang == "cpp" or a.check_roundtrip or a.check_subset):
+        return True, None
+    try:
+        return True, safe_args.checked_clang(a.clang)
+    except safe_args.UnsafeArgument as ex:
+        sys.stderr.write(_ERR_FMT % ex)
+        return False, None
+
+
+def _run_roundtrip_check(prog, clang):
+    fails = check_roundtrip(prog, clang)
+    for f in fails:
+        sys.stderr.write("error: round-trip law failed: " + f + "\n")
+    return not fails
+
+
+def main(argv=None):
+    a = _parse_args(argv)
+    if not _check_arg_paths(a):
+        return 1
+
+    lang = a.src_lang
+    if lang is None:
+        lang = "rust" if a.src.endswith(".rs") else "cpp"
+    emit = a.emit or ("cpp" if lang == "rust" else "rust")
+    err = _validate_flag_combos(a, lang, emit)
+    if err is not None:
+        sys.stderr.write(err)
+        return 1
+
+    ok, clang = _resolve_clang(a, lang)
+    if not ok:
+        return 1
+
+    if a.check_subset:
+        return check_subset(a.src, lang, clang)
+
+    prog = _load_program(a, lang, clang)
+    if prog is None:
+        return 1
+
+    if a.check_roundtrip and not _run_roundtrip_check(prog, clang):
+        return 2
+
+    return _emit_program(a, prog, emit)

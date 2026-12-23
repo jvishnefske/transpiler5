@@ -8,7 +8,7 @@
 // localized into c_main and then erased under a live reference. THIS TEST
 // IS THE ORACLE for the fix: `cargo build` succeeding proves nothing here,
 // because the demotion path rewrites where the global LIVES, so the crate's
-// stdout is diffed byte for byte against a `clang++ -std=c++17` build of
+// stdout is diffed byte for byte against a `clang++ -std=c++23` build of
 // the identical source.
 //
 // Covered, all of them separately measured as verifier aborts before the
@@ -23,12 +23,12 @@
 // Every value derives from argc, so no constant folding can pre-compute the
 // answers and hide a miscompile behind a compile-clean crate.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_global > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int g_read = 7;
 int g_write = 0;
@@ -39,21 +39,26 @@ int g_both = 5;
 
 struct Peek {
   int v;
-  Peek(int x) : v(x) {}
-  int peek() { return g_read + v; }
-  void stir(int d) { g_write = g_write + d + v; }
+  explicit Peek(int x) : v(x) {}
+  int peek() const { return g_read + v; }
+  void stir(int d) const { g_write = g_write + d + v; }
 };
 
 struct CtorRead {
   int v;
-  CtorRead(int x) : v(x + g_ctor) {}
-  int get() { return v; }
+  explicit CtorRead(int x) : v(x + g_ctor) {}
+  int get() const { return v; }
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void dtorwrite_dtor_line(int a0, int a1) noexcept { std::println("dtor {} -> {}", a0, a1); }
 struct DtorWrite {
+  DtorWrite(const DtorWrite &) = delete;
+  DtorWrite &operator=(const DtorWrite &) = delete;
   int v;
-  DtorWrite(int x) : v(x) {}
-  ~DtorWrite() { g_dtor = g_dtor + v; printf("dtor %d -> %d\n", v, g_dtor); }
+  explicit DtorWrite(int x) : v(x) {}
+  ~DtorWrite() { g_dtor = g_dtor + v; dtorwrite_dtor_line(v, g_dtor); }
 };
 
 static void run_dtor(int n) {
@@ -64,14 +69,14 @@ static void run_dtor(int n) {
 template <typename T>
 struct W {
   T v;
-  W(T x) : v(x) {}
+  explicit W(T x) : v(x) {}
   T peek() { return v + (T)g_tmpl; }
 };
 
 struct Both {
   int v;
-  Both(int x) : v(x) {}
-  int peek() { return g_both + v; }
+  explicit Both(int x) : v(x) {}
+  int peek() const { return g_both + v; }
 };
 
 int main(int argc, char **) {
@@ -81,11 +86,11 @@ int main(int argc, char **) {
   p.stir(argc + 1);
   CtorRead c(argc);
   run_dtor(argc + 1);
-  W<int> wi(argc * 2);
+  W wi(argc * 2);
   W<long> wl(argc + 4);
   Both b(argc);
   g_both = g_both + argc;
-  printf("a=%d write=%d c=%d dtor=%d wi=%d wl=%d b=%d both=%d\n", a, g_write,
+  std::println("a={} write={} c={} dtor={} wi={} wl={} b={} both={}", a, g_write,
          c.get(), g_dtor, wi.peek(), (int)wl.peek(), b.peek(), g_both);
   return 0;
 }

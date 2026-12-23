@@ -19,7 +19,8 @@
 int G[4];
 
 int first(int *a) {
-  return a[0] + a[1];
+  a[0] = a[0] + a[1];
+  return a[0];
 }
 
 int main(void) {
@@ -41,6 +42,7 @@ int G[4];
 int maybe(int *a) {
   if (a == 0)
     return -1;
+  a[1] = a[1] + 1;
   return a[1];
 }
 

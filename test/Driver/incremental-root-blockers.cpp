@@ -43,7 +43,7 @@ public:
 // --- The second root: a base class. W2.26 admitted the droppy PUBLIC base
 // --- (the old `cxx-drop-base` shape imports now), so the inheritance that
 // --- keeps `Derived` out is PRIVATE -- still squarely the base-class root.
-class Derived : Base {
+class Derived : private Base {
 public:
   int twice() const;
   int extra;

@@ -1,0 +1,14 @@
+; FileCheck patterns for alloc-size-round-up.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @malloc_exact
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>
+CHECK-LABEL: func.func @malloc_exact_bytes
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<10xi8>>
+CHECK-LABEL: func.func @calloc_exact
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xf64>>
+CHECK-LABEL: func.func @alloc_rounded
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<3xi32>>
+CHECK-LABEL: func.func @round_by_one
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<2xf64>>
+CHECK-LABEL: func.func @calloc_rounded
+CHECK: emitrust.variable : !emitrust.lvalue<!emitrust.array<4xi32>>

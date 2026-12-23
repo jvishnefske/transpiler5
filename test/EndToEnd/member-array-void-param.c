@@ -29,16 +29,14 @@ typedef unsigned char u8;
 struct S { u8 iv[16]; unsigned n; };
 static void setb(void *to, u8 val, unsigned len) {
   u8 *d = (u8 *)to;
-  unsigned i;
-  for (i = 0; i < len; i++) d[i] = val;
+  for (unsigned i = 0; i < len; i++) d[i] = val;
 }
 int main(int argc, char **argv) {
   struct S s;
-  unsigned i;
   s.n = (unsigned)argc;
   setb(s.iv, (u8)(argc + 6), 16u);
   setb(s.iv + 4, (u8)(argc * 3), 4u);
-  for (i = 0; i < 16u; i++) printf("%u ", (unsigned)s.iv[i]);
+  for (unsigned i = 0; i < 16u; i++) printf("%u ", (unsigned)s.iv[i]);
   printf("| %u\n", s.n);
   return 0;
 }

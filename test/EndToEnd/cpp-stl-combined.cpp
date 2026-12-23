@@ -4,23 +4,23 @@
 // vector and string across separate crates; this builds one crate through
 // the full import + conversion + Rust-emission + `cargo build --release`
 // pipeline that uses both opaque STL paths in the same function, and diffs
-// its stdout against a `clang++ -std=c++17` build of the identical source,
+// its stdout against a `clang++ -std=c++23` build of the identical source,
 // byte for byte. Exercises: vector default ctor, push_back, size(),
 // operator[], at(), empty(), clear() alongside a string-literal-ctor
 // std::string with `+=` char, `+=` literal, length() (the sibling of the
-// already-tested size()), empty(), and c_str() fed straight to printf's
+// already-tested size()), empty(), and c_str() fed straight to a std::print
 // '%s'. Called twice with distinct seeds so the seed-dependent vector
 // values would surface a wiring bug as a diff mismatch.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_stl_combined > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 
 #include <vector>
 #include <string>
+#include <print>
 
 int summarize(int seed) {
   std::vector<int> v;
@@ -40,7 +40,7 @@ int summarize(int seed) {
   int len = s.length();
   int se = s.empty();
 
-  printf("%s seed=%d n=%d first=%d last=%d eb=%d ea=%d len=%d se=%d\n",
+  std::println("{} seed={} n={} first={} last={} eb={} ea={} len={} se={}",
          s.c_str(), seed, n, first, last, empty_before, empty_after, len, se);
   return n + first + last + len;
 }
@@ -48,6 +48,6 @@ int summarize(int seed) {
 int main(void) {
   int a = summarize(4);
   int b = summarize(10);
-  printf("%d %d\n", a, b);
+  std::println("{} {}", a, b);
   return 0;
 }

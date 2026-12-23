@@ -9,8 +9,7 @@
 // derives from argc so the buffer length is opaque to both compilers and
 // constant folding cannot hide a miscompile; every indirect call is
 // null-checked, the program has no UB.
-// RUN: emitrust-cc --emit=crate %s %S/Inputs/fnptr-extern-def-lib.c \
-// RUN:   -o %t.crate --crate-name fnptr_extern_def --build
+// RUN: emitrust-cc --emit=crate %s %S/Inputs/fnptr-extern-def-lib.c -o %t.crate --crate-name fnptr_extern_def --build
 // RUN: clang -std=c11 %s %S/Inputs/fnptr-extern-def-lib.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/fnptr_extern_def > %t.rust.out
@@ -36,10 +35,9 @@ int gen(unsigned char *buf, unsigned int n) {
 int main(int argc, char **argv) {
   unsigned char buf[8] = {0};
   unsigned int n = (unsigned int)argc * 4u; /* 4 when run plain; opaque */
-  unsigned int i;
   int ok = gen(buf, n);
   printf("ok=%d\n", ok);
-  for (i = 0; i < n; ++i)
+  for (unsigned int i = 0; i < n; ++i)
     printf("%u\n", (unsigned)buf[i]);
   set_rng(0);
   printf("cleared=%d\n", gen(buf, n));

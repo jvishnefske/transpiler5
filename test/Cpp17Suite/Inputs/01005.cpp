@@ -1,10 +1,10 @@
 #include <iostream>
 #include <string>
 
-// W2.22: the first corpus entry that produces its output the way C++
-// actually produces output. Every other entry in this suite has to declare
-// `extern "C" int printf(const char *, ...);` because until this wave there
-// was no other way to print at all.
+// W2.22: the first corpus entry that produces its output through
+// <iostream>. Until this wave every other entry had to declare
+// `extern "C" int printf(const char *, ...);` because there was no other way
+// to print at all (they print through C++23 std::print since FR-292).
 //
 // A cout chain mixing every ADMITTED operand type -- the integer widths and
 // signednesses, bool, char / signed char / unsigned char (all three are
@@ -19,12 +19,17 @@
 // unchecked here on purpose; their byte oracle is
 // test/EndToEnd/cpp-iostream.cpp, which diffs both streams.
 
-static int trace = 0;
+static int trace(bool push, int k) {
+  static int digits = 0;
+  if (push)
+    digits = digits * 10 + k;
+  return digits;
+}
 
 int bump(int k) {
-  trace = trace * 10 + k;
+  int now = trace(true, k);
   std::cout << "<b" << k << ">";
-  return trace;
+  return now;
 }
 
 int scale(int v) { return v * 7 - 3; }
@@ -35,14 +40,14 @@ int main() {
   unsigned u = (unsigned)i + 4000000000u;
   long long ll = (long long)i * -1000000000000LL;
   unsigned long long ull = (unsigned long long)i * 1000000000000ULL;
-  short sh = (short)(i - 100);
-  unsigned short ush = (unsigned short)(60000 + i);
+  auto sh = static_cast<short>(i - 100);
+  auto ush = static_cast<unsigned short>(60000 + i);
   bool on = i > 0;
   bool off = i < 0;
-  char c = (char)('A' + (i % 26));
-  char hi = (char)(200);
-  signed char sc = (signed char)(-56);
-  unsigned char uc = (unsigned char)(199);
+  auto c = static_cast<char>('A' + (i % 26));
+  auto hi = static_cast<char>(200);
+  auto sc = static_cast<signed char>(-56);
+  auto uc = static_cast<unsigned char>(199);
   std::string s = "abc";
   s += "de";
   double third = (double)i / 3.0;
@@ -62,7 +67,7 @@ int main() {
   std::cout << "braces={} pct=%d tab:\there" << std::endl;
   std::cout << std::endl;
   std::cout << "seq:" << bump(1) << "," << bump(2) << "," << bump(3)
-            << " trace=" << trace << std::endl;
+            << " trace=" << trace(false, 0) << std::endl;
   std::cout << "tail:" << i;
   std::cout << std::endl;
   std::cerr << "err i=" << i << std::endl;

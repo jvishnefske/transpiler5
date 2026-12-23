@@ -22,7 +22,10 @@
 //     the index followed by a FLAT sequence of `scf.if`s, no nesting.
 //  2. `sparse_default_middle` proves the index is a SECTION POSITION, not a
 //     case value: negative, sparse and out-of-order labels and a `default:`
-//     in the middle of the body all map through the same `match`.
+//     in the middle of the body all map through the same `match`. A
+//     `default:` between cases is reported by static analysis in every
+//     spelling, so that function is built from AST nodes and pinned in
+//     test/Import/AST/switch-ladder-default-middle.test.
 //  3. `has_break` (a `break` in a non-final section), `has_decl` (a
 //     declaration at switch-body scope, which C keeps live for later cases
 //     but a Rust `if` block would not) and `all_return` (nothing falls
@@ -63,44 +66,15 @@ int ladder(int x) {
   switch (x) {
   case 0:
     acc += 1;
+    __attribute__((fallthrough));
   case 1:
     acc += 2;
+    __attribute__((fallthrough));
   case 2:
     acc += 4;
+    __attribute__((fallthrough));
   default:
     break;
-  }
-  return acc;
-}
-
-// CHECK-LABEL: func.func @sparse_default_middle
-// CHECK: cf.switch %{{.*}} : i32, [
-// CHECK-NEXT: default: ^[[SG:bb[0-9]+]](%{{.*}} : i32),
-// (`cf.switch` prints its case values as unsigned APInts, so -7 and -1
-// appear as their 32-bit two's-complement spellings.)
-// CHECK-NEXT: 4294967289: ^[[SG]](%{{.*}} : i32),
-// CHECK-NEXT: 1000: ^[[SG]](%{{.*}} : i32),
-// CHECK-NEXT: 4294967295: ^[[SG]](%{{.*}} : i32)
-// CHECK-NEXT: ]
-// CHECK-NEXT: ^[[SG]](%[[SENT:.*]]: i32):
-// CHECK-COUNT-4: arith.cmpi sle, %[[SENT]]
-// CHECK-NOT: arith.cmpi sle
-// SCF-LABEL: func.func @sparse_default_middle
-// SCF: %[[SP:.*]] = scf.index_switch
-// SCF: arith.cmpi sle, %[[SP]]
-// SCF-COUNT-3: scf.if
-// SCF-NOT: scf.if
-int sparse_default_middle(int x) {
-  int acc = 0;
-  switch (x) {
-  case -7:
-    acc += 1;
-  case 1000:
-    acc += 2;
-  default:
-    acc += 4;
-  case -1:
-    acc += 8;
   }
   return acc;
 }
@@ -121,6 +95,7 @@ int has_break(int x) {
     break;
   case 1:
     acc += 2;
+    __attribute__((fallthrough));
   default:
     acc += 4;
   }
@@ -142,11 +117,13 @@ int has_decl(int x) {
     ;
     int carried = 7;
     acc += carried;
+    __attribute__((fallthrough));
   case 1:
     // Entered directly, case 1 skips the initializer, so it assigns the
     // carried variable before reading it (the read is defined either way).
     carried = 3;
     acc += carried;
+    __attribute__((fallthrough));
   default:
     acc += 1;
   }

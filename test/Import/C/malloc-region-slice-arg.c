@@ -1,12 +1,11 @@
-// RUN: split-file %s %t
-// RUN: emitrust-import-c %t/shared.c | FileCheck %s --check-prefix=SHARED
-// RUN: emitrust-import-c %t/mut.c | FileCheck %s --check-prefix=MUT
-// RUN: emitrust-import-c %t/typed.c | FileCheck %s --check-prefix=TYPED
-// RUN: emitrust-import-c %t/distinct.c | FileCheck %s --check-prefix=DISTINCT
-// RUN: emitrust-import-c %t/mixed.c | FileCheck %s --check-prefix=MIXED
-// RUN: emitrust-import-c %t/literal.c | FileCheck %s --check-prefix=LITERAL
-// RUN: emitrust-import-c %t/cursor.c | FileCheck %s --check-prefix=CURSOR
-// RUN: emitrust-import-c %t/alias-decl.c | FileCheck %s --check-prefix=ALIASDECL
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/shared.c | FileCheck %s --check-prefix=SHARED
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/mut.c | FileCheck %s --check-prefix=MUT
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/typed.c | FileCheck %s --check-prefix=TYPED
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/distinct.c | FileCheck %s --check-prefix=DISTINCT
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/mixed.c | FileCheck %s --check-prefix=MIXED
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/literal.c | FileCheck %s --check-prefix=LITERAL
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/cursor.c | FileCheck %s --check-prefix=CURSOR
+// RUN: emitrust-import-c %S/Inputs/malloc-region-slice-arg/alias-decl.c | FileCheck %s --check-prefix=ALIASDECL
 
 // FR-147. Passing an ALLOCATION-BACKED pointer to a user-defined function
 // with a slice parameter. This file pins the ADMITTED side of the frontier
@@ -38,14 +37,7 @@
 // The shared/read-only spelling: `first(p)` on a `const char *`
 // parameter. `p` is one allocation, so exactly one borrow of the backing
 // exists and there is nothing to collide with.
-//--- shared.c
-#include <stdlib.h>
-static int first(const char *b) { return b[0]; }
-int f(void) {
-  char *p = (char *)malloc(8);
-  p[0] = 7;
-  return first(p);
-}
+// Input file Inputs/malloc-region-slice-arg/shared.c.
 // SHARED: func.func @first(%arg0: !emitrust.mut_ref<!emitrust.slice<i8>>)
 // SHARED-LABEL: func.func @f()
 // SHARED: %[[CELL:.*]] = memref.alloca() : memref<i64>
@@ -58,14 +50,7 @@ int f(void) {
 // The MUTABLE-parameter spelling reaches the same guard, and the callee's
 // write has to land in the caller's backing (the EndToEnd diff checks the
 // value; this checks it is the backing that is borrowed, not a copy).
-//--- mut.c
-#include <stdlib.h>
-static void fill(char *b) { b[0] = 3; }
-int f(void) {
-  char *p = (char *)malloc(8);
-  fill(p);
-  return p[0];
-}
+// Input file Inputs/malloc-region-slice-arg/mut.c.
 // MUT-LABEL: func.func @f()
 // MUT: %[[CELL:.*]] = memref.alloca() : memref<i64>
 // MUT: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -77,14 +62,7 @@ int f(void) {
 // A TYPED (non-byte) allocation is admitted on the same terms: the
 // backing's element type must AGREE with the slice parameter's, so the
 // borrow can never reinterpret 8 bytes as a differently sized element.
-//--- typed.c
-#include <stdlib.h>
-static int head(int *b) { return b[0]; }
-int f(void) {
-  int *p = (int *)malloc(8);
-  p[0] = 7;
-  return head(p);
-}
+// Input file Inputs/malloc-region-slice-arg/typed.c.
 // TYPED: func.func @head(%arg0: !emitrust.mut_ref<!emitrust.slice<i32>>)
 // TYPED-LABEL: func.func @f()
 // TYPED: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<2xi32>>
@@ -95,16 +73,7 @@ int f(void) {
 // backings, hence disjoint storage in C and two legal simultaneous
 // borrows in Rust. A key that collapsed all heap regions into one bucket
 // would reject this and lose the idiom entirely.
-//--- distinct.c
-#include <stdlib.h>
-static int g(const char *a, const char *b) { return a[0] + b[0]; }
-int f(void) {
-  char *p = (char *)malloc(8);
-  char *r = (char *)malloc(8);
-  p[0] = 3;
-  r[0] = 4;
-  return g(p, r);
-}
+// Input file Inputs/malloc-region-slice-arg/distinct.c.
 // DISTINCT-LABEL: func.func @f()
 // DISTINCT: %[[P:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
 // DISTINCT: %[[R:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -117,16 +86,7 @@ int f(void) {
 // object), so neither guard can see the other's borrow and the pair is
 // admitted — as it must be, since a local array and a fresh allocation
 // cannot overlap.
-//--- mixed.c
-#include <stdlib.h>
-static int g(const char *a, const char *b) { return a[0] + b[0]; }
-int f(void) {
-  char q[8];
-  char *p = (char *)malloc(8);
-  q[0] = 1;
-  p[0] = 2;
-  return g(q, p);
-}
+// Input file Inputs/malloc-region-slice-arg/mixed.c.
 // MIXED-LABEL: func.func @f()
 // MIXED: %[[Q:.*]] = emitrust.variable named "q" : !emitrust.lvalue<!emitrust.array<8xi8>>
 // MIXED: %[[P:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -140,14 +100,7 @@ int f(void) {
 // different backing places, so the pair is admitted; a key that lumped all
 // root-less borrows together would reject this, and one that ignored them
 // would emit two borrows of one place.
-//--- literal.c
-#include <stdlib.h>
-static int g(const char *a, const char *b) { return a[0] + b[0]; }
-int f(void) {
-  char *p = (char *)malloc(8);
-  p[0] = 1;
-  return g(p, "abc");
-}
+// Input file Inputs/malloc-region-slice-arg/literal.c.
 // LITERAL-LABEL: func.func @f()
 // LITERAL: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
 // LITERAL: emitrust.slice_of mut %[[BACK]][{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
@@ -158,14 +111,7 @@ int f(void) {
 // A NONZERO, RUNTIME cursor. The borrow starts at the pointer's own
 // cursor cell, not at 0 — the window-placement property the byte diff
 // re-checks with a runtime seed.
-//--- cursor.c
-#include <stdlib.h>
-static int g(const char *b) { return b[0]; }
-int f(int n) {
-  char *p = (char *)malloc(8);
-  p[0] = 3;
-  return g(p + (n & 1));
-}
+// Input file Inputs/malloc-region-slice-arg/cursor.c.
 // CURSOR-LABEL: func.func @f(
 // CURSOR: %[[CELL:.*]] = memref.alloca() : memref<i64>
 // CURSOR: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
@@ -182,14 +128,7 @@ int f(int n) {
 // allocation from offset 0. The assignment spelling `q = p + 3` was
 // already correct, so this pins that the declaration now stores the same
 // cursor the assignment does.
-//--- alias-decl.c
-#include <stdlib.h>
-int f(void) {
-  char *p = (char *)malloc(8);
-  p[3] = 9;
-  char *q = p + 3;
-  return q[0];
-}
+// Input file Inputs/malloc-region-slice-arg/alias-decl.c.
 // ALIASDECL-LABEL: func.func @f()
 // ALIASDECL: %[[QCELL:.*]] = memref.alloca() : memref<i64>
 // ALIASDECL: %[[PCELL:.*]] = memref.alloca() : memref<i64>

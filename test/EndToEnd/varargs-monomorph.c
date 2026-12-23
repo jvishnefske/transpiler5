@@ -39,7 +39,7 @@ struct iv {
 };
 
 int match(const char **s, const char *f) {
-  const char *p = *s;
+  const char *p;
   for (p = *s; *f && *f == *p; f++, p++)
     ;
   if (!*f) {
@@ -50,10 +50,9 @@ int match(const char **s, const char *f) {
 }
 
 void myprintf(const char *format, ...) {
-  const char *s;
   va_list ap;
   va_start(ap, format);
-  for (s = format; *s; s++) {
+  for (const char *s = format; *s; s++) {
     if (match(&s, "%d2")) {
       struct d2 x;
       x.a = va_arg(ap, double);
@@ -76,8 +75,7 @@ void myprintf(const char *format, ...) {
 }
 
 int main(void) {
-  int i;
-  for (i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     struct d2 d;
     struct l2 l;
     struct iv n;

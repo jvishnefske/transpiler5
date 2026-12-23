@@ -12,7 +12,7 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}6{{$}}
-#include <cstdio>
+#include <print>
 
 // CHECK: struct-names.cpp:[[@LINE+1]]:1: error: unsupported: struct name: identifier 'Vec' names a Rust prelude item
 struct Vec {
@@ -49,8 +49,8 @@ struct Item {
 
 namespace other {
 using namespace outer::inner;
-// CHECK-NEXT: struct-names.cpp:[[@LINE+1]]:22: error: unsupported: parameter of type 'const Item &'
-int peek(const Item& i) {
+// CHECK-NEXT: struct-names.cpp:[[@LINE+1]]:39: error: unsupported: parameter of type 'const Item &'
+int peek([[maybe_unused]] const Item& i) {
     return 1;
 }
 }  // namespace other
@@ -58,6 +58,6 @@ int peek(const Item& i) {
 int main() {
     // CHECK-NEXT: struct-names.cpp:[[@LINE+1]]:5: error: unsupported: variable 'Node' has the name of a struct
     int Node = 3;
-    std::printf("%d\n", Node);
+    std::println("{}", Node);
     return 0;
 }

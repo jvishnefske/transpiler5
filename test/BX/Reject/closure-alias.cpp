@@ -38,20 +38,21 @@ void touch(int& x) {
 }
 
 int borrowed_vector(std::vector<int>& out) {
-    std::vector<int> v = {1, 2};
-    auto first = [&v]() -> int {
+    std::vector v = {1, 2};
+    auto first = [&v]() {
         return v[0];
     };
     // CHECK:      closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is modified or moved while closure 'first', which captures it by reference, is still called later (a borrow conflict in Rust)
     v.push_back(3);
     int a = first();
-    std::vector<int> w = {4};
-    auto len = [&w]() -> std::size_t {
+    std::vector w = {4};
+    auto len = [&w]() {
         return w.size();
     };
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'w' is modified or moved while closure 'len', which captures it by reference, is still called later (a borrow conflict in Rust)
-    out = std::move(w);
+    w = out;
     std::size_t n = len();
+    out.push_back(a);
     return a + static_cast<int>(n);
 }
 
@@ -65,7 +66,7 @@ int borrowed_scalar(int seed) {
     int seen = acc;
     bump(2);
     int k = seed;
-    auto read = [&k]() -> int {
+    auto read = [&k]() {
         return k;
     };
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'k' is modified or moved while closure 'read', which captures it by reference, is still called later (a borrow conflict in Rust)
@@ -73,7 +74,7 @@ int borrowed_scalar(int seed) {
     touch(k);
     int r = read();
     int m = seed;
-    auto get = [&m]() -> int {
+    auto get = [&m]() {
         return m;
     };
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'm' is modified or moved while closure 'get', which captures it by reference, is still called later (a borrow conflict in Rust)
@@ -85,17 +86,20 @@ int borrowed_scalar(int seed) {
 }
 
 int copies(int seed) {
-    std::vector<int> v = {seed};
+    std::vector v = {seed};
     std::string s = "x";
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is used after closure 'peek' captures it by copy (C++ copies it, Rust moves it into the closure: the subset requires no later mention of 'v')
-    auto peek = [v, s]() -> int {
+    auto peek = [v, s]() mutable {
+        v.push_back(1);
+        s.push_back('y');
         return v[0] + static_cast<int>(s.size());
     };
     int a = peek() + static_cast<int>(v.size());
-    std::vector<int> keep = {1};
+    std::vector keep = {1};
     for (int i = 0; i < 3; ++i) {
         // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:9: error: unsupported: closure 'f' captures 'keep' by copy inside a loop 'keep' was declared outside of (Rust moves it on the first iteration)
-        auto f = [keep](int j) -> int {
+        auto f = [keep](int j) mutable {
+            keep.push_back(j);
             return keep[0] + j;
         };
         a += f(i);
@@ -105,7 +109,7 @@ int copies(int seed) {
 
 int unsequenced(int seed) {
     int k = seed;
-    auto cnt = [k]() mutable -> int {
+    auto cnt = [k]() mutable {
         k = k + 1;
         return k;
     };
@@ -128,14 +132,14 @@ int loops(int n) {
         shrink();
         total += i;
     }
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     auto grow = [&v](int x) {
         v.push_back(x);
     };
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+2]]:5: error: unsupported: counting loop body modifies or shadows 'v', whose size is the bound
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:33: error: unsupported: 'v' is used while closure 'grow', which modifies it through a by-reference capture, is still called later (a second borrow in Rust)
     for (std::size_t i = 0; i < v.size(); ++i) {
-        grow(1);
+        grow(static_cast<int>(i));
     }
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: the body of a range-for over 'v' modifies 'v' (iterator invalidation in C++, a borrow conflict in Rust)
     for (int e : v) {
@@ -146,22 +150,22 @@ int loops(int n) {
 
 int misc(int seed) {
     int q = seed;
-    auto shadow = [&q](int seed2) -> int {
+    auto shadow = [&q](int seed2) {
         int fixed2 = q + seed2;
         return fixed2;
     };
     // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:5: error: unsupported: closure 'shadow2' declares 'seed', which names a variable of the enclosing scope (a capture and a local must not share a name)
-    auto shadow2 = [q](int seed) -> int {
+    auto shadow2 = [q](int seed) {
         return q + seed;
     };
-    std::vector<int> v = {1};
-    auto steal = [&v]() -> std::size_t {
+    std::vector v = {1};
+    auto steal = [&v]() {
         // CHECK-NEXT: closure-alias.cpp:[[@LINE+1]]:30: error: unsupported: closure 'steal' moves its capture 'v' out (Rust makes it FnOnce: callable once)
         std::vector<int> w = std::move(v);
         return w.size();
     };
     int acc = 0;
-    auto add = [&acc](int x) -> int {
+    auto add = [&acc](int x) {
         acc = acc + x;
         return acc;
     };

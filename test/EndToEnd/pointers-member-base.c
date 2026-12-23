@@ -19,18 +19,18 @@ struct ziggy {
   int a;
   int b;
   int c;
-} bol;
+};
+struct ziggy bol;
 
 int main(void) {
   int a;
   int *b;
-  int i;
   a = 40;
   bol.a = 12;
   bol.b = 7;
   bol.c = 56;
   b = &a;
-  for (i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; i++) {
     *b = *b + i;
     printf("i=%d a=%d bol.b=%d\n", i, a, bol.b);
     if (i == 1)

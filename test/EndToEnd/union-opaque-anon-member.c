@@ -56,6 +56,6 @@ int main(int argc, char **argv) {
   /* `status.c` reads the low half of the bytes `start.a` stored: a
      cross-arm pun read through the blob's byte view. */
   printf("%llu %llu %llu %u %llu %llu\n", t.cmd, t.start.a, t.start.b,
-         (unsigned)t.status.c, t.spare[0], t.spare[1]);
+         t.status.c, t.spare[0], t.spare[1]);
   return 0;
 }

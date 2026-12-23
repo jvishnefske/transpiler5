@@ -2,11 +2,14 @@
 // dispatch through a base pointer. Deterministic output so the day this
 // transpiles it classifies PASS, not MISCOMPILE; until then W2.0's
 // base-class rejection keeps it UNSUPPORTED.
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Shape {
   virtual int sides() const { return 0; }
-  virtual ~Shape() {}
+  virtual ~Shape() = default;
+  Shape() = default;
+  Shape(const Shape &) = delete;
+  Shape &operator=(const Shape &) = delete;
 };
 
 struct Tri : Shape {
@@ -15,7 +18,7 @@ struct Tri : Shape {
 
 int main() {
   Tri t;
-  Shape *s = &t;
-  printf("%d %d\n", s->sides(), t.sides());
+  const Shape *s = &t;
+  std::println("{} {}", s->sides(), t.sides());
   return 0;
 }

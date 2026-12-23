@@ -9,7 +9,7 @@
 // `test_takes` cannot be wrapped at all, and it lives HERE, in a member that
 // is neither the first shard nor the binary, so the "takes arguments" warning
 // has an OWNING member whose source location it must be reported against.
-void test_beta(void) {}
+void test_beta(void) { /* intentionally empty: only the function itself is under test */ }
 
 int test_fails(void) { return 7; }
 

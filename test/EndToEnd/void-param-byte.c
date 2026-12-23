@@ -47,7 +47,6 @@ int _compare(const void *a, const void *b, size_t size) {
 int main(int argc, char **argv) {
   uint8_t buf[8];
   uint8_t ref[8];
-  unsigned i;
 
   _set(buf, (uint8_t)argc, 8u);
   _set(ref, (uint8_t)argc, 8u);
@@ -55,7 +54,7 @@ int main(int argc, char **argv) {
   ref[3] = (uint8_t)(argc + 5);
   printf("ne=%d\n", _compare(buf, ref, 8));
   _set(buf, (uint8_t)(argc * 3 + 1), 4u);
-  for (i = 0; i < 8u; i++)
+  for (unsigned i = 0; i < 8u; i++)
     printf("%u ", (unsigned)buf[i]);
   printf("\n");
   printf("final=%d\n", _compare(buf, ref, 8));

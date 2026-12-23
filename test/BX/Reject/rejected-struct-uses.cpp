@@ -16,8 +16,8 @@
 // RUN: grep -c "error: unsupported:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}19{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 // CHECK: rejected-struct-uses.cpp:[[@LINE+1]]:1: error: unsupported: struct with members outside the subset
 struct Bad {
     int x;
@@ -62,7 +62,7 @@ Bad make(int k) {
 }
 // CHECK-NEXT: rejected-struct-uses.cpp:[[@LINE+1]]:34: error: unsupported: use of a rejected struct 'Bad'
 int many(const std::vector<Bad>& v) {
-    return 0;
+    return static_cast<int>(v.size());
 }
 // CHECK-NEXT: rejected-struct-uses.cpp:[[@LINE+1]]:24: error: unsupported: use of a rejected struct 'Outer'
 int outer(const Outer& o) {
@@ -74,6 +74,6 @@ int clean(int k) {
     return k + 1;
 }
 int main() {
-    std::printf("%d\n", clean(1));
+    std::println("{}", clean(1));
     return 0;
 }

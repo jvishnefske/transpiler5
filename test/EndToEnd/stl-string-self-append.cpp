@@ -17,7 +17,7 @@
 // Every value derives from argc, and the test runs twice (argc=1 and
 // argc=2 via the `seed` argument), so no leg can be constant-folded.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_string_self_append > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
@@ -25,9 +25,9 @@
 // RUN: %t.crate/target/release/stl_string_self_append seed > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
 
 #include <string>
+#include <print>
 
 int main(int argc, char **) {
   std::string s = "ab";
@@ -37,7 +37,7 @@ int main(int argc, char **) {
   // that read the receiver AFTER it grew) shows up as a length mismatch.
   s += s;
   s += s;
-  printf("%s %d\n", s.c_str(), (int)s.size());
+  std::println("{} {}", s.c_str(), (int)s.size());
 
   // Non-aliasing right-hand sides: these must keep the plain
   // `push_str(&t)` lowering and are here as the over-staging control.
@@ -49,7 +49,7 @@ int main(int argc, char **) {
   u += "lit";
   u += (char)('a' + argc);
   u += t;
-  printf("%s %d\n", u.c_str(), (int)u.size());
+  std::println("{} {}", u.c_str(), (int)u.size());
 
   // Self-append onto a string that already carries an argc-dependent
   // suffix, then one more non-aliasing append on top of the aliased
@@ -60,6 +60,6 @@ int main(int argc, char **) {
   w += w;
   w += t;
   w += w;
-  printf("%s %d\n", w.c_str(), (int)w.size());
+  std::println("{} {}", w.c_str(), (int)w.size());
   return 0;
 }

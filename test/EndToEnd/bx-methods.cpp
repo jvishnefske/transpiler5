@@ -13,13 +13,15 @@
 // `this->add(this->count)` (arguments READ the receiver of a `&mut self`
 // call). UB-free; distinct values at every call site.
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_methods > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <print>
 
 struct Counter {
     std::vector<int> seen;
@@ -36,12 +38,7 @@ struct Counter {
         add(total() % 97);
     }
     bool has(int k) const {
-        for (const int x : seen) {
-            if (x == k) {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::contains(seen, k);
     }
     static Counter named(const std::string& t) {
         Counter c = {{}, 0, t};
@@ -96,18 +93,18 @@ int main() {
     c.add(12);
     c.add(c.total());
     c.twice();
-    std::printf("%s count=%d total=%d has12=%d has13=%d\n", c.tag.c_str(), c.count, c.total(),
+    std::println("{} count={} total={} has12={} has13={}", c.tag.c_str(), c.count, c.total(),
                 static_cast<int>(c.has(12)), static_cast<int>(c.has(13)));
     geo::Rect a = {3LL, 4LL};
     geo::Rect b = ::geo::Rect::unit();
     b.grow(6LL);
     const geo::Rect r = a.rotated();
-    std::printf("area a=%lld b=%lld r=(%lld,%lld) dist=%lld\n", a.area(), b.area(), r.w, r.h, a.dist(b));
+    std::println("area a={} b={} r=({},{}) dist={}", a.area(), b.area(), r.w, r.h, a.dist(b));
     Outer o = {Counter::named(std::string("o")), geo::Rect{7LL, 2LL}};
     o.inner.add(31);
     o.inner.add(o.inner.total());
     o.frame.grow(o.frame.area());
-    std::printf("%d %d %lld %lld\n", o.inner.count, o.inner.total(), o.frame.w, o.frame.h);
+    std::println("{} {} {} {}", o.inner.count, o.inner.total(), o.frame.w, o.frame.h);
     std::vector<geo::Rect> boxes = {a, b, r};
     for (geo::Rect& x : boxes) {
         x.grow(2LL);
@@ -117,6 +114,6 @@ int main() {
         sum += x.area() - x.dist(a);
     }
     boxes[1].grow(9LL);
-    std::printf("sum=%lld b1=%lld a=%lld\n", sum, boxes[1].area(), a.area());
+    std::println("sum={} b1={} a={}", sum, boxes[1].area(), a.area());
     return 0;
 }

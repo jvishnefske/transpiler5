@@ -148,7 +148,7 @@ def build_cxx(src, exe):
     return _run(
         [
             "clang++",
-            "-std=c++17",
+            "-std=c++23",
             "-fsanitize=address,undefined",
             "-fno-sanitize=shift-base",
             "-fno-sanitize-recover=all",

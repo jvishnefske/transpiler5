@@ -18,7 +18,7 @@
 // specialization, accessed only through a derived OBJECT place or the
 // derived class's own `this` (see inheritance.cpp); W2.26 extended it to
 // a base CARRYING a destructor (inheritance-drop.cpp). That subset was chosen because it is the subset that
-// byte-diffs clean against `clang++ -std=c++17`; every shape below either
+// byte-diffs clean against `clang++ -std=c++23`; every shape below either
 // has no base-as-first-field image at all, or was MEASURED to diverge.
 //
 // The measured reason, one per case:

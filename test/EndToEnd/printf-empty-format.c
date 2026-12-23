@@ -29,7 +29,6 @@
 
 int main(int argc, char **argv) {
   int seed = argc * 7 + 3;
-  int i;
 
   /* Empty call ahead of the first byte of output. */
   printf("");
@@ -42,7 +41,7 @@ int main(int argc, char **argv) {
   printf(" b=%d\n", seed * 2);
 
   /* Empty call inside a loop, between the digits and the separator. */
-  for (i = 0; i < 4; ++i) {
+  for (int i = 0; i < 4; ++i) {
     printf("%d", i + seed);
     printf("");
     printf(":");

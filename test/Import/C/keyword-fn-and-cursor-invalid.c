@@ -31,13 +31,13 @@ int main(void) {
 // global escapes the cursor.
 //--- cursor-global-store.c
 const char **stash;
-int keep(const char **s, const char *f) {
+int keep(const char **s) {
   stash = s;
   return 0;
 }
 int main(void) {
   const char *t = "ab";
-  return keep(&t, "a");
+  return keep(&t);
 }
 // STORE: cursor-global-store.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer-to-pointer parameter escapes the cursor-parameter shape
 
@@ -45,10 +45,10 @@ int main(void) {
 // the bounded shape.
 //--- cursor-pass-on.c
 int inner(const char **s) { return **s == 'a'; }
-int hop(const char **s, const char *f) { return inner(s); }
+int hop(const char **s) { return inner(s); }
 int main(void) {
   const char *t = "ab";
-  return hop(&t, "a");
+  return hop(&t);
 }
 // PASSON: cursor-pass-on.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: pointer-to-pointer parameter escapes the cursor-parameter shape
 

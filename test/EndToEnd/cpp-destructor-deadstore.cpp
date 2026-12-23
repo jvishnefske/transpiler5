@@ -23,16 +23,22 @@
 // (`let a: R = R { id: .. };`) -- the store is folded into the literal, not
 // dropped, and this byte-diff is the oracle that the drop still fires.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_destructor_deadstore > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void r_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct R {
+  R(const R &) = delete;
+  R() = default;
+  R &operator=(const R &) = delete;
   int id;
-  ~R() { printf("dtor %d\n", id); }
+  ~R() { r_dtor_line(id); }
 };
 
 int main(int argc, char **argv) {
@@ -42,6 +48,6 @@ int main(int argc, char **argv) {
     R b;
     b.id = argc + 40; // ditto, inside a branch body
   }
-  printf("hi %d\n", argc);
+  std::println("hi {}", argc);
   return 0;
 }

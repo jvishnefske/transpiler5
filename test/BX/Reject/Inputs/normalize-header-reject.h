@@ -22,8 +22,8 @@ inline int Scale(int v) {
 }
 
 inline int Inner(int v) {
-    int t[2] = {v, v};
-    return t[0];
+    float t = 1.5F;
+    return v + static_cast<int>(t);
 }
 
 inline int Outer(int v) {
@@ -44,6 +44,6 @@ inline int Plus1(int v) {
 }
 
 inline int Unreached(int v) {
-    int t[2] = {v, v};
-    return t[1];
+    float t = 2.5F;
+    return v + static_cast<int>(t);
 }

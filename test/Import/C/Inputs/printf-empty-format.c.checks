@@ -1,0 +1,9 @@
+; FileCheck patterns for printf-empty-format.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @c_main() -> i32
+CHECK: emitrust.call_opaque "print!"() {args = [""]} : () -> ()
+CHECK: emitrust.call_opaque "println!"() {args = []} : () -> ()
+CHECK: emitrust.call_opaque "print!"() {args = ["x"]} : () -> ()
+CHECK: emitrust.call_opaque "println!"() {args = ["y"]} : () -> ()
+NOBARE-NOT: emitrust.call_opaque "print!"() {args = []}
+NOBARE-NOT: emitrust.call_opaque "eprint!"() {args = []}

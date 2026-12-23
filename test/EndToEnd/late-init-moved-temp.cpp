@@ -31,7 +31,7 @@
 // pair if the fence were ever widened without one.
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.n1.out && %t.crate/target/release/late_init_moved_temp > %t.r1.out
 // RUN: diff %t.n1.out %t.r1.out
 // RUN: %t.native a b > %t.n3.out && %t.crate/target/release/late_init_moved_temp a b > %t.r3.out
@@ -43,25 +43,30 @@
 
 #include <memory>
 #include <optional>
-
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // A non-`Copy` struct (it has a user copy constructor) with NO destructor:
 // the gate fires on it because `typeMayDrop` is deliberately WIDER than
 // `has_drop`.
 struct Tracer {
   int v;
-  Tracer(int x) : v(x) {}
+  explicit Tracer(int x) : v(x) {}
   Tracer(const Tracer &o) : v(o.v) {}
 };
 
 Tracer factory(int x) { return Tracer(x); }
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
+
 // A payload with a PRINTING destructor -- the observable-drop leg.
 struct Node {
   int id;
-  Node(int i) : id(i) { printf("ctor %d\n", id); }
-  ~Node() { printf("dtor %d\n", id); }
+  explicit Node(int i) : id(i) { std::println("ctor {}", id); }
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
+  ~Node() { node_dtor_line(id); }
 };
 
 struct Pod {
@@ -77,7 +82,7 @@ struct Pod {
 // CHECK-NEXT:    let t: Tracer = [[V]];
 int moved_temp(int n) {
   Tracer t = factory(n + 3);
-  printf("[moved %d]\n", t.v);
+  std::println("[moved {}]", t.v);
   return t.v * 2;
 }
 
@@ -92,10 +97,10 @@ int moved_temp(int n) {
 // CHECK-NEXT:    let [[P:v[0-9]+]]: Box<Pod> = Box::new({{v[0-9]+}});
 // CHECK-NEXT:    let mut p: Box<Pod> = [[P]];
 int boxed_scalars(int n) {
-  std::unique_ptr<int> e = std::make_unique<int>(n + 5);
-  printf("[boxed %d]\n", *e);
-  std::unique_ptr<int> z = std::make_unique<int>();
-  std::unique_ptr<Pod> p = std::make_unique<Pod>();
+  auto e = std::make_unique<int>(n + 5);
+  std::println("[boxed {}]", *e);
+  auto z = std::make_unique<int>();
+  auto p = std::make_unique<Pod>();
   p->a = n + 7;
   p->b = *e + 1;
   return *e + *z + p->a + p->b;
@@ -130,10 +135,10 @@ int optional_temp(int n) {
 // CHECK-NEXT:    let {{(mut )?}}a: Box<Node>;
 // CHECK:         Box::new
 int boxed_dtor(int n) {
-  std::unique_ptr<Node> a = std::make_unique<Node>(n + 11);
-  printf("[dtor gap]\n");
-  std::unique_ptr<Node> b = std::make_unique<Node>(n + 12);
-  printf("[dtor gap 2]\n");
+  auto a = std::make_unique<Node>(n + 11);
+  std::println("[dtor gap]");
+  auto b = std::make_unique<Node>(n + 12);
+  std::println("[dtor gap 2]");
   return a->id + b->id;
 }
 
@@ -143,6 +148,6 @@ int main(int argc, char **) {
   int r2 = boxed_scalars(n);
   int r3 = optional_temp(n);
   int r4 = boxed_dtor(n);
-  printf("%d %d %d %d\n", r1, r2, r3, r4);
+  std::println("{} {} {} {}", r1, r2, r3, r4);
   return 0;
 }

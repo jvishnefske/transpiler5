@@ -1,7 +1,7 @@
 // RealWorld C++ corpus (FR-46), project `tokenizer`: a streaming lexer.
 //
-// The MEMBER-FUNCTION member of the corpus: a class with a constructor using a
-// member-initializer list, one mutating method, and several `const` accessors
+// The MEMBER-FUNCTION member of the corpus: a class with a defaulted
+// constructor over default member initializers, one mutating method, and several `const` accessors
 // -- and deliberately NO virtual method, NO base class, NO reference, NO
 // template, NO pointer data member. Chosen because a character-at-a-time
 // state-machine lexer is the canonical shape of hand-written parsers in
@@ -12,7 +12,7 @@
 #define TOKENIZER_LEXER_HPP
 
 /// Token classes the lexer counts.
-enum TokenKind {
+enum class TokenKind {
   TOK_NONE = 0,
   TOK_WORD = 1,
   TOK_NUMBER = 2,
@@ -37,12 +37,12 @@ public:
   int longest_word() const;
 
 private:
-  int state_;   ///< A TokenKind: the run currently open, or TOK_NONE.
-  int run_;     ///< Length of the currently open run.
-  int words_;
-  int numbers_;
-  int punct_;
-  int longest_;
+  TokenKind state_ = TokenKind::TOK_NONE; ///< The run currently open.
+  int run_ = 0;                            ///< Length of the currently open run.
+  int words_ = 0;
+  int numbers_ = 0;
+  int punct_ = 0;
+  int longest_ = 0;
 };
 
 #endif

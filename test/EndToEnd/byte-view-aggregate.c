@@ -28,11 +28,35 @@
 // returned BY VALUE, so the view is always of a whole struct value; a
 // static analyzer that cannot see the bytes of an individually assigned
 // int field then has no indeterminate read to report either.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The subject is print_hex's MUTABLE byte view (`&mut [u8]`) beside print_hex_const's shared one. Static analysis asks for that
+// parameter to point to const (c:S995), so this file is the program's
+// Sonar-clean TWIN, where it does, and emitrust-ast-probe's `mutable-print-hex`
+// mutation drops the pointee's const in the parsed clang AST (the
+// declaration, every use, the function type, and the qualification
+// conversion Sema put on each caller's argument). The changed unit goes
+// through emitrust-cc's own import, lowering, actor lift and crate
+// rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang's
+// build of the changed unit printed back as C, whose argc == 1 stdout is
+// also recorded in Inputs/byte-view-aggregate.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows the changed unit is the
+// tree clang builds from its C; ORIGINAL pins the changed signature.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust mutable-print-hex %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check mutable-print-hex %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c mutable-print-hex %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: static void print_hex(unsigned char *p, int len) {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name byte_view_aggregate mutable-print-hex %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c mutable-print-hex %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/byte_view_aggregate > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/byte-view-aggregate.expected %t.native.out
 
 int printf(const char *, ...);
 
@@ -61,16 +85,14 @@ typedef struct {
   unsigned short both;
 } packed_t;
 
-static void print_hex(unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+static void print_hex(const unsigned char *p, int len) {
+  for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");
 }
 
 static void print_hex_const(const unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+  for (int i = 0; i < len; i++)
     printf("[%02x]", p[i]);
   printf("\n");
 }
@@ -107,10 +129,14 @@ static packed_t make_packed(unsigned char lo, unsigned char hi,
 }
 
 // The corpus 036 shape: the struct is filled field by field (make_house)
-// and its bytes are viewed in the caller.
+// and its bytes are viewed in the caller, through the mutable view and the
+// shared one. (The shared view reads the house, not main's pair: a static
+// analyzer reads a byte of pair's individually assigned int as
+// uninitialized, c:S836, once print_hex's view is const in the twin.)
 static void driver(int floors) {
   house_t house = make_house(floors);
   print_hex((unsigned char *)&house, sizeof(house));
+  print_hex_const((const unsigned char *)&house, sizeof(house));
 }
 
 int main(int argc, char **argv) {
@@ -123,7 +149,6 @@ int main(int argc, char **argv) {
 
   pair = make_pair(0x11223344 + argc, -argc);
   print_hex((unsigned char *)&pair, sizeof(pair));
-  print_hex_const((const unsigned char *)&pair, sizeof(pair));
 
   point = make_point(0.5 * (double)argc, -1024.25 * (double)argc);
   print_hex((unsigned char *)&point, sizeof(point));

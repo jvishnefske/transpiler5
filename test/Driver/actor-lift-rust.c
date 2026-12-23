@@ -8,8 +8,7 @@
 // main-only global becomes a named local carrying its C initializer, and
 // no `thread_local!` block survives anywhere in the crate root
 // (--implicit-check-not).
-// RUN: emitrust-cc --actor-lift --emit=rust %s -o - \
-// RUN:   | FileCheck %s --implicit-check-not=thread_local
+// RUN: emitrust-cc --actor-lift --emit=rust %s -o - | FileCheck %S/Inputs/actor-lift-rust.c.checks --implicit-check-not=thread_local
 
 int printf(const char *, ...);
 
@@ -35,30 +34,3 @@ int main(void) {
   printf("b=%d t=%d limit=%d\n", b, t, limit);
   return 0;
 }
-
-// CHECK:      #[derive(Clone, Copy, Default)]
-// CHECK-NEXT: struct CounterActor {
-// CHECK-NEXT:     counter: i32,
-// CHECK-NEXT: }
-// CHECK:      impl CounterActor {
-// CHECK-NEXT:     fn bump(&mut self) -> i32 {
-// CHECK-NEXT:         self.counter += SCALE;
-// CHECK-NEXT:         self.counter
-// CHECK-NEXT:     }
-// CHECK-NEXT: }
-// CHECK:      struct TallyActor {
-// CHECK-NEXT:     total: i32,
-// CHECK-NEXT: }
-// CHECK:      impl TallyActor {
-// CHECK-NEXT:     fn tally(&mut self, x: i32) -> i32 {
-// CHECK-NEXT:         self.total += x;
-// CHECK-NEXT:         self.total
-// CHECK-NEXT:     }
-// CHECK-NEXT: }
-// CHECK:      fn c_main() -> i32 {
-// CHECK-NEXT:     let mut counter_actor: CounterActor = CounterActor::default();
-// CHECK-NEXT:     let mut tally_actor: TallyActor = TallyActor { total: 7i32, };
-// CHECK-NEXT:     let mut limit: i32 = 50;
-// CHECK:          counter_actor.bump()
-// CHECK:          tally_actor.tally(2i32)
-// CHECK:          println!("b={} t={} limit={}"

@@ -4,7 +4,7 @@
 // and only exercise bool as a local/return, never as a field. This builds
 // a Rust crate through the full import + conversion + Rust-emission +
 // `cargo build --release` pipeline and diffs its stdout against a
-// `clang++ -std=c++17` build of the identical source, byte for byte.
+// `clang++ -std=c++23` build of the identical source, byte for byte.
 // Exercises, across two instances (one member-init-list parameterized, one
 // default-then-mutated): writes through explicit `this->` (`widen`,
 // `toggle`), reads through explicit `this->` in const methods (`span`,
@@ -13,17 +13,17 @@
 // site), so a wiring bug surfaces as a diff mismatch rather than hiding
 // behind a repeated literal.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_this_fields > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 class Box {
 public:
-  Box() : lo(0), hi(0), flipped(false) {}
-  Box(int a, int b) : lo(a), hi(b), flipped(false) {}
+  Box() = default;
+  Box(int a, int b) : lo(a), hi(b) {}
   void widen(int d) {
     this->lo = this->lo - d;
     this->hi = this->hi + d;
@@ -34,9 +34,9 @@ public:
   int state() const { return this->flipped ? 1 : 0; }
 
 private:
-  int lo;
-  int hi;
-  bool flipped;
+  int lo = 0;
+  int hi = 0;
+  bool flipped = false;
 };
 
 int main(void) {
@@ -53,6 +53,6 @@ int main(void) {
   int m2 = d.mid();
   int st2 = d.state();
 
-  printf("s1=%d m1=%d st1=%d s2=%d m2=%d st2=%d\n", s1, m1, st1, s2, m2, st2);
+  std::println("s1={} m1={} st1={} s2={} m2={} st2={}", s1, m1, st1, s2, m2, st2);
   return 0;
 }

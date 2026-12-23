@@ -49,7 +49,11 @@ const char *SDS_NOINIT = "SDS_NOINIT";
 
 int main(int argc, char **argv) {
   int seed = argc * 7 + 1;
-  int i, a, b, n, k;
+  int i;
+  int a;
+  int b;
+  int n;
+  int k;
   if (argc > 1) seed += (int)(unsigned char)argv[1][0];
   if (argc > 2) seed += 3 * (int)(unsigned char)argv[2][0];
 

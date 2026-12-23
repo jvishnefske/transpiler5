@@ -42,16 +42,18 @@
 /* 1. The FR-105 reproducer, verbatim: `j` is deferred, written under the
    lifted loop's condition, and its write recurs. Needs `mut`. */
 static void f_repro(unsigned n, unsigned char *out) {
-  unsigned i, j;
-  for (i = 0; i < n; ++i) { j = i * 4; out[j] = (unsigned char)i; }
+  unsigned j;
+  for (unsigned i = 0; i < n; ++i) { j = i * 4; out[j] = (unsigned char)i; }
 }
 
 /* 2. Two bindings written by ONE C statement in one loop -- tiny-AES-c's
    `j = i * 4; k = (i - Nk) * 4;` (aes.c:211), which emitted `let j: u32;`
    on one line and `let mut k: u32;` on the next. */
 static unsigned f_two_bindings(unsigned n) {
-  unsigned i, j, k, s = 0;
-  for (i = 4; i < n; ++i) { j = i * 4; k = (i - 4) * 4; s += j + k; }
+  unsigned j;
+  unsigned k;
+  unsigned s = 0;
+  for (unsigned i = 4; i < n; ++i) { j = i * 4; k = (i - 4) * 4; s += j + k; }
   return s;
 }
 
@@ -59,24 +61,25 @@ static unsigned f_two_bindings(unsigned n) {
    assignment happens at most once and the bare `let` is the only form rustc
    accepts. */
 static unsigned f_break_only(unsigned n) {
-  unsigned i, j = 0;
+  unsigned j = 0;
   unsigned found;
-  for (i = 0; i < n; ++i) { if (i == 3) { found = i * 7; j = found; break; } }
+  for (unsigned i = 0; i < n; ++i) { if (i == 3) { found = i * 7; j = found; break; } }
   return j;
 }
 
 /* 4. Write then `return`: divergence, not a back edge -- bare `let`. */
 static unsigned f_early_return(unsigned n) {
-  unsigned i, r;
-  for (i = 0; i < n; ++i) { if (i == 2) { r = i * 11; return r; } }
+  unsigned r;
+  for (unsigned i = 0; i < n; ++i) { if (i == 2) { r = i * 11; return r; } }
   return 0;
 }
 
 /* 5. Write then `continue`: the write never falls through the body, yet it
    DOES reach the back edge, so this one needs `mut`. */
 static unsigned f_continue(unsigned n) {
-  unsigned i, t, s = 0;
-  for (i = 0; i < n; ++i) {
+  unsigned t;
+  unsigned s = 0;
+  for (unsigned i = 0; i < n; ++i) {
     if (i & 1) { t = i * 3; s += t; continue; }
     s += 1;
   }
@@ -86,8 +89,9 @@ static unsigned f_continue(unsigned n) {
 /* 6. A `switch` arm that writes and leaves the match by its own `break`
    still reaches the loop's back edge. */
 static unsigned f_switch(unsigned n) {
-  unsigned i, v, s = 0;
-  for (i = 0; i < n; ++i) {
+  unsigned v;
+  unsigned s = 0;
+  for (unsigned i = 0; i < n; ++i) {
     switch (i % 3) {
       case 0: v = i * 13; s += v; break;
       case 1: s += 100; break;
@@ -99,16 +103,19 @@ static unsigned f_switch(unsigned n) {
 
 /* 7. do/while: unconditional write, tail-conditional back edge. */
 static unsigned f_do_while(unsigned n) {
-  unsigned i = 0, q, s = 0;
+  unsigned i = 0;
+  unsigned q;
+  unsigned s = 0;
   do { q = i * 5; s += q; ++i; } while (i < n);
   return s;
 }
 
 /* 8. Nested loops: the inner write reaches the INNER back edge. */
 static unsigned f_nested(unsigned n) {
-  unsigned i, a, b, s = 0;
-  for (i = 0; i < n; ++i) {
-    for (a = 0; a < 3; ++a) { b = a * i + 1; s += b; }
+  unsigned b;
+  unsigned s = 0;
+  for (unsigned i = 0; i < n; ++i) {
+    for (unsigned a = 0; a < 3; ++a) { b = a * i + 1; s += b; }
   }
   return s;
 }
@@ -118,11 +125,11 @@ static unsigned f_nested(unsigned n) {
    leaks that write onto the inner loop's exit and marks `base` mutable --
    `deny(unused_mut)` then fails this build. */
 static unsigned f_before_loops(unsigned n) {
-  unsigned i, base, s = 0;
+  unsigned base;
+  unsigned s = 0;
   base = n * 2;
-  for (i = 0; i < n; ++i) {
-    unsigned a;
-    for (a = 0; a < 2; ++a) { if (a) break; }
+  for (unsigned i = 0; i < n; ++i) {
+    for (unsigned a = 0; a < 2; ++a) { if (a) break; }
     s += base;
   }
   return s;
@@ -130,14 +137,18 @@ static unsigned f_before_loops(unsigned n) {
 
 /* 10. `while` head instead of a counting `for`. */
 static unsigned f_while(unsigned n) {
-  unsigned i = 0, w, s = 0;
+  unsigned i = 0;
+  unsigned w;
+  unsigned s = 0;
   while (i < n) { if (i % 2 == 0) { w = i * 9; s += w; } ++i; }
   return s;
 }
 
 /* 11. A `goto` to the loop tail -- the same back edge by another spelling. */
 static unsigned f_goto_tail(unsigned n) {
-  unsigned i, g, s = 0;
+  unsigned i;
+  unsigned g;
+  unsigned s = 0;
   for (i = 0; i < n; ++i) {
     if (i > 5) { g = i * 17; s += g; goto next; }
     s += 3;

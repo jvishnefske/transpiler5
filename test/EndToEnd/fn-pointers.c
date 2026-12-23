@@ -30,11 +30,11 @@ typedef int (*binop)(int, int);
 binop select_op(enum Op op) {
   switch (op) {
   case OP_ADD:
-    return add;
+    return &add;
   case OP_SUB:
-    return sub;
+    return &sub;
   default:
-    return mul;
+    return &mul;
   }
 }
 
@@ -55,7 +55,7 @@ int f2(int c, int b) { return c - b; }
 
 int (*f1(int a, int b))(int c, int d) {
   if (a != b)
-    return f2;
+    return &f2;
   return 0;
 }
 
@@ -76,7 +76,7 @@ int main(void) {
   if (f != 0)
     printf("%d\n", f(20, 30));
 
-  int (*np)() = zero;
+  int (*np)() = &zero;
   if (np)
     printf("%d\n", np());
 

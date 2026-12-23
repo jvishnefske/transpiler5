@@ -144,6 +144,34 @@ def test_capture_list_is_derived(tmp_path):
 
 
 @needs_clang
+def test_deduced_return_through_member_typedef(tmp_path):
+    # A deduced return keeps the returned expression's sugar: clang spells
+    # `[&v]() { return v[0]; }` as `value_type () const` and `return
+    # v.size();` as `size_type () const`. The closure's return type is the
+    # desugared scalar, the same Kernel closure as the written `-> int` /
+    # `-> std::size_t`, and the canonical C++ writes it out.
+    p = ok(
+        tmp_path,
+        "int f() {\n"
+        "    std::vector<int> v = {4, 5};\n"
+        "    auto first = [&v]() { return v[0]; };\n"
+        "    auto len = [&v]() { return v.size(); };\n"
+        "    auto first2 = [&v]() -> int { return v[0]; };\n"
+        "    return first() + first2() + static_cast<int>(len());\n}\n",
+    )
+    first, len_, first2 = closures(p)
+    assert (first.ret, len_.ret) == (K.I32, K.USIZE)
+    assert (first.params, first.ret, first.body) == (
+        first2.params,
+        first2.ret,
+        first2.body,
+    )
+    cpp = CP.cxx_print(p)
+    assert "auto first = [&v]() -> int {" in cpp
+    assert "auto len = [&v]() -> std::size_t {" in cpp
+
+
+@needs_clang
 def test_mutability_spellings_are_derived(tmp_path):
     p = ok(
         tmp_path,
@@ -408,7 +436,7 @@ def test_names_like_rust_items(tmp_path):
     out = subprocess.run([str(tmp_path / "n")], capture_output=True, text=True).stdout
     native = tmp_path / "t.native"
     subprocess.run(
-        ["clang++", "-std=c++17", str(tmp_path / "t.cpp"), "-o", str(native)],
+        ["clang++", "-std=c++23", str(tmp_path / "t.cpp"), "-o", str(native)],
         check=True,
     )
     assert (

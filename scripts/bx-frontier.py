@@ -190,55 +190,63 @@ CLOSE_RX = re.compile(r"^\s*\}\s*//\s*namespace\b.*$")
 USING_RX = re.compile(r"^\s*using\s+namespace\s+([A-Za-z_][\w:]*)\s*;\s*$")
 
 
+def _collect_cpp_and_namespaces(dst_root):
+    files = []
+    names = set()
+    for r, _, fs in os.walk(dst_root):
+        for f in fs:
+            if not f.endswith((".h", ".hpp", ".cc", ".cpp")):
+                continue
+            p = os.path.join(r, f)
+            files.append(p)
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                for ln in fh:
+                    m = OPEN_RX.match(ln)
+                    if m and m.group(1):
+                        names.update(m.group(1).split("::"))
+    return files, names
+
+
+def _erase_file_namespaces(p, dst_root, names, qual):
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().split("\n")
+    opens = sum(1 for ln in lines if OPEN_RX.match(ln))
+    closes = sum(1 for ln in lines if CLOSE_RX.match(ln))
+    if opens != closes:
+        return (
+            "probe: %s left UNERASED (%d namespace opens vs %d `} // namespace` closes)"
+            % (os.path.relpath(p, dst_root), opens, closes)
+        )
+    out = []
+    for ln in lines:
+        m = USING_RX.match(ln)
+        is_using = bool(m and set(m.group(1).split("::")) <= names)
+        if OPEN_RX.match(ln) or CLOSE_RX.match(ln) or is_using:
+            out.append("")
+        else:
+            out.append(qual.sub("", ln) if qual else ln)
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out))
+    return None
+
+
 def erase_namespaces(src_root, dst_root):
     """Copy src_root to dst_root with the project's own namespaces erased.
     Line count is preserved (erased lines become empty). Returns notes."""
     if os.path.exists(dst_root):
         shutil.rmtree(dst_root)
     shutil.copytree(src_root, dst_root, ignore=shutil.ignore_patterns(".git"))
-    files = []
-    names = set()
-    for r, _, fs in os.walk(dst_root):
-        for f in fs:
-            if f.endswith((".h", ".hpp", ".cc", ".cpp")):
-                p = os.path.join(r, f)
-                files.append(p)
-                with open(p, encoding="utf-8", errors="replace") as fh:
-                    for ln in fh:
-                        m = OPEN_RX.match(ln)
-                        if m and m.group(1):
-                            names.update(m.group(1).split("::"))
+    files, names = _collect_cpp_and_namespaces(dst_root)
     qual = (
         re.compile(r"(?<![\w])(?:%s)::" % "|".join(sorted(map(re.escape, names))))
         if names
         else None
     )
-    notes = []
+    notes = ["probe: erased namespaces %s" % sorted(names)]
     for p in files:
-        with open(p, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().split("\n")
-        opens = sum(1 for ln in lines if OPEN_RX.match(ln))
-        closes = sum(1 for ln in lines if CLOSE_RX.match(ln))
-        if opens != closes:
-            notes.append(
-                "probe: %s left UNERASED (%d namespace opens vs %d `} // namespace` closes)"
-                % (os.path.relpath(p, dst_root), opens, closes)
-            )
-            continue
-        out = []
-        for ln in lines:
-            m = USING_RX.match(ln)
-            if (
-                OPEN_RX.match(ln)
-                or CLOSE_RX.match(ln)
-                or (m and set(m.group(1).split("::")) <= names)
-            ):
-                out.append("")
-                continue
-            out.append(qual.sub("", ln) if qual else ln)
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(out))
-    notes.insert(0, "probe: erased namespaces %s" % sorted(names))
+        note = _erase_file_namespaces(p, dst_root, names, qual)
+        if note:
+            notes.append(note)
     return notes
 
 
@@ -436,6 +444,63 @@ def md_cover(w, rows, n, unit):
         )
 
 
+def _render_md_section(w, lab, v, top):
+    w("## %s" % lab)
+    w("")
+    w(
+        "| module | TUs listed | TUs analyzed | functions | observed | hidden | EMIT fns | "
+        "EMIT % of ALL | EMIT % of OBSERVED | VERIFY |"
+    )
+    w("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+    for name, s in list(v["modules"].items()) + [("**combined**", v["combined"])]:
+        e, f, t = s["EMIT"], s["functions"], s["tus"]
+        w(
+            "| %s | %d | %d | %d | %d | %d | %d | %s | %s | (empty: %s) |"
+            % (
+                name,
+                t["listed"],
+                t["analyzed"],
+                f["all"],
+                f["observed"],
+                f["hidden"],
+                e["functions"],
+                e["pct_of_all_functions"],
+                e["pct_of_observed_functions"],
+                s["VERIFY"]["status"],
+            )
+        )
+    w("")
+    for name, s in v["modules"].items():
+        if not s["tus"]["not_analyzed"]:
+            continue
+        w("TUs not analyzed in %s:" % name)
+        for x in s["tus"]["not_analyzed"]:
+            w("- `%s` %s: %s" % (x["tu"], x["status"], (x["detail"] or "")[:200]))
+        w("")
+    for name, s in list(v["modules"].items()) + [("combined", v["combined"])]:
+        w(
+            "### %s -- greedy set cover over OBSERVED functions (top %d; UPPER-bound yields, halve them)"
+            % (name, top)
+        )
+        w("")
+        md_cover(w, s["cover"]["functions_observed"], top, "fns")
+        w("")
+        w(
+            "### %s -- greedy set cover over ALL functions (hidden ones carry only their container tag)"
+            % name
+        )
+        w("")
+        md_cover(w, s["cover"]["functions_all"], min(top, 5), "fns")
+        w("")
+        w("### %s -- greedy set cover over TUs" % name)
+        w("")
+        md_cover(w, s["cover"]["tus"], min(top, 5), "TUs")
+        w("")
+    for n in v.get("notes", []):
+        w("- " + n)
+    w("")
+
+
 def render_md(data, top):
     out = []
     w = out.append
@@ -458,64 +523,8 @@ def render_md(data, top):
         ("EXPOSURE PROBE (namespaces erased -- NOT a frontier number)", "probe"),
     ):
         v = data.get(key)
-        if not v:
-            continue
-        w("## %s" % lab)
-        w("")
-        w(
-            "| module | TUs listed | TUs analyzed | functions | observed | hidden | EMIT fns | "
-            "EMIT % of ALL | EMIT % of OBSERVED | VERIFY |"
-        )
-        w("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
-        for name, s in list(v["modules"].items()) + [("**combined**", v["combined"])]:
-            e, f, t = s["EMIT"], s["functions"], s["tus"]
-            w(
-                "| %s | %d | %d | %d | %d | %d | %d | %s | %s | (empty: %s) |"
-                % (
-                    name,
-                    t["listed"],
-                    t["analyzed"],
-                    f["all"],
-                    f["observed"],
-                    f["hidden"],
-                    e["functions"],
-                    e["pct_of_all_functions"],
-                    e["pct_of_observed_functions"],
-                    s["VERIFY"]["status"],
-                )
-            )
-        w("")
-        for name, s in v["modules"].items():
-            if s["tus"]["not_analyzed"]:
-                w("TUs not analyzed in %s:" % name)
-                for x in s["tus"]["not_analyzed"]:
-                    w(
-                        "- `%s` %s: %s"
-                        % (x["tu"], x["status"], (x["detail"] or "")[:200])
-                    )
-                w("")
-        for name, s in list(v["modules"].items()) + [("combined", v["combined"])]:
-            w(
-                "### %s -- greedy set cover over OBSERVED functions (top %d; UPPER-bound yields, halve them)"
-                % (name, top)
-            )
-            w("")
-            md_cover(w, s["cover"]["functions_observed"], top, "fns")
-            w("")
-            w(
-                "### %s -- greedy set cover over ALL functions (hidden ones carry only their container tag)"
-                % name
-            )
-            w("")
-            md_cover(w, s["cover"]["functions_all"], min(top, 5), "fns")
-            w("")
-            w("### %s -- greedy set cover over TUs" % name)
-            w("")
-            md_cover(w, s["cover"]["tus"], min(top, 5), "TUs")
-            w("")
-        for n in v.get("notes", []):
-            w("- " + n)
-        w("")
+        if v:
+            _render_md_section(w, lab, v, top)
     return "\n".join(out) + "\n"
 
 

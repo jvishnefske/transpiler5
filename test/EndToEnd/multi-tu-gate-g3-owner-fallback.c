@@ -26,7 +26,7 @@ void fill(int *p, int n) {
   for (int i = 0; i < n; i++)
     p[i] = i;
 }
-int sum(int *p, int n) {
+int sum(const int *p, int n) {
   int s = 0;
   while (n > 0) {
     s = s + *p;
@@ -35,7 +35,7 @@ int sum(int *p, int n) {
   }
   return s;
 }
-int total(int *p, int n) {
+int total(const int *p, int n) {
   return sum(p, n);
 }
 

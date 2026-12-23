@@ -38,8 +38,7 @@ int main(int argc, char **argv) {
   struct tok toks[4];
   p.toknext = 0;
   unsigned int cap = 2u + (unsigned int)(argc - 1);
-  int i;
-  for (i = 0; i < 4; i++) {
+  for (int i = 0; i < 4; i++) {
     struct tok *t = alloc_token(&p, toks, cap);
     if (!t) {
       printf("i=%d null next=%d\n", i, (int)p.toknext);

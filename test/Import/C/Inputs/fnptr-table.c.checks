@@ -1,0 +1,15 @@
+; FileCheck patterns for fnptr-table.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK: emitrust.global const @table <[#emitrust.opaque<"Some(sys_one)">, #emitrust.opaque<"Some(sys_two)">, #emitrust.opaque<"Some(sys_three)">]> : !emitrust.array<3x!emitrust.fn_ptr<()>>
+CHECK-LABEL: func.func @test_multi_relocs
+CHECK: emitrust.call_indirect %{{.*}}() : (!emitrust.fn_ptr<()>) -> ()
+CHECK: emitrust.struct_def @Wrap ["func"] [!emitrust.fn_ptr<()>]
+CHECK: emitrust.global @global_wrap <{{\[}}[#emitrust.opaque<"Some(inc_global)">], [#emitrust.opaque<"Some(inc_global)">]]> : !emitrust.array<2x!emitrust.struct<"Wrap">>
+CHECK-LABEL: func.func @test_compound_with_relocs
+CHECK-DAG: emitrust.variable named "local_wrap" : !emitrust.lvalue<!emitrust.array<2x!emitrust.struct<"Wrap">>>
+CHECK-DAG: emitrust.variable named "p" : !emitrust.lvalue<!emitrust.fn_ptr<()>>
+CHECK-DAG: emitrust.member %{{.*}}["func"] : {{.*}} -> !emitrust.lvalue<!emitrust.fn_ptr<()>>
+CHECK: emitrust.call_indirect
+CHECK: emitrust.call_indirect
+CHECK: emitrust.call_indirect
+CHECK: emitrust.call_indirect

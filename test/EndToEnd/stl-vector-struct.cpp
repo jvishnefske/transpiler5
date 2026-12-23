@@ -3,15 +3,15 @@
 // std::vector element-type coverage (stl-vector.cpp pins vector<int>) to a
 // user data struct -- push_back of a whole struct value and subscript member
 // access. Byte-matches the clang++-native build; main returns 0 and reports
-// via printf.
+// via std::println.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_vector_struct > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
 #include <vector>
+#include <print>
 
 struct P {
   int x;
@@ -29,8 +29,8 @@ int main() {
   b.y = 4;
   v.push_back(b);
   int s = 0;
-  for (unsigned i = 0; i < v.size(); i++)
-    s += v[i].x + v[i].y;
-  printf("%d %zu\n", s, v.size());
+  for (const auto &e : v)
+    s += e.x + e.y;
+  std::println("{} {}", s, v.size());
   return 0;
 }

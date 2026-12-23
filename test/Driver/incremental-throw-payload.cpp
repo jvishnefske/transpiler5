@@ -33,14 +33,14 @@
 
 struct E {
   int code;
-  E(int c) : code(c) {}
+  explicit E(int c) : code(c) {}
 };
 
 // The recovered warning must carry the planner's own location -- the throw
 // keyword, where the non-recovering error points -- because that precision
 // is what attributes the rejection to this one definition.
-// WARN: :[[#@LINE+1]]:23: warning: unsupported: thrown exception payload must be a supported scalar type (recovered: emitted an unimplemented!() stub with the mapped signature)
-void thrower(int c) { throw E(c); }
+// WARN: :[[#@LINE+1]]:36: warning: unsupported: thrown exception payload must be a supported scalar type (recovered: emitted an unimplemented!() stub with the mapped signature)
+[[noreturn]] void thrower(int c) { throw E(c); }
 
 int keep(int x) { return x + 1; }
 

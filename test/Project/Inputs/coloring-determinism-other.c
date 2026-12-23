@@ -5,9 +5,9 @@
 
 void blocked_b(void) { __asm__(""); }
 
-int wide(struct Held *h) { return h->tag; }
+int wide(const struct Held *h) { return h->tag; }
 
-int plain_value(struct Plain *p) { return p->value; }
+int plain_value(const struct Plain *p) { return p->value; }
 
 // Calls into the OTHER unit's Red function as well as this one's, so the
 // cross-unit poison edge exists in both orderings.

@@ -12,7 +12,7 @@
 // COPYDEFAULT: copy-default.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: copy/move/delegating constructor
 struct C {
   int x;
-  C(int v) { x = v; }
+  explicit C(int v) : x(v) {}
   C(const C &) = default;
 };
 
@@ -25,7 +25,7 @@ int use(C a) {
 // MOVEDEFAULT: move-default.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: copy/move/delegating constructor
 struct D {
   int x;
-  D(int v) { x = v; }
+  explicit D(int v) : x(v) {}
   D(D &&) = default;
 };
 

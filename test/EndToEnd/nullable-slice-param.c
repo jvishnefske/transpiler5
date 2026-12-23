@@ -40,8 +40,7 @@ int init(uint8_t *out, const uint8_t *personalization, unsigned int plen) {
     memcpy(buf, personalization, len);
   }
   int sum = 0;
-  unsigned int i;
-  for (i = 0; i < 16u; i++) {
+  for (unsigned int i = 0; i < 16u; i++) {
     out[i] = buf[i] ^ (uint8_t)i;
     sum += (int)out[i];
   }

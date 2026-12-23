@@ -304,6 +304,43 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
       info.storageBases.push_back(node);
   }
 
+  // How a method's pointer return (if any) bears on the class rooted at
+  // `classRoot`: it is no pointer return, a proven owner-index return, or
+  // disqualifying.
+  enum class PointerReturn { None, OwnerIndex, Disqualifying };
+  auto classifyPointerReturn = [&](const clang::FunctionDecl *fn,
+                                   const clang::VarDecl *classRoot) {
+    if (!isPointerType(fn->getReturnType()) ||
+        isFunctionPointer(fn->getReturnType()))
+      return PointerReturn::None;
+    const clang::FunctionDecl *definition = fn->getDefinition();
+    SmallVector<const clang::ReturnStmt *> returns;
+    PointerRegionAnalysis returnRegions;
+    returnRegions.literalTemps = &literalTemps;
+    if (definition && definition->hasBody()) {
+      collectReturnStmts(definition->getBody(), returns);
+      returnRegions.analyze(astContext(), definition->getBody());
+    }
+    if (returns.empty())
+      return PointerReturn::Disqualifying;
+    for (const clang::ReturnStmt *ret : returns) {
+      const clang::VarDecl *root =
+          ret->getRetValue() ? resolveArgRoot(returnRegions, ret->getRetValue())
+                             : nullptr;
+      if (!root || unionFind.find(root) != classRoot)
+        return PointerReturn::Disqualifying;
+    }
+    return PointerReturn::OwnerIndex;
+  };
+  auto hasForeignPointerParam = [&](const clang::FunctionDecl *fn,
+                                    const clang::VarDecl *classRoot) {
+    return llvm::any_of(fn->parameters(), [&](const clang::ParmVarDecl *param) {
+      return isPointerType(param->getType()) &&
+             !isFunctionPointer(param->getType()) &&
+             unionFind.find(param) != classRoot;
+    });
+  };
+
   // Promote every class that satisfies the full rule; anything else is a
   // silent Phase-1b fallback.
   for (const auto &entry : classes) {
@@ -357,34 +394,9 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
       // class. Anything else (an unresolvable operand, a mixed-class
       // return, a function pointer return, which stays the historical
       // fn-address kind) keeps the historical disqualification.
-      bool disqualifyingReturn = false;
-      if (isPointerType(fn->getReturnType()) &&
-          !isFunctionPointer(fn->getReturnType())) {
-        const clang::FunctionDecl *definition = fn->getDefinition();
-        SmallVector<const clang::ReturnStmt *> returns;
-        PointerRegionAnalysis returnRegions;
-        returnRegions.literalTemps = &literalTemps;
-        if (definition && definition->hasBody()) {
-          collectReturnStmts(definition->getBody(), returns);
-          returnRegions.analyze(astContext(), definition->getBody());
-        }
-        if (returns.empty()) {
-          disqualifyingReturn = true;
-        } else {
-          for (const clang::ReturnStmt *ret : returns) {
-            const clang::VarDecl *root =
-                ret->getRetValue()
-                    ? resolveArgRoot(returnRegions, ret->getRetValue())
-                    : nullptr;
-            if (!root || unionFind.find(root) != entry.first) {
-              disqualifyingReturn = true;
-              break;
-            }
-          }
-        }
-        if (!disqualifyingReturn)
-          pendingIndexReturns.insert(fn);
-      }
+      PointerReturn pointerReturn = classifyPointerReturn(fn, entry.first);
+      if (pointerReturn == PointerReturn::OwnerIndex)
+        pendingIndexReturns.insert(fn);
       // All-or-nothing per function: every data-pointer parameter of the
       // function must resolve into this one class, the return type must be
       // a plain value or a proven owner-index return, the function may not
@@ -404,20 +416,14 @@ void CImporter::planOwners(const clang::TranslationUnitDecl *unit,
            !isExternalFnSingleTuVisible(wholeProgram, mlirFuncName(fn))) ||
           (!astContext().getLangOpts().CPlusPlus &&
            llvm::is_contained(addressTakenFunctions, fn->getCanonicalDecl())) ||
-          disqualifyingReturn) {
+          pointerReturn == PointerReturn::Disqualifying) {
         qualifies = false;
         break;
       }
-      for (const clang::ParmVarDecl *param : fn->parameters()) {
-        if (isPointerType(param->getType()) &&
-            !isFunctionPointer(param->getType()) &&
-            unionFind.find(param) != entry.first) {
-          qualifies = false;
-          break;
-        }
-      }
-      if (!qualifies)
+      if (hasForeignPointerParam(fn, entry.first)) {
+        qualifies = false;
         break;
+      }
     }
     if (!qualifies)
       continue;
@@ -846,12 +852,13 @@ bool CImporter::foldLoopTripCount(PointerRegionAnalysis &regions,
   bool haveStart = false;
   if (const auto *declStmt =
           llvm::dyn_cast<clang::DeclStmt>(forStmt->getInit())) {
-    if (declStmt->isSingleDecl())
-      if (const auto *var =
-              llvm::dyn_cast<clang::VarDecl>(declStmt->getSingleDecl()))
-        if (var == iv && var->getInit() &&
-            regions.evalFoldableInt(var->getInit(), start))
-          haveStart = true;
+    const auto *var =
+        declStmt->isSingleDecl()
+            ? llvm::dyn_cast<clang::VarDecl>(declStmt->getSingleDecl())
+            : nullptr;
+    if (var && var == iv && var->getInit() &&
+        regions.evalFoldableInt(var->getInit(), start))
+      haveStart = true;
   } else if (const auto *assign =
                  llvm::dyn_cast<clang::BinaryOperator>(forStmt->getInit())) {
     if (assign->getOpcode() == clang::BO_Assign &&
@@ -1278,11 +1285,11 @@ private:
                      definition->hasBody() &&
                      call->getNumArgs() == definition->getNumParams();
       for (const clang::Expr *argument : call->arguments()) {
-        if (const clang::ParmVarDecl *param = asParamRead(argument)) {
-          if (!visible)
-            poisoned.insert(param);
+        const clang::ParmVarDecl *param = asParamRead(argument);
+        if (param && !visible)
+          poisoned.insert(param);
+        if (param)
           continue;
-        }
         visitExpr(argument);
       }
       return;
@@ -1418,21 +1425,23 @@ void collectVars(const clang::Stmt *stmt,
 /// anywhere in `stmt` (a write TO the variable itself, not through it).
 /// Declared in CImporterInternal.h: shared with the FR-98 member-base
 /// root-motion gate in ImportC.cpp.
+/// Whether `expr`, past parentheses and trivial casts, is a bare reference to
+/// `var`.
+static bool refersToVar(const clang::Expr *expr, const clang::VarDecl *var) {
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(expr));
+  return ref && ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl();
+}
+
 bool mutatesVar(const clang::Stmt *stmt, const clang::VarDecl *var) {
   if (!stmt)
     return false;
   if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
-    if (bo->isAssignmentOp())
-      if (const auto *ref =
-              llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(bo->getLHS())))
-        if (ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl())
-          return true;
+    if (bo->isAssignmentOp() && refersToVar(bo->getLHS(), var))
+      return true;
   } else if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
-    if (uo->isIncrementDecrementOp() || uo->getOpcode() == clang::UO_AddrOf)
-      if (const auto *ref =
-              llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(uo->getSubExpr())))
-        if (ref->getDecl()->getCanonicalDecl() == var->getCanonicalDecl())
-          return true;
+    if ((uo->isIncrementDecrementOp() || uo->getOpcode() == clang::UO_AddrOf) &&
+        refersToVar(uo->getSubExpr(), var))
+      return true;
   }
   return llvm::any_of(stmt->children(), [var](const clang::Stmt *child) {
     return mutatesVar(child, var);
@@ -1459,14 +1468,13 @@ void collectBufferStores(
     llvm::SmallVectorImpl<const clang::BinaryOperator *> &out) {
   if (!stmt)
     return;
-  if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(stmt))
-    if (bo->getOpcode() == clang::BO_Assign)
-      if (const auto *sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(
-              peelToCore(bo->getLHS())))
-        if (const auto *base =
-                llvm::dyn_cast<clang::DeclRefExpr>(peelToCore(sub->getBase())))
-          if (base->getDecl()->getCanonicalDecl() == buf->getCanonicalDecl())
-            out.push_back(bo);
+  const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+  const auto *sub =
+      bo && bo->getOpcode() == clang::BO_Assign
+          ? llvm::dyn_cast<clang::ArraySubscriptExpr>(peelToCore(bo->getLHS()))
+          : nullptr;
+  if (sub && refersToVar(sub->getBase(), buf))
+    out.push_back(bo);
   for (const clang::Stmt *child : stmt->children())
     collectBufferStores(child, buf, out);
 }
@@ -2955,15 +2963,21 @@ void CImporter::planCellSlices(const clang::TranslationUnitDecl *unit,
 // Declarations
 //===----------------------------------------------------------------------===//
 
+/// The variable whose address `stmt` takes (`&x`), or null.
+static const clang::VarDecl *addressOfVar(const clang::Stmt *stmt) {
+  const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt);
+  if (!unary || unary->getOpcode() != clang::UO_AddrOf)
+    return nullptr;
+  const auto *ref =
+      llvm::dyn_cast<clang::DeclRefExpr>(unary->getSubExpr()->IgnoreParens());
+  return ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+}
+
 void CImporter::collectAddressTaken(const clang::Stmt *stmt) {
   if (!stmt)
     return;
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
-    if (unary->getOpcode() == clang::UO_AddrOf)
-      if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
-              unary->getSubExpr()->IgnoreParens()))
-        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
-          addressTaken.insert(var);
+  if (const clang::VarDecl *var = addressOfVar(stmt))
+    addressTaken.insert(var);
   // FR-48: binding a variable to a C++ reference PARAMETER takes its
   // address just as surely as `&x` does — the call emits an
   // `emitrust.addr_of` of the variable's place — but C++ spells it with no
@@ -2975,14 +2989,19 @@ void CImporter::collectAddressTaken(const clang::Stmt *stmt) {
   // the address-taken set is the one fact about a variable that its own
   // declaration cannot supply, because it is a property of how CALLERS
   // use it.
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
-    if (const clang::FunctionDecl *callee = calleeParamSource(call))
-      for (unsigned index = 0, count = std::min<unsigned>(
-                                   call->getNumArgs(), callee->getNumParams());
-           index < count; ++index)
-        if (isCxxReferenceDecl(callee->getParamDecl(index)))
-          if (const clang::VarDecl *root = placeExprRoot(call->getArg(index)))
-            addressTaken.insert(root);
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+  const clang::FunctionDecl *callee = call ? calleeParamSource(call) : nullptr;
+  if (callee)
+    for (unsigned index = 0, count = std::min<unsigned>(call->getNumArgs(),
+                                                        callee->getNumParams());
+         index < count; ++index) {
+      const clang::VarDecl *root =
+          isCxxReferenceDecl(callee->getParamDecl(index))
+              ? placeExprRoot(call->getArg(index))
+              : nullptr;
+      if (root)
+        addressTaken.insert(root);
+    }
   for (const clang::Stmt *child : stmt->children())
     collectAddressTaken(child);
 }
@@ -4113,13 +4132,14 @@ void CImporter::collectDeclTypeRecords(const clang::TranslationUnitDecl *unit) {
       noteType(var->getType());
       continue;
     }
-    if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl))
-      if (const clang::RecordDecl *definition = record->getDefinition())
-        // A byte-region record never materializes its members as typed
-        // fields, so its field types are not declaration-type uses.
-        if (!isByteRegionRecord(definition))
-          for (const clang::FieldDecl *field : definition->fields())
-            noteType(field->getType());
+    const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl);
+    const clang::RecordDecl *definition =
+        record ? record->getDefinition() : nullptr;
+    // A byte-region record never materializes its members as typed
+    // fields, so its field types are not declaration-type uses.
+    if (definition && !isByteRegionRecord(definition))
+      for (const clang::FieldDecl *field : definition->fields())
+        noteType(field->getType());
   }
 }
 
@@ -4227,20 +4247,20 @@ static void scanFnPtrMemberStmt(
         &readerCasts) {
   if (!stmt)
     return;
-  if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt)) {
-    if (isFunctionPointer(cast->getType())) {
-      const clang::Expr *sub = cast->getSubExpr()->IgnoreParenImpCasts();
-      if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(sub)) {
-        if (const auto *field =
-                llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-            field && isVoidPtrCandidateField(field)) {
-          readerCasts.push_back({field, cast->getType()});
-          scanFnPtrMemberStmt(context, member->getBase(), targets, disqualified,
-                              readerCasts);
-          return;
-        }
-      }
-    }
+  const auto *readerCast = llvm::dyn_cast<clang::CastExpr>(stmt);
+  const auto *readerMember =
+      readerCast && isFunctionPointer(readerCast->getType())
+          ? llvm::dyn_cast<clang::MemberExpr>(
+                readerCast->getSubExpr()->IgnoreParenImpCasts())
+          : nullptr;
+  if (const auto *field = readerMember ? llvm::dyn_cast<clang::FieldDecl>(
+                                             readerMember->getMemberDecl())
+                                       : nullptr;
+      field && isVoidPtrCandidateField(field)) {
+    readerCasts.push_back({field, readerCast->getType()});
+    scanFnPtrMemberStmt(context, readerMember->getBase(), targets, disqualified,
+                        readerCasts);
+    return;
   }
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
     for (const clang::Decl *decl : declStmt->decls())

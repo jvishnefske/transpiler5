@@ -61,14 +61,15 @@ template <typename T> struct Box {
 // --- Instantiates Box<Nasty> FIRST, so the template walk dies on it
 // --- before reaching Box<long>.
 int make_bad() {
-  Box<Nasty> *p = 0;
+  const Box<Nasty> *p = nullptr;
   return p ? p->v.v : 0;
 }
 
 // --- The only other demander of Box<long>: dropped by the va planner, its
 // --- body is never imported.
 static int pick(int n, ...) {
-  va_list ap, copy;
+  va_list ap;
+  va_list copy;
   va_start(ap, n);
   va_copy(copy, ap);
   va_end(copy);

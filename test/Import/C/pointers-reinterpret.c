@@ -20,8 +20,7 @@ char gbuf[12];
 // A u32 load over a local char array at a runtime offset.
 unsigned load_local(unsigned long long off) {
   char buf[8];
-  int i;
-  for (i = 0; i < 8; i++)
+  for (int i = 0; i < 8; i++)
     buf[i] = (char)(i + 1);
   return *(unsigned *)(buf + off);
 }
@@ -32,8 +31,7 @@ unsigned load_local(unsigned long long off) {
 // A u32 store through the wide view.
 int store_local(unsigned long long off, unsigned v) {
   char buf[8];
-  int i;
-  for (i = 0; i < 8; i++)
+  for (int i = 0; i < 8; i++)
     buf[i] = 0;
   *(unsigned *)(buf + off) = v;
   return buf[5];
@@ -46,8 +44,7 @@ int store_local(unsigned long long off, unsigned v) {
 // over the same 4-byte window.
 int compound_local(unsigned long long off, unsigned k) {
   char buf[8];
-  int i;
-  for (i = 0; i < 8; i++)
+  for (int i = 0; i < 8; i++)
     buf[i] = (char)(64 + i);
   *(unsigned *)(buf + off) += k;
   return buf[4];
@@ -81,8 +78,7 @@ void compound_global(unsigned long long off, unsigned k) {
 // %s print of the same array (which borrows the byte run whole).
 void pun_print(unsigned long long off, unsigned k) {
   char t2[10];
-  int i;
-  for (i = 0; i < 9; i++)
+  for (int i = 0; i < 9; i++)
     t2[i] = (char)('0' + i);
   t2[9] = 0;
   *(unsigned *)(t2 + off) += k;

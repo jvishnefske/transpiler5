@@ -1,5 +1,5 @@
 // REQUIRES: cargo
-// FR-150, the `Box` leg, byte-diffed against clang++ -std=c++17. W2.21 maps
+// FR-150, the `Box` leg, byte-diffed against clang++ -std=c++23. W2.21 maps
 // `std::unique_ptr<T>` to the opaque `Box<T>` and `std::make_unique` to
 // `Box::new`, so a C++ class named `box` shadows the prelude name in exactly
 // the crate that needs it: the pre-fix emission dies with rustc E0107 on
@@ -17,12 +17,12 @@
 // call callees would break the user's own static method -- the diff catches
 // that, a build alone would not.
 //
-// DROP TIMING is the reason a printf destructor is here: a Box drops its
+// DROP TIMING is the reason a printing destructor is here: a Box drops its
 // payload, so the C++ destructor and the Rust `Drop` must fire at the same
 // program point. The boxes sit in a loop body and at function scope with
 // output after the last use. Every value derives from argc.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native0.out
 // RUN: %t.crate/target/release/prelude_shadow_box > %t.rust0.out
 // RUN: diff %t.native0.out %t.rust0.out
@@ -30,9 +30,8 @@
 // RUN: %t.crate/target/release/prelude_shadow_box one two > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
 
-extern "C" int printf(const char *, ...);
-
 #include <memory>
+#include <print>
 
 // The colliding type. `box` -> `Box` under toUpperCamelCase.
 struct box {
@@ -46,16 +45,21 @@ struct my_box {
   int d;
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 struct Node {
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
   int id;
   int tag;
-  Node(int i, int t) : id(i), tag(t) { printf("ctor %d/%d\n", id, tag); }
+  Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
   void bump(int d) {
     id += d;
-    printf("bump -> %d\n", id);
+    std::println("bump -> {}", id);
   }
   int get() const { return id; }
-  ~Node() { printf("dtor %d\n", id); }
+  ~Node() { node_dtor_line(id); }
 };
 
 int main(int argc, char **argv) {
@@ -66,7 +70,7 @@ int main(int argc, char **argv) {
   my_box mb;
   mb.d = b.w + b.h;
   int area = b.area();
-  printf("w=%d h=%d area=%d d=%d\n", b.w, b.h, area, mb.d);
+  std::println("w={} h={} area={} d={}", b.w, b.h, area, mb.d);
 
   // The box's fields feed the payload seeds through plain locals (a member
   // expression is not an admitted make_unique argument shape).
@@ -75,19 +79,19 @@ int main(int argc, char **argv) {
 
   // Function-scope box, with output after its last use so a "drop at end of
   // function" lowering would print the dtor line in the wrong place.
-  std::unique_ptr<Node> p = std::make_unique<Node>(w, h);
+  auto p = std::make_unique<Node>(w, h);
   p->bump(argc);
   p->id = p->get() + area;
-  printf("p.id=%d p.tag=%d get=%d\n", p->id, p->tag, p->get());
+  std::println("p.id={} p.tag={} get={}", p->id, p->tag, p->get());
 
   // Loop-body boxes: one ctor/dtor pair per iteration, interleaved with the
   // body's own output.
   for (int i = 0; i < argc + 1; ++i) {
-    std::unique_ptr<Node> q = std::make_unique<Node>(i + w, i);
+    auto q = std::make_unique<Node>(i + w, i);
     q->bump(i * 2 + 1);
-    printf("iter %d -> %d\n", i, q->get());
+    std::println("iter {} -> {}", i, q->get());
   }
 
-  printf("after loop w=%d\n", b.w);
+  std::println("after loop w={}", b.w);
   return 0;
 }

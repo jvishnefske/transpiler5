@@ -37,7 +37,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
 // RUN:   --crate-name=cabinoaccess %s -o %t.crate --build
-// RUN: clang -std=c11 -DC_ABI_NATIVE_MAIN %s -o %t.native
+// RUN: clang -std=c11 %S/Inputs/c-abi-exports-unaccessed-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-unaccessed-host.c \
 // RUN:   -o %t.host -ldl
 //
@@ -84,18 +84,6 @@ int lead(int k, unsigned char *p) {
   return k * 3;
 }
 
-// The native oracle's entry point, compiled only for the native leg. It runs
-// the SAME driver body the dlopen host runs, so the two outputs are comparable
-// by construction.
-#ifdef C_ABI_NATIVE_MAIN
-#include "Inputs/c-abi-exports-unaccessed-driver.h"
-
-int main(int argc, char **argv) {
-  (void)argv;
-  run_driver(argc);
-  return 0;
-}
-#endif
 
 // TOML:      [lib]
 // TOML-NEXT: name = "cabinoaccess"

@@ -1,4 +1,4 @@
-// A `///` or `/** */` doc comment is a FullComment child of the declaration
+// A triple-slash or a slash-star-star doc comment is a FullComment child of the declaration
 // it documents in clang's JSON AST. It is a comment -- dropped like any `//`
 // comment -- not a class member, an initializer or a namespace item. Before
 // this fix a doc comment on a struct rejected the struct ("FullComment inside
@@ -12,7 +12,7 @@
 // CHECK:      mod n {
 // CHECK:      pub fn add(mut a: i32, mut b: i32) -> i32 {
 // CHECK-NOT: error
-#include <cstdio>
+#include <print>
 /// A point.
 struct P {
   /** the x coordinate */
@@ -30,6 +30,6 @@ int add(int a, int b) { return a + b; }
 }  // namespace n
 int main() {
   P p = {1, 2};
-  printf("%d %d\n", p.sum(), n::add(kQ, 1));
+  std::println("{} {}", p.sum(), n::add(kQ, 1));
   return 0;
 }

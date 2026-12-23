@@ -20,16 +20,15 @@
 // data-dependent on the mutation order, so a dropped or duplicated call
 // changes the output.
 //
-// The native leg is clang++ -std=c++17 (the source is C++); printf is
-// declared `extern "C"` so the native build links libc's printf rather
-// than mangling a C++-linkage lookup for it, matching cpp-basics.cpp.
+// The native leg is clang++ -std=c++23 (the source is C++), matching
+// cpp-basics.cpp.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_method_chain > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // A character-at-a-time run classifier: the distilled shape of the
 // `tokenizer` RealWorld project, whose `feed` calls a bare `finish()`.
@@ -40,7 +39,7 @@ class Runs {
 public:
   // Constructor calling a method declared later: the ordinary way such a
   // class is written, and unsupported before FR-47.
-  Runs() : state_(0), run_(0), words_(0), longest_(0), banked_(0) { reset(); }
+  Runs() { reset(); }
 
   void feed(int kind) {
     if (kind == state_ && kind != 0) {
@@ -97,18 +96,18 @@ public:
   }
 
 private:
-  int state_;
-  int run_;
-  int words_;
-  int longest_;
-  int banked_;
+  int state_ = 0;
+  int run_ = 0;
+  int words_ = 0;
+  int longest_ = 0;
+  int banked_ = 0;
 };
 
 // A three-deep implicit-`this` chain, each level declared AFTER its
 // caller, so every edge needs the signature prepass.
 class Chain {
 public:
-  Chain() : n_(1) {}
+  Chain() = default;
   int top() { return mid() + 1000; }
   int mid() { return bottom() + 100; }
   int bottom() {
@@ -118,7 +117,7 @@ public:
   int n() const { return n_; }
 
 private:
-  int n_;
+  int n_ = 1;
 };
 
 int main(void) {
@@ -129,18 +128,18 @@ int main(void) {
   r.feed_star(0);
   r.feed_pair(2, 2);
   r.finish();
-  printf("words=%d longest=%d score=%d\n", r.words(), r.longest(), r.score());
+  std::println("words={} longest={} score={}", r.words(), r.longest(), r.score());
 
   r.bank();
-  printf("banked=%d\n", r.banked());
-  printf("countdown=%d\n", r.countdown(4));
+  std::println("banked={}", r.banked());
+  std::println("countdown={}", r.countdown(4));
 
   r.reset();
-  printf("after reset: words=%d longest=%d banked=%d\n", r.words(),
+  std::println("after reset: words={} longest={} banked={}", r.words(),
          r.longest(), r.banked());
 
   Chain c;
-  printf("chain=%d n=%d\n", c.top(), c.n());
-  printf("chain again=%d n=%d\n", c.top(), c.n());
+  std::println("chain={} n={}", c.top(), c.n());
+  std::println("chain again={} n={}", c.top(), c.n());
   return 0;
 }

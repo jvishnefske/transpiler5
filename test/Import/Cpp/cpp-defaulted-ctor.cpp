@@ -13,7 +13,7 @@
 
 struct C {
   int x;
-  C(int v) { x = v; }
+  explicit C(int v) : x(v) {}
   C() = default;
 };
 

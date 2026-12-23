@@ -103,9 +103,9 @@ int uswitch(unsigned int u) {
 
 int uswitch64(unsigned long long v) {
   switch (v) {
-  case 0xFFFFFFFFFFFFFFFEull: // above INT64_MAX: bit-pattern match
+  case 0xFFFFFFFFFFFFFFFEULL: // above INT64_MAX: bit-pattern match
     return 1;
-  case 5ull:
+  case 5ULL:
     return 2;
   default:
     return 0;
@@ -154,8 +154,8 @@ long uneg_expr(unsigned int a, unsigned int b) {
 int main(void) {
   printf("uneg=%ld %ld %ld %ld\n", uneg(0u), uneg(1u), uneg(4294967295u),
          uneg(2147483648u));
-  printf("uneg64=%ld %ld %ld %ld\n", uneg64(0ul), uneg64(1ul),
-         uneg64(18446744073709551615ul), uneg64(9223372036854775808ul));
+  printf("uneg64=%ld %ld %ld %ld\n", uneg64(0UL), uneg64(1UL),
+         uneg64(18446744073709551615UL), uneg64(9223372036854775808UL));
   printf("uneg_expr=%ld %ld\n", uneg_expr(1u, 4294967295u),
          uneg_expr(4294967295u, 0u));
   printf("uneg_lit=%ld\n", (long)(-1u));
@@ -171,8 +171,8 @@ int main(void) {
   printf("f2u=%ld\n", f2u(4000000000.75));
   printf("truthy0=%d truthy1=%d\n", truthy(0u), truthy(77u));
   printf("usw=%d%d%d\n", uswitch(0u), uswitch(4000000000u), uswitch(7u));
-  printf("usw64=%d%d%d\n", uswitch64(18446744073709551614ull),
-         uswitch64(5ull), uswitch64(6ull));
+  printf("usw64=%d%d%d\n", uswitch64(18446744073709551614ULL),
+         uswitch64(5ULL), uswitch64(6ULL));
   printf("uupdates=%d\n", uupdates(1000u));
   unsigned int loop = 0u;
   int steps = 0;

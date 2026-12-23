@@ -18,8 +18,8 @@
 // RUN: not test -e %t.rs
 // COUNT: {{^}}13{{$}}
 #include <cstddef>
-#include <cstdio>
 #include <vector>
+#include <print>
 
 int seq(int i, std::vector<int>& v, std::vector<unsigned>& w, std::size_t k) {
     // CHECK:      incdec-value.cpp:[[@LINE+1]]:13: error: unsupported: increment/decrement of 'i' used as a value in a statement that also uses 'i' (C++ leaves the order unsequenced or unspecified)
@@ -52,21 +52,22 @@ int loops(int n) {
 
 int alias(int x) {
     int* p = &x;
+    *p = 2;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:13: error: unsupported: 'x' is used while 'p', a mutable pointer derived from it, is in scope (a second borrow in Rust)
     int y = x++ + *p;
     return y;
 }
 
-void kinds(char c, double d, int* p, unsigned char u, bool f) {
+void kinds(char c, double d, const int* p, unsigned char u, bool f) {
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:15: error: unsupported: increment/decrement used as a value
     char c2 = c++;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:17: error: unsupported: increment/decrement used as a value
     double d2 = d--;
-    // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:14: error: unsupported: increment/decrement used as a value
-    int* q = p++;
+    // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:20: error: unsupported: increment/decrement used as a value
+    const int* q = p++;
     // CHECK-NEXT: incdec-value.cpp:[[@LINE+1]]:24: error: unsupported: increment/decrement used as a value
     unsigned char u2 = ++u;
-    std::printf("%d %f %d %d\n", c2, d2, *q, u2);
+    std::println("{:d} {:f} {} {} {}", c2, d2, *q, u2, static_cast<int>(f));
 }
 
 int main() {

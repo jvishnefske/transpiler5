@@ -43,36 +43,45 @@
 //    write made the Box mutable) -- so `arrow_nested` is a pin in its
 //    own right, not just a control.
 //  - DROP TIMING is unchanged by the widening: every payload here has a
-//    printf destructor and the dtor lines must stay in the same places.
+//    printing destructor and the dtor lines must stay in the same places.
 //
 // Every value derives from argc, so no constant folding can pre-compute
 // the answers and hide a miscompile behind a compile-clean crate. argv is
 // a hard rejection here -- argc only.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/stl_unique_ptr_deref_member > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
-
 #include <memory>
+#include <print>
 
 struct Inner {
   int x;
   int y;
 };
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void node_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
+
 // The destructor is load-bearing, not decoration: it makes `Node`
 // non-`Copy`, which is the only condition under which the non-arrow READ
 // half was rustc E0507.
 struct Node {
+  Node(const Node &) = delete;
+  Node &operator=(const Node &) = delete;
   int id;
   int tag;
-  Node(int i, int t) : id(i), tag(t) { printf("ctor %d/%d\n", id, tag); }
+  Node(int i, int t) : id(i), tag(t) { std::println("ctor {}/{}", id, tag); }
   int get() const { return id; }
-  ~Node() { printf("dtor %d\n", id); }
+  ~Node() { node_dtor_line(id); }
 };
+
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void outer_dtor_line(int a0) noexcept { std::println("outer dtor {}", a0); }
 
 // Likewise non-`Copy`, and with a nested struct field and an array field
 // so the member/subscript projection chains have somewhere to go.
@@ -80,7 +89,7 @@ struct Outer {
   Inner a;
   int arr[4];
   int z;
-  ~Outer() { printf("outer dtor %d\n", z); }
+  ~Outer() { outer_dtor_line(z); }
 };
 
 // Shared-reference callees. `const Node &` is served by the payload's
@@ -95,13 +104,13 @@ static int arrow_writes(int seed) {
   auto p = std::make_unique<Node>(seed, seed);
   p->id = seed + 5;
   p->tag = seed + 1;
-  printf("id=%d tag=%d\n", p->id, p->tag);
+  std::println("id={} tag={}", p->id, p->tag);
   p->tag += 3;
   p->tag++;
   p->id -= 2;
-  printf("id=%d tag=%d\n", p->id, p->tag);
-  printf("const=%d field=%d\n", constsum(*p), constfield(p->tag));
-  printf("before arrow end\n");
+  std::println("id={} tag={}", p->id, p->tag);
+  std::println("const={} field={}", constsum(*p), constfield(p->tag));
+  std::println("before arrow end");
   return p->get();
 }
 
@@ -112,13 +121,13 @@ static int star_writes(int seed) {
   auto p = std::make_unique<Node>(seed, seed);
   (*p).id = seed + 5;
   (*p).tag = seed + 1;
-  printf("id=%d tag=%d\n", (*p).id, (*p).tag);
+  std::println("id={} tag={}", (*p).id, (*p).tag);
   (*p).tag += 3;
   (*p).tag++;
   (*p).id -= 2;
-  printf("id=%d tag=%d\n", (*p).id, (*p).tag);
-  printf("const=%d field=%d\n", constsum(*p), constfield((*p).tag));
-  printf("before arrow end\n");
+  std::println("id={} tag={}", (*p).id, (*p).tag);
+  std::println("const={} field={}", constsum(*p), constfield((*p).tag));
+  std::println("before arrow end");
   return (*p).get();
 }
 
@@ -133,9 +142,9 @@ static int arrow_nested(int seed) {
   q->arr[1] = seed + 9;
   q->arr[seed] = q->arr[1] + 1;
   q->z = seed;
-  printf("nested %d %d %d %d %d\n", q->a.x, q->a.y, q->arr[0], q->arr[1], q->z);
-  printf("nestedref %d %d\n", constfield(q->a.y), constfield(q->arr[1]));
-  printf("before nested end\n");
+  std::println("nested {} {} {} {} {}", q->a.x, q->a.y, q->arr[0], q->arr[1], q->z);
+  std::println("nestedref {} {}", constfield(q->a.y), constfield(q->arr[1]));
+  std::println("before nested end");
   return q->a.x + q->a.y + q->arr[1] + q->z;
 }
 
@@ -148,20 +157,20 @@ static int star_nested(int seed) {
   (*q).arr[1] = seed + 9;
   (*q).arr[seed] = (*q).arr[1] + 1;
   (*q).z = seed;
-  printf("nested %d %d %d %d %d\n", (*q).a.x, (*q).a.y, (*q).arr[0],
+  std::println("nested {} {} {} {} {}", (*q).a.x, (*q).a.y, (*q).arr[0],
          (*q).arr[1], (*q).z);
-  printf("nestedref %d %d\n", constfield((*q).a.y), constfield((*q).arr[1]));
-  printf("before nested end\n");
+  std::println("nestedref {} {}", constfield((*q).a.y), constfield((*q).arr[1]));
+  std::println("before nested end");
   return (*q).a.x + (*q).a.y + (*q).arr[1] + (*q).z;
 }
 
 int main(int argc, char **) {
   int arrow = arrow_writes(argc);
   int star = star_writes(argc);
-  printf("arrow=%d star=%d agree=%d\n", arrow, star, arrow == star);
+  std::println("arrow={} star={} agree={}", arrow, star, static_cast<int>(arrow == star));
   int arrowN = arrow_nested(argc);
   int starN = star_nested(argc);
-  printf("nested=%d starnested=%d agree=%d\n", arrowN, starN, arrowN == starN);
-  printf("main end\n");
+  std::println("nested={} starnested={} agree={}", arrowN, starN, static_cast<int>(arrowN == starN));
+  std::println("main end");
   return 0;
 }

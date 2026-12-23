@@ -1971,3 +1971,43 @@ title = "Explicit fall-through annotations (__attribute__((fallthrough)); in C, 
 summary = "An AttributedStmt with only FallThroughAttr over a NullStmt was refused as 'unsupported statement: AttributedStmt'; emitStmt now lowers it like the bare ';'. Switch analyses unchanged. Importer output byte-identical to the unannotated twin (C and C++), EndToEnd byte-diff vs clang, other statement attributes still refused. TRACTOR not measured (corpus not on the build machine); the change only admits previously refused input."
 blocked_by = []
 anchor = "FR-287 (opened and LANDED 2026-12-21, owner request \"fix the Sonar findings in the test corpus\";"
+
+[[items]]
+id = "FR-292"
+kind = "feature"
+status = "landed"
+size = "L"
+title = "The C++23 foundation: both C++ importers at -std=c++23 on the native leg's libstdc++, std::print / std::println byte-for-byte, std::to_underlying, every C++ oracle at -std=c++23"
+summary = "Owner decision 2026-12-21: port the corpus to C++23 instead of telling SonarCloud it is C++17 (1,239 C++20/23 findings, 1,059 cpp:S6494). Toolchain at the flake pin: clang 21.1.8 + libstdc++ 15.2.0 has <print>, format, ranges, to_underlying, span, <=>. FOUND: the in-process importer parsed the HOST libstdc++ (gcc 13, no <print>), not the native leg's; meson now bakes the wrapper's libstdc++ dirs in. FOUND: C++20 rewrites != and < into CXXRewrittenBinaryOperator (reversed candidates swap operands); emitrust-bx imports them in source order, Kernel unchanged. std::format strings are rewritten into their exact printf twin per argument TYPE and lowered by translatePrintfFormat; five rows differ from the naive letter mapping and are refused (shortest double, radix of a signed value, #x, # with a bare precision, {:c} of an int). emitrust-bx imports the Kernel-sized subset, and imports std::ranges::X(v, ..) as the classic std::X(v.begin(), v.end(), ..) libstdc++ implements it with. std::to_underlying lowers. scripts/printf-to-std-print.py converts call sites (42 here). Fuzz target std_format; ledger tag cxx-std-format. The rest of the corpus conversion, defaulted comparisons and span are later batches. TRACTOR +0."
+blocked_by = []
+anchor = "FR-292 (opened and LANDED 2026-12-21, owner decision \"port the test corpus to C++23"
+
+[[items]]
+id = "FR-294"
+kind = "feature"
+status = "landed"
+size = "M"
+title = "The EndToEnd C++ corpus in C++23: char under {:d} is its unsigned char value (P2909), using enum, a used defaulted operator==, std::ranges::contains, std::numbers, two sugared types in emitrust-bx"
+summary = "Owner request 2026-12-22 (Sonar findings in the test corpus): the 130 test/EndToEnd C++ tests converted to C++23 (612 printf sites, ~440 other findings). FOUND: libstdc++ 14+ prints a char under {:d} as its unsigned char value (P2909); both importers printed the signed value (silent byte diff), now %hhu / (c as u8) as i32, and the converter writes static_cast<int>(c). emitrust-bx decided char and a deduced closure return from sugared spellings (vector<char>::value_type, size_type). The converter applied byte offsets to a str (em dashes mangled files). emitrust-cc: scalar glvalue std::print arguments read as their lvalue-to-rvalue cast would (FR-293 found the same gap), using enum, a used defaulted operator== (Sema's synthesized body). emitrust-bx: std::ranges::contains, std::numbers constants. Destructor prints go through noexcept helpers (cpp:S1048). Still missing: bx range-for over std::string, emplace_back, span, string_view, std::format to string; cc defaulted <=>, value-init via a defaulted default ctor. TRACTOR +0."
+blocked_by = []
+anchor = "FR-294 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
+
+[[items]]
+id = "FR-293"
+kind = "feature"
+status = "landed"
+size = "M"
+title = "C++23 corpus spellings import as their twins: std::println of a scalar glvalue, trivial ~T() = default, defaulted copy assignment"
+summary = "Sonar-driven C++23 port of test/Import/Cpp and test/Cpp17Suite. FOUND: a std::print argument that is a scalar glvalue other than a variable (a[i], p->x, *p) carries no CK_LValueToRValue and was refused (Cpp17Suite 00401/00402 regressed); translatePrintfFormat reads it as the CK_LValueToRValue cast printf's argument has. FOUND: trivial ~T() = default was refused as a body-less destructor; it is the implicit one. FOUND: defaulted operator=(const T&) was refused as an omitted operator; it lowers memberwise like the implicit one. Refuted: contains() needed nothing. Still missing: = default copy ctor (pinned rejection), inheriting ctors, <=>, span. Sonar: std::println in a destructor is cpp:S1048 (BUG); a noexcept printing helper is clean. TRACTOR +0."
+blocked_by = []
+anchor = "FR-293 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","
+
+[[items]]
+id = "FR-295"
+kind = "feature"
+status = "landed"
+size = "S"
+title = "emitrust-bx: range-based for over a std::string by char copy (for (char c : s) <=> for c in bx::bytes(&s))"
+summary = "Sonar (cpp:S5566) asks for a range-for where an index loop only reads s[i]; bx refused a range-for over a std::string (FR-294 recorded it missing). Now a char COPY is a Kernel ForEach over the string place (element i8, kernel:foreach_elem), Rust `for [mut] c in bx::bytes(&s)` (fixed helper: each byte as i8, exact under the String ASCII invariant), C++ `for ([const] char c : s)`; the body may not modify the string. A char& / const char& loop variable and bx::bytes(&mut s) stay located refusals (no safe borrow of a String byte as i8). Tests: test_fr295.py, test_fr251 row, RC29 rule example, EndToEnd/bx-strings.cpp. TRACTOR +0."
+blocked_by = []
+anchor = "FR-295 (opened and LANDED 2026-12-22, owner request \"fix the Sonar findings in the test corpus\","

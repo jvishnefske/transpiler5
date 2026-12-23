@@ -43,7 +43,7 @@ int main(void) {
 
   // Unsigned decimals at the extremes, with width forms.
   unsigned int umax = 4294967295u;
-  unsigned long ulmax = 18446744073709551615ul;
+  unsigned long ulmax = 18446744073709551615UL;
   printf("%u %lu\n", umax, ulmax);
   printf("[%10u][%-10u][%010u]\n", umax, umax, umax);
 

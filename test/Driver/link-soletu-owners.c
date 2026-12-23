@@ -42,14 +42,13 @@
 // RUN: emitrust-cc --recover --emit=rust %S/Inputs/link-soletu-owners-lib.c %s -o %t.joint.rs 2>/dev/null
 // RUN: diff %t.joint.rs %t.rs
 
-int sum4(int *a);
+int sum4(const int *a);
 int fill_and_sum(void);
 int printf(const char *, ...);
 
 int main(void) {
   int local[4];
-  int i;
-  for (i = 0; i < 4; i++)
+  for (int i = 0; i < 4; i++)
     local[i] = 10 * i;
   printf("a=%d b=%d\n", fill_and_sum(), sum4(local));
   return 0;

@@ -15,22 +15,26 @@
 // precedent; both must be byte-identical, stderr empty on both sides.
 // Every value derives from argc; argv is unused.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out 2> %t.native.err
 // RUN: %t.crate/target/release/cpp_exceptions_drop > %t.rust.out 2> %t.rust.err
 // RUN: diff %t.native.out %t.rust.out
 // RUN: diff %t.native.err %t.rust.err
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
+// std::println may throw and a destructor must not: the line goes
+// through a noexcept function.
+static void tracer_dtor_line(int a0) noexcept { std::println("dtor {}", a0); }
 class Tracer {
 public:
+  Tracer(const Tracer &) = delete;
+  Tracer &operator=(const Tracer &) = delete;
   int tag;
-  Tracer(int t) {
-    tag = t;
-    printf("ctor %d\n", tag);
+  explicit Tracer(int t) : tag(t) {
+    std::println("ctor {}", tag);
   }
-  ~Tracer() { printf("dtor %d\n", tag); }
+  ~Tracer() { tracer_dtor_line(tag); }
 };
 
 double risky(double x) {
@@ -43,20 +47,20 @@ double risky(double x) {
 int main(int argc, char **) {
   double got = 0.0;
   // argc == 1 -> risky(1.0) throws 1.5; Tracer t must print "dtor 1"
-  // BEFORE the handler assigns and the printf below runs.
+  // BEFORE the handler assigns and the print below runs.
   try {
     got = risky((double)argc);
     got = got + 100.0;
   } catch (double e) {
     got = e;
   }
-  printf("caught %f\n", got);
+  std::println("caught {:f}", got);
   // The happy path: no throw, dtor still exactly once.
   try {
     got = risky((double)argc + 2.0);
-  } catch (double e) {
+  } catch (double) {
     got = -1.0;
   }
-  printf("clean %f\n", got);
+  std::println("clean {:f}", got);
   return 0;
 }

@@ -38,11 +38,36 @@
 // Seeds derive from `argc` so no constant fold can pre-compute a byte
 // string. The program is deterministic and has no UB: every byte of every
 // array is written before it is read, and no view outlives its call.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The subject is print_hex's MUTABLE byte view beside print_hex_const's shared one, and print_chars' mutable `char *a`. Static analysis asks for that
+// parameter to point to const (c:S995), so this file is the program's
+// Sonar-clean TWIN, where it does, and emitrust-ast-probe's `mutable-array-domain-views`
+// mutation drops the pointee's const in the parsed clang AST (the
+// declaration, every use, the function type, and the qualification
+// conversion Sema put on each caller's argument). The changed unit goes
+// through emitrust-cc's own import, lowering, actor lift and crate
+// rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang's
+// build of the changed unit printed back as C, whose argc == 1 stdout is
+// also recorded in Inputs/byte-view-array-domain.expected (scripts/ast-mutation-expected.py).
+// PARITY shows the probe's path prints, for the unchanged twin, what
+// `emitrust-cc --emit=rust` prints; REPARSE shows the changed unit is the
+// tree clang builds from its C; ORIGINAL pins the changed signature.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust mutable-array-domain-views %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check mutable-array-domain-views %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=c mutable-array-domain-views %s | FileCheck %s --check-prefix=ORIGINAL
+// ORIGINAL: static void print_hex(unsigned char *p, int len) {
+// ORIGINAL: static void print_chars(const char *tag, char *a, int n) {
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name byte_view_array_domain mutable-array-domain-views %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c mutable-array-domain-views %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/byte_view_array_domain > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/byte-view-array-domain.expected %t.native.out
 // RUN: %t.native x y > %t.native3.out
 // RUN: %t.crate/target/release/byte_view_array_domain x y > %t.rust3.out
 // RUN: diff %t.native3.out %t.rust3.out
@@ -56,24 +81,21 @@ typedef struct {
   double bathrooms;
 } house_t;
 
-static void print_hex(unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+static void print_hex(const unsigned char *p, int len) {
+  for (int i = 0; i < len; i++)
     printf("%02x", p[i]);
   printf("\n");
 }
 
 static void print_hex_const(const unsigned char *p, int len) {
-  int i;
-  for (i = 0; i < len; i++)
+  for (int i = 0; i < len; i++)
     printf("[%02x]", p[i]);
   printf("\n");
 }
 
 /* Writes every byte: the whole copy-out is exercised. */
 static void zap(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = (unsigned char)(0xa0 + i);
 }
 
@@ -85,15 +107,13 @@ static void low_byte(unsigned char *p, int n) {
 
 /* Read-modify-write through the view. */
 static void bump(unsigned char *p, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     p[i] = (unsigned char)(p[i] + 1);
 }
 
-static void print_chars(const char *tag, char *a, int n) {
-  int i;
+static void print_chars(const char *tag, const char *a, int n) {
   printf("%s", tag);
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     printf(" %d", (int)a[i]);
   printf("\n");
 }

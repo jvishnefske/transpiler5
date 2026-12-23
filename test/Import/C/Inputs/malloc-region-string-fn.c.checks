@@ -1,0 +1,31 @@
+; FileCheck patterns for malloc-region-string-fn.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @heap_strcpy
+CHECK: %[[BACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
+CHECK: %[[DST:.*]] = emitrust.slice_of mut %[[BACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_strcpy"(%[[DST]], %{{.*}})
+CHECK-LABEL: func.func @heap_strcat
+CHECK: emitrust.call_opaque "__emitrust_strcpy"
+CHECK: emitrust.call_opaque "__emitrust_strcat"
+CHECK: emitrust.call_opaque "__emitrust_strncpy"
+CHECK-LABEL: func.func @heap_memcpy
+CHECK: %[[MBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
+CHECK: %[[MDST:.*]] = emitrust.slice_of mut %[[MBACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_memcpy"(%[[MDST]], %{{.*}}, %{{.*}})
+CHECK-LABEL: func.func @heap_memset
+CHECK: %[[SBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
+CHECK: %[[SDST:.*]] = emitrust.slice_of mut %[[SBACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_memset"(%[[SDST]], %{{.*}}, %{{.*}})
+CHECK-LABEL: func.func @heap_strlen
+CHECK: %[[LBACK:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
+CHECK: emitrust.slice_of %[[LBACK]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_strlen"
+CHECK-LABEL: func.func @stack_strcpy
+CHECK: %[[SB:.*]] = emitrust.variable named "b" : !emitrust.lvalue<!emitrust.array<8xi8>>
+CHECK: emitrust.slice_of mut %[[SB]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.mut_ref<!emitrust.slice<i8>>
+CHECK: emitrust.call_opaque "__emitrust_strcpy"
+CHECK-LABEL: func.func @heap_subscript
+CHECK: %[[PB:.*]] = emitrust.variable : !emitrust.lvalue<!emitrust.array<8xi8>>
+CHECK-NOT: emitrust.slice_of
+CHECK: emitrust.subscript %[[PB]][%{{.*}}] : (!emitrust.lvalue<!emitrust.array<8xi8>>, i64) -> !emitrust.lvalue<i8>
+CHECK: return

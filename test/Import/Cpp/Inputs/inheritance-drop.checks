@@ -1,0 +1,40 @@
+// CHECK-DAG: emitrust.struct_def @B ["x"] [i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @D ["base", "y"] [!emitrust.struct<"B">, i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @E ["base", "z"] [!emitrust.struct<"B">, i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @M ["base", "m"] [!emitrust.struct<"B">, i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @L ["base", "l"] [!emitrust.struct<"M">, i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @Shape [] [] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @Circle ["base", "r"] [!emitrust.struct<"Shape">, i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: emitrust.struct_def @V ["id"] [i32] {{.*}}emitrust.has_drop}
+// CHECK-DAG: func.func @B_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"B">>) attributes {emitrust.drop_impl, emitrust.method_of = "B"}
+// CHECK-DAG: func.func @E_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"E">>) attributes {emitrust.drop_impl, emitrust.method_of = "E"}
+// CHECK-DAG: func.func @Shape_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"Shape">>) attributes {emitrust.drop_impl, emitrust.method_of = "Shape"}
+// CHECK-DAG: func.func @V_dtor(%arg0: !emitrust.mut_ref<!emitrust.struct<"V">>) attributes {emitrust.drop_impl, emitrust.method_of = "V"}
+// NODTOR-NOT: @D_dtor
+// NODTOR-NOT: @M_dtor
+// NODTOR-NOT: @L_dtor
+// NODTOR-NOT: @Circle_dtor
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct B {
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct D {
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct E {
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct M {
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct L {
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct Shape {}
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct Circle {
+// RUST: #[derive(Clone, Default)]
+// RUST-NEXT: struct V {
+// RUST: impl Drop for B {
+// RUST: impl Drop for E {
+// RUST: impl Drop for Shape {
+// RUST: impl Drop for V {
+// RUSTNODROP-NOT: impl Drop for D
+// RUSTNODROP-NOT: impl Drop for M
+// RUSTNODROP-NOT: impl Drop for L
+// RUSTNODROP-NOT: impl Drop for Circle

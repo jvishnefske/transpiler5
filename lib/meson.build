@@ -104,6 +104,23 @@ if clang_exe.found()
   endif
 endif
 
+# FR-292: the same trick for the libstdc++ headers the wrapped clang++
+# compiles C++ against on Linux (the include/c++/<version> directories in its
+# search list), so the in-process importer parses the very standard library
+# the EndToEnd native leg is built with instead of the host's.
+if host_machine.system() != 'darwin' and clang_exe.found()
+  libstdcxx_probe = run_command('sh', '-c',
+    'echo | "' + clang_exe.full_path() + '++" -E -x c++ - -v 2>&1 | '
+    + 'sed -n "/search starts here/,/End of search list/p" | '
+    + 'grep -o "/[^ ]*/include/c++/[0-9][^ ]*" | paste -sd: -',
+    check: false)
+  emitrust_libstdcxx_dirs = libstdcxx_probe.stdout().strip()
+  if libstdcxx_probe.returncode() == 0 and emitrust_libstdcxx_dirs != ''
+    importc_resource_args += ['-DEMITRUST_CLANG_LIBSTDCXX_DIRS="'
+                              + emitrust_libstdcxx_dirs + '"']
+  endif
+endif
+
 # Same trick for Darwin's SDK sysroot (baked in at configure time rather than read
 # from $SDKROOT/xcrun at run time: lit sandboxes the test environment and
 # doesn't forward SDKROOT). $SDKROOT from the configuring shell (e.g. the
@@ -154,6 +171,7 @@ lib_importc = static_library('MLIREmitRustImportC',
   'ImportC/ImportCPlanning.cpp',
   'ImportC/ImportCRecovery.cpp',
   'ImportC/RejectionLedger.cpp',
+  'ImportC/StdFormatString.cpp',
   include_directories: emitrust_inc,
   cpp_args: emitrust_cpp_args + importc_resource_args,
   link_with: [libemitrust_dialect],

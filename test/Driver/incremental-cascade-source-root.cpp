@@ -37,6 +37,8 @@
 // RUN: emitrust-cc --emit=crate --recover %s -o %t.recover.crate 2>/dev/null
 // RUN: diff -r %t.crate/src %t.recover.crate/src
 
+#include <utility>
+
 // --- The rejected type: an instantiation reached ON DEMAND from use_box's
 // --- body (graph node `BoxI32`), dropped for its copy constructor. Its
 // --- own cause is in the ledger (FR-115), not in the coloring.
@@ -45,14 +47,14 @@ template <typename T> struct Box {
   Box(const Box &o) : v(o.v) {}
 };
 int use_box() {
-  Box<int> *b = 0;
+  const Box<int> *b = nullptr;
   return b ? b->v : 0;
 }
 
 // --- The enum twin: rejected for a keyword enumerator, then named by
 // --- use_enum. Graph node `Bad` carries `enum-def-rejected` itself.
-enum Bad { fn = 0, ok = 1 };
-int use_enum() { Bad b = ok; return (int)b; }
+enum class Bad { fn = 0, ok = 1 };
+int use_enum() { Bad b = Bad::ok; return std::to_underlying(b); }
 
 // --- In subset, so the crate is not empty.
 int fine(int a) { return a + 1; }

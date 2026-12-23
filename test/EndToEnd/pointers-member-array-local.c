@@ -30,15 +30,13 @@ struct T { int tag; int arr[6]; };
 struct B { u8 rk[8]; u8 iv[4]; };
 
 static void bump(int *xs, int n) {
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     xs[i] = xs[i] * 2 + 1;
 }
 
 static u8 fold(const u8 *xs, int n) {
   u8 acc = 0;
-  int i;
-  for (i = 0; i < n; i++)
+  for (int i = 0; i < n; i++)
     acc = (u8)(acc ^ (u8)(xs[i] + (u8)i));
   return acc;
 }
@@ -57,11 +55,11 @@ static int typed_walk(struct T *s, int k) {
 }
 
 /* Window backing, arrow root: absolute byte cursor from offset 8. */
-static int window_walk(struct B *b, int k) {
+static int window_walk(const struct B *b, int k) {
   const u8 *p = b->iv;
   int acc;
   p += k;
-  acc = (int)(p[1] ^ *p);
+  acc = p[1] ^ *p;
   p = b->iv;
   return acc + (int)fold(p, 4);
 }
@@ -78,7 +76,7 @@ static void window_write(struct B *b) {
 static int dot_roots(int seed) {
   struct T s;
   struct B b;
-  int *q;
+  const int *q;
   const u8 *w;
   int i;
   s.tag = seed;

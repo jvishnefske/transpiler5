@@ -29,11 +29,34 @@
 //   reset=4  guarded=58  nested=75  shadow=19
 // while every `nolabel=` control stayed correct on both sides.
 // Deterministic, no UB.
-// RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang -std=c11 %s -o %t.native
+//
+// The two shadow functions (case 6) are the one construct static analysis
+// reports here in every spelling: the loop's `int s = 2;` shadows the
+// function's `s` (c:S1117), and two places named `s` is what case 6 is
+// about. So this file is the program's Sonar-clean TWIN, where the inner
+// variable is `t`, and emitrust-ast-probe's `shadowed-loop-locals` mutation
+// renames that declaration to `s` in the parsed clang AST (uses bind to the
+// declaration, not the spelling, so that is the whole change). The changed
+// unit goes through emitrust-cc's own import, lowering, actor lift and crate
+// rendering (tools/emitrust-ast-probe/EndToEnd.cpp); the native is clang's
+// build of the changed unit printed back as C, and the argc == 1 stdout is
+// also recorded in Inputs/label-hoist-reinit.expected
+// (scripts/ast-mutation-expected.py). PARITY shows the probe's path prints,
+// for the unchanged twin, what `emitrust-cc --emit=rust` prints; REPARSE
+// shows the changed unit is the tree clang builds from its C.
+// RUN: emitrust-cc --emit=rust %s -o %t.twin-cc.rs
+// RUN: emitrust-ast-probe --twin --emit=rust shadowed-loop-locals %s > %t.twin-probe.rs
+// RUN: diff %t.twin-cc.rs %t.twin-probe.rs
+// RUN: emitrust-ast-probe --emit=check shadowed-loop-locals %s | FileCheck %s --check-prefix=REPARSE
+// REPARSE: shape: match
+// RUN: emitrust-ast-probe --emit=crate -o %t.crate --crate-name label_hoist_reinit shadowed-loop-locals %s
+// RUN: cargo build --release --offline --manifest-path %t.crate/Cargo.toml
+// RUN: emitrust-ast-probe --emit=c shadowed-loop-locals %s > %t.orig.c
+// RUN: clang -std=c11 %t.orig.c -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/label_hoist_reinit > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
+// RUN: diff %S/Inputs/label-hoist-reinit.expected %t.native.out
 // RUN: %t.native a > %t.native2.out
 // RUN: %t.crate/target/release/label_hoist_reinit a > %t.rust2.out
 // RUN: diff %t.native2.out %t.rust2.out
@@ -175,9 +198,9 @@ static int sum_shadow_labelled(int n) {
   int s = 100;
   int total = 0;
   for (int i = 0; i < n; i++) {
-    int s = 2;
-    s += i;
-    total += s;
+    int t = 2;
+    t += i;
+    total += t;
   }
   for (int k = 0; k < n; k++)
     total += s / 50 + k;
@@ -191,9 +214,9 @@ static int sum_shadow_nolabel(int n) {
   int s = 100;
   int total = 0;
   for (int i = 0; i < n; i++) {
-    int s = 2;
-    s += i;
-    total += s;
+    int t = 2;
+    t += i;
+    total += t;
   }
   for (int k = 0; k < n; k++)
     total += s / 50 + k;

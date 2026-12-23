@@ -18,7 +18,7 @@
 int printf(const char *, ...);
 
 /* Callee that walks its slice parameter. */
-int walk_sum(int *p, int n) {
+int walk_sum(const int *p, int n) {
   int s = 0;
   while (n > 0) {
     s = s + *p;
@@ -41,7 +41,7 @@ void bump(int *v) {
 }
 
 /* Reslice pass-through: a slice parameter fed to another slice callee. */
-int tail_sum(int *q, int n) {
+int tail_sum(const int *q, int n) {
   q++;
   return walk_sum(q, n - 1);
 }

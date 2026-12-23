@@ -32,7 +32,7 @@
 //
 // RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports \
 // RUN:   --crate-name=cabislice %s -o %t.crate --build
-// RUN: clang -std=c11 -DC_ABI_NATIVE_MAIN %s -o %t.native
+// RUN: clang -std=c11 %S/Inputs/c-abi-exports-slice-dlopen-native-main.c -o %t.native
 // RUN: clang -std=c11 %S/Inputs/c-abi-exports-slice-dlopen-host.c \
 // RUN:   -o %t.host -ldl
 //
@@ -62,7 +62,7 @@ unsigned hdr_bitrate(const unsigned char *h) {
        {0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224}},
   };
   return 2 *
-         halfrate[!!((h[1]) & 0x8)][(((h[1]) >> 1) & 3) - 1][((h[2]) >> 4)];
+         halfrate[!!(h[1] & 0x8)][((h[1] >> 1) & 3) - 1][h[2] >> 4];
 }
 
 /* A scalar AFTER the pointer: `k` must keep its own argument slot. */
@@ -78,19 +78,6 @@ unsigned bump_read(const unsigned char *p) {
   return p[1];
 }
 
-// The native oracle's entry point, compiled only for the native leg. It runs
-// the SAME driver body the dlopen host runs, so the two outputs are comparable
-// by construction.
-#ifdef C_ABI_NATIVE_MAIN
-#include <stdio.h>
-#include "Inputs/c-abi-exports-slice-dlopen-driver.h"
-
-int main(int argc, char **argv) {
-  (void)argv;
-  run_driver(argc);
-  return 0;
-}
-#endif
 
 // TOML:      [lib]
 // TOML-NEXT: name = "cabislice"

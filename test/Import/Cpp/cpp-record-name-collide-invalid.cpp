@@ -31,69 +31,30 @@
 // test/EndToEnd/cpp-namespace-records.cpp). What the prefix does create
 // is a fresh collision opportunity between a namespaced record and a
 // hand-written global spelled like its composed name — the PREFIX legs.
-// RUN: split-file %s %t
-// RUN: not emitrust-cc --emit=rust %t/rename-collide.cpp 2>&1 | FileCheck %s --check-prefix=RENAME
-// RUN: not emitrust-cc --emit=rust %t/rename-collide-reverse.cpp 2>&1 | FileCheck %s --check-prefix=RENAMEREV
-// RUN: emitrust-import-c %t/rename-collide.cpp | FileCheck %s --check-prefix=PRESERVED
-// RUN: not emitrust-cc --emit=rust %t/rename-diffshape.cpp 2>&1 | FileCheck %s --check-prefix=DIFFSHAPE
-// RUN: not emitrust-import-c %t/prefix-collide.cpp 2>&1 | FileCheck %s --check-prefix=PREFIX
-// RUN: not emitrust-cc --emit=rust %t/prefix-collide.cpp 2>&1 | FileCheck %s --check-prefix=PREFIXRENAME
-// RUN: not emitrust-import-c %t/prefix-collide-reverse.cpp 2>&1 | FileCheck %s --check-prefix=PREFIXREV
-// RUN: emitrust-cc --recover --emit=rust %t/rename-collide.cpp | FileCheck %s --check-prefix=RENAMEREC --implicit-check-not="7i32"
-// RUN: emitrust-cc --recover --emit=rust %t/rename-collide.cpp 2>&1 >/dev/null | FileCheck %s --check-prefix=RENAMERECDIAG
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-name-collide-invalid/rename-collide.cpp 2>&1 | FileCheck %s --check-prefix=RENAME
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-name-collide-invalid/rename-collide-reverse.cpp 2>&1 | FileCheck %s --check-prefix=RENAMEREV
+// RUN: emitrust-import-c %S/Inputs/cpp-record-name-collide-invalid/rename-collide.cpp | FileCheck %s --check-prefix=PRESERVED
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-name-collide-invalid/rename-diffshape.cpp 2>&1 | FileCheck %s --check-prefix=DIFFSHAPE
+// RUN: not emitrust-import-c %S/Inputs/cpp-record-name-collide-invalid/prefix-collide.cpp 2>&1 | FileCheck %s --check-prefix=PREFIX
+// RUN: not emitrust-cc --emit=rust %S/Inputs/cpp-record-name-collide-invalid/prefix-collide.cpp 2>&1 | FileCheck %s --check-prefix=PREFIXRENAME
+// RUN: not emitrust-import-c %S/Inputs/cpp-record-name-collide-invalid/prefix-collide-reverse.cpp 2>&1 | FileCheck %s --check-prefix=PREFIXREV
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-record-name-collide-invalid/rename-collide.cpp | FileCheck %s --check-prefix=RENAMEREC --implicit-check-not="7i32"
+// RUN: emitrust-cc --recover --emit=rust %S/Inputs/cpp-record-name-collide-invalid/rename-collide.cpp 2>&1 >/dev/null | FileCheck %s --check-prefix=RENAMERECDIAG
 
-//--- rename-collide.cpp
+// Input file Inputs/cpp-record-name-collide-invalid/rename-collide.cpp.
 // SILENT-MISCOMPILE PIN (measured at HEAD: native `101 1`, emitted crate
 // `101 101` — `BoxI32::get`'s body was never emitted at all). The tag
 // `box_i32` claims the emitted name `BoxI32` first; the hand-written
 // `BoxI32` that follows must NOT be merged into it.
 // RENAME: rename-collide.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct 'BoxI32' collides with the emitted name of a different struct in this translation unit
-extern "C" int printf(const char *, ...);
-struct box_i32 {
-  int v;
-  int get() const { return v + 100; }
-};
 
-struct BoxI32 {
-  int v;
-  int get() const { return v + 7; }
-};
-
-int main(int argc, char **argv) {
-  box_i32 a;
-  a.v = argc;
-  BoxI32 b;
-  b.v = argc;
-  printf("%d %d\n", a.get(), b.get());
-  return 0;
-}
-
-//--- rename-collide-reverse.cpp
+// Input file Inputs/cpp-record-name-collide-invalid/rename-collide-reverse.cpp.
 // The mirror order: `BoxI32` is imported first and `box_i32` collides
 // with it. Same wording, so the diagnostic does not depend on
 // declaration order.
 // RENAMEREV: rename-collide-reverse.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct 'BoxI32' collides with the emitted name of a different struct in this translation unit
-extern "C" int printf(const char *, ...);
-struct BoxI32 {
-  int v;
-  int get() const { return v + 7; }
-};
 
-struct box_i32 {
-  int v;
-  int get() const { return v + 100; }
-};
-
-int main(int argc, char **argv) {
-  BoxI32 b;
-  b.v = argc;
-  box_i32 a;
-  a.v = argc;
-  printf("%d %d\n", a.get(), b.get());
-  return 0;
-}
-
-//--- rename-diffshape.cpp
+// Input file Inputs/cpp-record-name-collide-invalid/rename-diffshape.cpp.
 // The SAME two tags with DIFFERENT field shapes. This shape already
 // failed loudly, but with a factually wrong wording — "in another
 // translation unit" on a single-file input, because the only clash the
@@ -101,29 +62,8 @@ int main(int argc, char **argv) {
 // same-TU guard runs first now, so the diagnostic tells the truth.
 // DIFFSHAPE: rename-diffshape.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct 'BoxI32' collides with the emitted name of a different struct in this translation unit
 // DIFFSHAPE-NOT: another translation unit
-extern "C" int printf(const char *, ...);
-struct box_i32 {
-  int v;
-  int w;
-  int get() const { return v + 100; }
-};
 
-struct BoxI32 {
-  int v;
-  int get() const { return v + 7; }
-};
-
-int main(int argc, char **argv) {
-  box_i32 a;
-  a.v = argc;
-  a.w = 0;
-  BoxI32 b;
-  b.v = argc;
-  printf("%d %d\n", a.get(), b.get());
-  return 0;
-}
-
-//--- prefix-collide.cpp
+// Input file Inputs/cpp-record-name-collide-invalid/prefix-collide.cpp.
 // FR-108's namespace prefix CREATES this shape: `ns::box` composes the
 // emitted name `ns_ns_box`, which a hand-written global tag may already
 // spell literally. The two are different C++ types and must not share a
@@ -133,52 +73,10 @@ int main(int argc, char **argv) {
 // Under the idiomatic rename both compose `NsNsBox` instead; the guard
 // quotes whichever spelling the mode emits.
 // PREFIXRENAME: prefix-collide.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct 'NsNsBox' collides with the emitted name of a different struct in this translation unit
-extern "C" int printf(const char *, ...);
-struct ns_ns_box {
-  int v;
-  int get() const { return v; }
-};
 
-namespace ns {
-struct box {
-  int v;
-  int get() const { return v + 100; }
-};
-} // namespace ns
-
-int main(int argc, char **argv) {
-  ns_ns_box a;
-  a.v = argc;
-  ns::box b;
-  b.v = argc;
-  printf("%d %d\n", a.get(), b.get());
-  return 0;
-}
-
-//--- prefix-collide-reverse.cpp
+// Input file Inputs/cpp-record-name-collide-invalid/prefix-collide-reverse.cpp.
 // The mirror order for the prefix-induced clash.
 // PREFIXREV: prefix-collide-reverse.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: struct 'ns_ns_box' collides with the emitted name of a different struct in this translation unit
-extern "C" int printf(const char *, ...);
-namespace ns {
-struct box {
-  int v;
-  int get() const { return v + 100; }
-};
-} // namespace ns
-
-struct ns_ns_box {
-  int v;
-  int get() const { return v; }
-};
-
-int main(int argc, char **argv) {
-  ns::box b;
-  b.v = argc;
-  ns_ns_box a;
-  a.v = argc;
-  printf("%d %d\n", a.get(), b.get());
-  return 0;
-}
 
 // Rename OFF is the AST-pure injective spelling, and it still transpiles
 // the clashing pair: two structs, two method sets, no diagnostic. This

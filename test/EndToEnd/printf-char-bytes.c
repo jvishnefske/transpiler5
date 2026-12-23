@@ -89,7 +89,6 @@ int main(int argc, char **argv) {
   char out[64];
   int i;
   int j;
-  int k;
   int n;
 
   /* 1. printf("%c") over ALL 256 byte values, rotated by argc. Before the
@@ -151,11 +150,16 @@ int main(int argc, char **argv) {
      boundary. The returned length is the FULL formatted length either way. */
   for (i = 0; i < 4; i++) {
     for (j = 0; j < 6; j++) {
-      out[0] = out[1] = out[2] = out[3] = out[4] = out[5] = 'Z';
+      out[0] = 'Z';
+      out[1] = 'Z';
+      out[2] = 'Z';
+      out[3] = 'Z';
+      out[4] = 'Z';
+      out[5] = 'Z';
       n = snprintf(out, j, "%c%c%c", (0x80 + i + argc) & 0xff,
                    (0xfd - i) & 0xff, 'q');
       printf("s%d,%d:%d:", i, j, n);
-      for (k = 0; k < 6; k++)
+      for (int k = 0; k < 6; k++)
         printf("%02x", (unsigned char)out[k]);
       printf("\n");
     }

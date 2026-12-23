@@ -32,7 +32,7 @@
 // RUST: fn step(&mut self) -> i32
 // RUST: bump(self.v)
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int g = 7;
 
@@ -45,12 +45,12 @@ int solo_bump(int d) { solo = solo + d; return solo; }
 
 struct S {
   int v;
-  S(int x) : v(x) {}
+  explicit S(int x) : v(x) {}
   int step() { return bump(v); }
 };
 
 int main(int argc, char **) {
   S s(argc);
-  printf("%d %d\n", s.step(), solo_bump(argc));
+  std::println("{} {}", s.step(), solo_bump(argc));
   return 0;
 }

@@ -10,47 +10,47 @@
 // pins a type argument and a W2.28 value argument composing in one
 // suffix on a partial's instantiation. Every value derives from argc,
 // so constant folding cannot pre-compute the answers.
-// Byte-identical vs `clang++ -std=c++17`.
+// Byte-identical vs `clang++ -std=c++23`.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_template_partial_spec > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 template <typename T>
 struct W {
-  int k(int x) { return x + 1; }
+  int k(int x) const { return x + 1; }
 };
 
 template <typename T>
 struct W<T *> {
-  int k(int x) { return x + 2; }
+  int k(int x) const { return x + 2; }
 };
 
 template <typename A, typename B>
 struct P {
   A v;
-  int m() { return (int)v + 10; }
+  int m() const { return (int)v + 10; }
 };
 
 template <typename A>
 struct P<A, int> {
   A v;
-  int m() { return (int)v + 20; }
+  int m() const { return (int)v + 20; }
 };
 
 template <typename T, int N>
 struct Arr {
   T data[N];
-  int tag() { return 1000 + N; }
+  int tag() const { return 1000 + N; }
 };
 
 template <typename T, int N>
 struct Arr<T *, N> {
   int hits;
-  int tag() { return 2000 + N + hits; }
+  int tag() const { return 2000 + N + hits; }
 };
 
 int main(int argc, char **argv) {
@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
   a4.data[0] = seed + 6;
   a4.data[3] = seed + 7;
   a5.hits = seed + 8;
-  printf("%d %d %d %d %d %d %d %d\n", w1.k(seed), w2.k(seed), w3.k(seed),
+  std::println("{} {} {} {} {} {} {} {}", w1.k(seed), w2.k(seed), w3.k(seed),
          p1.m(), p2.m(), a4.tag() + a4.data[0] + a4.data[3], a5.tag(),
          (int)sizeof(a4.data) / (int)sizeof(a4.data[0]));
   return 0;

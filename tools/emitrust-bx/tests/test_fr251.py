@@ -495,9 +495,17 @@ CXX_REJECTS = [
         [("7:5", "unsupported: std::vector::resize without a fill value")],
     ),
     (
-        'int main() {\n    std::string s = "ab";\n    int n = 0;\n    for (char c : s) {\n        n += c;\n    }\n'
+        # FR-295: a char COPY is in (`for c in bx::bytes(&s)`); a reference
+        # to a String's byte has no safe Rust image
+        'int main() {\n    std::string s = "ab";\n    int n = 0;\n    for (const char& c : s) {\n        n += c;\n    }\n'
         "    return 0;\n}\n",
-        [("8:5", "unsupported: range-based for over a std::string")],
+        [
+            (
+                "8:5",
+                "unsupported: range-based for over a std::string by reference (only a char copy, "
+                "`for (char c : s)`)",
+            )
+        ],
     ),
     (
         'int main() {\n    std::string s = "ab";\n    bool b = s < "b";\n    return 0;\n}\n',

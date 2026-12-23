@@ -40,55 +40,54 @@ for mod, tus in B.items():
                 targets.add((tu["path"].split("fsrc/")[1], f["name"], f["kind"], i))
 
 
+_CROW_EXACT = {
+    "private or protected member": "C:private",
+    "default member initializer": "C:NSDMI",
+    "const data member": "C:const-field",
+    "static data member": "C:static-data-member",
+    "nested class": "C:nested-class",
+    "enum inside a class": "C:enum-in-class",
+    "user-declared destructor": "C:destructor",
+    "overloaded constructor": "C:ctor-overload/copy",
+    "user-declared copy or move constructor": "C:ctor-overload/copy",
+    "member function declared but not defined": "C:method-defined-in-another-TU",
+}
+
+
+def _crow_data_member(raw_type):
+    t = re.sub(r"\s*const$", "", raw_type)
+    if t.split("::")[-1] in ENUMS:
+        return "C:enum-field"
+    if re.search(r"\[\d+\]$", t):
+        return "C:array-field"
+    if t.endswith("*"):
+        return "C:pointer-field"
+    for substr, label in (
+        ("unique_ptr", "C:unique_ptr-field"),
+        ("std::map", "C:map-field"),
+        ("std::vector", "C:vector<non-kernel>-field"),
+    ):
+        if substr in t:
+            return label
+    return "C:field-of-unimported-class"
+
+
 def crow(msg):
     """class-level row (header)"""
     m = msg.replace("unsupported: ", "")
-    if m.startswith("struct with members outside"):
+    if m.startswith(("struct with members outside", "use of a rejected data member")):
         return None
-    if m == "private or protected member":
-        return "C:private"
-    if m == "default member initializer":
-        return "C:NSDMI"
-    if m == "const data member":
-        return "C:const-field"
-    if m == "static data member":
-        return "C:static-data-member"
-    if m == "nested class":
-        return "C:nested-class"
-    if m == "enum inside a class":
-        return "C:enum-in-class"
-    if m == "user-declared destructor":
-        return "C:destructor"
+    if m in _CROW_EXACT:
+        return _CROW_EXACT[m]
     if m.startswith("class with a base class"):
         return "C:inheritance"
-    if m in ("overloaded constructor", "user-declared copy or move constructor"):
-        return "C:ctor-overload/copy"
-    if m == "member function declared but not defined":
-        return "C:method-defined-in-another-TU"
     mm = re.match(r"data member of type '(.*)'", m)
     if mm:
-        t = re.sub(r"\s*const$", "", mm.group(1))
-        if t.split("::")[-1] in ENUMS:
-            return "C:enum-field"
-        if t in ("std::string", "std::string *"):
-            pass
-        if re.search(r"\[\d+\]$", t):
-            return "C:array-field"
-        if t.endswith("*"):
-            return "C:pointer-field"
-        if "unique_ptr" in t:
-            return "C:unique_ptr-field"
-        if "std::map" in t:
-            return "C:map-field"
-        if "std::vector" in t:
-            return "C:vector<non-kernel>-field"
-        return "C:field-of-unimported-class"
+        return _crow_data_member(mm.group(1))
     if "whose body is not a member-initializer" in m or "constructor whose body" in m:
         return "C:ctor-body(inline)"
     if m.startswith("enumerator"):
         return "C:enum-in-class"
-    if m.startswith("use of a rejected data member"):
-        return None
     if "expression statement that is not a call" in m or "may reach its end" in m:
         return None  # instrument artifact
     return "C:inline-body:" + census_tag(m)
@@ -107,39 +106,46 @@ def census_tag(m):
     return census.classify(m)[0]
 
 
-def orow(msg, kind):
-    m = msg.replace("unsupported: ", "")
+_OROW_EXACT = {
+    "member access": "B:member access (base of an unimported/rejected class)",
+    "delegating or base-class constructor initializer": "C:inheritance",
+    "array subscript": "B:array-subscript",
+}
+
+
+def _is_orow_ignored(m, kind):
     if kind in ("CXXConstructorDecl",) and (
         "expression statement that is not a call" in m or "may reach its end" in m
     ):
-        return None  # instrument artifact
+        return True  # instrument artifact
     if kind == "CXXDestructorDecl" and (
         m.startswith("identifier '~") or m == "exception specification"
     ):
-        return None  # instrument artifact (dtor imported as a method)
-    if m.startswith("use of a rejected data member"):
-        return None  # cascade of a C: field row
-    if m == "member access":
-        return "B:member access (base of an unimported/rejected class)"
+        return True  # instrument artifact (dtor imported as a method)
+    return (
+        m.startswith("use of a rejected data member")
+        or m == "return with a value in a void function"
+    )
+
+
+def orow(msg, kind):
+    m = msg.replace("unsupported: ", "")
+    if _is_orow_ignored(m, kind):
+        return None
+    if m in _OROW_EXACT:
+        return _OROW_EXACT[m]
     if "whose body is not a member-initializer" in m:
         return "B:ctor-body"
-    if m == "delegating or base-class constructor initializer":
-        return "C:inheritance"
     if re.match(r"member function '.*' defined twice", m) or re.match(
         r"'.*' takes \d+ arguments, \d+ given", m
     ):
         return "B:method-overloading"
-    if m == "return with a value in a void function":
-        return None  # cascade of a rejected return type
-    if m == "array subscript":
-        return "B:array-subscript"
     if m.startswith("call to library function"):
         mm = re.search(r"'(\w+)'", m)
         return "B:libcall:" + (mm.group(1) if mm else "?")
     if m.startswith("call of a rejected header function"):
         return "B:hdr-fn-rejected"
-    t = census_tag(m)
-    return "B:" + t
+    return "B:" + census_tag(m)
 
 
 def fn_key(t, f, occ):
@@ -166,6 +172,16 @@ for t in R:
         )
 
 
+def _close_class_rows(nm, by_name, deps, seen=None):
+    seen = seen if seen is not None else set()
+    out = set(by_name.get(nm, set()))
+    for d in deps.get(nm, ()):
+        if d not in seen:
+            seen.add(d)
+            out |= _close_class_rows(d, by_name, deps, seen)
+    return out
+
+
 # class field dependency closure (by class name within TU) + callee closure
 def class_rows_closure(t):
     rf = t["rec_fields"]
@@ -176,7 +192,7 @@ def class_rows_closure(t):
                 {crow(m) for _, m in f["class_rows"]} - {None}
             )
     deps = {}
-    for rid, v in rf.items():
+    for v in rf.values():
         nm, ftys = v[0], v[1:]
         if nm in by_name:
             deps[nm] = {
@@ -184,19 +200,7 @@ def class_rows_closure(t):
                 for o in by_name
                 if o != nm and any(re.search(r"\b%s\b" % o, ft) for ft in ftys)
             }
-
-    def clos(nm, seen=None):
-        seen = seen or set()
-        out = set(by_name.get(nm, set()))
-        for d in deps.get(nm, ()):
-            if d not in seen:
-                seen.add(d)
-                out |= {
-                    r + " [via field %s]" % d if False else r for r in clos(d, seen)
-                }
-        return out
-
-    return {nm: clos(nm) for nm in by_name}, deps
+    return {nm: _close_class_rows(nm, by_name, deps) for nm in by_name}, deps
 
 
 full = {}

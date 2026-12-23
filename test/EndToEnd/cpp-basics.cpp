@@ -4,25 +4,24 @@
 // the IR level end to end through a built Rust binary: a namespace
 // (flattened symbol), a nested namespace, extern "C" linkage, bool, and a
 // plain data-only struct/class with access specifiers. main returns 0 and
-// reports everything via printf, so lit's per-command exit-code checking
-// covers both runs and diff covers the observable behavior. The native
-// leg is built with clang++ (not clang), since the source is compiled as
-// C++; printf is declared `extern "C"` so the native C++ build links
-// against libc's printf instead of mangling a C++-linkage lookup for it.
+// reports everything via std::println, so lit's per-command exit-code
+// checking covers both runs and diff covers the observable behavior. The
+// native leg is built with clang++ (not clang), since the source is
+// compiled as C++.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_basics > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 namespace shapes {
 int area(int w, int h) {
   return w * h;
 }
 
-int base_offset = 100;
+const int base_offset = 100;
 
 namespace detail {
 int adjust(int x) {
@@ -67,9 +66,9 @@ int main(void) {
   total = total + shapes::detail::adjust(total);
   total = total + c_linked_add(pr.a, pr.b);
 
-  printf("area+offset+adjust+sum=%d\n", total);
-  printf("is_even(4)=%d\n", is_even(4));
-  printf("is_even(5)=%d\n", is_even(5));
-  printf("point=%d,%d pair=%d,%d\n", p.x, p.y, pr.a, pr.b);
+  std::println("area+offset+adjust+sum={}", total);
+  std::println("is_even(4)={}", static_cast<int>(is_even(4)));
+  std::println("is_even(5)={}", static_cast<int>(is_even(5)));
+  std::println("point={},{} pair={},{}", p.x, p.y, pr.a, pr.b);
   return 0;
 }

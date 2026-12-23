@@ -793,7 +793,8 @@ KILLER = os.path.join(ROOT, "test", "EndToEnd", "bx-alg-sort.cpp")
 def killer_input():
     """The 128-element McIlroy adversary input embedded in the EndToEnd test."""
     text = open(KILLER).read()
-    body = text[text.index("std::vector<int> v = {") + len("std::vector<int> v = {") :]
+    head = "std::vector v = {"  # class template argument deduction: vector<int>
+    body = text[text.index(head) + len(head) :]
     body = body[: body.index("}")]
     return [int(x) for x in body.replace("\n", " ").split(",")]
 

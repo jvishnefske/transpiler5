@@ -1,9 +1,9 @@
 // RUN: split-file %s %t
-// RUN: emitrust-import-c %t/record.c | FileCheck %s --check-prefix=RECORD
+// RUN: emitrust-import-c %t/record.c | FileCheck %S/Inputs/slice-param-delegation-record.c.checks --check-prefix=RECORD
 // RUN: emitrust-import-c %t/record.c -o %t/record.mlir
-// RUN: emitrust-opt %t/record.mlir | FileCheck %s --check-prefix=ROUNDTRIP
-// RUN: emitrust-import-c %t/silent.c | FileCheck %s --check-prefix=SILENT
-// RUN: emitrust-import-c %t/scalar.c | FileCheck %s --check-prefix=SCALAR
+// RUN: emitrust-opt %t/record.mlir | FileCheck %S/Inputs/slice-param-delegation-record.c.checks --check-prefix=ROUNDTRIP
+// RUN: emitrust-import-c %t/silent.c | FileCheck %S/Inputs/slice-param-delegation-record.c.checks --check-prefix=SILENT
+// RUN: emitrust-import-c %t/scalar.c | FileCheck %S/Inputs/slice-param-delegation-record.c.checks --check-prefix=SCALAR
 
 // FR-209: the importer must record WHY a pointer parameter became a slice
 // when the reason is DELEGATION and not anything visible in the signature,
@@ -49,11 +49,8 @@
 //--- record.c
 typedef struct Ctx { int a; int b; } Ctx;
 
-// RECORD: func.func @helper({{.*}}!emitrust.mut_ref<!emitrust.struct<"Ctx">>{{.*}}attributes {emitrust.param_names = ["c"]}
 static int helper(Ctx *c) { return c->a + c->b; }
 
-// RECORD: func.func @outer(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"], emitrust.slice_param_delegation = [{callee = "helper", index = 0 : i64, param = "c", site = {{.*}}}]}
-// ROUNDTRIP: func.func @outer(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"], emitrust.slice_param_delegation = [{callee = "helper", index = 0 : i64, param = "c", site = {{.*}}}]}
 int outer(Ctx *c) { return helper(c); }
 
 //--- silent.c
@@ -63,23 +60,18 @@ static int helper(Ctx *c) { return c->a + c->b; }
 
 // The subscript is a slice demand of its own; the delegation is not the
 // sole reason, so no record -- but the type is a slice all the same.
-// SILENT: func.func @both(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"]}
 int both(Ctx *c) { return helper(c) + c[1].a; }
 
 // Internal linkage: a slice for the same reason as `outer`, and no record.
-// SILENT: func.func @quiet(%arg0: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Ctx">>>) -> i32 attributes {emitrust.param_names = ["c"]}
 static int quiet(Ctx *c) { return helper(c); }
 
-// SILENT-NOT: slice_param_delegation
 
 //--- scalar.c
 static void bump(int *n) { *n += 1; }
 
 // FR-100's admitted shape, unchanged: `&mut i32`, not `&mut [i32]`.
-// SCALAR: func.func @fwd_scalar(%arg0: !emitrust.mut_ref<i32>) -> i32 attributes {emitrust.param_names = ["n"]}
 int fwd_scalar(int *n) {
   bump(n);
   return *n;
 }
 
-// SCALAR-NOT: slice_param_delegation

@@ -2,7 +2,7 @@
 // (`if (int x = f())`, legal since C++98 but sharing task-002's
 // condition-scope machinery): the declared variable IS the condition and
 // is in scope in both branches.
-extern "C" int printf(const char *, ...);
+#include <print>
 
 int probe(int v) { return v - 4; }
 
@@ -15,6 +15,6 @@ int check(int v) {
 }
 
 int main() {
-  printf("%d %d\n", check(10), check(4));
+  std::println("{} {}", check(10), check(4));
   return 0;
 }

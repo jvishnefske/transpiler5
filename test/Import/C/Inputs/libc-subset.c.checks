@@ -1,0 +1,23 @@
+; FileCheck patterns for libc-subset.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+CHECK-LABEL: func.func @c_main
+CHECK: emitrust.call_opaque "__emitrust_memcpy"(%{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, !emitrust.ref<!emitrust.slice<i8>>, i64) -> ()
+CHECK: emitrust.call_opaque "__emitrust_memcpy_within"(%{{.*}}, %{{.*}}, %{{.*}}, %{{.*}}) : (!emitrust.mut_ref<!emitrust.slice<i8>>, i64, i64, i64) -> ()
+CHECK: emitrust.call_opaque "i32::wrapping_abs"(%{{.*}}) : (i32) -> i32
+CHECK: emitrust.call_opaque "i64::wrapping_abs"(%{{.*}}) : (i64) -> i64
+CHECK: emitrust.call_opaque "__emitrust_atoi"(%{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>) -> i32
+CHECK: emitrust.call_opaque "__emitrust_atoi"(%{{.*}}) : (!emitrust.ref<!emitrust.slice<i8>>) -> i32
+CHECK: emitrust.call_opaque "f64::abs"(%{{.*}}) : (f64) -> f64
+CHECK: emitrust.call_opaque "f64::sqrt"(%{{.*}}) : (f64) -> f64
+CHECK: emitrust.call_opaque "f64::floor"(%{{.*}}) : (f64) -> f64
+CHECK: emitrust.call_opaque "f64::ceil"(%{{.*}}) : (f64) -> f64
+CHECK: emitrust.call_opaque "std::process::exit"(%{{.*}}) : (i32) -> ()
+CHECK: emitrust.verbatim "fn __emitrust_atoi(s: &[i8]) -> i32
+USERABS-LABEL: func.func @abs(
+USERABS: func.func @c_main
+USERABS: call @abs(%{{.*}}) : (i32) -> i32
+USERABS-NOT: wrapping_abs
+USERATOI-LABEL: func.func @atoi(
+USERATOI: func.func @c_main
+USERATOI: call @atoi(%{{.*}}) : (i32) -> i32
+USERATOI-NOT: __emitrust_atoi

@@ -1,7 +1,7 @@
 /* FR-179 (FR-139 follow-on): the ONE driver body of the actor-lift dlopen
    end-to-end test, compiled twice so the two legs cannot drift apart.
 
-   In the NATIVE leg it is included by the library source itself, so every
+   In the NATIVE leg it is included right after the library source in one TU (the Inputs/<test>-native-main.c wrapper), so every
    call binds to the C function directly and the file-scope statics behave
    the way C says. In the dlopen leg it is included by the host after the
    host has declared file-scope FUNCTION POINTERS under the same names and

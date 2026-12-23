@@ -5,20 +5,28 @@
 // leg and the ratchet flags MISCOMPILE. C++17 GUARANTEES elision for the
 // prvalue factory return, so copies=0 is the only correct output (no
 // optional-NRVO nondeterminism is observed).
-extern "C" int printf(const char *, ...);
+#include <print>
 
-int copies = 0;
+static int copies(int delta) {
+  static int count = 0;
+  count += delta;
+  return count;
+}
 
 struct Tracer {
   int value;
-  Tracer(int v) : value(v) {}
-  Tracer(const Tracer &other) : value(other.value) { copies += 1; }
+  explicit Tracer(int v) : value(v) {}
+  Tracer(const Tracer &other) : value(other.value) { copies(1); }
+  Tracer &operator=(const Tracer &other) = default;
+  Tracer(Tracer &&) = delete;
+  Tracer &operator=(Tracer &&) = delete;
+  ~Tracer() = default;
 };
 
 Tracer make_tracer(int v) { return Tracer(v); }
 
 int main() {
   Tracer t = make_tracer(41);
-  printf("value=%d copies=%d\n", t.value, copies);
+  std::println("value={} copies={}", t.value, copies(0));
   return 0;
 }

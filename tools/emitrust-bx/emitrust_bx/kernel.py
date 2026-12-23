@@ -983,7 +983,19 @@ class PushByte:
 # Range-for modes: 'copy' `for (T x : v)` <=> `for x in v.iter().copied()`
 # (`.cloned()` for non-Copy T), 'ref' `for (const T& x : v)` <=>
 # `for x in v.iter()`, 'mut' `for (T& x : v)` <=> `for x in v.iter_mut()`.
+# FR-295: over a std::string only 'copy', `for (char c : s)` <=>
+# `for c in bx::bytes(&s)`: each byte as C++'s (signed) char.
 FOREACH_MODES = ("copy", "ref", "mut")
+
+
+def foreach_elem(t):
+    """The element type a range-for over a value of type ``t`` declares: a
+    vector's element, a std::string's char (i8, FR-295); None otherwise."""
+    if isinstance(t, VecT):
+        return t.elem
+    if t == STRING:
+        return I8
+    return None
 
 
 @dataclass(frozen=True)
@@ -1273,6 +1285,19 @@ def closure_captures(c):
 # ---------------------------------------------------------------- utilities
 
 
+def _node_children(n):
+    kids = []
+    for f in fields(n):
+        if f.name in ("loc", "spelling", "ty", "elem"):
+            continue
+        v = getattr(n, f.name)
+        if isinstance(v, (tuple, list)) or (
+            is_dataclass(v) and not isinstance(v, (Loc,) + TYPE_CLASSES)
+        ):
+            kids.append(v)
+    return kids
+
+
 def walk(node):
     """Pre-order iterator over every Kernel node reachable from ``node``."""
     stack = [node]
@@ -1284,16 +1309,7 @@ def walk(node):
         if not is_dataclass(n) or isinstance(n, (Loc,) + TYPE_CLASSES):
             continue
         yield n
-        kids = []
-        for f in fields(n):
-            if f.name in ("loc", "spelling", "ty", "elem"):
-                continue
-            v = getattr(n, f.name)
-            if isinstance(v, (tuple, list)) or (
-                is_dataclass(v) and not isinstance(v, (Loc,) + TYPE_CLASSES)
-            ):
-                kids.append(v)
-        stack.extend(reversed(kids))
+        stack.extend(reversed(_node_children(n)))
 
 
 def residuals(node, include_cascade=False):
@@ -1327,263 +1343,229 @@ def subset_distance(program):
 _INTERNAL_PREFIX = "internal "
 
 
+def _dump_func(node, indent, pad):
+    ps = ", ".join(
+        "%s%s: %s" % ("mut " if p.mutable else "", p.name, p.ty) for p in node.params
+    )
+    s = "%sfunc %s%s%s(%s) -> %s\n" % (
+        pad,
+        _INTERNAL_PREFIX if node.internal else "",
+        ("%s " % node.recv) if node.recv else "",
+        node.path,
+        ps,
+        node.ret,
+    )
+    return s + dump(node.body, indent + 1)
+
+
+def _dump_struct(node, indent, pad):
+    s = "%sstruct %s%s\n" % (
+        pad,
+        _INTERNAL_PREFIX if node.internal else "",
+        node.path,
+    )
+    s += "".join("%s  field %s: %s\n" % (pad, f.name, f.ty) for f in node.fields)
+    return s + "".join(dump(m, indent + 1) for m in node.methods)
+
+
+def _dump_print(node, _indent, pad):
+    parts = []
+    for sg in node.segs:
+        if isinstance(sg, Text):
+            parts.append("text %r" % sg.text)
+        else:
+            parts.append(
+                "spec(%s flag=%r width=%s prec=%s %s)"
+                % (sg.kind, sg.flag, sg.width, sg.prec, dump_expr(sg.arg))
+            )
+    return "%sprint [%s]\n" % (pad, ", ".join(parts))
+
+
+def _dump_if(node, indent, pad):
+    s = "%sif %s\n" % (pad, dump_expr(node.cond)) + dump(node.then, indent + 1)
+    if node.els is not None:
+        s += pad + "else\n" + dump(node.els, indent + 1)
+    return s
+
+
+def _dump_closure(node, indent, pad):
+    ps = ", ".join(
+        "%s%s: %s" % ("mut " if p.mutable else "", p.name, p.ty) for p in node.params
+    )
+    return "%sclosure %s%s(%s) -> %s [%s]\n" % (
+        pad,
+        "move " if node.move else "",
+        node.name,
+        ps,
+        node.ret,
+        ", ".join(closure_captures(node)),
+    ) + dump(node.body, indent + 1)
+
+
+_DUMP_HANDLERS = {
+    Program: lambda n, indent, _pad: "".join(dump(i, indent) for i in n.items),
+    Func: _dump_func,
+    StructDef: _dump_struct,
+    ConstItem: lambda n, _i, pad: (
+        "%sconst %s%s: %s = %s\n"
+        % (
+            pad,
+            _INTERNAL_PREFIX if n.internal else "",
+            n.path,
+            n.ty,
+            dump_expr(n.value),
+        )
+    ),
+    Block: lambda n, indent, pad: (
+        pad + "block\n" + "".join(dump(s, indent + 1) for s in n.stmts)
+    ),
+    Let: lambda n, _i, pad: (
+        "%slet %s%s: %s = %s\n"
+        % (pad, "mut " if n.mutable else "", n.name, n.ty, dump_expr(n.init))
+    ),
+    Assign: lambda n, _i, pad: "%sassign %s = %s\n" % (pad, n.name, dump_expr(n.value)),
+    CompoundAssign: lambda n, _i, pad: (
+        "%scompound %s %s= %s\n" % (pad, n.name, n.op, dump_expr(n.value))
+    ),
+    ExprStmt: lambda n, _i, pad: "%sexpr %s\n" % (pad, dump_expr(n.expr)),
+    Print: _dump_print,
+    If: _dump_if,
+    While: lambda n, indent, pad: (
+        "%swhile %s\n" % (pad, dump_expr(n.cond)) + dump(n.body, indent + 1)
+    ),
+    For: lambda n, indent, pad: (
+        "%sfor %s in %s .. %s\n" % (pad, n.var, dump_expr(n.lo), dump_expr(n.hi))
+        + dump(n.body, indent + 1)
+    ),
+    Break: lambda _n, _i, pad: pad + "break\n",
+    Continue: lambda _n, _i, pad: pad + "continue\n",
+    Return: lambda n, _i, pad: (
+        pad + "return" + ("" if n.value is None else " " + dump_expr(n.value)) + "\n"
+    ),
+    Store: lambda n, _i, pad: (
+        "%sstore %s = %s\n" % (pad, dump_expr(n.target), dump_expr(n.value))
+    ),
+    CompoundStore: lambda n, _i, pad: (
+        "%sstore %s %s= %s\n" % (pad, dump_expr(n.target), n.op, dump_expr(n.value))
+    ),
+    Push: lambda n, _i, pad: (
+        "%spush %s %s\n" % (pad, dump_expr(n.target), dump_expr(n.value))
+    ),
+    Pop: lambda n, _i, pad: "%spop %s\n" % (pad, dump_expr(n.target)),
+    Clear: lambda n, _i, pad: "%sclear %s\n" % (pad, dump_expr(n.target)),
+    Resize: lambda n, _i, pad: (
+        "%sresize %s %s %s\n"
+        % (pad, dump_expr(n.target), dump_expr(n.count), dump_expr(n.value))
+    ),
+    PushStr: lambda n, _i, pad: (
+        "%spush_str %s %s\n" % (pad, dump_expr(n.target), dump_expr(n.value))
+    ),
+    PushByte: lambda n, _i, pad: (
+        "%spush_byte %s %s\n" % (pad, dump_expr(n.target), dump_expr(n.value))
+    ),
+    ForEach: lambda n, indent, pad: (
+        "%sforeach %s%s %s in %s\n"
+        % (pad, "mut " if n.mutable else "", n.var, n.mode, dump_expr(n.iterable))
+        + dump(n.body, indent + 1)
+    ),
+    Closure: _dump_closure,
+    AlgStmt: lambda n, _i, pad: (
+        "%salg %s%s%s%s\n"
+        % (
+            pad,
+            n.op,
+            "" if n.target is None else " " + dump_expr(n.target),
+            "" if n.src is None else " from " + dump_expr(n.src),
+            "".join(" " + dump_expr(a) for a in n.args),
+        )
+    ),
+    ResidualStmt: lambda n, _i, pad: "%sresidual %r\n" % (pad, n.reason),
+    ResidualItem: lambda n, _i, pad: "%sresidual %r\n" % (pad, n.reason),
+}
+
+
 def dump(node, indent=0):
     """A stable, location-free textual dump (``--emit=kernel``)."""
-    pad = "  " * indent
-    if isinstance(node, Program):
-        return "".join(dump(i, indent) for i in node.items)
-    if isinstance(node, Func):
-        ps = ", ".join(
-            "%s%s: %s" % ("mut " if p.mutable else "", p.name, p.ty)
-            for p in node.params
-        )
-        s = "%sfunc %s%s%s(%s) -> %s\n" % (
-            pad,
-            _INTERNAL_PREFIX if node.internal else "",
-            ("%s " % node.recv) if node.recv else "",
-            node.path,
-            ps,
-            node.ret,
-        )
-        return s + dump(node.body, indent + 1)
-    if isinstance(node, StructDef):
-        s = "%sstruct %s%s\n" % (
-            pad,
-            _INTERNAL_PREFIX if node.internal else "",
-            node.path,
-        )
-        s += "".join("%s  field %s: %s\n" % (pad, f.name, f.ty) for f in node.fields)
-        return s + "".join(dump(m, indent + 1) for m in node.methods)
-    if isinstance(node, ConstItem):
-        return "%sconst %s%s: %s = %s\n" % (
-            pad,
-            _INTERNAL_PREFIX if node.internal else "",
-            node.path,
-            node.ty,
-            dump_expr(node.value),
-        )
-    if isinstance(node, Block):
-        return pad + "block\n" + "".join(dump(s, indent + 1) for s in node.stmts)
-    if isinstance(node, Let):
-        return "%slet %s%s: %s = %s\n" % (
-            pad,
-            "mut " if node.mutable else "",
-            node.name,
-            node.ty,
-            dump_expr(node.init),
-        )
-    if isinstance(node, Assign):
-        return "%sassign %s = %s\n" % (pad, node.name, dump_expr(node.value))
-    if isinstance(node, CompoundAssign):
-        return "%scompound %s %s= %s\n" % (
-            pad,
-            node.name,
-            node.op,
-            dump_expr(node.value),
-        )
-    if isinstance(node, ExprStmt):
-        return "%sexpr %s\n" % (pad, dump_expr(node.expr))
-    if isinstance(node, Print):
-        parts = []
-        for sg in node.segs:
-            if isinstance(sg, Text):
-                parts.append("text %r" % sg.text)
-            else:
-                parts.append(
-                    "spec(%s flag=%r width=%s prec=%s %s)"
-                    % (sg.kind, sg.flag, sg.width, sg.prec, dump_expr(sg.arg))
-                )
-        return "%sprint [%s]\n" % (pad, ", ".join(parts))
-    if isinstance(node, If):
-        s = "%sif %s\n" % (pad, dump_expr(node.cond)) + dump(node.then, indent + 1)
-        if node.els is not None:
-            s += pad + "else\n" + dump(node.els, indent + 1)
-        return s
-    if isinstance(node, While):
-        return "%swhile %s\n" % (pad, dump_expr(node.cond)) + dump(
-            node.body, indent + 1
-        )
-    if isinstance(node, For):
-        return "%sfor %s in %s .. %s\n" % (
-            pad,
-            node.var,
-            dump_expr(node.lo),
-            dump_expr(node.hi),
-        ) + dump(node.body, indent + 1)
-    if isinstance(node, Break):
-        return pad + "break\n"
-    if isinstance(node, Continue):
-        return pad + "continue\n"
-    if isinstance(node, Return):
-        return (
-            pad
-            + "return"
-            + ("" if node.value is None else " " + dump_expr(node.value))
-            + "\n"
-        )
-    if isinstance(node, Store):
-        return "%sstore %s = %s\n" % (
-            pad,
-            dump_expr(node.target),
-            dump_expr(node.value),
-        )
-    if isinstance(node, CompoundStore):
-        return "%sstore %s %s= %s\n" % (
-            pad,
-            dump_expr(node.target),
-            node.op,
-            dump_expr(node.value),
-        )
-    if isinstance(node, Push):
-        return "%spush %s %s\n" % (pad, dump_expr(node.target), dump_expr(node.value))
-    if isinstance(node, Pop):
-        return "%spop %s\n" % (pad, dump_expr(node.target))
-    if isinstance(node, Clear):
-        return "%sclear %s\n" % (pad, dump_expr(node.target))
-    if isinstance(node, Resize):
-        return "%sresize %s %s %s\n" % (
-            pad,
-            dump_expr(node.target),
-            dump_expr(node.count),
-            dump_expr(node.value),
-        )
-    if isinstance(node, PushStr):
-        return "%spush_str %s %s\n" % (
-            pad,
-            dump_expr(node.target),
-            dump_expr(node.value),
-        )
-    if isinstance(node, PushByte):
-        return "%spush_byte %s %s\n" % (
-            pad,
-            dump_expr(node.target),
-            dump_expr(node.value),
-        )
-    if isinstance(node, ForEach):
-        return "%sforeach %s%s %s in %s\n" % (
-            pad,
-            "mut " if node.mutable else "",
-            node.var,
-            node.mode,
-            dump_expr(node.iterable),
-        ) + dump(node.body, indent + 1)
-    if isinstance(node, Closure):
-        ps = ", ".join(
-            "%s%s: %s" % ("mut " if p.mutable else "", p.name, p.ty)
-            for p in node.params
-        )
-        return "%sclosure %s%s(%s) -> %s [%s]\n" % (
-            pad,
-            "move " if node.move else "",
-            node.name,
-            ps,
-            node.ret,
-            ", ".join(closure_captures(node)),
-        ) + dump(node.body, indent + 1)
-    if isinstance(node, AlgStmt):
-        return "%salg %s%s%s%s\n" % (
-            pad,
-            node.op,
-            "" if node.target is None else " " + dump_expr(node.target),
-            "" if node.src is None else " from " + dump_expr(node.src),
-            "".join(" " + dump_expr(a) for a in node.args),
-        )
-    if isinstance(node, (ResidualStmt, ResidualItem)):
-        return "%sresidual %r\n" % (pad, node.reason)
-    raise TypeError("dump: %r" % (node,))
+    fn = _DUMP_HANDLERS.get(type(node))
+    if fn is None:
+        raise TypeError("dump: %r" % (node,))
+    return fn(node, indent, "  " * indent)
 
 
-def dump_expr(e):
-    if isinstance(e, IntLit):
-        return "%d:%s" % (e.value, e.ty)
-    if isinstance(e, FloatLit):
-        return e.text + ":f64"
-    if isinstance(e, BoolLit):
-        return "true" if e.value else "false"
-    if isinstance(e, StrLit):
-        return repr(e.value)
-    if isinstance(e, Var):
-        return e.name
-    if isinstance(e, ConstRef):
-        return "(const %s)" % e.path
-    if isinstance(e, Unary):
-        return "(%s %s)" % (e.op, dump_expr(e.operand))
-    if isinstance(e, Binary):
-        return "(%s %s %s)" % (e.op, dump_expr(e.lhs), dump_expr(e.rhs))
-    if isinstance(e, Cast):
-        return "(cast %s %s)" % (e.ty, dump_expr(e.operand))
-    if isinstance(e, Call):
-        return "(call %s%s)" % (e.name, "".join(" " + dump_expr(a) for a in e.args))
-    if isinstance(e, Clone):
-        return "(clone %s)" % dump_expr(e.operand)
-    if isinstance(e, Index):
-        return "(index %s %s)" % (dump_expr(e.base), dump_expr(e.index))
-    if isinstance(e, ByteAt):
-        return "(byte %s %s)" % (dump_expr(e.base), dump_expr(e.index))
-    if isinstance(e, Len):
-        return "(len %s)" % dump_expr(e.base)
-    if isinstance(e, IsEmpty):
-        return "(is_empty %s)" % dump_expr(e.base)
-    if isinstance(e, VecLit):
-        return "(vec %s [%s])" % (e.elem, ", ".join(dump_expr(x) for x in e.elems))
-    if isinstance(e, VecFill):
-        return "(vec_fill %s %s)" % (dump_expr(e.value), dump_expr(e.count))
-    if isinstance(e, StrNew):
-        return "(string_new)"
-    if isinstance(e, StrFrom):
-        return "(string_from %r)" % e.value
-    if isinstance(e, Substr):
-        return "(substr %s %s%s)" % (
+_DUMP_EXPR_HANDLERS = {
+    IntLit: lambda e: "%d:%s" % (e.value, e.ty),
+    FloatLit: lambda e: e.text + ":f64",
+    BoolLit: lambda e: "true" if e.value else "false",
+    StrLit: lambda e: repr(e.value),
+    Var: lambda e: e.name,
+    ConstRef: lambda e: "(const %s)" % e.path,
+    Unary: lambda e: "(%s %s)" % (e.op, dump_expr(e.operand)),
+    Binary: lambda e: "(%s %s %s)" % (e.op, dump_expr(e.lhs), dump_expr(e.rhs)),
+    Cast: lambda e: "(cast %s %s)" % (e.ty, dump_expr(e.operand)),
+    Call: lambda e: (
+        "(call %s%s)" % (e.name, "".join(" " + dump_expr(a) for a in e.args))
+    ),
+    Clone: lambda e: "(clone %s)" % dump_expr(e.operand),
+    Index: lambda e: "(index %s %s)" % (dump_expr(e.base), dump_expr(e.index)),
+    ByteAt: lambda e: "(byte %s %s)" % (dump_expr(e.base), dump_expr(e.index)),
+    Len: lambda e: "(len %s)" % dump_expr(e.base),
+    IsEmpty: lambda e: "(is_empty %s)" % dump_expr(e.base),
+    VecLit: lambda e: (
+        "(vec %s [%s])" % (e.elem, ", ".join(dump_expr(x) for x in e.elems))
+    ),
+    VecFill: lambda e: "(vec_fill %s %s)" % (dump_expr(e.value), dump_expr(e.count)),
+    StrNew: lambda _e: "(string_new)",
+    StrFrom: lambda e: "(string_from %r)" % e.value,
+    Substr: lambda e: (
+        "(substr %s %s%s)"
+        % (
             dump_expr(e.base),
             dump_expr(e.pos),
             "" if e.count is None else " " + dump_expr(e.count),
         )
-    if isinstance(e, ToStr):
-        return "(to_string %s)" % dump_expr(e.operand)
-    if isinstance(e, Borrow):
-        return "(borrow%s %s)" % (" mut" if e.mutable else "", dump_expr(e.operand))
-    if isinstance(e, Field):
-        return "(field %s %s)" % (dump_expr(e.base), e.name)
-    if isinstance(e, StructLit):
-        return "(struct %s [%s])" % (e.path, ", ".join(dump_expr(x) for x in e.values))
-    if isinstance(e, MethodCall):
-        return "(method %s %s%s)" % (
-            dump_expr(e.recv),
-            e.name,
-            "".join(" " + dump_expr(a) for a in e.args),
-        )
-    if isinstance(e, Offset):
-        return "(offset %s%s)" % (
-            dump_expr(e.base),
-            "" if e.start is None else " " + dump_expr(e.start),
-        )
-    if isinstance(e, AddrOf):
-        return "(addr_of %s)" % dump_expr(e.place)
-    if isinstance(e, Cond):
-        return "(cond %s %s %s)" % (
-            dump_expr(e.cond),
-            dump_expr(e.then),
-            dump_expr(e.els),
-        )
-    if isinstance(e, IncDec):
-        return "(%s%s %s)" % (
+    ),
+    ToStr: lambda e: "(to_string %s)" % dump_expr(e.operand),
+    Borrow: lambda e: (
+        "(borrow%s %s)" % (" mut" if e.mutable else "", dump_expr(e.operand))
+    ),
+    Field: lambda e: "(field %s %s)" % (dump_expr(e.base), e.name),
+    StructLit: lambda e: (
+        "(struct %s [%s])" % (e.path, ", ".join(dump_expr(x) for x in e.values))
+    ),
+    MethodCall: lambda e: (
+        "(method %s %s%s)"
+        % (dump_expr(e.recv), e.name, "".join(" " + dump_expr(a) for a in e.args))
+    ),
+    Offset: lambda e: (
+        "(offset %s%s)"
+        % (dump_expr(e.base), "" if e.start is None else " " + dump_expr(e.start))
+    ),
+    AddrOf: lambda e: "(addr_of %s)" % dump_expr(e.place),
+    Cond: lambda e: (
+        "(cond %s %s %s)" % (dump_expr(e.cond), dump_expr(e.then), dump_expr(e.els))
+    ),
+    IncDec: lambda e: (
+        "(%s%s %s)"
+        % (
             "post" if e.post else "pre",
             "inc" if e.op == "add" else "dec",
             dump_expr(e.var),
         )
-    if isinstance(e, ClosureCall):
-        return "(call_closure %s%s)" % (
-            e.name,
-            "".join(" " + dump_expr(a) for a in e.args),
-        )
-    if isinstance(e, Alg):
-        return "(alg %s %s%s)" % (
-            e.op,
-            dump_expr(e.src),
-            "".join(" " + dump_expr(a) for a in e.args),
-        )
-    if isinstance(e, MinMax):
-        return "(%s %s %s)" % (e.op, dump_expr(e.lhs), dump_expr(e.rhs))
-    if isinstance(e, ResidualExpr):
-        return "(residual %r)" % e.reason
-    raise TypeError("dump_expr: %r" % (e,))
+    ),
+    ClosureCall: lambda e: (
+        "(call_closure %s%s)" % (e.name, "".join(" " + dump_expr(a) for a in e.args))
+    ),
+    Alg: lambda e: (
+        "(alg %s %s%s)"
+        % (e.op, dump_expr(e.src), "".join(" " + dump_expr(a) for a in e.args))
+    ),
+    MinMax: lambda e: "(%s %s %s)" % (e.op, dump_expr(e.lhs), dump_expr(e.rhs)),
+    ResidualExpr: lambda e: "(residual %r)" % e.reason,
+}
+
+
+def dump_expr(e):
+    fn = _DUMP_EXPR_HANDLERS.get(type(e))
+    if fn is None:
+        raise TypeError("dump_expr: %r" % (e,))
+    return fn(e)

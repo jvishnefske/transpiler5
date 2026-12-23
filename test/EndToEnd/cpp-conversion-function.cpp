@@ -26,28 +26,28 @@
 // reading it is a hard rejection.
 //
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_conversion_function > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 struct Cell {
   int v;
 
-  Cell(int start) : v(start) { printf("ctor %d\n", v); }
+  explicit Cell(int start) : v(start) { std::println("ctor {}", v); }
 
   int get() const { return v; }
   int get(int bias) const { return v + bias; }
   void bump(int d) {
     v += d;
-    printf("bump -> %d\n", v);
+    std::println("bump -> {}", v);
   }
 
   // Both omitted from the import; neither is called.
-  operator int() const { return v; }
-  operator long() const { return v + 1; }
+  explicit operator int() const { return v; }
+  explicit operator long() const { return v + 1; }
 };
 
 // A second class, whose only members are conversion functions: after the
@@ -56,7 +56,7 @@ struct Cell {
 struct Pair {
   int lo;
   int hi;
-  operator int() const { return lo + hi; }
+  explicit operator int() const { return lo + hi; }
 };
 
 static int total(int n) {
@@ -72,6 +72,6 @@ int main(int argc, char **argv) {
   int a = c.get();
   int b = c.get(argc * 2);
   int t = total(argc);
-  printf("a=%d b=%d t=%d\n", a, b, t);
+  std::println("a={} b={} t={}", a, b, t);
   return 0;
 }

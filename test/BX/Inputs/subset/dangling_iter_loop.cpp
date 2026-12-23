@@ -3,7 +3,7 @@
 #include <vector>
 
 int main() {
-    std::vector<int> v = {1, 2, 3};
+    std::vector v = {1, 2, 3};
     for (const int& x : v) {
         if (x == 1) {
             v.push_back(4);

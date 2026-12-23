@@ -8,7 +8,7 @@ int assignment_value(int x) {
   // stores see 5.
   y = (x = 5);
   z = (x += 2);
-  return y + z;
+  return y + z + x;
 }
 
 // The value is re-loaded from the assigned place after the store.

@@ -1,0 +1,66 @@
+; FileCheck patterns for member-struct-addr-arg.c (kept out of the C/C++ source so that
+; the source holds only code and prose comments).
+SLICE-LABEL: func.func @bump(
+SLICE-SAME: !emitrust.mut_ref<!emitrust.struct<"Inner">>
+SLICE-LABEL: func.func @fold(
+SLICE-SAME: !emitrust.mut_ref<!emitrust.struct<"Inner">>
+SLICE-LABEL: func.func @two(
+SLICE-LABEL: func.func @mixed(
+SLICE-LABEL: func.func @update(
+SLICE-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"C">>>
+SLICE: arith.constant false
+SLICE: %[[P1:.+]] = emitrust.subscript %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.slice<!emitrust.struct<"C">>>, i64) -> !emitrust.lvalue<!emitrust.struct<"C">>
+SLICE-NEXT: %[[H1:.+]] = emitrust.member %[[P1]]["h"] : (!emitrust.lvalue<!emitrust.struct<"C">>) -> !emitrust.lvalue<!emitrust.struct<"Inner">>
+SLICE-NEXT: %[[R1:.+]] = emitrust.addr_of mut %[[H1]] : (!emitrust.lvalue<!emitrust.struct<"Inner">>) -> !emitrust.mut_ref<!emitrust.struct<"Inner">>
+SLICE-NEXT: call @bump(%[[R1]],
+SLICE: cf.cond_br
+SLICE: %[[H2:.+]] = emitrust.member %{{.+}}["h"]
+SLICE-NEXT: %[[R2:.+]] = emitrust.addr_of mut %[[H2]]
+SLICE-NEXT: call @bump(%[[R2]],
+SLICE: %[[H3:.+]] = emitrust.member %{{.+}}["h"]
+SLICE-NEXT: %[[R3:.+]] = emitrust.addr_of mut %[[H3]]
+SLICE: %[[G4:.+]] = emitrust.member %{{.+}}["g"]
+SLICE-NEXT: %[[R4:.+]] = emitrust.addr_of mut %[[G4]]
+SLICE-NEXT: call @two(%[[R3]], %[[R4]])
+SLICE: %[[H5:.+]] = emitrust.member %{{.+}}["h"]
+SLICE-NEXT: %[[R5:.+]] = emitrust.addr_of mut %[[H5]]
+SLICE: %[[K6:.+]] = emitrust.member %{{.+}}["key"]
+SLICE-NEXT: %[[Z6:.+]] = arith.constant 0 : i64
+SLICE-NEXT: %[[S6:.+]] = emitrust.slice_of %[[K6]][%[[Z6]]] : (!emitrust.lvalue<!emitrust.array<8xui8>>, i64) -> !emitrust.ref<!emitrust.slice<ui8>>
+SLICE-NEXT: call @mixed(%[[R5]], %[[S6]],
+SLICE: %[[D7:.+]] = emitrust.member %{{.+}}["d"]
+SLICE-NEXT: %[[L7:.+]] = emitrust.member %[[D7]]["l"] : (!emitrust.lvalue<!emitrust.struct<"Deep">>) -> !emitrust.lvalue<!emitrust.struct<"Inner">>
+SLICE-NEXT: %[[R7:.+]] = emitrust.addr_of mut %[[L7]]
+SLICE-NEXT: call @bump(%[[R7]],
+SLICE: %[[H8:.+]] = emitrust.member %{{.+}}["h"]
+SLICE-NEXT: %[[R8:.+]] = emitrust.addr_of mut %[[H8]] : (!emitrust.lvalue<!emitrust.struct<"Inner">>) -> !emitrust.mut_ref<!emitrust.struct<"Inner">>
+SLICE-NEXT: %{{.+}} = call @fold(%[[R8]])
+OWNER-LABEL: func.func @bump(
+OWNER-SAME: !emitrust.mut_ref<!emitrust.struct<"Inner">>
+OWNER-LABEL: func.func @fold(
+OWNER-SAME: !emitrust.mut_ref<!emitrust.struct<"Inner">>
+OWNER-LABEL: func.func @update(
+OWNER-SAME: %{{[^:]+}}: !emitrust.mut_ref<!emitrust.struct<"Owner_main_arr">>
+OWNER-SAME: emitrust.method_of = "Owner_main_arr"
+OWNER: %[[DATA:.+]] = emitrust.member %{{.+}}["data"] : (!emitrust.lvalue<!emitrust.struct<"Owner_main_arr">>) -> !emitrust.lvalue<!emitrust.array<1x!emitrust.struct<"C">>>
+OWNER: arith.constant false
+OWNER: %[[P1:.+]] = emitrust.subscript %[[DATA]][%{{.+}}] : (!emitrust.lvalue<!emitrust.array<1x!emitrust.struct<"C">>>, i64) -> !emitrust.lvalue<!emitrust.struct<"C">>
+OWNER-NEXT: %[[H1:.+]] = emitrust.member %[[P1]]["h"]
+OWNER-NEXT: %[[R1:.+]] = emitrust.addr_of mut %[[H1]]
+OWNER-NEXT: call @bump(%[[R1]],
+OWNER: %[[G2:.+]] = emitrust.member %{{.+}}["g"]
+OWNER-NEXT: %[[R2:.+]] = emitrust.addr_of mut %[[G2]]
+OWNER-NEXT: call @bump(%[[R2]],
+OWNER: %[[H3:.+]] = emitrust.member %{{.+}}["h"]
+OWNER-NEXT: %[[R3:.+]] = emitrust.addr_of mut %[[H3]]
+OWNER-NEXT: %{{.+}} = call @fold(%[[R3]])
+OWNER-LABEL: func.func @c_main
+OWNER: call @update(
+SHARED: func.func private @fold(!emitrust.ref<!emitrust.struct<"Inner">>) -> ui32 attributes {emitrust.external_requirement}
+SHARED-LABEL: func.func @drive(
+SHARED-SAME: !emitrust.mut_ref<!emitrust.slice<!emitrust.struct<"Outer">>>
+SHARED: arith.constant false
+SHARED: %[[P:.+]] = emitrust.subscript %{{.+}}[%{{.+}}] : (!emitrust.lvalue<!emitrust.slice<!emitrust.struct<"Outer">>>, i64) -> !emitrust.lvalue<!emitrust.struct<"Outer">>
+SHARED-NEXT: %[[H:.+]] = emitrust.member %[[P]]["h"]
+SHARED-NEXT: %[[R:.+]] = emitrust.addr_of %[[H]] : (!emitrust.lvalue<!emitrust.struct<"Inner">>) -> !emitrust.ref<!emitrust.struct<"Inner">>
+SHARED-NEXT: %{{.+}} = call @fold(%[[R]])

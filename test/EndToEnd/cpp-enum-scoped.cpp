@@ -18,12 +18,13 @@
 // (the scf.if/scf.index_switch merge shapes) get their own leg in
 // test/EndToEnd/cpp-enum-branchy.cpp.
 // RUN: emitrust-cc --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/cpp_enum_scoped > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 
-extern "C" int printf(const char *, ...);
+#include <print>
+#include <utility>
 
 enum class PT : unsigned char { A = 10, B = 45 };
 enum class Color { Red, Green, Blue = 7 };
@@ -44,15 +45,15 @@ static Color pick(Color c, int n) {
 
 // C1: enumerator as a call argument.
 static int decode(Color c) {
-  return static_cast<int>(c) * 2;
+  return std::to_underlying(c) * 2;
 }
 
 // The FR-113 4-line repro (spdlog's Spec/PT shape): an out-of-range value
 // through the narrow u8 underlying type into a struct field.
 static int probe(int argc) {
-  Spec s = Spec();
+  auto s = Spec();
   s.pt = static_cast<PT>(argc + 300);
-  return (int)s.pt + s.width;
+  return static_cast<int>(std::to_underlying(s.pt)) + s.width;
 }
 
 // C3: cast-to-enum inside a class method must see the module-level
@@ -60,62 +61,63 @@ static int probe(int argc) {
 class Widget {
 public:
   int n;
-  int shade() {
-    Color c = static_cast<Color>(n % 3);
+  int shade() const {
+    auto c = static_cast<Color>(n % 3);
     int r = 0;
     if (c == Color::Green) {
       r = 5;
     }
-    return r + static_cast<int>(c);
+    return r + std::to_underlying(c);
   }
 };
 
 int main(int argc, char **argv) {
+  using enum Color;
   // C1 direct init: the most common scoped idiom.
-  Color c = Color::Green;
-  printf("init %d\n", static_cast<int>(c));
+  Color c = Green;
+  std::println("init {}", std::to_underlying(c));
 
   // static_cast INTO the enum from an argc-derived value; == and !=,
   // including an enumerator compared against a cast.
-  Color d = static_cast<Color>(argc);
-  if (d == Color::Green) printf("green\n");
-  if (d != Color::Red) printf("notred\n");
-  if (static_cast<Color>(argc) == Color::Green) printf("eq\n");
+  auto d = static_cast<Color>(argc);
+  if (d == Green) std::println("green");
+  if (d != Red) std::println("notred");
+  if (static_cast<Color>(argc) == Green) std::println("eq");
 
   // switch with scoped case labels, both an in-range and an out-of-range
   // (default-taking) selector.
   switch (d) {
-  case Color::Red: printf("r\n"); break;
-  case Color::Green: printf("g\n"); break;
-  default: printf("d\n"); break;
+  case Red: std::println("r"); break;
+  case Green: std::println("g"); break;
+  default: std::println("d"); break;
   }
   switch (static_cast<Color>(argc + 6)) {
-  case Color::Blue: printf("blue\n"); break;
-  case Color::Red: printf("red\n"); break;
-  default: printf("other\n"); break;
+  case Blue: std::println("blue"); break;
+  case Red: std::println("red"); break;
+  default: std::println("other"); break;
   }
 
   // Out-of-range through the u8 underlying type: C++ truncates 301 -> 45.
-  PT p = static_cast<PT>(argc + 300);
-  printf("trunc %d\n", (int)p);
+  auto p = static_cast<PT>(argc + 300);
+  std::println("trunc {}", static_cast<int>(std::to_underlying(p)));
 
   // Enum field; comparison against an enumerator.
-  Spec s = Spec();
+  auto s = Spec();
   s.pt = static_cast<PT>(argc + 44);
-  s.width = static_cast<int>(s.pt) + argc;
-  printf("spec %d %d\n", (int)(s.pt == PT::B), s.width);
+  s.width = static_cast<int>(std::to_underlying(s.pt)) + argc;
+  std::println("spec {} {}", (int)(s.pt == PT::B), s.width);
 
   // Enum param/return plus an enumerator argument.
   Color r = pick(d, argc + 1);
-  printf("pick %d\n", static_cast<int>(r));
-  printf("arg %d\n", decode(Color::Blue));
+  std::println("pick {}", std::to_underlying(r));
+  std::println("arg {}", decode(Blue));
 
   // The Spec/PT repro leg.
-  printf("probe %d\n", probe(argc));
+  std::println("probe {}", probe(argc));
 
   // C3 leg: the enum cast inside a method.
   Widget w;
   w.n = argc + 4;
-  printf("widget %d\n", w.shade());
+  std::println("widget {}", w.shade());
   return 0;
 }

@@ -21,20 +21,20 @@
 //
 // RUN: emitrust-cc --recover --emit=crate %s -o %t.crate --build 2>%t.err
 // RUN: FileCheck %s --check-prefix=DIAG --input-file=%t.err
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/recover_partial > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 // RUN: not emitrust-cc --emit=crate %s -o %t.strict.crate 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=STRICT
 
-extern "C" int printf(const char *, ...);
+#include <print>
 
 // --- In subset: a class with a constructor, a mutating method and a const
 // --- method, and a free function. All of this must survive intact.
 class Accum {
 public:
-  Accum(int start) : total(start) {}
+  explicit Accum(int start) : total(start) {}
   void add(int d) { total = total + d; }
   int get() const { return total; }
 
@@ -62,8 +62,8 @@ int main() {
   Accum a(4);
   a.add(triple(5));
   a.add(2);
-  printf("total=%d\n", a.get());
-  printf("triple=%d\n", triple(7));
+  std::println("total={}", a.get());
+  std::println("triple={}", triple(7));
   return 0;
 }
 

@@ -9,14 +9,15 @@
 // printing closure called once per statement. g++ prints the same bytes (it
 // was checked by hand; the lit oracle runs clang only).
 // RUN: %emitrust-bx --emit=crate %s -o %t.crate --build
-// RUN: clang++ -std=c++17 %s -o %t.native
+// RUN: clang++ -std=c++23 %s -o %t.native
 // RUN: %t.native > %t.native.out
 // RUN: %t.crate/target/release/bx_print_order > %t.rust.out
 // RUN: diff %t.native.out %t.rust.out
 #include <cstdio>
+#include <print>
 
 int g(int x) {
-    std::printf("g%d ", x);
+    std::print("g{} ", x);
     return x;
 }
 
@@ -25,7 +26,7 @@ int sq(int x) {
 }
 
 int outer(int a, int b) {
-    std::printf("outer%d,%d ", a, b);
+    std::print("outer{},{} ", a, b);
     return a + b;
 }
 
@@ -42,18 +43,18 @@ int main() {
         c = 1;
     }
     int d = g(7) > 0 ? g(8) : g(9);
-    auto tri = [](int y) -> int {
+    auto tri = [](int y) {
         return y * 3;
     };
-    auto dbl = [](int y) -> int {
+    auto dbl = [](int y) {
         return y + y;
     };
     int f = run(tri, 4) + run(dbl, 5);
-    auto say = [](int y) -> int {
-        std::printf("say%d ", y);
+    auto say = [](int y) {
+        std::print("say{} ", y);
         return y;
     };
     int h = say(10) + sq(2);
-    std::printf("\n%d %d %d %d %d\n", a, b, c, d, f + h);
+    std::println("\n{} {} {} {} {}", a, b, c, d, f + h);
     return 0;
 }

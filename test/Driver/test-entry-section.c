@@ -147,17 +147,17 @@ typedef struct UnionFunc {
 #define TABLE __attribute__((section("MY_TEST_TABLE"), used, aligned(16)))
 #define OTHER __attribute__((section("OTHER_TABLE"), used, aligned(16)))
 
-static void t_alpha(void) {}
-static void t_beta(void) {}
-static void t_union(void) {}
-static void t_arr_one(void) {}
-static void t_arr_two(void) {}
-static void t_dup(void) {}
-static void t_other(void) {}
+static void t_alpha(void) { /* intentionally empty: only the function itself is under test */ }
+static void t_beta(void) { /* intentionally empty: only the function itself is under test */ }
+static void t_union(void) { /* intentionally empty: only the function itself is under test */ }
+static void t_arr_one(void) { /* intentionally empty: only the function itself is under test */ }
+static void t_arr_two(void) { /* intentionally empty: only the function itself is under test */ }
+static void t_dup(void) { /* intentionally empty: only the function itself is under test */ }
+static void t_other(void) { /* intentionally empty: only the function itself is under test */ }
 
 TABLE static const TestFunc e_alpha = {t_alpha, "t_alpha"};
 TABLE static const TestFunc e_beta = {t_beta, "t_beta"};
-TABLE static const UnionFunc e_union = {(union EntryFn) & (t_union), "t_union"};
+TABLE static const UnionFunc e_union = {(union EntryFn)&t_union, "t_union"};
 TABLE static const TestFunc e_arr[2] = {{t_arr_one, "one"}, {t_arr_two, "two"}};
 TABLE static const TestFunc e_dup1 = {t_dup, "dup"};
 TABLE static const TestFunc e_dup2 = {t_dup, "dup again"};

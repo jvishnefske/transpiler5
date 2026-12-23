@@ -16,7 +16,7 @@
 // ALIAS: aliasing.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: aliasing mutable pointer arguments (two arguments borrow object 'arr')
 
 //--- aliasing.c
-void pair(int *a, int *b) {
+void pair(int *a, const int *b) {
   a[0] = b[1];
 }
 
@@ -32,7 +32,7 @@ int main(void) {
 // SCALAR: scalar-to-slice.c:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: the address of a scalar object cannot be passed as a slice parameter
 
 //--- scalar-to-slice.c
-int first(int *a) {
+int first(const int *a) {
   return a[0] + a[1];
 }
 

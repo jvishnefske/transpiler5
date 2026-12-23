@@ -1,9 +1,8 @@
-// RUN: split-file %s %t
-// RUN: not emitrust-import-c %t/keyword-name.cpp 2>&1 | FileCheck %s --check-prefix=KWNAME
-// RUN: emitrust-import-c %t/big-value.cpp | FileCheck %s --check-prefix=BIGVAL
-// RUN: not emitrust-import-c %t/huge-value.cpp 2>&1 | FileCheck %s --check-prefix=HUGEVAL
-// RUN: not emitrust-import-c %t/empty.cpp 2>&1 | FileCheck %s --check-prefix=EMPTY
-// RUN: not emitrust-import-c %t/nonliftable-default.cpp 2>&1 | FileCheck %s --check-prefix=NLDEFAULT
+// RUN: not emitrust-import-c %S/Inputs/cpp-enum-class-invalid/keyword-name.cpp 2>&1 | FileCheck %s --check-prefix=KWNAME
+// RUN: emitrust-import-c %S/Inputs/cpp-enum-class-invalid/big-value.cpp | FileCheck %s --check-prefix=BIGVAL
+// RUN: not emitrust-import-c %S/Inputs/cpp-enum-class-invalid/huge-value.cpp 2>&1 | FileCheck %s --check-prefix=HUGEVAL
+// RUN: not emitrust-import-c %S/Inputs/cpp-enum-class-invalid/empty.cpp 2>&1 | FileCheck %s --check-prefix=EMPTY
+// RUN: not emitrust-import-c %S/Inputs/cpp-enum-class-invalid/nonliftable-default.cpp 2>&1 | FileCheck %s --check-prefix=NLDEFAULT
 
 // FR-113 RETIRED the blanket scoped-enumeration rejection this file's first
 // two legs used to pin: `enum class`/`enum struct` now import as their
@@ -45,44 +44,19 @@
 //     the i64 wording. THAT bound does not move: it is a representation
 //     limit, not a policy.
 
-//--- keyword-name.cpp
+// Input file Inputs/cpp-enum-class-invalid/keyword-name.cpp.
 // KWNAME: keyword-name.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: enum name 'match' is a Rust keyword
-enum class match { First, Second };
-int use(match m) {
-  return static_cast<int>(m);
-}
 
-//--- big-value.cpp
+// Input file Inputs/cpp-enum-class-invalid/big-value.cpp.
 // BIGVAL: emitrust.enum_def @Big ["V"] [3000000000] {unsigned_underlying}
-enum class Big : unsigned int { V = 3000000000u };
-int use(Big b) {
-  return 0;
-}
 
-//--- huge-value.cpp
+// Input file Inputs/cpp-enum-class-invalid/huge-value.cpp.
 // HUGEVAL: huge-value.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: enumerator value does not fit in i64
-enum class Huge : unsigned long long { V = 18446744073709551615ull };
-int use(Huge h) {
-  return 0;
-}
 
-//--- empty.cpp
+// Input file Inputs/cpp-enum-class-invalid/empty.cpp.
 // EMPTY: empty.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: enum with no enumerators
-enum class Empty {};
-int use(Empty e) {
-  return 0;
-}
 
-//--- nonliftable-default.cpp
-struct Widget {
-  int x;
-};
+// Input file Inputs/cpp-enum-class-invalid/nonliftable-default.cpp.
 // The default value is a value-position construction, which does not lift; the
 // rejection must now carry the default expression's own location.
 // NLDEFAULT: nonliftable-default.cpp:{{[0-9]+}}:{{[0-9]+}}: error: unsupported: constructor in value position (only a trivial copy or move is modeled)
-int take(int a, Widget w = Widget()) {
-  return a + w.x;
-}
-int use() {
-  return take(5);
-}

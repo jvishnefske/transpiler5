@@ -27,8 +27,8 @@
 // CHECK-NEXT:     let mut q: &[i32] = (offset xs 1:usize)
 // CHECK-NEXT:     print [spec(d flag='' width=None prec=None (add (add (call peek (offset xs) 2:usize) (call peek q 0:usize)) (call peek (offset xs 1:usize) 1:usize))), text ' ', spec(d flag='' width=None prec=None got), text '\n']
 #include <cstddef>
-#include <cstdio>
 #include <vector>
+#include <print>
 
 struct Cell {
     int v;
@@ -44,7 +44,7 @@ void touch(Cell* c, int* out) {
 }
 
 int main() {
-    std::vector<int> xs = {1, 2, 3};
+    std::vector xs = {1, 2, 3};
     Cell c = {4};
     int got = 0;
     {
@@ -52,6 +52,6 @@ int main() {
         touch(&c, w);
     }
     const int* q = xs.data() + 1;
-    std::printf("%d %d\n", peek(xs.data(), 2) + peek(q, 0) + peek(&xs[1], 1), got);
+    std::println("{} {}", peek(xs.data(), 2) + peek(q, 0) + peek(&xs[1], 1), got);
     return 0;
 }

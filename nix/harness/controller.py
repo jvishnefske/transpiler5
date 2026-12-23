@@ -59,7 +59,7 @@ CLIPPY_EVAL = os.path.join(REPO, "nix", "clippy-eval", "clippy_eval.py")
 # never reads (which is how the ratchet came to compare 170 crates against a
 # 164-crate baseline).
 CLIPPY_BASELINE = os.path.join(
-    REPO, "nix", "clippy-eval", "clippy-baseline-epoch8.json"
+    REPO, "nix", "clippy-eval", "clippy-baseline-epoch12.json"
 )
 CHAMPION = os.path.join(HERE, "champion.json")
 CANDIDATE_JSON = ".candidate.json"
@@ -259,37 +259,27 @@ def cmd_establish(args):
 # ----------------------------------------------------------------------- gate
 
 
-def cmd_gate(args):
-    """Contract clauses 1+2: build + byte-diff oracle at 100% + no new
-    unsafe / allow. Returns 0 only if all pass."""
-    if args.fail_inject:
-        print("GATE: fail injected (dry-run) -- FAIL")
-        return 3
-
-    if not args.no_build:
-        r = sh(["nix", "develop", "-c", "ninja", "-C", "build"])
-        if r.returncode != 0:
-            print("GATE: build FAILED")
-            return 4
-
-    if not args.no_oracle:
-        # A meson-configured build dir has no `check-emitrust` ninja target;
-        # `meson test` runs the identical lit suite (CLAUDE.md build notes).
-        if os.path.isdir(os.path.join(REPO, "build", "meson-info")):
-            oracle = ["nix", "develop", "-c", "meson", "test", "-C", "build"]
-        else:
-            oracle = ["nix", "develop", "-c", "ninja", "-C", "build", "check-emitrust"]
-        r = sh(oracle)
-        if r.returncode != 0:
-            print("GATE: check-emitrust FAILED (byte-diff oracle is supreme)")
-            return 5
-    else:
+def _run_gate_oracle(no_oracle):
+    if no_oracle:
         print("  (--no-oracle: skipping check-emitrust -- NOT gate-valid)")
+        return 0
+    # A meson-configured build dir has no `check-emitrust` ninja target;
+    # `meson test` runs the identical lit suite (CLAUDE.md build notes).
+    if os.path.isdir(os.path.join(REPO, "build", "meson-info")):
+        oracle = ["nix", "develop", "-c", "meson", "test", "-C", "build"]
+    else:
+        oracle = ["nix", "develop", "-c", "ninja", "-C", "build", "check-emitrust"]
+    r = sh(oracle)
+    if r.returncode != 0:
+        print("GATE: check-emitrust FAILED (byte-diff oracle is supreme)")
+        return 5
+    return 0
 
-    # contract clause 2 -- scan emitted Rust
+
+def _check_emitted_invariants(epoch_id):
     champ = _load_champion_optional()
     permitted = set(champ.get("allow_lines", [])) if champ else None
-    files = epoch_files(args.id) if args.id else _default_scan_files()
+    files = epoch_files(epoch_id) if epoch_id else _default_scan_files()
     unsafe, allow_lines, ok, _ = scan_emitted(files)
     print(
         f"  scan: {ok} crates emitted, unsafe_tokens={unsafe}, "
@@ -305,6 +295,31 @@ def cmd_gate(args):
             for a in new_allows:
                 print(f"        {a}")
             return 7
+    return 0
+
+
+def cmd_gate(args):
+    """Contract clauses 1+2: build + byte-diff oracle at 100% + no new
+    unsafe / allow. Returns 0 only if all pass."""
+    if args.fail_inject:
+        print("GATE: fail injected (dry-run) -- FAIL")
+        return 3
+
+    if not args.no_build:
+        r = sh(["nix", "develop", "-c", "ninja", "-C", "build"])
+        if r.returncode != 0:
+            print("GATE: build FAILED")
+            return 4
+
+    rc = _run_gate_oracle(args.no_oracle)
+    if rc != 0:
+        return rc
+
+    # contract clause 2 -- scan emitted Rust
+    rc = _check_emitted_invariants(args.id)
+    if rc != 0:
+        return rc
+
     print("GATE: PASS (oracle green, unsafe=0, no new allow)")
     return 0
 

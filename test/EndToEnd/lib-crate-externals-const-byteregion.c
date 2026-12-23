@@ -40,12 +40,8 @@
 // TRAIT:      pub fn eth_sum<E: Externals>(
 // TRAIT:      pub fn plain_sum(a: i32, b: i32) -> i32 {
 //
-// RUN: rustc --edition=2021 --crate-type=rlib \
-// RUN:   --crate-name=lib_crate_externals_const_byteregion %t.crate/src/lib.rs \
-// RUN:   -o %t.rlib
-// RUN: rustc --edition=2021 \
-// RUN:   --extern lib_crate_externals_const_byteregion=%t.rlib \
-// RUN:   %S/Inputs/lib-crate-externals-const-byteregion-consumer.rs -o %t.consumer
+// RUN: rustc --edition=2021 --crate-type=rlib --crate-name=lib_crate_externals_const_byteregion %t.crate/src/lib.rs -o %t.rlib
+// RUN: rustc --edition=2021 --extern lib_crate_externals_const_byteregion=%t.rlib %S/Inputs/lib-crate-externals-const-byteregion-consumer.rs -o %t.consumer
 // RUN: %t.consumer > %t.rust.out
 //
 // RUN: clang -std=c11 -DLIB_CRATE_MAIN %s -o %t.native

@@ -31,7 +31,7 @@
 // CHECK-NEXT:     print [spec(d flag='' width=None prec=None (call a 1:u32)), text ' ', spec(d flag='' width=None prec=None (call b 2:u32)), text ' ', spec(d flag='' width=None prec=None (call ns::e 5:usize)), text '\n']
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <print>
 
 static std::uint32_t a(std::uint32_t x) { return x + 1U; }
 inline unsigned b(unsigned x) { return x + 1U; }
@@ -51,6 +51,6 @@ int e(std::size_t n) {
 }  // namespace ns
 
 int main() {
-    std::printf("%u %u %d\n", a(1), b(2), ns::e(5));
+    std::println("{} {} {}", a(1), b(2), ns::e(5));
     return 0;
 }

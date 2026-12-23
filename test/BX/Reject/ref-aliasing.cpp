@@ -10,12 +10,12 @@
 // RUN: grep -c "error:" %t.err | FileCheck --check-prefix=COUNT %s
 // RUN: not test -e %t.rs
 // COUNT: {{^}}2{{$}}
-#include <cstdio>
 #include <vector>
+#include <print>
 
 void merge(std::vector<int>& into, const std::vector<int>& from) {
-    for (std::size_t i = 0; i < from.size(); ++i) {
-        into.push_back(from[i]);
+    for (int e : from) {
+        into.push_back(e);
     }
 }
 
@@ -25,8 +25,8 @@ int bump(int& k) {
 }
 
 int main() {
-    std::vector<int> v = {1};
-    std::vector<int> w = {2};
+    std::vector v = {1};
+    std::vector w = {2};
     merge(v, w);
     // CHECK: ref-aliasing.cpp:[[@LINE+1]]:5: error: unsupported: 'v' is passed to 'merge' by non-const reference and also used by another argument of the same call (aliasing)
     merge(v, v);
@@ -34,6 +34,6 @@ int main() {
     // CHECK-NEXT: ref-aliasing.cpp:[[@LINE+1]]:13: error: unsupported: 'k' is passed to 'bump' by non-const reference and also used elsewhere in the statement (C++ leaves the order unspecified)
     int r = bump(k) + k;
     int s = bump(k);
-    std::printf("%zu %d %d %d\n", v.size(), k, r, s);
+    std::println("{} {} {} {}", v.size(), k, r, s);
     return 0;
 }
