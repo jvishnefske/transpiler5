@@ -369,42 +369,59 @@ void sortCandidates(
 ///     node in that file at or before the failing line: node locations are
 ///     declaration starts, so the greatest one not past the failure is the
 ///     declaration the failure is inside.
+std::vector<Candidate> symbolBlameCandidates(const ItemGraph &graph,
+                                             const SearchState &state,
+                                             llvm::StringRef failureSymbol) {
+  std::vector<Candidate> candidates;
+  std::vector<std::string> undefined;
+  for (const ItemNode &node : graph.nodes)
+    if (!node.isDefinition && state.admits(node.symbol))
+      undefined.push_back(node.symbol);
+  std::vector<std::string> blamed = undefined;
+  if (state.admits(failureSymbol) &&
+      !llvm::is_contained(undefined, failureSymbol)) {
+    blamed.push_back(failureSymbol.str());
+    candidates.push_back(
+        makeCandidate({failureSymbol.str()}, "blamed", /*rank=*/1));
+  }
+  if (!undefined.empty())
+    candidates.push_back(makeCandidate(undefined, "blamed", /*rank=*/0));
+  for (const ItemEdge &edge : graph.edges)
+    if (llvm::is_contained(blamed, edge.to) && state.admits(edge.from))
+      candidates.push_back(makeCandidate({edge.from}, "blamed", /*rank=*/1));
+  return candidates;
+}
+
+const ItemNode *enclosingAdmittedNode(const ItemGraph &graph,
+                                      const SearchState &state,
+                                      llvm::StringRef failureFile,
+                                      unsigned failureLine) {
+  const ItemNode *best = nullptr;
+  for (const ItemNode &node : graph.nodes) {
+    if (node.file != failureFile || node.line > failureLine)
+      continue;
+    if (!state.admits(node.symbol))
+      continue;
+    if (!best || node.line > best->line ||
+        (node.line == best->line && node.symbol < best->symbol))
+      best = &node;
+  }
+  return best;
+}
+
 std::vector<Candidate> blameCandidates(const ItemGraph &graph,
                                        const SearchState &state,
                                        const ProbeOutcome &outcome) {
-  std::vector<Candidate> candidates;
   if (!outcome.failureSymbol.empty()) {
-    std::vector<std::string> undefined;
-    for (const ItemNode &node : graph.nodes)
-      if (!node.isDefinition && state.admits(node.symbol))
-        undefined.push_back(node.symbol);
-    std::vector<std::string> blamed = undefined;
-    if (state.admits(outcome.failureSymbol) &&
-        !llvm::is_contained(undefined, outcome.failureSymbol)) {
-      blamed.push_back(outcome.failureSymbol);
-      candidates.push_back(
-          makeCandidate({outcome.failureSymbol}, "blamed", /*rank=*/1));
-    }
-    if (!undefined.empty())
-      candidates.push_back(makeCandidate(undefined, "blamed", /*rank=*/0));
-    for (const ItemEdge &edge : graph.edges)
-      if (llvm::is_contained(blamed, edge.to) && state.admits(edge.from))
-        candidates.push_back(makeCandidate({edge.from}, "blamed", /*rank=*/1));
+    std::vector<Candidate> candidates =
+        symbolBlameCandidates(graph, state, outcome.failureSymbol);
     if (!candidates.empty())
       return candidates;
   }
+  std::vector<Candidate> candidates;
   if (!outcome.failureFile.empty() && outcome.failureLine != 0) {
-    const ItemNode *best = nullptr;
-    for (const ItemNode &node : graph.nodes) {
-      if (node.file != outcome.failureFile || node.line > outcome.failureLine)
-        continue;
-      if (!state.admits(node.symbol))
-        continue;
-      if (!best || node.line > best->line ||
-          (node.line == best->line && node.symbol < best->symbol))
-        best = &node;
-    }
-    if (best)
+    if (const ItemNode *best = enclosingAdmittedNode(
+            graph, state, outcome.failureFile, outcome.failureLine))
       candidates.push_back(makeCandidate({best->symbol}, "blamed", /*rank=*/1));
   }
   return candidates;
@@ -459,222 +476,191 @@ bool SearchScore::isBetterThan(const SearchScore &other) const {
 // The search
 //===----------------------------------------------------------------------===//
 
-SearchResult mlir::emitrust::frontierSearch(
-    const ItemGraph &graph, const ItemAdmissibility &admissibility,
-    const SearchOptions &options, const ProbeFn &probe) {
+namespace {
+
+/// Looks up the chosen representation name for `symbol` at `position` in
+/// `state`, falling back to `"default"`.
+std::string representationNameFor(
+    const std::map<llvm::StringRef, const ItemNode *> &nodeIndex,
+    const SearchState &state, size_t position, llvm::StringRef symbol) {
+  auto entry = nodeIndex.find(symbol);
+  if (entry == nodeIndex.end())
+    return "default";
+  std::vector<RepresentationChoice> choices =
+      enumerateRepresentations(*entry->second);
+  unsigned pick = position < state.representation.size()
+                      ? state.representation[position]
+                      : 0;
+  if (pick < choices.size())
+    return choices[pick].name;
+  return "default";
+}
+
+/// Collects and orders repair candidates for one probed node: a successful
+/// probe teaches its rejections; a failed one is attributed by blame.
+std::vector<Candidate> collectCandidates(
+    const ItemGraph &graph, const SearchNode &probed,
+    const std::map<std::string, unsigned, std::less<>> &distance) {
+  std::vector<Candidate> candidates;
+  if (probed.outcome.imported) {
+    for (const LearnedRejection &rejection : probed.outcome.rejections)
+      if (probed.state.admits(rejection.symbol))
+        candidates.push_back(
+            makeCandidate({rejection.symbol}, "learned", /*rank=*/1));
+  } else {
+    candidates = blameCandidates(graph, probed.state, probed.outcome);
+  }
+  sortCandidates(candidates, distance);
+  return candidates;
+}
+
+class FrontierSearchDriver {
+public:
+  FrontierSearchDriver(const ItemGraph &graph,
+                       const ItemAdmissibility &admissibility,
+                       const SearchOptions &options, const ProbeFn &probe)
+      : graph(graph), admissibility(admissibility), options(options),
+        probe(probe), trace(traceText) {}
+
+  SearchResult run();
+
+private:
+  void traceProbedNode(const SearchNode &node);
+  void recordNode(SearchNode node,
+                  const std::set<std::string, std::less<>> &drops,
+                  bool baselineIsRoot);
+  void expandNode(unsigned id, const std::string &currentSignature);
+  void traceSummary(const SearchState &root);
+
+  const ItemGraph &graph;
+  const ItemAdmissibility &admissibility;
+  const SearchOptions &options;
+  const ProbeFn &probe;
+  std::map<std::string, unsigned, std::less<>> distance;
   SearchResult result;
   std::string traceText;
-  llvm::raw_string_ostream trace(traceText);
-
-  std::vector<std::string> roots = searchRoots(graph);
-  std::map<std::string, unsigned, std::less<>> distance =
-      rootDistances(graph, roots);
-  unsigned budget = std::max(options.maxNodes, 1u);
-
-  // FR-50's safety net. The baseline is the plain recovering import expressed
-  // as a state, and probing it is what makes "the search is never worse than
-  // not searching" true by construction rather than by trusting FR-41's
-  // coloring. When the coloring rules nothing out the two states coincide and
-  // nothing below fires, so an exact project still costs exactly one probe.
-  SearchState baseline = baselineState(graph);
-  ItemColoring rootColoring = computeColoring(graph, admissibility);
-  SearchState root = rootState(graph, rootColoring);
-  std::string baselineSignature = baseline.signature();
-  bool baselineIsRoot = baselineSignature == root.signature();
-  // The guarantee is not subject to `--max-search-nodes`: a budget of one
-  // would probe the root and stop, leaving the baseline unmeasured and the
-  // postcondition unwitnessed. Two probes is the floor exactly when there is
-  // a second state to probe.
-  if (!baselineIsRoot)
-    budget = std::max(budget, 2u);
-
-  trace << "search items=" << graph.nodes.size() << " roots=" << roots.size()
-        << " max-nodes=" << budget << "\n";
-
+  llvm::raw_string_ostream trace;
   // The accumulated drop set of each probed node, parallel to
   // `result.nodes`. Kept here rather than on the published `SearchNode`
   // because it is derivation scratch: the state's `admitted` is the answer,
   // and the drops are only how it was reached.
   std::vector<std::set<std::string, std::less<>>> nodeDrops;
-
-  trace << "root 0 admitted=" << root.admitted.size()
-        << " excluded=" << (graph.nodes.size() - root.admitted.size()) << "\n";
-
   std::set<std::string, std::less<>> seen;
   std::vector<Pending> frontier;
-  frontier.push_back(Pending{SearchScore{}, /*parent=*/0, /*drop=*/"",
-                             /*why=*/"", /*repairRank=*/0,
-                             /*dropDistance=*/UINT_MAX,
-                             /*drops=*/{}, root, root.signature()});
-  // The root's heuristic must beat every child's, and a child's is its
-  // parent's REAL score, which is at best `imported`. Marking the root's
-  // pending score as imported with an unreachable ported count would be a
-  // lie in the trace; instead the root is simply the only entry at the start,
-  // so no comparison against it is ever made.
-  seen.insert(frontier.front().signature);
-  result.generated = 1;
+};
 
-  while (!frontier.empty()) {
-    if (result.nodes.size() >= budget) {
-      result.stopReason = "node-budget";
-      break;
-    }
-    auto best = std::min_element(frontier.begin(), frontier.end(),
-                                 [](const Pending &lhs, const Pending &rhs) {
-                                   return pendingBefore(lhs, rhs);
-                                 });
-    Pending current = std::move(*best);
-    frontier.erase(best);
+void FrontierSearchDriver::traceProbedNode(const SearchNode &node) {
+  const unsigned id = node.id;
+  if (node.why == "baseline")
+    trace << "baseline " << id << " admitted=" << node.state.admitted.size()
+          << " excluded=" << (graph.nodes.size() - node.state.admitted.size())
+          << "\n";
+  else if (id != 0)
+    trace << "child " << id << " from=" << node.parent << " drop=" << node.drop
+          << " cascade="
+          << (result.nodes[node.parent].state.admitted.size() -
+              node.state.admitted.size())
+          << " why=" << node.why << "\n";
+  trace << "probe " << id
+        << " outcome=" << (node.outcome.imported ? "ok" : "failed");
+  printScore(trace, node.score);
+  trace << " dropped=" << node.outcome.dropped << "\n";
+  // The ledger records one entry per TRANSLATION UNIT that reached the
+  // declaration, so a header's item rejects once per including TU; and its
+  // order is the declaration-walk order, which a permutation of the input
+  // file list changes. Both are dropped here — deduplicated, then sorted on
+  // content — because neither carries information the search can use and
+  // both would make the trace depend on something other than the project.
+  std::vector<std::tuple<std::string, bool, std::string, bool>> learned;
+  for (const LearnedRejection &rejection : node.outcome.rejections)
+    learned.push_back({rejection.symbol, rejection.stubbed,
+                       rejection.blockerTag,
+                       node.state.admits(rejection.symbol)});
+  llvm::sort(learned);
+  learned.erase(std::unique(learned.begin(), learned.end()), learned.end());
+  for (const auto &[symbol, stubbed, tag, actionable] : learned)
+    trace << "learn " << id << " rejected=" << symbol
+          << " as=" << (stubbed ? "stub" : "drop") << " tag=" << tag
+          << " new=" << (actionable ? "yes" : "no") << "\n";
+  if (!node.outcome.imported)
+    trace << "learn " << id << " failure="
+          << (node.outcome.failureSymbol.empty() ? "-"
+                                                 : node.outcome.failureSymbol)
+          << " reason=" << node.outcome.failure << "\n";
+}
 
-    unsigned id = static_cast<unsigned>(result.nodes.size());
-    SearchNode node;
-    node.id = id;
-    node.parent = current.parent;
-    node.drop = current.drop;
-    node.why = current.why;
-    node.state = current.state;
-    node.outcome = probe(current.state);
-    node.score = SearchScore{node.outcome.imported, node.outcome.ported,
-                             node.outcome.stubbed,
-                             current.state.representationCost(graph)};
-
-    if (node.why == "baseline")
-      trace << "baseline " << id << " admitted=" << node.state.admitted.size()
-            << " excluded=" << (graph.nodes.size() - node.state.admitted.size())
-            << "\n";
-    else if (id != 0)
-      trace << "child " << id << " from=" << node.parent
-            << " drop=" << node.drop << " cascade="
-            << (result.nodes[node.parent].state.admitted.size() -
-                node.state.admitted.size())
-            << " why=" << node.why << "\n";
-    trace << "probe " << id
-          << " outcome=" << (node.outcome.imported ? "ok" : "failed");
-    printScore(trace, node.score);
-    trace << " dropped=" << node.outcome.dropped << "\n";
-    // The ledger records one entry per TRANSLATION UNIT that reached the
-    // declaration, so a header's item rejects once per including TU; and its
-    // order is the declaration-walk order, which a permutation of the input
-    // file list changes. Both are dropped here — deduplicated, then sorted on
-    // content — because neither carries information the search can use and
-    // both would make the trace depend on something other than the project.
-    {
-      std::vector<std::tuple<std::string, bool, std::string, bool>> learned;
-      for (const LearnedRejection &rejection : node.outcome.rejections)
-        learned.push_back({rejection.symbol, rejection.stubbed,
-                           rejection.blockerTag,
-                           node.state.admits(rejection.symbol)});
-      llvm::sort(learned);
-      learned.erase(std::unique(learned.begin(), learned.end()), learned.end());
-      for (const auto &[symbol, stubbed, tag, actionable] : learned)
-        trace << "learn " << id << " rejected=" << symbol
-              << " as=" << (stubbed ? "stub" : "drop") << " tag=" << tag
-              << " new=" << (actionable ? "yes" : "no") << "\n";
-    }
-    if (!node.outcome.imported)
-      trace << "learn " << id << " failure="
-            << (node.outcome.failureSymbol.empty() ? "-"
-                                                   : node.outcome.failureSymbol)
-            << " reason=" << node.outcome.failure << "\n";
-
-    if (id == 0 || node.score.isBetterThan(result.bestScore)) {
-      result.best = node.state;
-      result.bestScore = node.score;
-      result.bestNode = id;
-    }
-    // The baseline's score is remembered as the FR-50 witness. It needs no
-    // special treatment above — it competed for `best` on the same terms as
-    // every other state, which is the whole point — so all that is kept here
-    // is the value the postcondition is stated against. When the coloring
-    // ruled nothing out the root IS the baseline, and the witness is the
-    // root's own score: leaving it default-constructed would state the
-    // postcondition against a score no state ever had.
-    if (node.why == "baseline" || (id == 0 && baselineIsRoot)) {
-      result.baselineScore = node.score;
-      result.baselineNode = id;
-    }
-    result.nodes.push_back(std::move(node));
-    nodeDrops.push_back(current.drops);
-    const SearchNode &probed = result.nodes.back();
-
-    // The mandatory baseline probe is queued the moment the root has a real
-    // score to order it by. It lands at node 1: it shares the root's score
-    // with every child the root generates, ties them on rank, and then wins
-    // on the largest-admitted-set key, because it admits every item in the
-    // project and a child of the root admits strictly fewer than the root.
-    if (id == 0 && !baselineIsRoot) {
-      frontier.push_back(Pending{probed.score, /*parent=*/0, /*drop=*/"",
-                                 /*why=*/"baseline", /*repairRank=*/0,
-                                 /*dropDistance=*/UINT_MAX,
-                                 /*drops=*/{}, baseline, baselineSignature});
-      seen.insert(baselineSignature);
-      ++result.generated;
-    }
-
-    // Candidates. A successful probe teaches its rejections; a failed one is
-    // attributed by blame. Both are ordered by the same rule.
-    std::vector<Candidate> candidates;
-    auto addLearned = [&](const LearnedRejection &rejection) {
-      if (probed.state.admits(rejection.symbol))
-        candidates.push_back(
-            makeCandidate({rejection.symbol}, "learned", /*rank=*/1));
-    };
-    if (probed.outcome.imported)
-      llvm::for_each(probed.outcome.rejections, addLearned);
-    else
-      candidates = blameCandidates(graph, probed.state, probed.outcome);
-    sortCandidates(candidates, distance);
-
-    for (const Candidate &candidate : candidates) {
-      std::set<std::string, std::less<>> drops = nodeDrops[id];
-      bool added = false;
-      for (const std::string &symbol : candidate.drops)
-        added |= drops.insert(symbol).second;
-      if (!added)
-        continue; // Already dropped on this path; the child would be `this`.
-      ItemAdmissibility seeds = seedsWithDrops(admissibility, drops);
-      SearchState child = stateFromColoring(computeColoring(graph, seeds));
-      std::string signature = child.signature();
-      ++result.generated;
-      if (child.admitted.size() == probed.state.admitted.size() &&
-          signature == current.signature) {
-        ++result.pruned;
-        trace << "prune " << result.generated - 1 << " from=" << id
-              << " drop=" << candidate.label << " why=empty\n";
-        continue;
-      }
-      if (!seen.insert(signature).second) {
-        ++result.pruned;
-        trace << "prune " << result.generated - 1 << " from=" << id
-              << " drop=" << candidate.label << " why=memoized\n";
-        continue;
-      }
-      frontier.push_back(
-          Pending{probed.score, id, candidate.label, candidate.why,
-                  candidate.rank, candidateDistance(candidate, distance),
-                  std::move(drops), std::move(child), std::move(signature)});
-    }
+void FrontierSearchDriver::recordNode(
+    SearchNode node, const std::set<std::string, std::less<>> &drops,
+    bool baselineIsRoot) {
+  const unsigned id = node.id;
+  if (id == 0 || node.score.isBetterThan(result.bestScore)) {
+    result.best = node.state;
+    result.bestScore = node.score;
+    result.bestNode = id;
   }
-  if (result.stopReason.empty())
-    result.stopReason = "exhausted";
+  // The baseline's score is remembered as the FR-50 witness. It needs no
+  // special treatment above — it competed for `best` on the same terms as
+  // every other state, which is the whole point — so all that is kept here
+  // is the value the postcondition is stated against. When the coloring
+  // ruled nothing out the root IS the baseline, and the witness is the
+  // root's own score: leaving it default-constructed would state the
+  // postcondition against a score no state ever had.
+  if (node.why == "baseline" || (id == 0 && baselineIsRoot)) {
+    result.baselineScore = node.score;
+    result.baselineNode = id;
+  }
+  result.nodes.push_back(std::move(node));
+  nodeDrops.push_back(drops);
+}
 
+void FrontierSearchDriver::expandNode(unsigned id,
+                                      const std::string &currentSignature) {
+  const SearchNode &probed = result.nodes[id];
+  // Candidates. A successful probe teaches its rejections; a failed one is
+  // attributed by blame. Both are ordered by the same rule.
+  std::vector<Candidate> candidates =
+      collectCandidates(graph, probed, distance);
+
+  for (const Candidate &candidate : candidates) {
+    std::set<std::string, std::less<>> drops = nodeDrops[id];
+    bool added = false;
+    for (const std::string &symbol : candidate.drops)
+      added |= drops.insert(symbol).second;
+    if (!added)
+      continue; // Already dropped on this path; the child would be `this`.
+    ItemAdmissibility seeds = seedsWithDrops(admissibility, drops);
+    SearchState child = stateFromColoring(computeColoring(graph, seeds));
+    std::string signature = child.signature();
+    ++result.generated;
+    if (child.admitted.size() == probed.state.admitted.size() &&
+        signature == currentSignature) {
+      ++result.pruned;
+      trace << "prune " << result.generated - 1 << " from=" << id
+            << " drop=" << candidate.label << " why=empty\n";
+      continue;
+    }
+    if (!seen.insert(signature).second) {
+      ++result.pruned;
+      trace << "prune " << result.generated - 1 << " from=" << id
+            << " drop=" << candidate.label << " why=memoized\n";
+      continue;
+    }
+    frontier.push_back(
+        Pending{probed.score, id, candidate.label, candidate.why,
+                candidate.rank, candidateDistance(candidate, distance),
+                std::move(drops), std::move(child), std::move(signature)});
+  }
+}
+
+void FrontierSearchDriver::traceSummary(const SearchState &root) {
   trace << "stop reason=" << result.stopReason << "\n";
   trace << "best " << result.bestNode;
   printScore(trace, result.bestScore);
   trace << "\n";
   std::map<llvm::StringRef, const ItemNode *> nodeIndex = indexNodes(graph);
   for (auto [position, symbol] : llvm::enumerate(result.best.admitted)) {
-    auto entry = nodeIndex.find(symbol);
-    llvm::StringRef repName = "default";
-    std::vector<RepresentationChoice> choices;
-    if (entry != nodeIndex.end()) {
-      choices = enumerateRepresentations(*entry->second);
-      unsigned pick = position < result.best.representation.size()
-                          ? result.best.representation[position]
-                          : 0;
-      if (pick < choices.size())
-        repName = choices[pick].name;
-    }
+    std::string repName =
+        representationNameFor(nodeIndex, result.best, position, symbol);
     trace << "admitted " << symbol << " rep=" << repName << "\n";
   }
   // The excluded items, with WHY each is out. Three answers, and the whole
@@ -704,6 +690,92 @@ SearchResult mlir::emitrust::frontierSearch(
         << " generated=" << result.generated << " pruned=" << result.pruned
         << " improved=" << (result.improved() ? "yes" : "no")
         << " >=baseline=" << (result.atLeastBaseline() ? "yes" : "no") << "\n";
+}
+
+SearchResult FrontierSearchDriver::run() {
+  std::vector<std::string> roots = searchRoots(graph);
+  distance = rootDistances(graph, roots);
+  unsigned budget = std::max(options.maxNodes, 1u);
+
+  // FR-50's safety net. The baseline is the plain recovering import expressed
+  // as a state, and probing it is what makes "the search is never worse than
+  // not searching" true by construction rather than by trusting FR-41's
+  // coloring. When the coloring rules nothing out the two states coincide and
+  // nothing below fires, so an exact project still costs exactly one probe.
+  SearchState baseline = baselineState(graph);
+  ItemColoring rootColoring = computeColoring(graph, admissibility);
+  SearchState root = rootState(graph, rootColoring);
+  std::string baselineSignature = baseline.signature();
+  bool baselineIsRoot = baselineSignature == root.signature();
+  // The guarantee is not subject to `--max-search-nodes`: a budget of one
+  // would probe the root and stop, leaving the baseline unmeasured and the
+  // postcondition unwitnessed. Two probes is the floor exactly when there is
+  // a second state to probe.
+  if (!baselineIsRoot)
+    budget = std::max(budget, 2u);
+
+  trace << "search items=" << graph.nodes.size() << " roots=" << roots.size()
+        << " max-nodes=" << budget << "\n";
+  trace << "root 0 admitted=" << root.admitted.size()
+        << " excluded=" << (graph.nodes.size() - root.admitted.size()) << "\n";
+
+  frontier.push_back(Pending{SearchScore{}, /*parent=*/0, /*drop=*/"",
+                             /*why=*/"", /*repairRank=*/0,
+                             /*dropDistance=*/UINT_MAX,
+                             /*drops=*/{}, root, root.signature()});
+  // The root's heuristic must beat every child's, and a child's is its
+  // parent's REAL score, which is at best `imported`. Marking the root's
+  // pending score as imported with an unreachable ported count would be a
+  // lie in the trace; instead the root is simply the only entry at the start,
+  // so no comparison against it is ever made.
+  seen.insert(frontier.front().signature);
+  result.generated = 1;
+
+  while (!frontier.empty()) {
+    if (result.nodes.size() >= budget) {
+      result.stopReason = "node-budget";
+      break;
+    }
+    auto best =
+        std::min_element(frontier.begin(), frontier.end(), pendingBefore);
+    Pending current = std::move(*best);
+    frontier.erase(best);
+
+    unsigned id = static_cast<unsigned>(result.nodes.size());
+    SearchNode node;
+    node.id = id;
+    node.parent = current.parent;
+    node.drop = current.drop;
+    node.why = current.why;
+    node.state = current.state;
+    node.outcome = probe(current.state);
+    node.score = SearchScore{node.outcome.imported, node.outcome.ported,
+                             node.outcome.stubbed,
+                             current.state.representationCost(graph)};
+
+    traceProbedNode(node);
+    recordNode(std::move(node), current.drops, baselineIsRoot);
+
+    // The mandatory baseline probe is queued the moment the root has a real
+    // score to order it by. It lands at node 1: it shares the root's score
+    // with every child the root generates, ties them on rank, and then wins
+    // on the largest-admitted-set key, because it admits every item in the
+    // project and a child of the root admits strictly fewer than the root.
+    if (id == 0 && !baselineIsRoot) {
+      frontier.push_back(Pending{result.nodes.back().score, /*parent=*/0,
+                                 /*drop=*/"", /*why=*/"baseline",
+                                 /*repairRank=*/0, /*dropDistance=*/UINT_MAX,
+                                 /*drops=*/{}, baseline, baselineSignature});
+      seen.insert(baselineSignature);
+      ++result.generated;
+    }
+
+    expandNode(id, current.signature);
+  }
+  if (result.stopReason.empty())
+    result.stopReason = "exhausted";
+
+  traceSummary(root);
 
   // FR-50's postcondition, asserted rather than repaired. `best` is a maximum
   // over the probed states and the baseline is one of them, so a violation
@@ -717,6 +789,15 @@ SearchResult mlir::emitrust::frontierSearch(
 
   result.trace = traceText;
   return result;
+}
+
+} // namespace
+
+SearchResult mlir::emitrust::frontierSearch(
+    const ItemGraph &graph, const ItemAdmissibility &admissibility,
+    const SearchOptions &options, const ProbeFn &probe) {
+  FrontierSearchDriver driver(graph, admissibility, options, probe);
+  return driver.run();
 }
 
 //===----------------------------------------------------------------------===//

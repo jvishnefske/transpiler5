@@ -207,96 +207,129 @@ std::optional<EdgeKind> parseEdgeKind(llvm::StringRef spelling) {
   return std::nullopt;
 }
 
+LogicalResult failItemGraphLine(llvm::StringRef line, llvm::StringRef reason,
+                                std::string &error) {
+  error = ("malformed item-graph line '" + line + "': " + reason).str();
+  return failure();
+}
+
+std::optional<ItemLinkage> parseItemLinkage(llvm::StringRef spelling) {
+  if (spelling == "intern")
+    return ItemLinkage::Internal;
+  if (spelling == "extern")
+    return ItemLinkage::External;
+  return std::nullopt;
+}
+
+LogicalResult parseNodeLoc(llvm::StringRef line, llvm::StringRef locToken,
+                           ItemNode &node, std::string &error) {
+  if (!locToken.consume_front("loc="))
+    return failItemGraphLine(line, "expected loc=", error);
+  // The file may itself contain ':' (a Windows drive, an odd path), so
+  // the line and column split off the RIGHT end.
+  auto [fileLine, columnToken] = locToken.rsplit(':');
+  auto [file, lineToken] = fileLine.rsplit(':');
+  if (file.empty() || lineToken.getAsInteger(10, node.line) ||
+      columnToken.getAsInteger(10, node.column))
+    return failItemGraphLine(line, "expected loc=<file>:<line>:<col>", error);
+  node.file = file.str();
+  return success();
+}
+
+LogicalResult parseNodeLine(llvm::StringRef line, llvm::StringRef rest,
+                            ItemGraph &graph, std::string &error) {
+  // node <symbol> kind=<k> def=<0|1> linkage=<l> tu=<i>
+  //      loc=<file>:<line>:<col> — every field one whole token.
+  ItemNode node;
+  llvm::SmallVector<llvm::StringRef, 6> tokens;
+  rest.split(tokens, ' ');
+  if (tokens.size() != 6)
+    return failItemGraphLine(line, "expected 6 node fields", error);
+  node.symbol = tokens[0].str();
+  if (node.symbol.empty())
+    return failItemGraphLine(line, "empty node symbol", error);
+  llvm::StringRef kindToken = tokens[1];
+  llvm::StringRef defToken = tokens[2];
+  llvm::StringRef linkageToken = tokens[3];
+  llvm::StringRef tuToken = tokens[4];
+  llvm::StringRef locToken = tokens[5];
+  if (!kindToken.consume_front("kind="))
+    return failItemGraphLine(line, "expected kind=", error);
+  std::optional<ItemKind> kind = parseItemKind(kindToken);
+  if (!kind)
+    return failItemGraphLine(line, "unknown item kind", error);
+  node.kind = *kind;
+  if (!defToken.consume_front("def=") || (defToken != "0" && defToken != "1"))
+    return failItemGraphLine(line, "expected def=0 or def=1", error);
+  node.isDefinition = defToken == "1";
+  if (!linkageToken.consume_front("linkage="))
+    return failItemGraphLine(line, "expected linkage=", error);
+  std::optional<ItemLinkage> linkage = parseItemLinkage(linkageToken);
+  if (!linkage)
+    return failItemGraphLine(line, "unknown linkage", error);
+  node.linkage = *linkage;
+  if (!tuToken.consume_front("tu=") || tuToken.getAsInteger(10, node.tuIndex))
+    return failItemGraphLine(line, "expected tu=<index>", error);
+  if (failed(parseNodeLoc(line, locToken, node, error)))
+    return failure();
+  graph.nodes.push_back(std::move(node));
+  return success();
+}
+
+LogicalResult parseEdgeLine(llvm::StringRef line, llvm::StringRef rest,
+                            ItemGraph &graph, std::string &error) {
+  // edge <from> -> <to|?> kind=<K>
+  llvm::SmallVector<llvm::StringRef, 4> tokens;
+  rest.split(tokens, ' ');
+  if (tokens.size() != 4 || tokens[1] != "->")
+    return failItemGraphLine(line, "expected 'edge <from> -> <to> kind=<kind>'",
+                             error);
+  ItemEdge edge;
+  edge.from = tokens[0].str();
+  llvm::StringRef kindToken = tokens[3];
+  if (edge.from.empty() || tokens[2].empty())
+    return failItemGraphLine(line, "empty edge endpoint", error);
+  if (!kindToken.consume_front("kind="))
+    return failItemGraphLine(line, "expected kind=", error);
+  std::optional<EdgeKind> kind = parseEdgeKind(kindToken);
+  if (!kind)
+    return failItemGraphLine(line, "unknown edge kind", error);
+  edge.kind = *kind;
+  // `?` is CallsIndirect's fixed no-target token, and only its.
+  const bool indirectTarget = tokens[2] == "?";
+  if (indirectTarget && edge.kind != EdgeKind::CallsIndirect)
+    return failItemGraphLine(line, "target '?' is only valid for CallsIndirect",
+                             error);
+  if (!indirectTarget && edge.kind == EdgeKind::CallsIndirect)
+    return failItemGraphLine(line, "CallsIndirect takes the fixed target '?'",
+                             error);
+  if (!indirectTarget)
+    edge.to = tokens[2].str();
+  graph.edges.push_back(std::move(edge));
+  return success();
+}
+
+LogicalResult parseItemGraphLine(llvm::StringRef line, ItemGraph &graph,
+                                 std::string &error) {
+  llvm::StringRef rest = line;
+  if (rest.consume_front("node "))
+    return parseNodeLine(line, rest, graph, error);
+  if (rest.consume_front("edge "))
+    return parseEdgeLine(line, rest, graph, error);
+  return failItemGraphLine(
+      line, "unknown line prefix (expected 'node ' or 'edge ')", error);
+}
+
 } // namespace
 
 FailureOr<ItemGraph> mlir::emitrust::parseItemGraphText(llvm::StringRef text,
                                                         std::string &error) {
-  auto fail = [&](llvm::StringRef line, llvm::StringRef reason) {
-    error = ("malformed item-graph line '" + line + "': " + reason).str();
-    return failure();
-  };
   ItemGraph graph;
   for (llvm::StringRef line : llvm::split(text, '\n')) {
     if (line.empty())
       continue;
-    llvm::StringRef rest = line;
-    if (rest.consume_front("node ")) {
-      // node <symbol> kind=<k> def=<0|1> linkage=<l> tu=<i>
-      //      loc=<file>:<line>:<col> — every field one whole token.
-      ItemNode node;
-      llvm::SmallVector<llvm::StringRef, 6> tokens;
-      rest.split(tokens, ' ');
-      if (tokens.size() != 6)
-        return fail(line, "expected 6 node fields");
-      node.symbol = tokens[0].str();
-      if (node.symbol.empty())
-        return fail(line, "empty node symbol");
-      llvm::StringRef kindToken = tokens[1], defToken = tokens[2],
-                      linkageToken = tokens[3], tuToken = tokens[4],
-                      locToken = tokens[5];
-      if (!kindToken.consume_front("kind="))
-        return fail(line, "expected kind=");
-      std::optional<ItemKind> kind = parseItemKind(kindToken);
-      if (!kind)
-        return fail(line, "unknown item kind");
-      node.kind = *kind;
-      if (!defToken.consume_front("def=") ||
-          (defToken != "0" && defToken != "1"))
-        return fail(line, "expected def=0 or def=1");
-      node.isDefinition = defToken == "1";
-      if (!linkageToken.consume_front("linkage="))
-        return fail(line, "expected linkage=");
-      if (linkageToken == "intern")
-        node.linkage = ItemLinkage::Internal;
-      else if (linkageToken == "extern")
-        node.linkage = ItemLinkage::External;
-      else
-        return fail(line, "unknown linkage");
-      if (!tuToken.consume_front("tu=") ||
-          tuToken.getAsInteger(10, node.tuIndex))
-        return fail(line, "expected tu=<index>");
-      if (!locToken.consume_front("loc="))
-        return fail(line, "expected loc=");
-      // The file may itself contain ':' (a Windows drive, an odd path), so
-      // the line and column split off the RIGHT end.
-      auto [fileLine, columnToken] = locToken.rsplit(':');
-      auto [file, lineToken] = fileLine.rsplit(':');
-      if (file.empty() || lineToken.getAsInteger(10, node.line) ||
-          columnToken.getAsInteger(10, node.column))
-        return fail(line, "expected loc=<file>:<line>:<col>");
-      node.file = file.str();
-      graph.nodes.push_back(std::move(node));
-      continue;
-    }
-    if (rest.consume_front("edge ")) {
-      // edge <from> -> <to|?> kind=<K>
-      llvm::SmallVector<llvm::StringRef, 4> tokens;
-      rest.split(tokens, ' ');
-      if (tokens.size() != 4 || tokens[1] != "->")
-        return fail(line, "expected 'edge <from> -> <to> kind=<kind>'");
-      ItemEdge edge;
-      edge.from = tokens[0].str();
-      llvm::StringRef kindToken = tokens[3];
-      if (edge.from.empty() || tokens[2].empty())
-        return fail(line, "empty edge endpoint");
-      if (!kindToken.consume_front("kind="))
-        return fail(line, "expected kind=");
-      std::optional<EdgeKind> kind = parseEdgeKind(kindToken);
-      if (!kind)
-        return fail(line, "unknown edge kind");
-      edge.kind = *kind;
-      // `?` is CallsIndirect's fixed no-target token, and only its.
-      const bool indirectTarget = tokens[2] == "?";
-      if (indirectTarget && edge.kind != EdgeKind::CallsIndirect)
-        return fail(line, "target '?' is only valid for CallsIndirect");
-      if (!indirectTarget && edge.kind == EdgeKind::CallsIndirect)
-        return fail(line, "CallsIndirect takes the fixed target '?'");
-      if (!indirectTarget)
-        edge.to = tokens[2].str();
-      graph.edges.push_back(std::move(edge));
-      continue;
-    }
-    return fail(line, "unknown line prefix (expected 'node ' or 'edge ')");
+    if (failed(parseItemGraphLine(line, graph, error)))
+      return failure();
   }
   return graph;
 }
@@ -428,6 +461,10 @@ private:
   /// `getName` is only defined for identifiers — such a name can never
   /// collide with a record's UpperCamel spelling anyway.
   void collectOrdinaryNames(const clang::DeclContext *context);
+  void claimFunctionOrdinaryName(const clang::FunctionDecl *fn, bool skipEmpty);
+  void
+  collectFunctionTemplateOrdinaryNames(const clang::FunctionTemplateDecl *tmpl);
+  void collectOrdinaryNamesFromDecl(const clang::Decl *decl);
 
   /// The static-local half of the pre-scan: every `static` local of a
   /// function body claims `globalRustName(<function>_<name>)` at module
@@ -450,6 +487,17 @@ private:
   /// Records every item declared directly in `context`, recursing through
   /// `extern "C"` and `namespace` bodies exactly as `importDeclsIn` does.
   void collectItems(const clang::DeclContext *context);
+  void collectItemDecl(const clang::Decl *decl);
+  void collectFunctionTemplateItems(const clang::FunctionTemplateDecl *tmpl);
+  void collectClassTemplateItems(const clang::ClassTemplateDecl *classTmpl);
+  void collectFunctionItem(const clang::FunctionDecl *func);
+  void collectRecordItem(const clang::RecordDecl *record);
+  void collectEnumItem(const clang::EnumDecl *enumDecl);
+
+  /// Resolves `loc` to its presumed file/line/column and merges the resulting
+  /// `ItemNode` into the node table.
+  void addNodeAt(std::string symbol, ItemKind kind, bool isDefinition,
+                 ItemLinkage linkage, clang::SourceLocation loc);
 
   /// Merges `node` into the node table under its symbol.
   ///
@@ -470,6 +518,12 @@ private:
   /// Records every dependency of every item declared directly in `context`,
   /// with the same transparent recursion as `collectItems`.
   void collectDependencies(const clang::DeclContext *context);
+  void collectDeclDependencies(const clang::Decl *decl);
+  void
+  collectFunctionTemplateDependencies(const clang::FunctionTemplateDecl *tmpl);
+  void
+  collectClassTemplateDependencies(const clang::ClassTemplateDecl *classTmpl);
+  void collectRecordDeclDependencies(const clang::RecordDecl *record);
 
   /// Records the dependencies of one function item: its signature types,
   /// and, when this declaration is the definition, everything its body
@@ -489,6 +543,19 @@ private:
   /// ASSIGNMENT node while the `DeclRefExpr` that names the global is
   /// several nodes below it.
   void collectStmtDependencies(const clang::Stmt *stmt, llvm::StringRef from);
+  void collectCallDependencies(const clang::CallExpr *call,
+                               llvm::StringRef from);
+  bool collectAssignmentDependencies(const clang::BinaryOperator *binary,
+                                     llvm::StringRef from);
+  bool collectUnaryDependencies(const clang::UnaryOperator *unary,
+                                llvm::StringRef from);
+  void collectDeclRefDependencies(const clang::DeclRefExpr *ref,
+                                  llvm::StringRef from);
+  void collectDeclStmtDependencies(const clang::DeclStmt *declStmt,
+                                   llvm::StringRef from);
+  void
+  collectTypeTraitDependencies(const clang::UnaryExprOrTypeTraitExpr *traitExpr,
+                               llvm::StringRef from);
 
   /// Synthesizes the node for a hosted-sink callee (`isHostedSinkName`) and
   /// records the `Calls` edge from `from`. Runs in pass 2 — the one place a
@@ -587,6 +654,10 @@ private:
   /// edge names its target however many pointers are in the way.
   void collectTypeEdges(clang::QualType type, llvm::StringRef from,
                         EdgeKind kind);
+  void stepTypeEdge(
+      const clang::Type *canonical, bool behindPointer, llvm::StringRef from,
+      EdgeKind kind,
+      llvm::SmallVectorImpl<std::pair<clang::QualType, bool>> &worklist);
 
   /// Pass 0 result: `tuOrdinaryNames[i]` is TU `i`'s pre-scanned ordinary
   /// module symbols. Queried through `ordinaryNameTaken` only; never
@@ -625,67 +696,77 @@ void ItemGraphBuilder::collectStaticLocalNames(const clang::Stmt *stmt,
     collectStaticLocalNames(child, funcSymbol);
 }
 
-void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
+void ItemGraphBuilder::claimFunctionOrdinaryName(const clang::FunctionDecl *fn,
+                                                 bool skipEmpty) {
   // Claims `fn`'s ordinary symbol (and its static locals'). A function
   // template instantiation claims even an empty symbol; every other shape
   // skips one.
-  auto claimFunction = [&](const clang::FunctionDecl *fn, bool skipEmpty) {
-    std::string symbol = cFunctionSymbolName(fn, tuTag);
-    if (skipEmpty && symbol.empty())
+  std::string symbol = cFunctionSymbolName(fn, tuTag);
+  if (skipEmpty && symbol.empty())
+    return;
+  if (fn->hasBody())
+    collectStaticLocalNames(fn->getBody(), symbol);
+  tuOrdinaryNames[tuIndex].insert(std::move(symbol));
+}
+
+void ItemGraphBuilder::collectFunctionTemplateOrdinaryNames(
+    const clang::FunctionTemplateDecl *tmpl) {
+  for (const clang::FunctionDecl *spec : tmpl->specializations())
+    if (spec->isThisDeclarationADefinition())
+      claimFunctionOrdinaryName(spec, /*skipEmpty=*/false);
+}
+
+void ItemGraphBuilder::collectOrdinaryNamesFromDecl(const clang::Decl *decl) {
+  if (const auto *linkageSpec = llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
+    collectOrdinaryNames(linkageSpec);
+    return;
+  }
+  if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
+    collectOrdinaryNames(ns);
+    return;
+  }
+  // W2.15: a function template's INSTANTIATIONS are the emitted items
+  // (the pattern is not), so they claim the ordinary names — mirroring
+  // `CImporter::collectOrdinaryNamesFrom`.
+  if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
+    collectFunctionTemplateOrdinaryNames(tmpl);
+    return;
+  }
+  if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
+    // W2.25: an ADMITTED free operator now claims its synthesized
+    // spelling (`op_eq`) like any ordinary function; every other
+    // non-identifier shape (literal operators, non-admitted kinds)
+    // composes the empty symbol and claims nothing — mirroring the
+    // importer's `collectOrdinaryNamesFrom`. An out-of-line MEMBER
+    // operator's real symbol is `<Struct>_op_*`, so it must not claim
+    // the free spelling (identifier out-of-line methods keep their
+    // historical claim unchanged).
+    if (llvm::isa<clang::CXXMethodDecl>(func) &&
+        !func->getDeclName().isIdentifier())
       return;
-    if (fn->hasBody())
-      collectStaticLocalNames(fn->getBody(), symbol);
-    tuOrdinaryNames[tuIndex].insert(std::move(symbol));
-  };
+    claimFunctionOrdinaryName(func, /*skipEmpty=*/true);
+    return;
+  }
+  // FR-123: a friend function defined inline in a class claims an
+  // ordinary module symbol like the free function it is, but is absent
+  // from `decls()`; mirroring `CImporter::collectOrdinaryNamesFrom`'s
+  // own FR-123 arm keeps this pre-scan the same set the importer's is.
+  if (llvm::isa<clang::CXXRecordDecl>(decl)) {
+    llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
+    collectFriendDefinitions(decl, friends);
+    for (const clang::FunctionDecl *func : friends)
+      claimFunctionOrdinaryName(func, /*skipEmpty=*/true);
+    return;
+  }
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
+    tuOrdinaryNames[tuIndex].insert(cGlobalSymbolName(var, tuTag));
+}
+
+void ItemGraphBuilder::collectOrdinaryNames(const clang::DeclContext *context) {
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
-    if (const auto *linkageSpec =
-            llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
-      collectOrdinaryNames(linkageSpec);
-      continue;
-    }
-    if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
-      collectOrdinaryNames(ns);
-      continue;
-    }
-    // W2.15: a function template's INSTANTIATIONS are the emitted items
-    // (the pattern is not), so they claim the ordinary names — mirroring
-    // `CImporter::collectOrdinaryNamesFrom`.
-    if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations())
-        if (spec->isThisDeclarationADefinition())
-          claimFunction(spec, /*skipEmpty=*/false);
-      continue;
-    }
-    if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
-      // W2.25: an ADMITTED free operator now claims its synthesized
-      // spelling (`op_eq`) like any ordinary function; every other
-      // non-identifier shape (literal operators, non-admitted kinds)
-      // composes the empty symbol and claims nothing — mirroring the
-      // importer's `collectOrdinaryNamesFrom`. An out-of-line MEMBER
-      // operator's real symbol is `<Struct>_op_*`, so it must not claim
-      // the free spelling (identifier out-of-line methods keep their
-      // historical claim unchanged).
-      if (llvm::isa<clang::CXXMethodDecl>(func) &&
-          !func->getDeclName().isIdentifier())
-        continue;
-      claimFunction(func, /*skipEmpty=*/true);
-      continue;
-    }
-    // FR-123: a friend function defined inline in a class claims an
-    // ordinary module symbol like the free function it is, but is absent
-    // from `decls()`; mirroring `CImporter::collectOrdinaryNamesFrom`'s
-    // own FR-123 arm keeps this pre-scan the same set the importer's is.
-    if (llvm::isa<clang::CXXRecordDecl>(decl)) {
-      llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
-      collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends)
-        claimFunction(func, /*skipEmpty=*/true);
-      continue;
-    }
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-      tuOrdinaryNames[tuIndex].insert(cGlobalSymbolName(var, tuTag));
+    collectOrdinaryNamesFromDecl(decl);
   }
 }
 
@@ -720,184 +801,182 @@ void ItemGraphBuilder::addNode(ItemNode node) {
     existing = std::move(node);
 }
 
-void ItemGraphBuilder::collectItems(const clang::DeclContext *context) {
-  auto addFunctionInstantiation = [&](const clang::FunctionDecl *spec) {
+void ItemGraphBuilder::addNodeAt(std::string symbol, ItemKind kind,
+                                 bool isDefinition, ItemLinkage linkage,
+                                 clang::SourceLocation loc) {
+  clang::PresumedLoc presumed = sourceManager->getPresumedLoc(loc);
+  std::string file;
+  unsigned line = 0;
+  unsigned column = 0;
+  if (presumed.isValid()) {
+    file = presumed.getFilename();
+    line = presumed.getLine();
+    column = presumed.getColumn();
+  }
+  addNode({std::move(symbol), kind, isDefinition, linkage, tuIndex,
+           std::move(file), line, column});
+}
+
+void ItemGraphBuilder::collectFunctionTemplateItems(
+    const clang::FunctionTemplateDecl *tmpl) {
+  for (const clang::FunctionDecl *spec : tmpl->specializations()) {
     if (!spec->isThisDeclarationADefinition())
-      return;
-    clang::PresumedLoc specLoc =
-        sourceManager->getPresumedLoc(spec->getLocation());
-    addNode({cFunctionSymbolName(spec, tuTag), ItemKind::Function,
-             /*isDefinition=*/true, linkageOf(spec), tuIndex,
-             specLoc.isValid() ? specLoc.getFilename() : "",
-             specLoc.isValid() ? specLoc.getLine() : 0,
-             specLoc.isValid() ? specLoc.getColumn() : 0});
-  };
-  auto addRecordInstantiation =
-      [&](const clang::ClassTemplateSpecializationDecl *spec) {
-        if (!spec->isThisDeclarationADefinition())
-          return;
-        std::string symbol = recordSymbolFor(spec);
-        if (symbol.empty())
-          return;
-        clang::PresumedLoc specLoc =
-            sourceManager->getPresumedLoc(spec->getLocation());
-        addNode({std::move(symbol), ItemKind::Record, /*isDefinition=*/true,
-                 ItemLinkage::External, tuIndex,
-                 specLoc.isValid() ? specLoc.getFilename() : "",
-                 specLoc.isValid() ? specLoc.getLine() : 0,
-                 specLoc.isValid() ? specLoc.getColumn() : 0});
-      };
-  auto addFriendFunction = [&](const clang::FunctionDecl *func) {
-    std::string symbol = cFunctionSymbolName(func, tuTag);
+      continue;
+    addNodeAt(cFunctionSymbolName(spec, tuTag), ItemKind::Function,
+              /*isDefinition=*/true, linkageOf(spec), spec->getLocation());
+  }
+}
+
+void ItemGraphBuilder::collectClassTemplateItems(
+    const clang::ClassTemplateDecl *classTmpl) {
+  for (const clang::ClassTemplateSpecializationDecl *spec :
+       classTmpl->specializations()) {
+    if (!spec->isThisDeclarationADefinition())
+      continue;
+    std::string symbol = recordSymbolFor(spec);
     if (symbol.empty())
-      return;
-    clang::PresumedLoc friendLoc =
-        sourceManager->getPresumedLoc(func->getLocation());
-    addNode({std::move(symbol), ItemKind::Function,
-             /*isDefinition=*/true, linkageOf(func), tuIndex,
-             friendLoc.isValid() ? friendLoc.getFilename() : "",
-             friendLoc.isValid() ? friendLoc.getLine() : 0,
-             friendLoc.isValid() ? friendLoc.getColumn() : 0});
-  };
+      continue;
+    addNodeAt(std::move(symbol), ItemKind::Record, /*isDefinition=*/true,
+              ItemLinkage::External, spec->getLocation());
+  }
+}
+
+void ItemGraphBuilder::collectFunctionItem(const clang::FunctionDecl *func) {
+  // C++ member functions are not items: they are declared inside a
+  // record, so `importDeclsIn` never reaches them, and their emitted
+  // name comes from `CImporter::cxxMethodMangledName`, which needs the
+  // class's assigned struct name. An OUT-OF-LINE method definition does
+  // appear here at item scope, and is skipped for the same reason.
+  if (llvm::isa<clang::CXXMethodDecl>(func))
+    return;
+  // FR-119, narrowed by W2.25: a free operator of an ADMITTED kind now
+  // has a synthesized identifier spelling (`op_eq`, with FR-114's
+  // per-parameter suffixes) and mints a node exactly like an ordinary
+  // function — in lockstep with the importer's admission, so the graph
+  // and the emitted module agree on the item set. Every other
+  // non-identifier shape (literal operators, operator templates,
+  // non-admitted kinds) still composes the EMPTY symbol — the importer
+  // rejects it located (`unsupported: overloaded operator`) and the
+  // graph skips it, never minting an empty-named node (getName() is no
+  // longer reached: `cFunctionSymbolName` screens the DeclarationName
+  // itself).
+  std::string symbol = cFunctionSymbolName(func, tuTag);
+  if (symbol.empty())
+    return;
+  addNodeAt(std::move(symbol), ItemKind::Function,
+            func->isThisDeclarationADefinition(), linkageOf(func),
+            func->getLocation());
+}
+
+void ItemGraphBuilder::collectRecordItem(const clang::RecordDecl *record) {
+  // FR-123: the friend functions DEFINED INLINE in this class are items
+  // of THIS scope — their semantic declaration context is this one, so
+  // they name exactly like free functions — reachable only through the
+  // record's lexical member list. Without this arm the graph would be
+  // missing an item the crate DOES emit, which is the denominator half
+  // of the defect: `--incremental` scored a program that had silently
+  // lost a function at `graph_items: 2, ported: 2, permille 1000`. The
+  // arm runs BEFORE the record arm below and does not consume `record`,
+  // so the record still mints its own node; the selection rule is shared
+  // with `CImporter::importDeclsIn` so the two agree by construction.
+  if (llvm::isa<clang::CXXRecordDecl>(record)) {
+    llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
+    collectFriendDefinitions(record, friends);
+    for (const clang::FunctionDecl *func : friends) {
+      std::string symbol = cFunctionSymbolName(func, tuTag);
+      if (!symbol.empty())
+        addNodeAt(std::move(symbol), ItemKind::Function, /*isDefinition=*/true,
+                  linkageOf(func), func->getLocation());
+    }
+  }
+  // Only a complete definition is an item; a forward declaration emits
+  // nothing on its own.
+  const clang::RecordDecl *definition = record->getDefinition();
+  if (!definition)
+    return;
+  std::string symbol = recordSymbolFor(definition);
+  if (symbol.empty())
+    return;
+  // A record has no linkage of its own: the importer emits one struct
+  // per NAME program-wide (aggregate definitions shared through a header
+  // are deduplicated by symbol name), which is exactly external-linkage
+  // behavior, so that is what the node reports.
+  addNodeAt(std::move(symbol), ItemKind::Record, /*isDefinition=*/true,
+            ItemLinkage::External, definition->getLocation());
+}
+
+void ItemGraphBuilder::collectEnumItem(const clang::EnumDecl *enumDecl) {
+  const clang::EnumDecl *definition = enumDecl->getDefinition();
+  if (!definition)
+    return;
+  std::string symbol = enumSymbolFor(definition);
+  if (symbol.empty())
+    return;
+  addNodeAt(std::move(symbol), ItemKind::Enum, /*isDefinition=*/true,
+            ItemLinkage::External, definition->getLocation());
+}
+
+void ItemGraphBuilder::collectItemDecl(const clang::Decl *decl) {
+  if (const auto *linkageSpec = llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
+    collectItems(linkageSpec);
+    return;
+  }
+  if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
+    collectItems(ns);
+    return;
+  }
+  // W2.15: a function template contributes one item per INSTANTIATION,
+  // mirroring `CImporter::importTopLevelDecl`'s arm — the uninstantiated
+  // pattern is not an item (nothing is emitted for it). Without this the
+  // whole-program index would be silently incomplete: the specializations
+  // would have no node while a caller's body still adds a `Calls` edge
+  // under their (suffixed) names, and that denominator feeds
+  // `--incremental`'s PORTING.md / emitrust-progress.json.
+  if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
+    collectFunctionTemplateItems(tmpl);
+    return;
+  }
+  // W2.16: a class template contributes one RECORD item per
+  // INSTANTIATION, mirroring `CImporter::importTopLevelDecl`'s arm — the
+  // uninstantiated pattern is not an item (nothing is emitted for it).
+  // Without this the whole-program index would be silently incomplete:
+  // an instantiation would have no node while a body naming it still
+  // adds a `BodyType` edge under its (suffixed) name, and that
+  // denominator feeds `--incremental`'s PORTING.md /
+  // emitrust-progress.json.
+  if (const auto *classTmpl = llvm::dyn_cast<clang::ClassTemplateDecl>(decl)) {
+    collectClassTemplateItems(classTmpl);
+    return;
+  }
+  if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
+    collectFunctionItem(func);
+    return;
+  }
+  if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
+    collectRecordItem(record);
+    return;
+  }
+  if (const auto *enumDecl = llvm::dyn_cast<clang::EnumDecl>(decl)) {
+    collectEnumItem(enumDecl);
+    return;
+  }
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+    addNodeAt(cGlobalSymbolName(var, tuTag), ItemKind::Global,
+              var->hasDefinition() != clang::VarDecl::DeclarationOnly,
+              linkageOf(var), var->getLocation());
+    return;
+  }
+  // Anything else (typedefs, using declarations, static asserts,
+  // templates) is not a program item in this model and is skipped
+  // silently: unlike the importer, the graph never rejects — it describes
+  // what it can see and stays quiet about the rest.
+}
+
+void ItemGraphBuilder::collectItems(const clang::DeclContext *context) {
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
-    if (const auto *linkageSpec =
-            llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
-      collectItems(linkageSpec);
-      continue;
-    }
-    if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
-      collectItems(ns);
-      continue;
-    }
-
-    clang::PresumedLoc presumed =
-        sourceManager->getPresumedLoc(decl->getLocation());
-    std::string file = presumed.isValid() ? presumed.getFilename() : "";
-    unsigned line = presumed.isValid() ? presumed.getLine() : 0;
-    unsigned column = presumed.isValid() ? presumed.getColumn() : 0;
-
-    // W2.15: a function template contributes one item per INSTANTIATION,
-    // mirroring `CImporter::importTopLevelDecl`'s arm — the uninstantiated
-    // pattern is not an item (nothing is emitted for it). Without this the
-    // whole-program index would be silently incomplete: the specializations
-    // would have no node while a caller's body still adds a `Calls` edge
-    // under their (suffixed) names, and that denominator feeds
-    // `--incremental`'s PORTING.md / emitrust-progress.json.
-    if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations())
-        addFunctionInstantiation(spec);
-      continue;
-    }
-
-    // W2.16: a class template contributes one RECORD item per
-    // INSTANTIATION, mirroring `CImporter::importTopLevelDecl`'s arm — the
-    // uninstantiated pattern is not an item (nothing is emitted for it).
-    // Without this the whole-program index would be silently incomplete:
-    // an instantiation would have no node while a body naming it still
-    // adds a `BodyType` edge under its (suffixed) name, and that
-    // denominator feeds `--incremental`'s PORTING.md /
-    // emitrust-progress.json.
-    if (const auto *classTmpl =
-            llvm::dyn_cast<clang::ClassTemplateDecl>(decl)) {
-      for (const clang::ClassTemplateSpecializationDecl *spec :
-           classTmpl->specializations())
-        addRecordInstantiation(spec);
-      continue;
-    }
-
-    if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
-      // C++ member functions are not items: they are declared inside a
-      // record, so `importDeclsIn` never reaches them, and their emitted
-      // name comes from `CImporter::cxxMethodMangledName`, which needs the
-      // class's assigned struct name. An OUT-OF-LINE method definition does
-      // appear here at item scope, and is skipped for the same reason.
-      if (llvm::isa<clang::CXXMethodDecl>(func))
-        continue;
-      // FR-119, narrowed by W2.25: a free operator of an ADMITTED kind now
-      // has a synthesized identifier spelling (`op_eq`, with FR-114's
-      // per-parameter suffixes) and mints a node exactly like an ordinary
-      // function — in lockstep with the importer's admission, so the graph
-      // and the emitted module agree on the item set. Every other
-      // non-identifier shape (literal operators, operator templates,
-      // non-admitted kinds) still composes the EMPTY symbol — the importer
-      // rejects it located (`unsupported: overloaded operator`) and the
-      // graph skips it, never minting an empty-named node (getName() is no
-      // longer reached: `cFunctionSymbolName` screens the DeclarationName
-      // itself).
-      std::string symbol = cFunctionSymbolName(func, tuTag);
-      if (symbol.empty())
-        continue;
-      addNode({std::move(symbol), ItemKind::Function,
-               func->isThisDeclarationADefinition(), linkageOf(func), tuIndex,
-               std::move(file), line, column});
-      continue;
-    }
-    // FR-123: the friend functions DEFINED INLINE in this class are items
-    // of THIS scope — their semantic declaration context is this one, so
-    // they name exactly like free functions — reachable only through the
-    // record's lexical member list. Without this arm the graph would be
-    // missing an item the crate DOES emit, which is the denominator half
-    // of the defect: `--incremental` scored a program that had silently
-    // lost a function at `graph_items: 2, ported: 2, permille 1000`. The
-    // arm runs BEFORE the record arm below and does not consume `decl`,
-    // so the record still mints its own node; the selection rule is shared
-    // with `CImporter::importDeclsIn` so the two agree by construction.
-    if (llvm::isa<clang::CXXRecordDecl>(decl)) {
-      llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
-      collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends)
-        addFriendFunction(func);
-    }
-    if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
-      // Only a complete definition is an item; a forward declaration emits
-      // nothing on its own.
-      const clang::RecordDecl *definition = record->getDefinition();
-      if (!definition)
-        continue;
-      std::string symbol = recordSymbolFor(definition);
-      if (symbol.empty())
-        continue;
-      clang::PresumedLoc defLoc =
-          sourceManager->getPresumedLoc(definition->getLocation());
-      // A record has no linkage of its own: the importer emits one struct
-      // per NAME program-wide (aggregate definitions shared through a header
-      // are deduplicated by symbol name), which is exactly external-linkage
-      // behavior, so that is what the node reports.
-      addNode({std::move(symbol), ItemKind::Record, /*isDefinition=*/true,
-               ItemLinkage::External, tuIndex,
-               defLoc.isValid() ? defLoc.getFilename() : "",
-               defLoc.isValid() ? defLoc.getLine() : 0,
-               defLoc.isValid() ? defLoc.getColumn() : 0});
-      continue;
-    }
-    if (const auto *enumDecl = llvm::dyn_cast<clang::EnumDecl>(decl)) {
-      const clang::EnumDecl *definition = enumDecl->getDefinition();
-      if (!definition)
-        continue;
-      std::string symbol = enumSymbolFor(definition);
-      if (symbol.empty())
-        continue;
-      clang::PresumedLoc defLoc =
-          sourceManager->getPresumedLoc(definition->getLocation());
-      addNode({std::move(symbol), ItemKind::Enum, /*isDefinition=*/true,
-               ItemLinkage::External, tuIndex,
-               defLoc.isValid() ? defLoc.getFilename() : "",
-               defLoc.isValid() ? defLoc.getLine() : 0,
-               defLoc.isValid() ? defLoc.getColumn() : 0});
-      continue;
-    }
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-      addNode({cGlobalSymbolName(var, tuTag), ItemKind::Global,
-               var->hasDefinition() != clang::VarDecl::DeclarationOnly,
-               linkageOf(var), tuIndex, std::move(file), line, column});
-      continue;
-    }
-    // Anything else (typedefs, using declarations, static asserts,
-    // templates) is not a program item in this model and is skipped
-    // silently: unlike the importer, the graph never rejects — it describes
-    // what it can see and stays quiet about the rest.
+    collectItemDecl(decl);
   }
 }
 
@@ -953,6 +1032,48 @@ void ItemGraphBuilder::addEdge(llvm::StringRef from, llvm::StringRef to,
   edges.insert({from.str(), to.str(), kind});
 }
 
+void ItemGraphBuilder::stepTypeEdge(
+    const clang::Type *canonical, bool behindPointer, llvm::StringRef from,
+    EdgeKind kind,
+    llvm::SmallVectorImpl<std::pair<clang::QualType, bool>> &worklist) {
+  if (const auto *pointer = llvm::dyn_cast<clang::PointerType>(canonical)) {
+    clang::QualType pointee = pointer->getPointeeType();
+    bool toFunction = pointee.getCanonicalType()->isFunctionType();
+    worklist.push_back({pointee, behindPointer || !toFunction});
+    return;
+  }
+  if (const auto *reference = llvm::dyn_cast<clang::ReferenceType>(canonical)) {
+    // A C++ reference is NOT erased: it emits as a Rust reference that
+    // spells its pointee. (It is also moot for `Field`, since a reference
+    // member makes its record inadmissible outright — `reference-type` —
+    // so the record is a Red SEED and no edge decides its color.)
+    worklist.push_back({reference->getPointeeType(), behindPointer});
+    return;
+  }
+  if (const auto *array = llvm::dyn_cast<clang::ArrayType>(canonical)) {
+    worklist.push_back({array->getElementType(), behindPointer});
+    return;
+  }
+  if (const auto *proto = llvm::dyn_cast<clang::FunctionProtoType>(canonical)) {
+    worklist.push_back({proto->getReturnType(), behindPointer});
+    for (clang::QualType param : proto->getParamTypes())
+      worklist.push_back({param, behindPointer});
+    return;
+  }
+  if (const auto *function = llvm::dyn_cast<clang::FunctionType>(canonical)) {
+    worklist.push_back({function->getReturnType(), behindPointer});
+    return;
+  }
+  EdgeKind reached =
+      kind == EdgeKind::Field && behindPointer ? EdgeKind::FieldIndirect : kind;
+  if (const auto *record = llvm::dyn_cast<clang::RecordType>(canonical)) {
+    addEdge(from, recordSymbolFor(record->getDecl()), reached);
+    return;
+  }
+  if (const auto *enumType = llvm::dyn_cast<clang::EnumType>(canonical))
+    addEdge(from, enumSymbolFor(enumType->getDecl()), reached);
+}
+
 void ItemGraphBuilder::collectTypeEdges(clang::QualType type,
                                         llvm::StringRef from, EdgeKind kind) {
   // Bounded by the source's type nesting; pointers are followed structurally
@@ -981,45 +1102,7 @@ void ItemGraphBuilder::collectTypeEdges(clang::QualType type,
     const clang::Type *canonical = current.getCanonicalType().getTypePtr();
     if (!seen[behindPointer ? 1 : 0].insert(canonical).second)
       continue;
-    if (const auto *pointer = llvm::dyn_cast<clang::PointerType>(canonical)) {
-      clang::QualType pointee = pointer->getPointeeType();
-      bool toFunction = pointee.getCanonicalType()->isFunctionType();
-      worklist.push_back({pointee, behindPointer || !toFunction});
-      continue;
-    }
-    if (const auto *reference =
-            llvm::dyn_cast<clang::ReferenceType>(canonical)) {
-      // A C++ reference is NOT erased: it emits as a Rust reference that
-      // spells its pointee. (It is also moot for `Field`, since a reference
-      // member makes its record inadmissible outright — `reference-type` —
-      // so the record is a Red SEED and no edge decides its color.)
-      worklist.push_back({reference->getPointeeType(), behindPointer});
-      continue;
-    }
-    if (const auto *array = llvm::dyn_cast<clang::ArrayType>(canonical)) {
-      worklist.push_back({array->getElementType(), behindPointer});
-      continue;
-    }
-    if (const auto *proto =
-            llvm::dyn_cast<clang::FunctionProtoType>(canonical)) {
-      worklist.push_back({proto->getReturnType(), behindPointer});
-      for (clang::QualType param : proto->getParamTypes())
-        worklist.push_back({param, behindPointer});
-      continue;
-    }
-    if (const auto *function = llvm::dyn_cast<clang::FunctionType>(canonical)) {
-      worklist.push_back({function->getReturnType(), behindPointer});
-      continue;
-    }
-    EdgeKind reached = kind == EdgeKind::Field && behindPointer
-                           ? EdgeKind::FieldIndirect
-                           : kind;
-    if (const auto *record = llvm::dyn_cast<clang::RecordType>(canonical)) {
-      addEdge(from, recordSymbolFor(record->getDecl()), reached);
-      continue;
-    }
-    if (const auto *enumType = llvm::dyn_cast<clang::EnumType>(canonical))
-      addEdge(from, enumSymbolFor(enumType->getDecl()), reached);
+    stepTypeEdge(canonical, behindPointer, from, kind, worklist);
   }
 }
 
@@ -1181,87 +1264,139 @@ void ItemGraphBuilder::addHostedSinkCall(const clang::FunctionDecl *callee,
   addEdge(from, symbol, EdgeKind::Calls);
 }
 
+void ItemGraphBuilder::collectCallDependencies(const clang::CallExpr *call,
+                                               llvm::StringRef from) {
+  if (const clang::FunctionDecl *callee = call->getDirectCallee()) {
+    if (!isSystemHeaderDecl(*sourceManager, callee))
+      addEdge(from, cFunctionSymbolName(callee, tuTag), EdgeKind::Calls);
+    else if (callee->getDeclName().isIdentifier() &&
+             isHostedSinkName(callee->getName()) && !callee->getDefinition())
+      // The hosted-sink exception to the closed graph (FR-62): mirror the
+      // importer's interception conditions — by name, and only when the
+      // project supplies no definition of its own (a project-defined
+      // printf is an ordinary call handled above, since its definition is
+      // not in a system header).
+      addHostedSinkCall(callee, from);
+  } else {
+    // A call with no resolvable callee is a call through a function
+    // pointer. Recorded target-less rather than dropped: "this item makes
+    // an indirect call" is the fact a port-order or devirtualization
+    // consumer needs, and dropping it would make an item whose only calls
+    // are indirect look like a leaf.
+    addEdge(from, /*to=*/"", EdgeKind::CallsIndirect);
+  }
+  // The callee expression is deliberately NOT walked as an ordinary
+  // subexpression for a direct call: the implicit function-to-pointer
+  // decay clang inserts there would otherwise read as taking the
+  // callee's address. Every argument is walked normally.
+  for (const clang::Expr *arg : call->arguments())
+    collectStmtDependencies(arg, from);
+  if (!call->getDirectCallee())
+    collectStmtDependencies(call->getCallee(), from);
+}
+
+bool ItemGraphBuilder::collectAssignmentDependencies(
+    const clang::BinaryOperator *binary, llvm::StringRef from) {
+  if (!binary->isAssignmentOp())
+    return false;
+  // C99-43 C1 carve-out: `*pp = <single-global-or-NULL>` on a T**
+  // parameter is the admitted out-param cursor write, whose emitted
+  // form ERASES the address into a `Some(0)` offset — no pointer
+  // into the global's storage survives, so the RHS records plain
+  // `ReadsGlobal` instead of the `AddressOfGlobal` the decay arm
+  // below would stamp (which FR-62's rule 1b would turn into a
+  // spurious thread-local demotion; the spike pinned the actor form
+  // as the target shape). Sound even when the importer later
+  // REJECTS the function (a residual global shape, an escape
+  // elsewhere): the item then has no imported function op and the
+  // actor plan's missing-function rule still demotes.
+  if (!binary->isCompoundAssignmentOp() &&
+      walkGlobalCursorWrite(binary, from)) {
+    collectLValueDependencies(binary->getLHS(), from,
+                              /*reads=*/false, /*writes=*/true);
+    return true;
+  }
+  // A compound assignment (`g += 1`) genuinely both reads and writes.
+  collectLValueDependencies(binary->getLHS(), from,
+                            /*reads=*/binary->isCompoundAssignmentOp(),
+                            /*writes=*/true);
+  collectStmtDependencies(binary->getRHS(), from);
+  return true;
+}
+
+bool ItemGraphBuilder::collectUnaryDependencies(
+    const clang::UnaryOperator *unary, llvm::StringRef from) {
+  if (unary->isIncrementDecrementOp()) {
+    collectLValueDependencies(unary->getSubExpr(), from, /*reads=*/true,
+                              /*writes=*/true);
+    return true;
+  }
+  if (unary->getOpcode() == clang::UO_AddrOf) {
+    // `&g` is a reference to the object that does not itself store to it,
+    // so it counts as a read — and the pointer it hands out is the
+    // global's address escaping, the `AddressOfGlobal` fact (FR-62); `&f`
+    // is the address-taken case handled by the DeclRefExpr arm below.
+    collectLValueDependencies(unary->getSubExpr(), from, /*reads=*/true,
+                              /*writes=*/false, /*addressOf=*/true);
+    return true;
+  }
+  return false;
+}
+
+void ItemGraphBuilder::collectDeclRefDependencies(const clang::DeclRefExpr *ref,
+                                                  llvm::StringRef from) {
+  if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())) {
+    // Reached only outside callee position (the direct-call arm above
+    // never walks its callee expression), i.e. the function's address is
+    // being taken — with or without an explicit `&`, since a bare
+    // function name decays to a pointer.
+    if (!isSystemHeaderDecl(*sourceManager, func) &&
+        !llvm::isa<clang::CXXMethodDecl>(func))
+      addEdge(from, cFunctionSymbolName(func, tuTag), EdgeKind::TakesAddressOf);
+    return;
+  }
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
+    if (var->hasGlobalStorage())
+      addEdge(from, cGlobalSymbolName(var, tuTag), EdgeKind::ReadsGlobal);
+  }
+}
+
+void ItemGraphBuilder::collectDeclStmtDependencies(
+    const clang::DeclStmt *declStmt, llvm::StringRef from) {
+  for (const clang::Decl *decl : declStmt->decls()) {
+    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+      collectTypeEdges(var->getType(), from, EdgeKind::BodyType);
+      collectStmtDependencies(var->getInit(), from);
+    }
+  }
+}
+
+void ItemGraphBuilder::collectTypeTraitDependencies(
+    const clang::UnaryExprOrTypeTraitExpr *traitExpr, llvm::StringRef from) {
+  // `sizeof(struct S)` names its operand type directly; `sizeof expr`
+  // carries the type of the expression, which is just as much a mention.
+  if (traitExpr->isArgumentType())
+    collectTypeEdges(traitExpr->getArgumentTypeInfo()->getType(), from,
+                     EdgeKind::BodyType);
+  else
+    collectTypeEdges(traitExpr->getArgumentExpr()->getType(), from,
+                     EdgeKind::BodyType);
+}
+
 void ItemGraphBuilder::collectStmtDependencies(const clang::Stmt *stmt,
                                                llvm::StringRef from) {
   if (!stmt)
     return;
-
   if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    if (const clang::FunctionDecl *callee = call->getDirectCallee()) {
-      if (!isSystemHeaderDecl(*sourceManager, callee))
-        addEdge(from, cFunctionSymbolName(callee, tuTag), EdgeKind::Calls);
-      else if (callee->getDeclName().isIdentifier() &&
-               isHostedSinkName(callee->getName()) && !callee->getDefinition())
-        // The hosted-sink exception to the closed graph (FR-62): mirror the
-        // importer's interception conditions — by name, and only when the
-        // project supplies no definition of its own (a project-defined
-        // printf is an ordinary call handled above, since its definition is
-        // not in a system header).
-        addHostedSinkCall(callee, from);
-    } else {
-      // A call with no resolvable callee is a call through a function
-      // pointer. Recorded target-less rather than dropped: "this item makes
-      // an indirect call" is the fact a port-order or devirtualization
-      // consumer needs, and dropping it would make an item whose only calls
-      // are indirect look like a leaf.
-      addEdge(from, /*to=*/"", EdgeKind::CallsIndirect);
-    }
-    // The callee expression is deliberately NOT walked as an ordinary
-    // subexpression for a direct call: the implicit function-to-pointer
-    // decay clang inserts there would otherwise read as taking the
-    // callee's address. Every argument is walked normally.
-    for (const clang::Expr *arg : call->arguments())
-      collectStmtDependencies(arg, from);
-    if (!call->getDirectCallee())
-      collectStmtDependencies(call->getCallee(), from);
+    collectCallDependencies(call, from);
     return;
   }
-
-  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
-    if (binary->isAssignmentOp()) {
-      // C99-43 C1 carve-out: `*pp = <single-global-or-NULL>` on a T**
-      // parameter is the admitted out-param cursor write, whose emitted
-      // form ERASES the address into a `Some(0)` offset — no pointer
-      // into the global's storage survives, so the RHS records plain
-      // `ReadsGlobal` instead of the `AddressOfGlobal` the decay arm
-      // below would stamp (which FR-62's rule 1b would turn into a
-      // spurious thread-local demotion; the spike pinned the actor form
-      // as the target shape). Sound even when the importer later
-      // REJECTS the function (a residual global shape, an escape
-      // elsewhere): the item then has no imported function op and the
-      // actor plan's missing-function rule still demotes.
-      if (!binary->isCompoundAssignmentOp() &&
-          walkGlobalCursorWrite(binary, from)) {
-        collectLValueDependencies(binary->getLHS(), from,
-                                  /*reads=*/false, /*writes=*/true);
-        return;
-      }
-      // A compound assignment (`g += 1`) genuinely both reads and writes.
-      collectLValueDependencies(binary->getLHS(), from,
-                                /*reads=*/binary->isCompoundAssignmentOp(),
-                                /*writes=*/true);
-      collectStmtDependencies(binary->getRHS(), from);
-      return;
-    }
-  }
-
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
-    if (unary->isIncrementDecrementOp()) {
-      collectLValueDependencies(unary->getSubExpr(), from, /*reads=*/true,
-                                /*writes=*/true);
-      return;
-    }
-    if (unary->getOpcode() == clang::UO_AddrOf) {
-      // `&g` is a reference to the object that does not itself store to it,
-      // so it counts as a read — and the pointer it hands out is the
-      // global's address escaping, the `AddressOfGlobal` fact (FR-62); `&f`
-      // is the address-taken case handled by the DeclRefExpr arm below.
-      collectLValueDependencies(unary->getSubExpr(), from, /*reads=*/true,
-                                /*writes=*/false, /*addressOf=*/true);
-      return;
-    }
-  }
-
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt);
+      binary && collectAssignmentDependencies(binary, from))
+    return;
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt);
+      unary && collectUnaryDependencies(unary, from))
+    return;
   // A subscript READ in ordinary (rvalue) position: route it through the
   // lvalue walk so the base's array-to-pointer decay is consumed by the
   // subscript rather than reaching the decay arm below — `g[i]` reads `g`,
@@ -1274,7 +1409,6 @@ void ItemGraphBuilder::collectStmtDependencies(const clang::Stmt *stmt,
                               /*writes=*/false);
     return;
   }
-
   // An array-to-pointer decay that SURVIVES as a value (returned, passed as
   // an argument, stored, fed to pointer arithmetic — every decay except a
   // subscript base, which the arm above consumes) hands out a pointer to
@@ -1282,63 +1416,29 @@ void ItemGraphBuilder::collectStmtDependencies(const clang::Stmt *stmt,
   // recorded as `AddressOfGlobal` on top of the historical `ReadsGlobal`
   // (FR-62). A function-to-pointer decay is a different cast kind and keeps
   // its `TakesAddressOf` path through the DeclRefExpr arm below.
-  if (const auto *implicitCast =
-          llvm::dyn_cast<clang::ImplicitCastExpr>(stmt)) {
-    if (implicitCast->getCastKind() == clang::CK_ArrayToPointerDecay) {
-      collectLValueDependencies(implicitCast->getSubExpr(), from,
-                                /*reads=*/true, /*writes=*/false,
-                                /*addressOf=*/true);
-      return;
-    }
+  if (const auto *implicitCast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt);
+      implicitCast &&
+      implicitCast->getCastKind() == clang::CK_ArrayToPointerDecay) {
+    collectLValueDependencies(implicitCast->getSubExpr(), from,
+                              /*reads=*/true, /*writes=*/false,
+                              /*addressOf=*/true);
+    return;
   }
-
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
-    if (const auto *func =
-            llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())) {
-      // Reached only outside callee position (the direct-call arm above
-      // never walks its callee expression), i.e. the function's address is
-      // being taken — with or without an explicit `&`, since a bare
-      // function name decays to a pointer.
-      if (!isSystemHeaderDecl(*sourceManager, func) &&
-          !llvm::isa<clang::CXXMethodDecl>(func))
-        addEdge(from, cFunctionSymbolName(func, tuTag),
-                EdgeKind::TakesAddressOf);
-      return;
-    }
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
-      if (var->hasGlobalStorage())
-        addEdge(from, cGlobalSymbolName(var, tuTag), EdgeKind::ReadsGlobal);
-      return;
-    }
+    collectDeclRefDependencies(ref, from);
     return;
   }
-
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
-    for (const clang::Decl *decl : declStmt->decls()) {
-      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-        collectTypeEdges(var->getType(), from, EdgeKind::BodyType);
-        collectStmtDependencies(var->getInit(), from);
-      }
-    }
+    collectDeclStmtDependencies(declStmt, from);
     return;
   }
-
   if (const auto *cast = llvm::dyn_cast<clang::ExplicitCastExpr>(stmt))
     collectTypeEdges(cast->getTypeAsWritten(), from, EdgeKind::BodyType);
-
   if (const auto *traitExpr =
           llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(stmt)) {
-    // `sizeof(struct S)` names its operand type directly; `sizeof expr`
-    // carries the type of the expression, which is just as much a mention.
-    if (traitExpr->isArgumentType())
-      collectTypeEdges(traitExpr->getArgumentTypeInfo()->getType(), from,
-                       EdgeKind::BodyType);
-    else
-      collectTypeEdges(traitExpr->getArgumentExpr()->getType(), from,
-                       EdgeKind::BodyType);
+    collectTypeTraitDependencies(traitExpr, from);
     return;
   }
-
   for (const clang::Stmt *child : stmt->children())
     collectStmtDependencies(child, from);
 }
@@ -1365,90 +1465,98 @@ void ItemGraphBuilder::collectRecordDependencies(
   }
 }
 
-void ItemGraphBuilder::collectDependencies(const clang::DeclContext *context) {
-  auto collectInstantiation = [&](const clang::FunctionDecl *spec) {
+void ItemGraphBuilder::collectFunctionTemplateDependencies(
+    const clang::FunctionTemplateDecl *tmpl) {
+  for (const clang::FunctionDecl *spec : tmpl->specializations())
     if (spec->isThisDeclarationADefinition())
       collectFunctionDependencies(spec, cFunctionSymbolName(spec, tuTag));
-  };
-  auto collectRecordInstantiation =
-      [&](const clang::ClassTemplateSpecializationDecl *spec) {
-        if (!spec->isThisDeclarationADefinition())
-          return;
-        std::string symbol = recordSymbolFor(spec);
-        if (!symbol.empty())
-          collectRecordDependencies(spec, symbol);
-      };
-  auto collectFriend = [&](const clang::FunctionDecl *func) {
-    std::string symbol = cFunctionSymbolName(func, tuTag);
+}
+
+void ItemGraphBuilder::collectClassTemplateDependencies(
+    const clang::ClassTemplateDecl *classTmpl) {
+  for (const clang::ClassTemplateSpecializationDecl *spec :
+       classTmpl->specializations()) {
+    if (!spec->isThisDeclarationADefinition())
+      continue;
+    std::string symbol = recordSymbolFor(spec);
     if (!symbol.empty())
-      collectFunctionDependencies(func, symbol);
-  };
+      collectRecordDependencies(spec, symbol);
+  }
+}
+
+void ItemGraphBuilder::collectRecordDeclDependencies(
+    const clang::RecordDecl *record) {
+  // FR-123: edges out of a hidden friend's own body and signature, the
+  // pass-2 twin of the node arm above. Without it the friend would have
+  // a node with no `Calls`/`SigType` edges and the coloring could not
+  // propagate an inadmissible type through it.
+  if (llvm::isa<clang::CXXRecordDecl>(record)) {
+    llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
+    collectFriendDefinitions(record, friends);
+    for (const clang::FunctionDecl *func : friends) {
+      std::string symbol = cFunctionSymbolName(func, tuTag);
+      if (!symbol.empty())
+        collectFunctionDependencies(func, symbol);
+    }
+  }
+  const clang::RecordDecl *definition = record->getDefinition();
+  if (!definition)
+    return;
+  std::string symbol = recordSymbolFor(definition);
+  if (!symbol.empty())
+    collectRecordDependencies(definition, symbol);
+}
+
+void ItemGraphBuilder::collectDeclDependencies(const clang::Decl *decl) {
+  if (const auto *linkageSpec = llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
+    collectDependencies(linkageSpec);
+    return;
+  }
+  if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
+    collectDependencies(ns);
+    return;
+  }
+  // W2.15: edges out of an instantiation's own body. Without this arm a
+  // `scale<double>` node would exist with no `Calls` edge to the
+  // `add<double>` its body invokes, and the index would understate the
+  // porting frontier.
+  if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
+    collectFunctionTemplateDependencies(tmpl);
+    return;
+  }
+  if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
+    if (llvm::isa<clang::CXXMethodDecl>(func))
+      return;
+    collectFunctionDependencies(func, cFunctionSymbolName(func, tuTag));
+    return;
+  }
+  // W2.16: field edges out of a class-template INSTANTIATION, the record
+  // twin of the arm above. Without it `Wrap<Point>` would have a node
+  // but no `Field` edge to `Point`, so the coloring pass could not
+  // propagate an inadmissible field type through an instantiation.
+  if (const auto *classTmpl = llvm::dyn_cast<clang::ClassTemplateDecl>(decl)) {
+    collectClassTemplateDependencies(classTmpl);
+    return;
+  }
+  if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
+    collectRecordDeclDependencies(record);
+    return;
+  }
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+    // A global's own declared type is its signature, and its initializer
+    // is the only "body" it has: `static struct Node *head = &root;`
+    // depends on `Node` (SigType) and reads `root` (ReadsGlobal).
+    std::string symbol = cGlobalSymbolName(var, tuTag);
+    collectTypeEdges(var->getType(), symbol, EdgeKind::SigType);
+    collectStmtDependencies(var->getInit(), symbol);
+  }
+}
+
+void ItemGraphBuilder::collectDependencies(const clang::DeclContext *context) {
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
-    if (const auto *linkageSpec =
-            llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
-      collectDependencies(linkageSpec);
-      continue;
-    }
-    if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
-      collectDependencies(ns);
-      continue;
-    }
-    // W2.15: edges out of an instantiation's own body. Without this arm a
-    // `scale<double>` node would exist with no `Calls` edge to the
-    // `add<double>` its body invokes, and the index would understate the
-    // porting frontier.
-    if (const auto *tmpl = llvm::dyn_cast<clang::FunctionTemplateDecl>(decl)) {
-      for (const clang::FunctionDecl *spec : tmpl->specializations())
-        collectInstantiation(spec);
-      continue;
-    }
-    if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
-      if (llvm::isa<clang::CXXMethodDecl>(func))
-        continue;
-      collectFunctionDependencies(func, cFunctionSymbolName(func, tuTag));
-      continue;
-    }
-    // W2.16: field edges out of a class-template INSTANTIATION, the record
-    // twin of the arm above. Without it `Wrap<Point>` would have a node
-    // but no `Field` edge to `Point`, so the coloring pass could not
-    // propagate an inadmissible field type through an instantiation.
-    if (const auto *classTmpl =
-            llvm::dyn_cast<clang::ClassTemplateDecl>(decl)) {
-      for (const clang::ClassTemplateSpecializationDecl *spec :
-           classTmpl->specializations())
-        collectRecordInstantiation(spec);
-      continue;
-    }
-    // FR-123: edges out of a hidden friend's own body and signature, the
-    // pass-2 twin of the node arm above. Without it the friend would have
-    // a node with no `Calls`/`SigType` edges and the coloring could not
-    // propagate an inadmissible type through it.
-    if (llvm::isa<clang::CXXRecordDecl>(decl)) {
-      llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
-      collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends)
-        collectFriend(func);
-    }
-    if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
-      const clang::RecordDecl *definition = record->getDefinition();
-      if (!definition)
-        continue;
-      std::string symbol = recordSymbolFor(definition);
-      if (!symbol.empty())
-        collectRecordDependencies(definition, symbol);
-      continue;
-    }
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-      // A global's own declared type is its signature, and its initializer
-      // is the only "body" it has: `static struct Node *head = &root;`
-      // depends on `Node` (SigType) and reads `root` (ReadsGlobal).
-      std::string symbol = cGlobalSymbolName(var, tuTag);
-      collectTypeEdges(var->getType(), symbol, EdgeKind::SigType);
-      collectStmtDependencies(var->getInit(), symbol);
-      continue;
-    }
+    collectDeclDependencies(decl);
   }
 }
 
