@@ -215,8 +215,10 @@ private:
   // ---- gate -------------------------------------------------------------
   bool membersAreScalarizable() const;
   bool surveyDeclarations(clang::TranslationUnitDecl *unit);
+  bool surveyFunctionDecl(clang::FunctionDecl *fn);
   bool walkFunction(clang::FunctionDecl *definition);
   void walk(const clang::Stmt *stmt, bool topLevel);
+  bool stmtEscapesBundle(const clang::Stmt *stmt) const;
   void walkDeclStmt(const clang::DeclStmt *declStmt, bool topLevel);
   bool walkBundleAssignment(const clang::BinaryOperator *binary, bool topLevel);
   bool unaryEscapesBundleField(const clang::UnaryOperator *unary) const;
@@ -358,6 +360,38 @@ bool BundleScalarizer::membersAreScalarizable() const {
   return llvm::all_of(fields, isScalarizableField);
 }
 
+bool BundleScalarizer::surveyFunctionDecl(clang::FunctionDecl *fn) {
+  if (typeMentionsRecord(fn->getReturnType(), record))
+    return false;
+  bool hasBundleParam = false;
+  for (auto [index, param] : llvm::enumerate(fn->parameters())) {
+    if (pointeeRecordOf(param->getType()) == record) {
+      hasBundleParam = true;
+      bundleParams[param] =
+          BundleParamKey{fn->getCanonicalDecl(), static_cast<unsigned>(index)};
+      continue;
+    }
+    // A by-value B, a `B **`, a `B []` or a `const B *` parameter.
+    if (typeMentionsRecord(param->getType(), record))
+      return false;
+  }
+  if (hasBundleParam) {
+    // A variadic callee has no declared parameter at a trailing argument
+    // position (this is one of the two clauses that keeps c-testsuite
+    // 00140 on its current path); an externally visible or body-less one
+    // would change an ABI this translation unit does not own.
+    if (fn->isVariadic() || fn->isExternallyVisible())
+      return false;
+    const clang::FunctionDecl *definition = fn->getDefinition();
+    if (!definition || !definition->hasBody())
+      return false;
+    sawBundleParam = true;
+  }
+  if (fn->doesThisDeclarationHaveABody())
+    definitions.push_back(fn);
+  return true;
+}
+
 bool BundleScalarizer::surveyDeclarations(clang::TranslationUnitDecl *unit) {
   for (clang::Decl *decl : unit->decls()) {
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
@@ -372,39 +406,43 @@ bool BundleScalarizer::surveyDeclarations(clang::TranslationUnitDecl *unit) {
         return false;
       continue;
     }
-    auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl);
-    if (!fn)
-      continue;
-    if (typeMentionsRecord(fn->getReturnType(), record))
-      return false;
-    bool hasBundleParam = false;
-    for (auto [index, param] : llvm::enumerate(fn->parameters())) {
-      if (pointeeRecordOf(param->getType()) == record) {
-        hasBundleParam = true;
-        bundleParams[param] = BundleParamKey{fn->getCanonicalDecl(),
-                                             static_cast<unsigned>(index)};
-        continue;
-      }
-      // A by-value B, a `B **`, a `B []` or a `const B *` parameter.
-      if (typeMentionsRecord(param->getType(), record))
+    if (auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
+      if (!surveyFunctionDecl(fn))
         return false;
     }
-    if (hasBundleParam) {
-      // A variadic callee has no declared parameter at a trailing argument
-      // position (this is one of the two clauses that keeps c-testsuite
-      // 00140 on its current path); an externally visible or body-less one
-      // would change an ABI this translation unit does not own.
-      if (fn->isVariadic() || fn->isExternallyVisible())
-        return false;
-      const clang::FunctionDecl *definition = fn->getDefinition();
-      if (!definition || !definition->hasBody())
-        return false;
-      sawBundleParam = true;
-    }
-    if (fn->doesThisDeclarationHaveABody())
-      definitions.push_back(fn);
   }
   return sawBundleParam;
+}
+
+bool BundleScalarizer::stmtEscapesBundle(const clang::Stmt *stmt) const {
+  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
+    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
+      // Any appearance of an instance or of a `B *` parameter that the
+      // recognized forms above did not already consume.
+      if (instances.count(var) || pointeeRecordOf(var->getType()) == record)
+        return true;
+    } else if (const auto *fn =
+                   llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())) {
+      // The address of a bundle-carrying function escaping into a function
+      // pointer: its signature is about to change.
+      if (functionHasBundleParam(fn))
+        return true;
+    }
+  }
+
+  if (const auto *sizeOf =
+          llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(stmt))
+    if (sizeOf->isArgumentType() &&
+        typeMentionsRecord(sizeOf->getArgumentType(), record))
+      return true;
+
+  // Catch-all: any expression still typed in terms of the bundle at this
+  // point is an appearance the transform does not model.
+  if (const auto *expr = llvm::dyn_cast<clang::Expr>(stmt))
+    if (typeMentionsRecord(expr->getType(), record))
+      return true;
+
+  return false;
 }
 
 void BundleScalarizer::walk(const clang::Stmt *stmt, bool topLevel) {
@@ -432,32 +470,8 @@ void BundleScalarizer::walk(const clang::Stmt *stmt, bool topLevel) {
       member && walkBundleProjection(member))
     return;
 
-  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
-      // Any appearance of an instance or of a `B *` parameter that the
-      // recognized forms above did not already consume.
-      if (instances.count(var) || pointeeRecordOf(var->getType()) == record)
-        return fail();
-    } else if (const auto *fn =
-                   llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl())) {
-      // The address of a bundle-carrying function escaping into a function
-      // pointer: its signature is about to change.
-      if (functionHasBundleParam(fn))
-        return fail();
-    }
-  }
-
-  if (const auto *sizeOf =
-          llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(stmt))
-    if (sizeOf->isArgumentType() &&
-        typeMentionsRecord(sizeOf->getArgumentType(), record))
-      return fail();
-
-  // Catch-all: any expression still typed in terms of the bundle at this
-  // point is an appearance the transform does not model.
-  if (const auto *expr = llvm::dyn_cast<clang::Expr>(stmt))
-    if (typeMentionsRecord(expr->getType(), record))
-      return fail();
+  if (stmtEscapesBundle(stmt))
+    return fail();
 
   for (const clang::Stmt *child : stmt->children())
     walk(child, false);

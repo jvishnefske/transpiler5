@@ -724,6 +724,82 @@ std::string citedSourceLine(Location loc) {
   return {};
 }
 
+std::optional<std::string>
+classifySystemHeaderDiagnostic(llvm::StringRef diagnostic) {
+  // System-header rejections name the symbol they tripped over; the name is
+  // the most informative tag available, so it is parsed out first
+  // (`_SYS_HEADER_RE`). The wording is fixed by `rejectSystemHeaderUse`.
+  static constexpr llvm::StringLiteral kSysHeadPrefix = "call to '";
+  static constexpr llvm::StringLiteral kSysHeadSuffix =
+      "' declared in a system header";
+  size_t start = diagnostic.find(kSysHeadPrefix);
+  if (start == llvm::StringRef::npos)
+    return std::nullopt;
+  llvm::StringRef rest = diagnostic.drop_front(start + kSysHeadPrefix.size());
+  size_t end = rest.find(kSysHeadSuffix);
+  if (end == llvm::StringRef::npos)
+    return std::nullopt;
+  llvm::StringRef name = rest.take_front(end);
+  if (isDynamicMemoryName(name))
+    return std::string("dynamic-memory");
+  return ("libc:" + name).str();
+}
+
+std::optional<std::string>
+classifyTableDiagnostic(llvm::StringRef diagnostic,
+                        llvm::ArrayRef<BlockerSubstring> table) {
+  for (const BlockerSubstring &entry : table)
+    if (diagnostic.contains(entry.needle))
+      return entry.tag.str();
+  return std::nullopt;
+}
+
+std::optional<std::string>
+classifyNodeNamedDiagnostic(llvm::StringRef diagnostic) {
+  // The node-named fallbacks: `<prefix><NodeClass>` becomes
+  // `<tag-prefix><NodeClass>`, the node class being the run of word
+  // characters that follows.
+  for (const NodeNamedPrefix &entry : kNodeNamedPrefixes) {
+    size_t start = diagnostic.find(entry.needle);
+    if (start == llvm::StringRef::npos)
+      continue;
+    llvm::StringRef rest = diagnostic.drop_front(start + entry.needle.size());
+    size_t end = 0;
+    while (end != rest.size() && isWordChar(rest[end]))
+      ++end;
+    if (end == 0)
+      continue; // No node class actually named; fall through as the survey's
+                // regex does when it fails to match.
+    return (entry.tagPrefix + rest.take_front(end)).str();
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string>
+classifyAmbiguousPointerDiagnostic(llvm::StringRef diagnostic, Location loc) {
+  // Two wordings are raised by several unrelated blockers (a local bound to
+  // a `malloc` result, a `strchr` result, and a genuinely unanalyzable
+  // pointer all reach them), so they are refined by what the cited source
+  // line actually does (`_AMBIGUOUS_POINTER`).
+  //
+  // FR-240: the needle is the SUFFIX, not `with no known target object`.
+  // Five sites emit this family and only ONE spells it "with" --
+  // `ImportCStatements.cpp`. The other four say "has" (`ImportC.cpp` x3 and
+  // `ImportCGlobals.cpp`), so a `with`-anchored needle silently dropped every
+  // one of them into the `other` junk bucket. Keep this matching the shared
+  // suffix, and keep `run_realworld.py`'s `_AMBIGUOUS_POINTER` identical.
+  if (!diagnostic.contains("pointer assigned a non-address value") &&
+      !diagnostic.contains("no known target object"))
+    return std::nullopt;
+  std::string source = citedSourceLine(loc);
+  if (citedLineAllocates(source))
+    return std::string("dynamic-memory");
+  if (llvm::StringRef(source).contains("strchr") ||
+      llvm::StringRef(source).contains("strrchr"))
+    return std::string("strchr-result-bind");
+  return std::string("pointer-local-nonaddress");
+}
+
 } // namespace
 
 std::string mlir::emitrust::classifyBlocker(llvm::StringRef diagnostic,
@@ -781,69 +857,16 @@ std::string mlir::emitrust::classifyBlocker(llvm::StringRef diagnostic,
   if (diagnostic.contains(kOrphanOwnerMethod))
     return "owner-method-not-reached";
 
-  // System-header rejections name the symbol they tripped over; the name is
-  // the most informative tag available, so it is parsed out first
-  // (`_SYS_HEADER_RE`). The wording is fixed by `rejectSystemHeaderUse`.
-  static constexpr llvm::StringLiteral kSysHeadPrefix = "call to '";
-  static constexpr llvm::StringLiteral kSysHeadSuffix =
-      "' declared in a system header";
-  if (size_t start = diagnostic.find(kSysHeadPrefix);
-      start != llvm::StringRef::npos) {
-    llvm::StringRef rest = diagnostic.drop_front(start + kSysHeadPrefix.size());
-    if (size_t end = rest.find(kSysHeadSuffix); end != llvm::StringRef::npos) {
-      llvm::StringRef name = rest.take_front(end);
-      if (isDynamicMemoryName(name))
-        return "dynamic-memory";
-      return ("libc:" + name).str();
-    }
-  }
-
-  for (const BlockerSubstring &entry : kBlockerSubstrings)
-    if (diagnostic.contains(entry.needle))
-      return entry.tag.str();
-
-  for (const BlockerSubstring &entry : kCxxBlockerSubstrings)
-    if (diagnostic.contains(entry.needle))
-      return entry.tag.str();
-
-  // The node-named fallbacks: `<prefix><NodeClass>` becomes
-  // `<tag-prefix><NodeClass>`, the node class being the run of word
-  // characters that follows.
-  for (const NodeNamedPrefix &entry : kNodeNamedPrefixes) {
-    size_t start = diagnostic.find(entry.needle);
-    if (start == llvm::StringRef::npos)
-      continue;
-    llvm::StringRef rest = diagnostic.drop_front(start + entry.needle.size());
-    size_t end = 0;
-    while (end != rest.size() && isWordChar(rest[end]))
-      ++end;
-    if (end == 0)
-      continue; // No node class actually named; fall through as the survey's
-                // regex does when it fails to match.
-    return (entry.tagPrefix + rest.take_front(end)).str();
-  }
-
-  // Two wordings are raised by several unrelated blockers (a local bound to
-  // a `malloc` result, a `strchr` result, and a genuinely unanalyzable
-  // pointer all reach them), so they are refined by what the cited source
-  // line actually does (`_AMBIGUOUS_POINTER`).
-  //
-  // FR-240: the needle is the SUFFIX, not `with no known target object`.
-  // Five sites emit this family and only ONE spells it "with" --
-  // `ImportCStatements.cpp`. The other four say "has" (`ImportC.cpp` x3 and
-  // `ImportCGlobals.cpp`), so a `with`-anchored needle silently dropped every
-  // one of them into the `other` junk bucket. Keep this matching the shared
-  // suffix, and keep `run_realworld.py`'s `_AMBIGUOUS_POINTER` identical.
-  if (diagnostic.contains("pointer assigned a non-address value") ||
-      diagnostic.contains("no known target object")) {
-    std::string source = citedSourceLine(loc);
-    if (citedLineAllocates(source))
-      return "dynamic-memory";
-    if (llvm::StringRef(source).contains("strchr") ||
-        llvm::StringRef(source).contains("strrchr"))
-      return "strchr-result-bind";
-    return "pointer-local-nonaddress";
-  }
+  if (auto tag = classifySystemHeaderDiagnostic(diagnostic))
+    return *tag;
+  if (auto tag = classifyTableDiagnostic(diagnostic, kBlockerSubstrings))
+    return *tag;
+  if (auto tag = classifyTableDiagnostic(diagnostic, kCxxBlockerSubstrings))
+    return *tag;
+  if (auto tag = classifyNodeNamedDiagnostic(diagnostic))
+    return *tag;
+  if (auto tag = classifyAmbiguousPointerDiagnostic(diagnostic, loc))
+    return *tag;
   return "other";
 }
 
