@@ -1244,7 +1244,11 @@ bool admitsSingleBaseAsField(const clang::CXXRecordDecl *record);
 int hostedEndptrCoIndex(const clang::FunctionDecl *callee, unsigned index,
                         unsigned numArgs);
 
+template <typename Tag> struct PointerRegionAnalysisHelper;
+
 class PointerRegionAnalysis {
+  template <typename Tag> friend struct PointerRegionAnalysisHelper;
+
 public:
   /// Analyzes `body`, replacing any previous analysis state. `context` is
   /// borrowed for the duration of the walk (null-constant classification).
@@ -1742,7 +1746,11 @@ struct RangeFor {
 /// `matchCtypeClassifier` in the AST-helpers section below).
 struct CtypeClassifierUse;
 
+template <typename Tag> struct CImporterHelper;
+
 class CImporter {
+  template <typename Tag> friend struct CImporterHelper;
+
 public:
   /// Creates an importer that appends to `module`. The translation-unit
   /// specific context is supplied per call to `importTranslationUnit`, so one
