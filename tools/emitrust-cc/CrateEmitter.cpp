@@ -396,6 +396,72 @@ mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp module,
   return renderCrateRoot(module, type, /*depCrates=*/{}, cAbiExports);
 }
 
+static void emitCrateRootHeader(llvm::raw_ostream &os,
+                                llvm::ArrayRef<std::string> depCrates) {
+  llvm::StringRef header = mlir::emitrust::idiomaticRenameEnabled()
+                               ? kAllowHeader
+                               : kAllowHeaderPreserveNames;
+  if (depCrates.empty()) {
+    // FR-220: the idiomatic header is EMPTY now that `dead_code` moved onto
+    // the individual items. Emitting nothing (rather than a lone blank line)
+    // keeps the crate root's first byte the first emitted item.
+    if (!header.empty())
+      os << header << "\n";
+    return;
+  }
+  // FR-59 workspace member: the allow list additionally admits
+  // unused_imports (a member gets every dependency it references
+  // anywhere, not per item), and the glob imports follow — they are how
+  // the emitter's bare cross-crate names resolve against FR-51's pubs.
+  // FR-220: with an empty base header there is no list to extend, so the
+  // member header is the single-lint allow.
+  if (header.empty()) {
+    os << "#![allow(unused_imports)]\n";
+  } else {
+    llvm::StringRef closer = ")]\n";
+    os << header.drop_back(closer.size()) << ", unused_imports" << closer;
+  }
+  for (const std::string &dep : depCrates)
+    os << "use " << dep << "::*;\n";
+  os << "\n";
+}
+
+static void emitMainWrapperBlock(mlir::ModuleOp module, llvm::raw_ostream &os) {
+  // FR-62 slice 5c: an async actor runtime anchor means `c_main` rendered
+  // as an `async fn`, so the wrapper is the tokio current_thread shim.
+  const bool asyncMain = hasAsyncActorRuntime(module);
+  // C99-43 C3: 3-way select on `c_main`'s arity. Arity 0/1 stay
+  // byte-identical to the pre-C3 emitter; arity 2 carries the admitted
+  // argv table and gets the raw-bytes `args_os` collection wrapper.
+  const unsigned arity = cMainInputCount(module);
+  // FR-228: a crate carrying the buffered stdout runtime gets the wrapper
+  // that installs and flushes it. A crate without the runtime keeps the
+  // historical wrapper byte for byte -- nothing it emits can print, so
+  // there is nothing to buffer and nothing to flush.
+  std::string bufferedWrapper;
+  llvm::StringRef wrapper;
+  if (hasBufferedStdout(module)) {
+    bufferedWrapper = renderBufferedMainWrapper(arity, asyncMain);
+    wrapper = bufferedWrapper;
+  } else if (arity == 2) {
+    wrapper = asyncMain ? kMainArgvWrapperAsync : kMainArgvWrapper;
+  } else if (arity == 1) {
+    wrapper = asyncMain ? kMainArgcWrapperAsync : kMainArgcWrapper;
+  } else {
+    wrapper = asyncMain ? kMainWrapperAsync : kMainWrapper;
+  }
+  // FR-150: the wrapper text is rendered HERE, outside the emitter, and the
+  // argv flavor spells `let __emitrust_argv: Vec<Vec<i8>>`. A crate whose
+  // own items shadow `Vec` shadows it for the wrapper too, so the same
+  // conditional qualification the emitter applies to its items applies to
+  // this last block. Byte-neutral for every crate that shadows nothing --
+  // `qualifyShadowedPreludeNames` returns the text unchanged on an empty
+  // set, which is every crate in the corpus.
+  os << "\n"
+     << mlir::emitrust::qualifyShadowedPreludeNames(
+            wrapper, mlir::emitrust::collectShadowedPreludeNames(module));
+}
+
 mlir::FailureOr<std::string>
 renderCrateRoot(mlir::ModuleOp module, CrateType type,
                 llvm::ArrayRef<std::string> depCrates, bool cAbiExports) {
@@ -412,75 +478,11 @@ renderCrateRoot(mlir::ModuleOp module, CrateType type,
   emitOptions.cAbiExports = cAbiExports && emitOptions.exportItems;
   std::string source;
   llvm::raw_string_ostream os(source);
-  llvm::StringRef header = mlir::emitrust::idiomaticRenameEnabled()
-                               ? kAllowHeader
-                               : kAllowHeaderPreserveNames;
-  if (depCrates.empty()) {
-    // FR-220: the idiomatic header is EMPTY now that `dead_code` moved onto
-    // the individual items. Emitting nothing (rather than a lone blank line)
-    // keeps the crate root's first byte the first emitted item.
-    if (!header.empty())
-      os << header << "\n";
-  } else {
-    // FR-59 workspace member: the allow list additionally admits
-    // unused_imports (a member gets every dependency it references
-    // anywhere, not per item), and the glob imports follow — they are how
-    // the emitter's bare cross-crate names resolve against FR-51's pubs.
-    // FR-220: with an empty base header there is no list to extend, so the
-    // member header is the single-lint allow.
-    if (header.empty()) {
-      os << "#![allow(unused_imports)]\n";
-    } else {
-      llvm::StringRef closer = ")]\n";
-      os << header.drop_back(closer.size()) << ", unused_imports" << closer;
-    }
-    for (const std::string &dep : depCrates)
-      os << "use " << dep << "::*;\n";
-    os << "\n";
-  }
+  emitCrateRootHeader(os, depCrates);
   if (mlir::failed(mlir::emitrust::translateToRust(module, os, emitOptions)))
     return mlir::failure();
-  if (wrapMain) {
-    // FR-62 slice 5c: an async actor runtime anchor means `c_main` rendered
-    // as an `async fn`, so the wrapper is the tokio current_thread shim.
-    const bool asyncMain = hasAsyncActorRuntime(module);
-    // C99-43 C3: 3-way select on `c_main`'s arity. Arity 0/1 stay
-    // byte-identical to the pre-C3 emitter; arity 2 carries the admitted
-    // argv table and gets the raw-bytes `args_os` collection wrapper.
-    const unsigned arity = cMainInputCount(module);
-    // FR-228: a crate carrying the buffered stdout runtime gets the wrapper
-    // that installs and flushes it. A crate without the runtime keeps the
-    // historical wrapper byte for byte -- nothing it emits can print, so
-    // there is nothing to buffer and nothing to flush.
-    std::string bufferedWrapper;
-    llvm::StringRef wrapper;
-    if (hasBufferedStdout(module)) {
-      bufferedWrapper = renderBufferedMainWrapper(arity, asyncMain);
-      wrapper = bufferedWrapper;
-    } else {
-      switch (arity) {
-      case 2:
-        wrapper = asyncMain ? kMainArgvWrapperAsync : kMainArgvWrapper;
-        break;
-      case 1:
-        wrapper = asyncMain ? kMainArgcWrapperAsync : kMainArgcWrapper;
-        break;
-      default:
-        wrapper = asyncMain ? kMainWrapperAsync : kMainWrapper;
-        break;
-      }
-    }
-    // FR-150: the wrapper text is rendered HERE, outside the emitter, and the
-    // argv flavor spells `let __emitrust_argv: Vec<Vec<i8>>`. A crate whose
-    // own items shadow `Vec` shadows it for the wrapper too, so the same
-    // conditional qualification the emitter applies to its items applies to
-    // this last block. Byte-neutral for every crate that shadows nothing --
-    // `qualifyShadowedPreludeNames` returns the text unchanged on an empty
-    // set, which is every crate in the corpus.
-    os << "\n"
-       << mlir::emitrust::qualifyShadowedPreludeNames(
-              wrapper, mlir::emitrust::collectShadowedPreludeNames(module));
-  }
+  if (wrapMain)
+    emitMainWrapperBlock(module, os);
   return source;
 }
 
@@ -669,83 +671,95 @@ static void writeEscapedForRustString(llvm::raw_ostream &os,
   }
 }
 
+struct WrappedTestEntry {
+  /// The generated `fn`'s name: the request, verbatim.
+  std::string symbol;
+  /// The crate symbol it CALLS, which differs from the request only for the
+  /// `main` -> `c_main` alias below.
+  std::string callSymbol;
+  bool returnsInt;
+  std::string ignoreReason;
+};
+
+mlir::emitrust::FuncOp lookupTestEntryFunc(mlir::ModuleOp module,
+                                           llvm::StringRef entry,
+                                           std::string &callSymbol) {
+  callSymbol = entry.str();
+  auto fn = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
+      mlir::SymbolTable::lookupSymbolIn(module, entry));
+  if (fn || entry != "main")
+    return fn;
+  // FR-160b: `main` is the ONE C name the emitter renames
+  // UNCONDITIONALLY -- `--preserve-c-names` does not turn it off -- and
+  // `c_main` is a RESERVED name: a unit defining both is rejected with a
+  // located error, so the mapping is injective on every path and this
+  // retry cannot reach the wrong function. That injectivity is exactly
+  // what the casing and `tu<N>_` aliases lack, which is why they hint
+  // and this one wraps.
+  //
+  // It is also the whole of the motivating path:
+  // `scripts/test-entries-meson.py`'s default mode writes the literal
+  // symbol `main` for every one-TU test, and consumed through
+  // `--test-entries` that yielded zero tests and zero words.
+  if (auto renamed = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
+          mlir::SymbolTable::lookupSymbolIn(module,
+                                            llvm::StringRef("c_main")))) {
+    callSymbol = "c_main";
+    return renamed;
+  }
+  return {};
+}
+
+TestEntryReport
+evaluateTestEntry(mlir::ModuleOp module, llvm::StringRef entry,
+                  llvm::SmallVectorImpl<WrappedTestEntry> &wrapped) {
+  TestEntryReport report;
+  report.symbol = entry.str();
+  std::string callSymbol;
+  mlir::emitrust::FuncOp fn = lookupTestEntryFunc(module, entry, callSymbol);
+  if (!fn) {
+    // NOT necessarily an error: an entries file describes a whole project
+    // and is applied one translation unit at a time. But the reason must be
+    // TRUE, and "no function of that name in this crate" was being told to
+    // callers whose function this crate does define -- under the emitted
+    // spelling, as an actor arm, or as an `Externals` trait member.
+    report.skipReason = describeMissingEntry(module, entry, report.op);
+    return report;
+  }
+  report.op = fn.getOperation();
+  if (fn->hasAttr(mlir::emitrust::kExternalsGenericAttrName)) {
+    report.skipReason =
+        "generic over the Externals trait -- its callees are undefined in "
+        "a solo-TU import, so the test could only panic inside a trait "
+        "method; link the shards first";
+    return report;
+  }
+  if (fn.getFunctionType().getNumInputs() != 0) {
+    report.skipReason = "takes arguments; a test entry point must take none";
+    return report;
+  }
+  llvm::ArrayRef<mlir::Type> results = fn.getFunctionType().getResults();
+  const bool returnsNothing = results.empty();
+  const bool returnsInt = results.size() == 1 && results[0].isIntOrIndex();
+  if (!returnsNothing && !returnsInt) {
+    report.skipReason =
+        "returns a value that is not an exit code; a test entry point "
+        "must return an integer or nothing";
+    return report;
+  }
+  report.ignoreReason = recoveredStubReason(fn);
+  wrapped.push_back({entry.str(), callSymbol, returnsInt, report.ignoreReason});
+  return report;
+}
+
 } // namespace
 
 std::string renderTestModule(mlir::ModuleOp module,
                              llvm::ArrayRef<std::string> entries,
                              llvm::SmallVectorImpl<TestEntryReport> &reports) {
-  struct Wrapped {
-    /// The generated `fn`'s name: the request, verbatim.
-    std::string symbol;
-    /// The crate symbol it CALLS, which differs from the request only for the
-    /// `main` -> `c_main` alias below.
-    std::string callSymbol;
-    bool returnsInt;
-    std::string ignoreReason;
-  };
-  llvm::SmallVector<Wrapped> wrapped;
-
-  for (const std::string &entry : entries) {
-    TestEntryReport report;
-    report.symbol = entry;
-    // The symbol the generated test CALLS. The request itself, except for the
-    // one alias below.
-    std::string callSymbol = entry;
-    auto fn = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
-        mlir::SymbolTable::lookupSymbolIn(module, entry));
-    if (!fn && entry == "main") {
-      // FR-160b: `main` is the ONE C name the emitter renames
-      // UNCONDITIONALLY -- `--preserve-c-names` does not turn it off -- and
-      // `c_main` is a RESERVED name: a unit defining both is rejected with a
-      // located error, so the mapping is injective on every path and this
-      // retry cannot reach the wrong function. That injectivity is exactly
-      // what the casing and `tu<N>_` aliases lack, which is why they hint
-      // and this one wraps.
-      //
-      // It is also the whole of the motivating path:
-      // `scripts/test-entries-meson.py`'s default mode writes the literal
-      // symbol `main` for every one-TU test, and consumed through
-      // `--test-entries` that yielded zero tests and zero words.
-      if (auto renamed = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
-              mlir::SymbolTable::lookupSymbolIn(module,
-                                                llvm::StringRef("c_main")))) {
-        fn = renamed;
-        callSymbol = "c_main";
-      }
-    }
-    if (!fn) {
-      // NOT necessarily an error: an entries file describes a whole project
-      // and is applied one translation unit at a time. But the reason must be
-      // TRUE, and "no function of that name in this crate" was being told to
-      // callers whose function this crate does define -- under the emitted
-      // spelling, as an actor arm, or as an `Externals` trait member.
-      report.skipReason = describeMissingEntry(module, entry, report.op);
-      reports.push_back(std::move(report));
-      continue;
-    }
-    report.op = fn.getOperation();
-    if (fn->hasAttr(mlir::emitrust::kExternalsGenericAttrName)) {
-      report.skipReason =
-          "generic over the Externals trait -- its callees are undefined in "
-          "a solo-TU import, so the test could only panic inside a trait "
-          "method; link the shards first";
-    } else if (fn.getFunctionType().getNumInputs() != 0) {
-      report.skipReason = "takes arguments; a test entry point must take none";
-    } else {
-      llvm::ArrayRef<mlir::Type> results = fn.getFunctionType().getResults();
-      const bool returnsNothing = results.empty();
-      const bool returnsInt = results.size() == 1 && results[0].isIntOrIndex();
-      if (!returnsNothing && !returnsInt) {
-        report.skipReason =
-            "returns a value that is not an exit code; a test entry point "
-            "must return an integer or nothing";
-      } else {
-        report.ignoreReason = recoveredStubReason(fn);
-        wrapped.push_back({entry, callSymbol, returnsInt, report.ignoreReason});
-      }
-    }
-    reports.push_back(std::move(report));
-  }
+  llvm::SmallVector<WrappedTestEntry> wrapped;
+  for (const std::string &entry : entries)
+    reports.push_back(evaluateTestEntry(module, entry, wrapped));
 
   if (wrapped.empty())
     return "";

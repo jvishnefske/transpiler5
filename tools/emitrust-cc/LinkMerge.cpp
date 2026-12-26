@@ -225,131 +225,143 @@ std::optional<TuTag> parseTuTag(llvm::StringRef name) {
 /// An unrecognized top-level op kind disables the sink for the whole shard
 /// (`sinkDisabled`): a new item kind is a new way for a name to escape, and
 /// the safe default is the historical link rejection.
+// Every record/enum name reachable from `type`, however deeply nested.
+void noteEscapingTypes(Type type, Operation *site, llvm::StringRef except,
+                       llvm::StringMap<Operation *> &escapes) {
+  if (!type)
+    return;
+  type.walk([&](Type sub) {
+    llvm::StringRef name;
+    if (auto structType = dyn_cast<emitrust::StructType>(sub))
+      name = structType.getName();
+    else if (auto enumType = dyn_cast<emitrust::EnumType>(sub))
+      name = enumType.getName();
+    else if (auto dataEnumType = dyn_cast<emitrust::DataEnumType>(sub))
+      name = dataEnumType.getName();
+    if (!name.empty() && name != except)
+      escapes.try_emplace(name, site);
+  });
+}
+
+// Every WHOLE identifier in a plain-text carrier. Whole-identifier, not
+// substring: `SwapEntries` must not be pinned by a mention of
+// `SwapEntriesX`, and conversely a record whose name really is a token of
+// the text is pinned however that text spells it.
+void noteEscapingText(llvm::StringRef text, Operation *site,
+                      llvm::StringMap<Operation *> &escapes) {
+  auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
+  size_t index = 0;
+  while (index < text.size()) {
+    if (!isIdentChar(text[index])) {
+      ++index;
+      continue;
+    }
+    size_t start = index;
+    while (index < text.size() && isIdentChar(text[index]))
+      ++index;
+    escapes.try_emplace(text.substr(start, index - start), site);
+  }
+}
+
+void noteEscapingAttrText(Attribute attr, Operation *site,
+                          llvm::StringMap<Operation *> &escapes) {
+  if (!attr)
+    return;
+  attr.walk([&](Attribute sub) {
+    if (auto opaque = dyn_cast<emitrust::OpaqueAttr>(sub))
+      noteEscapingText(opaque.getValue(), site, escapes);
+  });
+}
+
+void noteFunctionSignatureTypes(FunctionOpInterface fn, Operation *site,
+                                llvm::StringMap<Operation *> &escapes) {
+  for (Type type : fn.getArgumentTypes())
+    noteEscapingTypes(type, site, /*except=*/"", escapes);
+  for (Type type : fn.getResultTypes())
+    noteEscapingTypes(type, site, /*except=*/"", escapes);
+}
+
+bool collectTopLevelOpEscapes(Operation &op,
+                              llvm::StringMap<Operation *> &escapes) {
+  Operation *site = &op;
+  StringAttr symbol = SymbolTable::getSymbolName(&op);
+  bool internalLinkage = symbol && parseTuTag(symbol.getValue()).has_value();
+  if (auto fn = dyn_cast<FunctionOpInterface>(&op)) {
+    // A file-static function's signature is TU-local and is repathed with
+    // the record; an external one's is the cross-TU interface. A BODY is
+    // private either way, so it is deliberately not walked here.
+    if (!internalLinkage)
+      noteFunctionSignatureTypes(fn, site, escapes);
+    return true;
+  }
+  if (auto global = dyn_cast<emitrust::GlobalOp>(op)) {
+    if (!internalLinkage)
+      noteEscapingTypes(global.getType(), site, /*except=*/"", escapes);
+    return true;
+  }
+  if (auto structDef = dyn_cast<emitrust::StructDefOp>(op)) {
+    for (Attribute fieldType : structDef.getFieldTypes())
+      noteEscapingTypes(cast<TypeAttr>(fieldType).getValue(), site,
+                        /*except=*/structDef.getSymName(), escapes);
+    return true;
+  }
+  if (auto dataEnumDef = dyn_cast<emitrust::DataEnumDefOp>(op)) {
+    for (Attribute variant : dataEnumDef.getVariantFieldTypes())
+      for (Attribute fieldType : cast<ArrayAttr>(variant))
+        noteEscapingTypes(cast<TypeAttr>(fieldType).getValue(), site,
+                          /*except=*/dataEnumDef.getSymName(), escapes);
+    return true;
+  }
+  if (isa<emitrust::EnumDefOp, emitrust::ActorRuntimeOp>(op))
+    return true; // names no record
+  if (auto implOp = dyn_cast<emitrust::ImplOp>(op)) {
+    // An impl block names its struct by plain STRING, and its methods'
+    // signatures are reachable from wherever the impl's type is.
+    noteEscapingText(implOp.getStructName(), site, escapes);
+    implOp.walk([&](FunctionOpInterface method) {
+      noteFunctionSignatureTypes(method, site, escapes);
+    });
+    return true;
+  }
+  if (auto traitDef = dyn_cast<emitrust::TraitDefOp>(op)) {
+    for (Attribute fnType : traitDef.getFnTypes())
+      noteEscapingTypes(cast<TypeAttr>(fnType).getValue(), site, /*except=*/"",
+                        escapes);
+    return true;
+  }
+  if (auto useOp = dyn_cast<emitrust::UseOp>(op)) {
+    noteEscapingText(useOp.getPath(), site, escapes);
+    return true;
+  }
+  if (auto verbatim = dyn_cast<emitrust::VerbatimOp>(op)) {
+    noteEscapingText(verbatim.getValue(), site, escapes);
+    return true;
+  }
+  return false;
+}
+
 llvm::StringMap<Operation *> collectNonSinkableRecords(ModuleOp shard,
                                                        bool &sinkDisabled) {
   llvm::StringMap<Operation *> escapes;
   sinkDisabled = false;
-
-  // Every record/enum name reachable from `type`, however deeply nested.
-  auto noteTypes = [&](Type type, Operation *site, llvm::StringRef except) {
-    if (!type)
-      return;
-    type.walk([&](Type sub) {
-      llvm::StringRef name;
-      if (auto structType = dyn_cast<emitrust::StructType>(sub))
-        name = structType.getName();
-      else if (auto enumType = dyn_cast<emitrust::EnumType>(sub))
-        name = enumType.getName();
-      else if (auto dataEnumType = dyn_cast<emitrust::DataEnumType>(sub))
-        name = dataEnumType.getName();
-      if (!name.empty() && name != except)
-        escapes.try_emplace(name, site);
-    });
-  };
-  // Every WHOLE identifier in a plain-text carrier. Whole-identifier, not
-  // substring: `SwapEntries` must not be pinned by a mention of
-  // `SwapEntriesX`, and conversely a record whose name really is a token of
-  // the text is pinned however that text spells it.
-  auto noteText = [&](llvm::StringRef text, Operation *site) {
-    auto isIdentChar = [](char c) { return llvm::isAlnum(c) || c == '_'; };
-    size_t index = 0;
-    while (index < text.size()) {
-      if (!isIdentChar(text[index])) {
-        ++index;
-        continue;
-      }
-      size_t start = index;
-      while (index < text.size() && isIdentChar(text[index]))
-        ++index;
-      escapes.try_emplace(text.substr(start, index - start), site);
-    }
-  };
-  auto noteAttrText = [&](Attribute attr, Operation *site) {
-    if (!attr)
-      return;
-    attr.walk([&](Attribute sub) {
-      if (auto opaque = dyn_cast<emitrust::OpaqueAttr>(sub))
-        noteText(opaque.getValue(), site);
-    });
-  };
 
   // Plain-text carriers, anywhere in the shard including inside a tagged
   // function's body: these are exactly the carriers `renameShardTags`
   // documents, and none of them is rewritten by the repath.
   shard.walk([&](Operation *inner) {
     if (auto call = dyn_cast<emitrust::CallOpaqueOp>(inner))
-      noteText(call.getCallee(), inner);
+      noteEscapingText(call.getCallee(), inner, escapes);
     else if (auto constant = dyn_cast<emitrust::ConstantOp>(inner))
-      noteAttrText(constant.getValue(), inner);
+      noteEscapingAttrText(constant.getValue(), inner, escapes);
     else if (auto global = dyn_cast<emitrust::GlobalOp>(inner))
-      noteAttrText(global.getInitAttr(), inner);
+      noteEscapingAttrText(global.getInitAttr(), inner, escapes);
   });
 
   for (Operation &op : shard.getBody()->getOperations()) {
-    Operation *site = &op;
-    StringAttr symbol = SymbolTable::getSymbolName(&op);
-    bool internalLinkage = symbol && parseTuTag(symbol.getValue()).has_value();
-    if (auto fn = dyn_cast<FunctionOpInterface>(&op)) {
-      // A file-static function's signature is TU-local and is repathed with
-      // the record; an external one's is the cross-TU interface. A BODY is
-      // private either way, so it is deliberately not walked here.
-      if (internalLinkage)
-        continue;
-      for (Type type : fn.getArgumentTypes())
-        noteTypes(type, site, /*except=*/"");
-      for (Type type : fn.getResultTypes())
-        noteTypes(type, site, /*except=*/"");
-      continue;
+    if (!collectTopLevelOpEscapes(op, escapes)) {
+      sinkDisabled = true;
+      return escapes;
     }
-    if (auto global = dyn_cast<emitrust::GlobalOp>(op)) {
-      if (!internalLinkage)
-        noteTypes(global.getType(), site, /*except=*/"");
-      continue;
-    }
-    if (auto structDef = dyn_cast<emitrust::StructDefOp>(op)) {
-      for (Attribute fieldType : structDef.getFieldTypes())
-        noteTypes(cast<TypeAttr>(fieldType).getValue(), site,
-                  /*except=*/structDef.getSymName());
-      continue;
-    }
-    if (auto dataEnumDef = dyn_cast<emitrust::DataEnumDefOp>(op)) {
-      for (Attribute variant : dataEnumDef.getVariantFieldTypes())
-        for (Attribute fieldType : cast<ArrayAttr>(variant))
-          noteTypes(cast<TypeAttr>(fieldType).getValue(), site,
-                    /*except=*/dataEnumDef.getSymName());
-      continue;
-    }
-    if (isa<emitrust::EnumDefOp>(op))
-      continue; // a C enum's variants are integers; it names no record
-    if (auto implOp = dyn_cast<emitrust::ImplOp>(op)) {
-      // An impl block names its struct by plain STRING, and its methods'
-      // signatures are reachable from wherever the impl's type is.
-      noteText(implOp.getStructName(), site);
-      implOp.walk([&](FunctionOpInterface method) {
-        for (Type type : method.getArgumentTypes())
-          noteTypes(type, site, /*except=*/"");
-        for (Type type : method.getResultTypes())
-          noteTypes(type, site, /*except=*/"");
-      });
-      continue;
-    }
-    if (auto traitDef = dyn_cast<emitrust::TraitDefOp>(op)) {
-      for (Attribute fnType : traitDef.getFnTypes())
-        noteTypes(cast<TypeAttr>(fnType).getValue(), site, /*except=*/"");
-      continue;
-    }
-    if (auto useOp = dyn_cast<emitrust::UseOp>(op)) {
-      noteText(useOp.getPath(), site);
-      continue;
-    }
-    if (auto verbatim = dyn_cast<emitrust::VerbatimOp>(op)) {
-      noteText(verbatim.getValue(), site);
-      continue;
-    }
-    if (isa<emitrust::ActorRuntimeOp>(op))
-      continue; // names an actor, never a record
-    sinkDisabled = true;
-    return escapes;
   }
   return escapes;
 }
