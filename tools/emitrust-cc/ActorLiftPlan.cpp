@@ -128,130 +128,212 @@ std::string cellBaseName(llvm::StringRef cellSymbol,
   return cellSymbol.str();
 }
 
-} // namespace
+/// FR-53's verbatim opt-out applies to every name DERIVED from a C spelling;
+/// synthesized type/variable names are new names and keep the idiomatic rules.
+/// A name derived here is MEMBER-class: it becomes an actor struct field or a
+/// `c_main` binding, and never leaves that namespace. So a spelling that lands
+/// on a Rust keyword takes `mangleMemberName`'s single trailing underscore
+/// rather than the file-scope REJECTION global names get. The rejection cannot
+/// cover this case anyway: the importer refuses a global whose emitted symbol
+/// is a keyword, but under the FR-53 idiomatic rename `pub` emits as `PUB`,
+/// which is not one -- and `toSnakeCase` turns it straight back into `pub`
+/// here. Both lowerings then shipped a bare keyword and the crate failed to
+/// PARSE (measured: "expected identifier, found keyword `pub`" for both the
+/// demoted local `let mut pub: i32 = 5;` and the lifted field `struct PubActor
+/// { pub: i32 }`), the silently-unbuildable outcome the repo forbids.
+std::string derivedBindingName(llvm::StringRef symbol, bool preserveCNames) {
+  // FR-231: this derives a BINDING name -- a driver-local `let`, or an actor
+  // struct's field -- and neither has a module to live in, so a
+  // `--namespace-modules` path is flattened first. The `takenLocalNames` guard
+  // keeps two globals that flatten onto ONE binding from merging.
+  std::string flat = flattenItemPath(symbol);
+  std::string name = preserveCNames ? flat : mlir::emitrust::toSnakeCase(flat);
+  if (mlir::emitrust::isRustKeyword(name))
+    name += "_";
+  return name;
+}
 
-ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
-    mlir::ModuleOp module, const ItemGraph &graph, const ActorPlan &plan,
-    bool preserveCNames,
-    llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions) {
-  ActorLiftAttachment result;
-  mlir::MLIRContext *context = module.getContext();
-  // FR-53's verbatim opt-out applies to every name DERIVED from a C
-  // spelling; synthesized type/variable names are new names and keep the
-  // idiomatic rules.
-  // A name derived here is MEMBER-class: it becomes an actor struct field
-  // or a `c_main` binding, and never leaves that namespace. So a spelling
-  // that lands on a Rust keyword takes `mangleMemberName`'s single
-  // trailing underscore rather than the file-scope REJECTION global names
-  // get. The rejection cannot cover this case anyway: the importer refuses
-  // a global whose emitted symbol is a keyword, but under the FR-53
-  // idiomatic rename `pub` emits as `PUB`, which is not one -- and
-  // `toSnakeCase` turns it straight back into `pub` here. Both lowerings
-  // then shipped a bare keyword and the crate failed to PARSE (measured:
-  // "expected identifier, found keyword `pub`" for both the demoted local
-  // `let mut pub: i32 = 5;` and the lifted field `struct PubActor { pub:
-  // i32 }`), the silently-unbuildable outcome the repo forbids.
-  auto derivedName = [preserveCNames](llvm::StringRef symbol) {
-    // FR-231: this derives a BINDING name -- a driver-local `let`, or an
-    // actor struct's field -- and neither has a module to live in, so a
-    // `--namespace-modules` path is flattened first. The `takenLocalNames`
-    // guard below keeps two globals that flatten onto ONE binding from
-    // merging.
-    std::string flat = flattenItemPath(symbol);
-    std::string name =
-        preserveCNames ? flat : mlir::emitrust::toSnakeCase(flat);
-    if (mlir::emitrust::isRustKeyword(name))
-      name += "_";
-    return name;
-  };
+/// The naming rule, applied uniformly: an actor named "@stdout" takes its
+/// smallest real owned global's symbol as the naming base (the pseudo-global
+/// contributes no field and cannot name a type).
+llvm::StringRef actorNamingBase(const Actor &actor) {
+  if (actor.name != "@stdout")
+    return actor.name;
+  for (const std::string &global : actor.globals)
+    if (global != "@stdout")
+      return global;
+  return {};
+}
 
-  // -- Module indices.
-  llvm::StringMap<mlir::emitrust::FuncOp> funcOps;
-  llvm::StringMap<mlir::emitrust::GlobalOp> globalOps;
-  for (mlir::Operation &op : module.getBody()->getOperations()) {
-    if (auto fn = llvm::dyn_cast<mlir::emitrust::FuncOp>(op))
-      funcOps[fn.getSymName()] = fn;
-    else if (auto global = llvm::dyn_cast<mlir::emitrust::GlobalOp>(op))
-      globalOps[global.getSymName()] = global;
+const mlir::emitrust::ItemNode *findGraphNode(const ItemGraph &graph,
+                                              llvm::StringRef symbol) {
+  for (const mlir::emitrust::ItemNode &node : graph.nodes)
+    if (node.symbol == symbol)
+      return &node;
+  return nullptr;
+}
+
+LiftEntry *findEntryOfPlanActor(llvm::MutableArrayRef<LiftEntry> entries,
+                                unsigned actorIndex) {
+  for (LiftEntry &entry : entries)
+    if (entry.planActor == static_cast<int>(actorIndex))
+      return &entry;
+  return nullptr;
+}
+
+bool hasFieldNamed(llvm::ArrayRef<std::pair<std::string, std::string>> fields,
+                   llvm::StringRef fieldName) {
+  return llvm::any_of(fields, [fieldName](const auto &existing) {
+    return existing.second == fieldName;
+  });
+}
+
+bool allCallersAreDriver(
+    const std::map<std::string, std::set<std::string>, std::less<>> &callersOf,
+    llvm::StringRef symbol) {
+  auto it = callersOf.find(symbol.str());
+  if (it == callersOf.end())
+    return true;
+  return llvm::all_of(
+      it->second, [](const std::string &caller) { return caller == "c_main"; });
+}
+
+/// Certifies an `ActorPlan` against the module and item graph, attributes
+/// static cells, guards synthesized names, and attaches the lift contract.
+class ActorLiftAttacher {
+public:
+  ActorLiftAttacher(mlir::ModuleOp module, const ItemGraph &graph,
+                    const ActorPlan &plan, bool preserveCNames)
+      : module(module), graph(graph), plan(plan),
+        preserveCNames(preserveCNames), typeNameOfActor(plan.actors.size()),
+        demoted(plan.actors.size()) {}
+
+  ActorLiftAttachment
+  run(llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions) {
+    indexModuleOps();
+    indexGraphEdges();
+    computeTypeNames();
+    applyDemotionRules(preDemotions);
+
+    llvm::SmallVector<LiftEntry> entries = buildPlanEntries();
+    attachStaticCells(entries);
+    entries = filterCollidingTypeNames(std::move(entries));
+
+    llvm::SmallVector<std::pair<std::string, std::string>> localGlobals;
+    llvm::SmallVector<LiftEntry> structEntries =
+        splitDriverOnlyEntries(std::move(entries), localGlobals);
+    localGlobals = filterGuardedLocals(std::move(localGlobals));
+
+    attachAttributes(structEntries, localGlobals);
+    collectDemotions();
+    return std::move(result);
   }
 
-  // -- Graph indices for rule 1 and the free-function cell check.
-  llvm::StringMap<std::string> addressTakenBy;  // target -> first taker
-  llvm::StringMap<std::string> globalAddressBy; // global -> first taker
-  std::map<std::string, std::set<std::string>, std::less<>> callersOf;
-  for (const mlir::emitrust::ItemEdge &edge : graph.edges) {
-    if (mlir::emitrust::edgeKindName(edge.kind) == "TakesAddressOf")
-      addressTakenBy.try_emplace(edge.to, edge.from);
-    else if (mlir::emitrust::edgeKindName(edge.kind) == "AddressOfGlobal")
-      globalAddressBy.try_emplace(edge.to, edge.from);
-    else if (mlir::emitrust::edgeKindName(edge.kind) == "Calls")
-      callersOf[edge.to].insert(edge.from);
-  }
-  auto nodeOf =
-      [&](llvm::StringRef symbol) -> const mlir::emitrust::ItemNode * {
-    for (const mlir::emitrust::ItemNode &node : graph.nodes)
-      if (node.symbol == symbol)
-        return &node;
-    return nullptr;
-  };
+private:
+  using CallersMap = std::map<std::string, std::set<std::string>, std::less<>>;
+  using FreeCellMap =
+      std::map<std::string, llvm::SmallVector<mlir::emitrust::GlobalOp>>;
 
-  // -- The naming rule, applied uniformly: an actor named "@stdout" takes
-  // its smallest real owned global's symbol as the naming base (the
-  // pseudo-global contributes no field and cannot name a type).
-  auto namingBase = [&](const Actor &actor) -> llvm::StringRef {
-    if (actor.name != "@stdout")
-      return actor.name;
-    for (const std::string &global : actor.globals)
-      if (global != "@stdout")
-        return global;
-    return {};
-  };
-  llvm::SmallVector<std::string> typeNameOfActor(plan.actors.size());
-  for (auto [i, actor] : llvm::enumerate(plan.actors)) {
-    llvm::StringRef base = namingBase(actor);
-    if (!base.empty())
-      typeNameOfActor[i] =
-          mlir::emitrust::toUpperCamelCase(flattenItemPath(base)) + "Actor";
+  void indexModuleOps() {
+    for (mlir::Operation &op : module.getBody()->getOperations()) {
+      if (auto fn = llvm::dyn_cast<mlir::emitrust::FuncOp>(op))
+        funcOps[fn.getSymName()] = fn;
+      else if (auto global = llvm::dyn_cast<mlir::emitrust::GlobalOp>(op))
+        globalOps[global.getSymName()] = global;
+    }
   }
 
-  // -- The demotion table. First matching rule per actor wins.
-  llvm::SmallVector<std::optional<ActorLiftDemotion>> demoted(
-      plan.actors.size());
-  auto demote = [&](unsigned actorIndex, llvm::StringRef reason,
-                    llvm::StringRef takerSymbol = {}) {
+  void indexGraphEdges() {
+    for (const mlir::emitrust::ItemEdge &edge : graph.edges) {
+      llvm::StringRef kindName = mlir::emitrust::edgeKindName(edge.kind);
+      if (kindName == "TakesAddressOf")
+        addressTakenBy.try_emplace(edge.to, edge.from);
+      else if (kindName == "AddressOfGlobal")
+        globalAddressBy.try_emplace(edge.to, edge.from);
+      else if (kindName == "Calls")
+        callersOf[edge.to].insert(edge.from);
+    }
+  }
+
+  void computeTypeNames() {
+    for (auto [i, actor] : llvm::enumerate(plan.actors)) {
+      llvm::StringRef base = actorNamingBase(actor);
+      if (!base.empty())
+        typeNameOfActor[i] =
+            mlir::emitrust::toUpperCamelCase(flattenItemPath(base)) + "Actor";
+    }
+  }
+
+  void attachDemotionRemark(ActorLiftDemotion &demotion, unsigned actorIndex,
+                            llvm::StringRef takerSymbol) const {
+    const mlir::emitrust::ItemNode *node = findGraphNode(graph, takerSymbol);
+    if (!node)
+      return;
+    demotion.remarkText =
+        ("actor plan: the address-taking use in '" + takerSymbol +
+         "' keeps actor '" + plan.actors[actorIndex].name +
+         "' in the thread-local form")
+            .str();
+    demotion.remarkFile = node->file;
+    demotion.remarkLine = node->line;
+    demotion.remarkColumn = node->column;
+  }
+
+  void demote(unsigned actorIndex, llvm::StringRef reason,
+              llvm::StringRef takerSymbol = {}) {
     if (demoted[actorIndex])
       return;
     ActorLiftDemotion demotion;
     demotion.actor = plan.actors[actorIndex].name;
     demotion.reason = reason.str();
     if (!takerSymbol.empty())
-      if (const mlir::emitrust::ItemNode *node = nodeOf(takerSymbol)) {
-        demotion.remarkText =
-            ("actor plan: the address-taking use in '" + takerSymbol +
-             "' keeps actor '" + plan.actors[actorIndex].name +
-             "' in the thread-local form")
-                .str();
-        demotion.remarkFile = node->file;
-        demotion.remarkLine = node->line;
-        demotion.remarkColumn = node->column;
-      }
+      attachDemotionRemark(demotion, actorIndex, takerSymbol);
     demoted[actorIndex] = std::move(demotion);
-  };
+  }
 
-  // Rule 0 (FR-62 F1b): caller-supplied pre-demotions run before any
-  // table rule, so the caller's reason (the partition path's
-  // `spans workspace crates`) wins over whatever rule would have fired
-  // next. The plan itself stays whole — universe and actor indices are
-  // untouched — so partial demotion of a cross client's targets composes
-  // through the same machinery rules 1b/2 already exercise.
-  for (const auto &[actorIndex, reason] : preDemotions)
-    if (actorIndex < plan.actors.size())
-      demote(actorIndex, reason);
+  /// The demotion table. First matching rule per actor wins.
+  void applyDemotionRules(
+      llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions) {
+    // Rule 0 (FR-62 F1b): caller-supplied pre-demotions run before any table
+    // rule, so the caller's reason (the partition path's `spans workspace
+    // crates`) wins over whatever rule would have fired next. The plan itself
+    // stays whole — universe and actor indices are untouched — so partial
+    // demotion of a cross client's targets composes through the same machinery
+    // rules 1b/2 already exercise.
+    for (const auto &[actorIndex, reason] : preDemotions)
+      if (actorIndex < plan.actors.size())
+        demote(actorIndex, reason);
 
-  // Rules 1 and 3, per arm/cross function.
-  for (const ActorFunction &fn : plan.actorOfFunction) {
-    if (fn.role != ActorRole::Arm && fn.role != ActorRole::Cross)
-      continue;
+    applyFunctionDemotions();
+    applyRule1bGlobalAddressDemotions();
+    // Rule 1c (found by the F2 export flip: Import/C/defer-externals.c): a
+    // deferred-external global (FR-57a `emitrust.extern_decl`) is a
+    // DECLARATION, not storage — another translation unit owns the state, so
+    // the actor cannot own it as a field: lifting would delete the declaration
+    // and silently drop the FR-58 link obligation, and a synthesized new()
+    // would fabricate an initializer this TU never had.
+    applyRule1cGlobalAttrDemotions(
+        mlir::emitrust::kExternDeclAttrName,
+        "' is a deferred external declaration (another translation unit "
+        "defines it)");
+    // Rule 1c, FR-70 arm: an external-REQUIREMENT global (FR-70
+    // `emitrust.external_requirement`) is a declaration for the same reason —
+    // the ENVIRONMENT owns the storage, supplied later through the Externals
+    // trait impl — so lifting it into an actor field would delete the
+    // requirement and fabricate an initializer this project never had.
+    applyRule1cGlobalAttrDemotions(
+        mlir::emitrust::kExternalRequirementAttrName,
+        "' is an external requirement (the consumer supplies its storage)");
+    // Rule 2: poison-merged actors.
+    for (auto [i, actor] : llvm::enumerate(plan.actors))
+      if (actor.poisoned)
+        demote(i, "condensed under indirect-call poison (an indirect call "
+                  "may reach any state)");
+    applyRule4ExportGuards();
+  }
+
+  /// Rules 1 and 3, per arm/cross function.
+  void checkFunctionDemotion(const ActorFunction &fn) {
     llvm::SmallVector<unsigned> targets;
     if (fn.role == ActorRole::Arm)
       targets.push_back(fn.actor);
@@ -264,7 +346,7 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
                    "' has its address taken (a fn-pointer call site "
                    "cannot thread the actor)",
                it->second);
-      continue;
+      return;
     }
     if (!funcOps.count(fn.symbol))
       for (unsigned target : targets)
@@ -273,75 +355,61 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
                            "monomorphization or a recovered item)");
   }
 
-  // Rule 1b (found by the stage-B default flip: c-testsuite 00089): an
-  // owned global whose ADDRESS is taken escapes the planned actor surface.
-  // The pass's IR-level veto cannot see the escape when the importer has
-  // folded it away (00089's returned-pointer rewrite leaves only an
-  // opaque `Some(anon)` constant that names the arm textually), so the
-  // graph fact demotes at certification, with the remark at the taker.
-  for (auto [i, actor] : llvm::enumerate(plan.actors))
-    for (const std::string &global : actor.globals)
-      if (auto it = globalAddressBy.find(global); it != globalAddressBy.end())
-        demote((unsigned)i,
-               "global '" + global +
-                   "' has its address taken (the address escapes the "
-                   "actor surface)",
-               it->second);
+  void applyFunctionDemotions() {
+    for (const ActorFunction &fn : plan.actorOfFunction) {
+      if (fn.role != ActorRole::Arm && fn.role != ActorRole::Cross)
+        continue;
+      checkFunctionDemotion(fn);
+    }
+  }
 
-  // Rule 1c (found by the F2 export flip: Import/C/defer-externals.c): a
-  // deferred-external global (FR-57a `emitrust.extern_decl`) is a
-  // DECLARATION, not storage — another translation unit owns the state,
-  // so the actor cannot own it as a field: lifting would delete the
-  // declaration and silently drop the FR-58 link obligation, and a
-  // synthesized new() would fabricate an initializer this TU never had.
-  for (auto [i, actor] : llvm::enumerate(plan.actors))
-    for (const std::string &global : actor.globals)
-      if (auto it = globalOps.find(global);
-          it != globalOps.end() &&
-          it->second->hasAttr(mlir::emitrust::kExternDeclAttrName))
-        demote((unsigned)i, "global '" + global +
-                                "' is a deferred external declaration (another "
-                                "translation unit defines it)");
+  /// Rule 1b (found by the stage-B default flip: c-testsuite 00089): an owned
+  /// global whose ADDRESS is taken escapes the planned actor surface. The
+  /// pass's IR-level veto cannot see the escape when the importer has folded it
+  /// away (00089's returned-pointer rewrite leaves only an opaque `Some(anon)`
+  /// constant that names the arm textually), so the graph fact demotes at
+  /// certification, with the remark at the taker.
+  void applyRule1bGlobalAddressDemotions() {
+    for (auto [i, actor] : llvm::enumerate(plan.actors))
+      for (const std::string &global : actor.globals)
+        if (auto it = globalAddressBy.find(global); it != globalAddressBy.end())
+          demote(static_cast<unsigned>(i),
+                 "global '" + global +
+                     "' has its address taken (the address escapes the "
+                     "actor surface)",
+                 it->second);
+  }
 
-  // Rule 1c, FR-70 arm: an external-REQUIREMENT global (FR-70
-  // `emitrust.external_requirement`) is a declaration for the same reason —
-  // the ENVIRONMENT owns the storage, supplied later through the Externals
-  // trait impl — so lifting it into an actor field would delete the
-  // requirement and fabricate an initializer this project never had.
-  for (auto [i, actor] : llvm::enumerate(plan.actors))
-    for (const std::string &global : actor.globals)
-      if (auto it = globalOps.find(global);
-          it != globalOps.end() &&
-          it->second->hasAttr(mlir::emitrust::kExternalRequirementAttrName))
-        demote((unsigned)i,
-               "global '" + global +
-                   "' is an external requirement (the consumer supplies "
-                   "its storage)");
+  void applyRule1cGlobalAttrDemotions(llvm::StringRef attrName,
+                                      llvm::StringRef reasonSuffix) {
+    for (auto [i, actor] : llvm::enumerate(plan.actors))
+      for (const std::string &global : actor.globals)
+        if (auto it = globalOps.find(global);
+            it != globalOps.end() && it->second->hasAttr(attrName))
+          demote(static_cast<unsigned>(i),
+                 "global '" + global + reasonSuffix.str());
+  }
 
-  // Rule 2: poison-merged actors.
-  for (auto [i, actor] : llvm::enumerate(plan.actors))
-    if (actor.poisoned)
-      demote(i, "condensed under indirect-call poison (an indirect call "
-                "may reach any state)");
-
-  // Rule 4 (FR-62 F2): no driver, nothing constructs the actors — a
-  // LIBRARY unit. The certified actors EXPORT as owner handles (pub struct
-  // with private fields, synthesized `new()` carrying the C initializers)
-  // instead of demoting, with two library-only guards:
-  //  - an arm generic over the FR-52 external-requirements trait must not
-  //    export: the emitter renders method calls without a turbofish, so
-  //    every internal call site of the exported method is an E0283.
-  //    Fail toward current behavior — the demoted thread-local form is the
-  //    proven generic-compatible shape (lib-crate-externals-trait.c);
-  //  - an arm named `new` would collide with the synthesized constructor
-  //    inside the impl.
-  bool haveDriver = llvm::any_of(plan.actorOfFunction,
-                                 [](const ActorFunction &fn) {
-                                   return fn.role == ActorRole::Driver;
-                                 }) &&
-                    funcOps.count("c_main");
-  bool exportOwners = !haveDriver;
-  if (exportOwners)
+  /// Rule 4 (FR-62 F2): no driver, nothing constructs the actors — a LIBRARY
+  /// unit. The certified actors EXPORT as owner handles (pub struct with
+  /// private fields, synthesized `new()` carrying the C initializers) instead
+  /// of demoting, with two library-only guards:
+  ///  - an arm generic over the FR-52 external-requirements trait must not
+  ///    export: the emitter renders method calls without a turbofish, so every
+  ///    internal call site of the exported method is an E0283. Fail toward
+  ///    current behavior — the demoted thread-local form is the proven
+  ///    generic-compatible shape (lib-crate-externals-trait.c);
+  ///  - an arm named `new` would collide with the synthesized constructor
+  ///    inside the impl.
+  void applyRule4ExportGuards() {
+    haveDriver = llvm::any_of(plan.actorOfFunction,
+                              [](const ActorFunction &fn) {
+                                return fn.role == ActorRole::Driver;
+                              }) &&
+                 funcOps.count("c_main");
+    exportOwners = !haveDriver;
+    if (!exportOwners)
+      return;
     for (const ActorFunction &fn : plan.actorOfFunction) {
       if (fn.role != ActorRole::Arm)
         continue;
@@ -358,19 +426,15 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
                    "' is generic over the external-requirements trait (an "
                    "exported method call cannot carry the type parameter)");
     }
+  }
 
-  // -- Certified plan actors -> lift entries (field-less ones are simply
-  // not lifted: a pure "@stdout" or const-only actor synthesizes nothing
-  // and its arms stay module-level; that is not a demotion).
-  llvm::SmallVector<LiftEntry> entries;
-  for (auto [actorIndex, actor] : llvm::enumerate(plan.actors)) {
-    if (demoted[actorIndex] || typeNameOfActor[actorIndex].empty())
-      continue;
+  std::optional<LiftEntry> buildSinglePlanEntry(unsigned actorIndex,
+                                                const Actor &actor) {
     LiftEntry entry;
-    entry.planActor = (int)actorIndex;
+    entry.planActor = static_cast<int>(actorIndex);
     entry.typeName = typeNameOfActor[actorIndex];
     entry.varName =
-        mlir::emitrust::toSnakeCase(flattenItemPath(namingBase(actor))) +
+        mlir::emitrust::toSnakeCase(flattenItemPath(actorNamingBase(actor))) +
         "_actor";
     llvm::StringSet<> fieldNames;
     bool fieldCollision = false;
@@ -378,85 +442,88 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       if (global == "@stdout")
         continue;
       auto it = globalOps.find(global);
-      if (it == globalOps.end())
-        continue; // Skip-if-absent (importer-folded symbol).
-      if (it->second.getIsConst())
-        continue; // Consts stay module items (opaque path in arms).
-      std::string field = derivedName(global);
+      if (it == globalOps.end() || it->second.getIsConst())
+        continue; // Skip-if-absent (importer-folded) or const (stays module).
+      std::string field = derivedBindingName(global, preserveCNames);
       if (!fieldNames.insert(field).second)
         fieldCollision = true;
       entry.fields.push_back({global, std::move(field)});
     }
     if (fieldCollision) {
       demote(actorIndex, "two owned globals map to the same field name");
-      continue;
+      return std::nullopt;
     }
     if (entry.fields.empty())
-      continue;
+      return std::nullopt;
     for (const ActorFunction &fn : plan.actorOfFunction)
       if (fn.role == ActorRole::Arm && fn.actor == actorIndex)
         entry.arms.push_back(fn.symbol);
-    entries.push_back(std::move(entry));
+    return entry;
   }
 
-  // -- Static cells: a non-const global outside the plan universe whose
-  // every use sits in ONE top-level function.
-  std::set<std::string, std::less<>> planUniverse;
-  for (const auto &[symbol, actorIndex] : plan.actorOfGlobal)
-    planUniverse.insert(symbol);
-  llvm::StringMap<const ActorFunction *> planFn;
-  for (const ActorFunction &fn : plan.actorOfFunction)
-    planFn[fn.symbol] = &fn;
-  auto entryOfPlanActor = [&](unsigned actorIndex) -> LiftEntry * {
-    for (LiftEntry &entry : entries)
-      if (entry.planActor == (int)actorIndex)
-        return &entry;
-    return nullptr;
-  };
-  std::map<std::string, llvm::SmallVector<mlir::emitrust::GlobalOp>>
-      freeFnCells; // owner symbol -> cells
-  for (mlir::Operation &op : module.getBody()->getOperations()) {
-    auto global = llvm::dyn_cast<mlir::emitrust::GlobalOp>(op);
+  /// Certified plan actors -> lift entries (field-less ones are simply not
+  /// lifted: a pure "@stdout" or const-only actor synthesizes nothing and its
+  /// arms stay module-level; that is not a demotion).
+  llvm::SmallVector<LiftEntry> buildPlanEntries() {
+    llvm::SmallVector<LiftEntry> entries;
+    for (auto [actorIndex, actor] : llvm::enumerate(plan.actors)) {
+      if (demoted[actorIndex] || typeNameOfActor[actorIndex].empty())
+        continue;
+      if (std::optional<LiftEntry> entry =
+              buildSinglePlanEntry(static_cast<unsigned>(actorIndex), actor))
+        entries.push_back(std::move(*entry));
+    }
+    return entries;
+  }
+
+  void attachArmStaticCell(mlir::emitrust::GlobalOp global,
+                           mlir::emitrust::FuncOp owner, unsigned actorIndex,
+                           llvm::MutableArrayRef<LiftEntry> entries) const {
+    // The cell joins its arm's actor as an extra field.
+    LiftEntry *entry = findEntryOfPlanActor(entries, actorIndex);
+    if (!entry)
+      return;
+    std::string field = derivedBindingName(
+        cellBaseName(global.getSymName(), owner.getSymName()), preserveCNames);
+    if (hasFieldNamed(entry->fields, field))
+      return; // Name collision: the cell keeps its thread-local form.
+    entry->fields.push_back({global.getSymName().str(), std::move(field)});
+  }
+
+  void
+  classifyStaticCell(mlir::emitrust::GlobalOp global,
+                     const std::set<std::string, std::less<>> &planUniverse,
+                     const llvm::StringMap<const ActorFunction *> &planFn,
+                     llvm::MutableArrayRef<LiftEntry> entries,
+                     FreeCellMap &freeFnCells) const {
     if (!global || global.getIsConst() ||
         planUniverse.count(global.getSymName().str()))
-      continue;
+      return;
     mlir::emitrust::FuncOp owner = uniqueUsingFunction(global, module);
     if (!owner)
-      continue; // Multi-function, method-owned, or unused: keep today's
-                // form.
+      return; // Multi-function, method-owned, or unused: keep today's form.
     auto fnIt = planFn.find(owner.getSymName());
     if (fnIt == planFn.end())
-      continue;
+      return;
     const ActorFunction &ownerFn = *fnIt->second;
     if (ownerFn.role == ActorRole::Arm) {
-      // The cell joins its arm's actor as an extra field.
-      LiftEntry *entry = entryOfPlanActor(ownerFn.actor);
-      if (!entry)
-        continue;
-      std::string field =
-          derivedName(cellBaseName(global.getSymName(), owner.getSymName()));
-      if (llvm::any_of(entry->fields, [&](const auto &existing) {
-            return existing.second == field;
-          }))
-        continue; // Name collision: the cell keeps its thread-local form.
-      entry->fields.push_back({global.getSymName().str(), std::move(field)});
-      continue;
+      attachArmStaticCell(global, owner, ownerFn.actor, entries);
+      return;
     }
     if (ownerFn.role != ActorRole::Free)
-      continue; // Driver-/cross-owned cells keep today's form.
+      return; // Driver-/cross-owned cells keep today's form.
     if (!haveDriver || addressTakenBy.count(owner.getSymName()))
-      continue;
+      return;
     // Every caller must be the driver: an arm caller would need the fresh
     // actor threaded through a certified impl, which stage A does not do.
-    if (auto it = callersOf.find(owner.getSymName().str());
-        it != callersOf.end())
-      if (!llvm::all_of(it->second, [](const std::string &caller) {
-            return caller == "c_main";
-          }))
-        continue;
+    if (!allCallersAreDriver(callersOf, owner.getSymName()))
+      return;
     freeFnCells[owner.getSymName().str()].push_back(global);
   }
-  for (auto &[ownerSymbol, cells] : freeFnCells) {
+
+  std::optional<LiftEntry> buildFreeFnCellEntry(
+      const std::string &ownerSymbol,
+      llvm::SmallVectorImpl<mlir::emitrust::GlobalOp> &cells) const {
     LiftEntry entry;
     entry.typeName =
         mlir::emitrust::toUpperCamelCase(flattenItemPath(ownerSymbol)) +
@@ -469,23 +536,44 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
                });
     llvm::StringSet<> fieldNames;
     for (mlir::emitrust::GlobalOp cell : cells) {
-      std::string field =
-          derivedName(cellBaseName(cell.getSymName(), ownerSymbol));
+      std::string field = derivedBindingName(
+          cellBaseName(cell.getSymName(), ownerSymbol), preserveCNames);
       if (!fieldNames.insert(field).second)
         continue;
       entry.fields.push_back({cell.getSymName().str(), std::move(field)});
     }
     if (entry.fields.empty())
-      continue;
+      return std::nullopt;
     entry.arms.push_back(ownerSymbol);
-    entries.push_back(std::move(entry));
+    return entry;
   }
 
-  // -- Mechanical name guard: a synthesized type name colliding with an
-  // existing module symbol, or duplicated among the entries, drops the
-  // entry (plan actors get a demotion warning; a dropped cell actor
-  // simply keeps its thread-local form).
-  {
+  /// Static cells: a non-const global outside the plan universe whose every
+  /// use sits in ONE top-level function.
+  void attachStaticCells(llvm::SmallVectorImpl<LiftEntry> &entries) {
+    std::set<std::string, std::less<>> planUniverse;
+    for (const auto &[symbol, actorIndex] : plan.actorOfGlobal)
+      planUniverse.insert(symbol);
+    llvm::StringMap<const ActorFunction *> planFn;
+    for (const ActorFunction &fn : plan.actorOfFunction)
+      planFn[fn.symbol] = &fn;
+    FreeCellMap freeFnCells; // owner symbol -> cells
+    for (mlir::Operation &op : module.getBody()->getOperations()) {
+      auto global = llvm::dyn_cast<mlir::emitrust::GlobalOp>(op);
+      classifyStaticCell(global, planUniverse, planFn, entries, freeFnCells);
+    }
+    for (auto &[ownerSymbol, cells] : freeFnCells)
+      if (std::optional<LiftEntry> entry =
+              buildFreeFnCellEntry(ownerSymbol, cells))
+        entries.push_back(std::move(*entry));
+  }
+
+  /// Mechanical name guard: a synthesized type name colliding with an existing
+  /// module symbol, or duplicated among the entries, drops the entry (plan
+  /// actors get a demotion warning; a dropped cell actor simply keeps its
+  /// thread-local form).
+  llvm::SmallVector<LiftEntry>
+  filterCollidingTypeNames(llvm::SmallVector<LiftEntry> entries) {
     llvm::StringSet<> seenTypeNames;
     llvm::SmallVector<LiftEntry> guarded;
     for (LiftEntry &entry : entries) {
@@ -500,94 +588,114 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
       }
       guarded.push_back(std::move(entry));
     }
-    entries = std::move(guarded);
+    return guarded;
   }
 
-  // -- Driver-only plan actors lower to named driver locals instead of a
-  // struct: no arms, no certified cross client threads them, and the IR
-  // confirms every use sits in c_main.
-  std::set<unsigned> crossThreadedActors;
-  for (const ActorFunction &fn : plan.actorOfFunction)
-    if (fn.role == ActorRole::Cross && funcOps.count(fn.symbol))
-      crossThreadedActors.insert(fn.crossActors.begin(), fn.crossActors.end());
-  mlir::emitrust::FuncOp driverFn =
-      haveDriver ? funcOps["c_main"] : mlir::emitrust::FuncOp();
-  llvm::SmallVector<std::pair<std::string, std::string>> localGlobals;
-  llvm::SmallVector<LiftEntry> structEntries;
-  for (LiftEntry &entry : entries) {
-    bool driverOnly =
-        entry.arms.empty() && driverFn && entry.planActor >= 0 &&
-        !crossThreadedActors.count((unsigned)entry.planActor) &&
-        llvm::all_of(entry.fields, [&](const auto &field) {
-          return allUsesInside(globalOps[field.first], module, driverFn);
-        });
-    if (!driverOnly) {
-      structEntries.push_back(std::move(entry));
-      continue;
+  bool isDriverOnlyEntry(const LiftEntry &entry,
+                         mlir::emitrust::FuncOp driverFn,
+                         const std::set<unsigned> &crossThreadedActors) const {
+    if (!entry.arms.empty() || !driverFn || entry.planActor < 0)
+      return false;
+    if (crossThreadedActors.count(static_cast<unsigned>(entry.planActor)))
+      return false;
+    return llvm::all_of(entry.fields, [&](const auto &field) {
+      return allUsesInside(globalOps.lookup(field.first), module, driverFn);
+    });
+  }
+
+  /// Driver-only plan actors lower to named driver locals instead of a struct:
+  /// no arms, no certified cross client threads them, and the IR confirms
+  /// every use sits in c_main.
+  llvm::SmallVector<LiftEntry> splitDriverOnlyEntries(
+      llvm::SmallVector<LiftEntry> entries,
+      llvm::SmallVectorImpl<std::pair<std::string, std::string>> &localGlobals)
+      const {
+    std::set<unsigned> crossThreadedActors;
+    for (const ActorFunction &fn : plan.actorOfFunction)
+      if (fn.role == ActorRole::Cross && funcOps.count(fn.symbol))
+        crossThreadedActors.insert(fn.crossActors.begin(),
+                                   fn.crossActors.end());
+    mlir::emitrust::FuncOp driverFn =
+        haveDriver ? funcOps.lookup("c_main") : mlir::emitrust::FuncOp();
+    llvm::SmallVector<LiftEntry> structEntries;
+    for (LiftEntry &entry : entries) {
+      if (!isDriverOnlyEntry(entry, driverFn, crossThreadedActors)) {
+        structEntries.push_back(std::move(entry));
+        continue;
+      }
+      for (const auto &[globalSymbol, field] : entry.fields)
+        localGlobals.push_back(
+            {globalSymbol, derivedBindingName(globalSymbol, preserveCNames)});
     }
-    for (const auto &[globalSymbol, field] : entry.fields)
-      localGlobals.push_back({globalSymbol, derivedName(globalSymbol)});
+    return structEntries;
   }
 
-  // -- The keyword mangle above can make two distinct globals derive ONE
-  // binding name (`pub` and `pub_` both become `pub_`). Two globals must
-  // never share a `c_main` binding, so the later one keeps its module-level
-  // form instead of being silently merged into the earlier one -- the same
-  // "collision: keep today's shape" fallback the actor-field paths take
-  // (`fieldCollision` above, and the static-cell skip). The struct-field
-  // side needs no guard here: its collision checks already run before the
-  // driver-only split.
-  {
+  /// The keyword mangle above can make two distinct globals derive ONE binding
+  /// name (`pub` and `pub_` both become `pub_`). Two globals must never share
+  /// a `c_main` binding, so the later one keeps its module-level form instead
+  /// of being silently merged into the earlier one -- the same "collision:
+  /// keep today's shape" fallback the actor-field paths take (`fieldCollision`
+  /// above, and the static-cell skip). The struct-field side needs no guard
+  /// here: its collision checks already run before the driver-only split.
+  llvm::SmallVector<std::pair<std::string, std::string>> filterGuardedLocals(
+      llvm::SmallVector<std::pair<std::string, std::string>> localGlobals)
+      const {
     llvm::StringSet<> takenLocalNames;
     llvm::SmallVector<std::pair<std::string, std::string>> guardedLocals;
     for (auto &local : localGlobals) {
-      // FR-231: flattening a namespace path can land the binding on a name
-      // the crate ROOT already defines (`namespace geo { int counter; }`
-      // beside a root `geo_counter`), and a `let` of that name inside c_main
-      // would SHADOW the root static for every bare-name reference in the
-      // same body -- a silently wrong read, which is the one outcome this
-      // project does not accept. Keeping the module-level form is the
-      // existing "collision: keep today's shape" fallback. Gated on the
-      // symbol being a path so no flagless compile can reach it.
+      // FR-231: flattening a namespace path can land the binding on a name the
+      // crate ROOT already defines (`namespace geo { int counter; }` beside a
+      // root `geo_counter`), and a `let` of that name inside c_main would
+      // SHADOW the root static for every bare-name reference in the same body
+      // -- a silently wrong read, which is the one outcome this project does
+      // not accept. Keeping the module-level form is the existing "collision:
+      // keep today's shape" fallback. Gated on the symbol being a path so no
+      // flagless compile can reach it.
       if (llvm::StringRef(local.first).contains("::") &&
           mlir::SymbolTable::lookupSymbolIn(module, local.second))
         continue;
       if (takenLocalNames.insert(local.second).second)
         guardedLocals.push_back(std::move(local));
     }
-    localGlobals = std::move(guardedLocals);
+    return guardedLocals;
   }
 
-  // -- Attachment.
-  mlir::OpBuilder builder(context);
-  if (!structEntries.empty()) {
-    llvm::SmallVector<mlir::Attribute> actorDicts;
-    for (const LiftEntry &entry : structEntries) {
-      llvm::SmallVector<mlir::Attribute> globals;
-      llvm::SmallVector<mlir::Attribute> fields;
-      for (const auto &[globalSymbol, field] : entry.fields) {
-        globals.push_back(builder.getStringAttr(globalSymbol));
-        fields.push_back(builder.getStringAttr(field));
-      }
-      llvm::SmallVector<mlir::NamedAttribute> dict{
-          builder.getNamedAttr("name", builder.getStringAttr(entry.typeName)),
-          builder.getNamedAttr("var", builder.getStringAttr(entry.varName)),
-          builder.getNamedAttr("globals", builder.getArrayAttr(globals)),
-          builder.getNamedAttr("fields", builder.getArrayAttr(fields))};
-      // FR-62 F2: a library unit's certified actor exports as an owner
-      // handle — the pass synthesizes new() and keeps the fields private.
-      if (exportOwners)
-        dict.push_back(builder.getNamedAttr("export", builder.getUnitAttr()));
-      if (exportOwners && entry.planActor >= 0)
-        result.exports.push_back(
-            {plan.actors[entry.planActor].name, entry.typeName});
-      actorDicts.push_back(builder.getDictionaryAttr(dict));
+  mlir::DictionaryAttr buildActorDictAttr(mlir::OpBuilder &builder,
+                                          const LiftEntry &entry) {
+    llvm::SmallVector<mlir::Attribute> globals;
+    llvm::SmallVector<mlir::Attribute> fields;
+    for (const auto &[globalSymbol, field] : entry.fields) {
+      globals.push_back(builder.getStringAttr(globalSymbol));
+      fields.push_back(builder.getStringAttr(field));
     }
+    llvm::SmallVector<mlir::NamedAttribute> dict{
+        builder.getNamedAttr("name", builder.getStringAttr(entry.typeName)),
+        builder.getNamedAttr("var", builder.getStringAttr(entry.varName)),
+        builder.getNamedAttr("globals", builder.getArrayAttr(globals)),
+        builder.getNamedAttr("fields", builder.getArrayAttr(fields))};
+    // FR-62 F2: a library unit's certified actor exports as an owner handle —
+    // the pass synthesizes new() and keeps the fields private.
+    if (exportOwners)
+      dict.push_back(builder.getNamedAttr("export", builder.getUnitAttr()));
+    if (exportOwners && entry.planActor >= 0)
+      result.exports.push_back(
+          {plan.actors[entry.planActor].name, entry.typeName});
+    return builder.getDictionaryAttr(dict);
+  }
+
+  void attachStructActorAttrs(mlir::OpBuilder &builder,
+                              llvm::ArrayRef<LiftEntry> structEntries) {
+    llvm::SmallVector<mlir::Attribute> actorDicts;
+    for (const LiftEntry &entry : structEntries)
+      actorDicts.push_back(buildActorDictAttr(builder, entry));
     module->setAttr(mlir::emitrust::kActorLiftActorsAttrName,
                     builder.getArrayAttr(actorDicts));
     result.attachedAny = true;
   }
-  if (!localGlobals.empty()) {
+
+  void attachLocalGlobalAttrs(
+      mlir::OpBuilder &builder,
+      llvm::ArrayRef<std::pair<std::string, std::string>> localGlobals) {
     llvm::SmallVector<mlir::Attribute> localDicts;
     for (const auto &[globalSymbol, name] : localGlobals)
       localDicts.push_back(builder.getDictionaryAttr(
@@ -597,36 +705,83 @@ ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
                     builder.getArrayAttr(localDicts));
     result.attachedAny = true;
   }
-  if (result.attachedAny) {
+
+  llvm::SmallVector<mlir::Attribute>
+  collectLiftedCrossActorNames(mlir::OpBuilder &builder,
+                               llvm::ArrayRef<unsigned> crossActors,
+                               const llvm::StringSet<> &liftedTypeNames) const {
+    llvm::SmallVector<mlir::Attribute> names;
+    for (unsigned actorIndex : crossActors) {
+      llvm::StringRef typeName = typeNameOfActor[actorIndex];
+      if (!typeName.empty() && liftedTypeNames.contains(typeName))
+        names.push_back(builder.getStringAttr(typeName));
+    }
+    return names;
+  }
+
+  void attachFunctionActorAttrs(mlir::OpBuilder &builder,
+                                llvm::ArrayRef<LiftEntry> structEntries) const {
     llvm::StringSet<> liftedTypeNames;
     for (const LiftEntry &entry : structEntries)
       liftedTypeNames.insert(entry.typeName);
-    auto isLiftedActor = [&](unsigned actorIndex) {
-      return !typeNameOfActor[actorIndex].empty() &&
-             liftedTypeNames.contains(typeNameOfActor[actorIndex]);
-    };
     for (const LiftEntry &entry : structEntries)
       for (const std::string &arm : entry.arms)
-        funcOps[arm]->setAttr(mlir::emitrust::kActorArmAttrName,
-                              builder.getStringAttr(entry.typeName));
+        funcOps.lookup(arm)->setAttr(mlir::emitrust::kActorArmAttrName,
+                                     builder.getStringAttr(entry.typeName));
     for (const ActorFunction &fn : plan.actorOfFunction) {
       if (fn.role != ActorRole::Cross || !funcOps.count(fn.symbol))
         continue;
-      llvm::SmallVector<mlir::Attribute> names;
-      for (unsigned actorIndex :
-           llvm::make_filter_range(fn.crossActors, isLiftedActor))
-        names.push_back(builder.getStringAttr(typeNameOfActor[actorIndex]));
+      llvm::SmallVector<mlir::Attribute> names = collectLiftedCrossActorNames(
+          builder, fn.crossActors, liftedTypeNames);
       if (!names.empty())
-        funcOps[fn.symbol]->setAttr(mlir::emitrust::kActorCrossAttrName,
-                                    builder.getArrayAttr(names));
+        funcOps.lookup(fn.symbol)->setAttr(mlir::emitrust::kActorCrossAttrName,
+                                           builder.getArrayAttr(names));
     }
-    if (driverFn)
-      driverFn->setAttr(mlir::emitrust::kActorDriverAttrName,
-                        builder.getUnitAttr());
+    if (haveDriver)
+      funcOps.lookup("c_main")->setAttr(mlir::emitrust::kActorDriverAttrName,
+                                        builder.getUnitAttr());
   }
 
-  for (std::optional<ActorLiftDemotion> &demotion : demoted)
-    if (demotion)
-      result.demotions.push_back(std::move(*demotion));
-  return result;
+  void attachAttributes(
+      llvm::ArrayRef<LiftEntry> structEntries,
+      llvm::ArrayRef<std::pair<std::string, std::string>> localGlobals) {
+    mlir::OpBuilder builder(module.getContext());
+    if (!structEntries.empty())
+      attachStructActorAttrs(builder, structEntries);
+    if (!localGlobals.empty())
+      attachLocalGlobalAttrs(builder, localGlobals);
+    if (result.attachedAny)
+      attachFunctionActorAttrs(builder, structEntries);
+  }
+
+  void collectDemotions() {
+    for (std::optional<ActorLiftDemotion> &demotion : demoted)
+      if (demotion)
+        result.demotions.push_back(std::move(*demotion));
+  }
+
+  mlir::ModuleOp module;
+  const ItemGraph &graph;
+  const ActorPlan &plan;
+  bool preserveCNames;
+  llvm::StringMap<mlir::emitrust::FuncOp> funcOps;
+  llvm::StringMap<mlir::emitrust::GlobalOp> globalOps;
+  llvm::StringMap<std::string> addressTakenBy;  // target -> first taker
+  llvm::StringMap<std::string> globalAddressBy; // global -> first taker
+  CallersMap callersOf;
+  llvm::SmallVector<std::string> typeNameOfActor;
+  llvm::SmallVector<std::optional<ActorLiftDemotion>> demoted;
+  bool haveDriver = false;
+  bool exportOwners = false;
+  ActorLiftAttachment result;
+};
+
+} // namespace
+
+ActorLiftAttachment emitrustcc::attachActorLiftAttributes(
+    mlir::ModuleOp module, const ItemGraph &graph, const ActorPlan &plan,
+    bool preserveCNames,
+    llvm::ArrayRef<std::pair<unsigned, std::string>> preDemotions) {
+  ActorLiftAttacher attacher(module, graph, plan, preserveCNames);
+  return attacher.run(preDemotions);
 }
