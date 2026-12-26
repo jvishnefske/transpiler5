@@ -232,6 +232,41 @@ private:
     return fn;
   }
 
+  void bindAll(ValueRange targets, ArrayRef<InterpValue> values, Frame &frame) {
+    for (auto [target, value] : llvm::zip(targets, values))
+      bind(target, value, frame);
+  }
+
+  /// Resolves a CFG branch terminator (`cf.br` / `cf.cond_br`), binds the
+  /// destination block arguments, and returns the destination block.
+  FailureOr<Block *> stepBranch(Operation *terminator, Frame &frame) {
+    if (auto br = dyn_cast<cf::BranchOp>(terminator)) {
+      FailureOr<SmallVector<InterpValue>> operands =
+          getAll(br.getDestOperands(), frame);
+      if (failed(operands))
+        return failure();
+      Block *dest = br.getDest();
+      bindAll(dest->getArguments(), *operands, frame);
+      return dest;
+    }
+    if (auto condBr = dyn_cast<cf::CondBranchOp>(terminator)) {
+      FailureOr<APInt> condition = getInt(condBr.getCondition(), frame);
+      if (failed(condition))
+        return failure();
+      bool taken = !condition->isZero();
+      ValueRange destOperands =
+          taken ? condBr.getTrueDestOperands() : condBr.getFalseDestOperands();
+      FailureOr<SmallVector<InterpValue>> operands =
+          getAll(destOperands, frame);
+      if (failed(operands))
+        return failure();
+      Block *dest = taken ? condBr.getTrueDest() : condBr.getFalseDest();
+      bindAll(dest->getArguments(), *operands, frame);
+      return dest;
+    }
+    return failure();
+  }
+
   /// Calls `fn` with `args`: fresh frame, CFG walk over the body blocks
   /// (cf.br / cf.cond_br), observation of the executed return.
   FailureOr<SmallVector<InterpValue>> call(FunctionOpInterface fn,
@@ -252,55 +287,25 @@ private:
     });
 
     Frame frame;
-    for (auto [arg, value] : llvm::zip(block->getArguments(), args))
-      bind(arg, value, frame);
+    bindAll(block->getArguments(), args, frame);
 
     while (true) {
-      Operation *terminator = block->getTerminator();
-      for (Operation &op : *block) {
-        if (&op == terminator)
-          break;
-        FailureOr<Flow> flow = execOp(&op, frame);
-        if (failed(flow))
-          return failure();
-        // Break/continue cannot legally reach a function body block.
-        if (*flow != Flow::Advance)
-          return failure();
-      }
+      FailureOr<Flow> flow = execStructuredBlock(*block, frame);
+      // Break/continue cannot legally reach a function body block.
+      if (failed(flow) || *flow != Flow::Advance)
+        return failure();
       if (failed(step()))
         return failure();
+      Operation *terminator = block->getTerminator();
       if (isa<func::ReturnOp, emitrust::ReturnOp>(terminator)) {
         if (failed(observe(terminator, /*isReturn=*/true, frame)))
           return failure();
         return getAll(terminator->getOperands(), frame);
       }
-      if (auto br = dyn_cast<cf::BranchOp>(terminator)) {
-        FailureOr<SmallVector<InterpValue>> operands =
-            getAll(br.getDestOperands(), frame);
-        if (failed(operands))
-          return failure();
-        block = br.getDest();
-        for (auto [arg, value] : llvm::zip(block->getArguments(), *operands))
-          bind(arg, value, frame);
-        continue;
-      }
-      if (auto condBr = dyn_cast<cf::CondBranchOp>(terminator)) {
-        FailureOr<APInt> condition = getInt(condBr.getCondition(), frame);
-        if (failed(condition))
-          return failure();
-        bool taken = !condition->isZero();
-        ValueRange destOperands = taken ? condBr.getTrueDestOperands()
-                                        : condBr.getFalseDestOperands();
-        FailureOr<SmallVector<InterpValue>> operands =
-            getAll(destOperands, frame);
-        if (failed(operands))
-          return failure();
-        block = taken ? condBr.getTrueDest() : condBr.getFalseDest();
-        for (auto [arg, value] : llvm::zip(block->getArguments(), *operands))
-          bind(arg, value, frame);
-        continue;
-      }
-      return failure();
+      FailureOr<Block *> nextBlock = stepBranch(terminator, frame);
+      if (failed(nextBlock))
+        return failure();
+      block = *nextBlock;
     }
   }
 
@@ -455,288 +460,332 @@ private:
     return failure();
   }
 
+  static bool applyArithCmp(arith::CmpIPredicate predicate, const APInt &lhs,
+                            const APInt &rhs) {
+    switch (predicate) {
+    case arith::CmpIPredicate::eq:
+      return lhs == rhs;
+    case arith::CmpIPredicate::ne:
+      return lhs != rhs;
+    case arith::CmpIPredicate::slt:
+      return lhs.slt(rhs);
+    case arith::CmpIPredicate::sle:
+      return lhs.sle(rhs);
+    case arith::CmpIPredicate::sgt:
+      return lhs.sgt(rhs);
+    case arith::CmpIPredicate::sge:
+      return lhs.sge(rhs);
+    case arith::CmpIPredicate::ult:
+      return lhs.ult(rhs);
+    case arith::CmpIPredicate::ule:
+      return lhs.ule(rhs);
+    case arith::CmpIPredicate::ugt:
+      return lhs.ugt(rhs);
+    case arith::CmpIPredicate::uge:
+      return lhs.uge(rhs);
+    }
+    return false;
+  }
+
+  FailureOr<Flow> execArithConstant(arith::ConstantOp constant, Frame &frame) {
+    auto attr = dyn_cast<IntegerAttr>(constant.getValue());
+    if (!attr)
+      return failure();
+    bind(constant.getResult(), InterpValue::makeInt(attr.getValue()), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execEmitRustConstant(emitrust::ConstantOp constant,
+                                       Frame &frame) {
+    auto attr = dyn_cast<IntegerAttr>(constant.getValue());
+    if (!attr || intWidth(constant.getType()) == 0)
+      return failure();
+    bind(constant.getResult(), InterpValue::makeInt(attr.getValue()), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execPoison(ub::PoisonOp poison, Frame &frame) {
+    bind(poison.getResult(), InterpValue::makePoison(), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execArithCmp(arith::CmpIOp cmp, Frame &frame) {
+    FailureOr<APInt> lhs = getInt(cmp.getLhs(), frame);
+    FailureOr<APInt> rhs = getInt(cmp.getRhs(), frame);
+    if (failed(lhs) || failed(rhs))
+      return failure();
+    bool result = applyArithCmp(cmp.getPredicate(), *lhs, *rhs);
+    bind(cmp.getResult(), InterpValue::makeBool(result), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execSelect(Value condVal, Value trueVal, Value falseVal,
+                             Value resultVal, Frame &frame) {
+    FailureOr<APInt> condition = getInt(condVal, frame);
+    if (failed(condition))
+      return failure();
+    Value chosen = condition->isZero() ? falseVal : trueVal;
+    FailureOr<InterpValue> value = getAny(chosen, frame);
+    if (failed(value))
+      return failure();
+    bind(resultVal, *value, frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execArithCast(Operation *op, Frame &frame) {
+    FailureOr<APInt> source = getInt(op->getOperand(0), frame);
+    unsigned resultWidth = intWidth(op->getResult(0).getType());
+    if (failed(source) || resultWidth == 0)
+      return failure();
+    APInt result = *source;
+    if (resultWidth < result.getBitWidth()) {
+      result = result.trunc(resultWidth);
+    } else if (resultWidth > result.getBitWidth()) {
+      bool zeroExtend = isa<arith::ExtUIOp, arith::IndexCastUIOp>(op);
+      result = zeroExtend ? result.zext(resultWidth) : result.sext(resultWidth);
+    }
+    bind(op->getResult(0), InterpValue::makeInt(result), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execEmitRustBinary(Operation *op, BinKind kind,
+                                     Frame &frame) {
+    Type type = op->getResult(0).getType();
+    if (intWidth(type) == 0)
+      return failure();
+    return execBinary(op, kind, isUnsignedLike(type), frame);
+  }
+
+  FailureOr<Flow> execEmitRustCmp(emitrust::CmpOp cmp, Frame &frame) {
+    Type type = cmp.getLhs().getType();
+    if (intWidth(type) == 0)
+      return failure();
+    FailureOr<APInt> lhs = getInt(cmp.getLhs(), frame);
+    FailureOr<APInt> rhs = getInt(cmp.getRhs(), frame);
+    if (failed(lhs) || failed(rhs))
+      return failure();
+    bool result =
+        applyCmp(cmp.getPredicate(), isUnsignedLike(type), *lhs, *rhs);
+    bind(cmp.getResult(), InterpValue::makeBool(result), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execEmitRustCast(emitrust::CastOp cast, Frame &frame) {
+    FailureOr<APInt> source = getInt(cast.getSource(), frame);
+    if (failed(source))
+      return failure();
+    FailureOr<APInt> result =
+        applyCast(cast.getSource().getType(), cast.getType(), *source);
+    if (failed(result))
+      return failure();
+    bind(cast.getResult(), InterpValue::makeInt(*result), frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execVariable(emitrust::VariableOp variable, Frame &frame) {
+    auto lvalueType = cast<emitrust::LValueType>(variable.getType());
+    unsigned width = intWidth(lvalueType.getValueType());
+    if (width == 0)
+      return Flow::Advance;
+    APInt initial = APInt::getZero(width);
+    if (Attribute init = variable.getInitAttr()) {
+      auto attr = dyn_cast<IntegerAttr>(init);
+      if (!attr)
+        return Flow::Advance;
+      initial = attr.getValue();
+    }
+    frame.slots[variable.getResult()] = InterpValue::makeInt(initial);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execLet(emitrust::LetOp let, Frame &frame) {
+    FailureOr<InterpValue> init = getAny(let.getInit(), frame);
+    if (failed(init))
+      return failure();
+    frame.slots[let.getResult()] = *init;
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execAssign(emitrust::AssignOp assign, Frame &frame) {
+    auto slot = frame.slots.find(assign.getVar());
+    if (slot == frame.slots.end())
+      return failure();
+    FailureOr<InterpValue> value = getAny(assign.getValue(), frame);
+    if (failed(value))
+      return failure();
+    slot->second = *value;
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execLoad(emitrust::LoadOp load, Frame &frame) {
+    auto slot = frame.slots.find(load.getOperand());
+    if (slot == frame.slots.end())
+      return failure();
+    bind(load.getResult(), slot->second, frame);
+    return Flow::Advance;
+  }
+
+  FailureOr<Flow> execFuncCall(func::CallOp callOp, Frame &frame) {
+    FunctionOpInterface callee = resolveFunction(callOp.getCallee());
+    if (!callee || callee.getNumArguments() != callOp->getNumOperands() ||
+        callee.getResultTypes().size() != callOp->getNumResults())
+      return failure();
+    FailureOr<SmallVector<InterpValue>> args =
+        getAll(callOp->getOperands(), frame);
+    if (failed(args))
+      return failure();
+    FailureOr<SmallVector<InterpValue>> results = call(callee, *args);
+    if (failed(results) || results->size() != callOp->getNumResults())
+      return failure();
+    bindAll(callOp->getResults(), *results, frame);
+    return Flow::Advance;
+  }
+
   /// Executes one non-terminator operation. Returning failure aborts the
   /// entry point as unsupported coverage.
   FailureOr<Flow> execOp(Operation *op, Frame &frame) {
     if (failed(step()))
       return failure();
 
-    // Constants and poison.
-    if (auto constant = dyn_cast<arith::ConstantOp>(op)) {
-      auto attr = dyn_cast<IntegerAttr>(constant.getValue());
-      if (!attr)
-        return failure();
-      bind(constant.getResult(), InterpValue::makeInt(attr.getValue()), frame);
-      return Flow::Advance;
-    }
-    if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
-      auto attr = dyn_cast<IntegerAttr>(constant.getValue());
-      if (!attr || intWidth(constant.getType()) == 0)
-        return failure();
-      bind(constant.getResult(), InterpValue::makeInt(attr.getValue()), frame);
-      return Flow::Advance;
-    }
-    if (auto poison = dyn_cast<ub::PoisonOp>(op)) {
-      bind(poison.getResult(), InterpValue::makePoison(), frame);
-      return Flow::Advance;
-    }
-
-    // Arith integer arithmetic (signedness is in the opcode).
-    if (isa<arith::AddIOp>(op))
-      return execBinary(op, BinKind::Add, false, frame);
-    if (isa<arith::SubIOp>(op))
-      return execBinary(op, BinKind::Sub, false, frame);
-    if (isa<arith::MulIOp>(op))
-      return execBinary(op, BinKind::Mul, false, frame);
-    if (isa<arith::DivSIOp>(op))
-      return execBinary(op, BinKind::Div, false, frame);
-    if (isa<arith::DivUIOp>(op))
-      return execBinary(op, BinKind::Div, true, frame);
-    if (isa<arith::RemSIOp>(op))
-      return execBinary(op, BinKind::Rem, false, frame);
-    if (isa<arith::RemUIOp>(op))
-      return execBinary(op, BinKind::Rem, true, frame);
-    if (isa<arith::AndIOp>(op))
-      return execBinary(op, BinKind::And, false, frame);
-    if (isa<arith::OrIOp>(op))
-      return execBinary(op, BinKind::Or, false, frame);
-    if (isa<arith::XOrIOp>(op))
-      return execBinary(op, BinKind::Xor, false, frame);
-    if (isa<arith::ShLIOp>(op))
-      return execBinary(op, BinKind::Shl, false, frame);
-    if (isa<arith::ShRSIOp>(op))
-      return execBinary(op, BinKind::Shr, false, frame);
-    if (isa<arith::ShRUIOp>(op))
-      return execBinary(op, BinKind::Shr, true, frame);
-
-    if (auto cmp = dyn_cast<arith::CmpIOp>(op)) {
-      FailureOr<APInt> lhs = getInt(cmp.getLhs(), frame);
-      FailureOr<APInt> rhs = getInt(cmp.getRhs(), frame);
-      if (failed(lhs) || failed(rhs))
-        return failure();
-      bool result = false;
-      switch (cmp.getPredicate()) {
-      case arith::CmpIPredicate::eq:
-        result = *lhs == *rhs;
-        break;
-      case arith::CmpIPredicate::ne:
-        result = *lhs != *rhs;
-        break;
-      case arith::CmpIPredicate::slt:
-        result = lhs->slt(*rhs);
-        break;
-      case arith::CmpIPredicate::sle:
-        result = lhs->sle(*rhs);
-        break;
-      case arith::CmpIPredicate::sgt:
-        result = lhs->sgt(*rhs);
-        break;
-      case arith::CmpIPredicate::sge:
-        result = lhs->sge(*rhs);
-        break;
-      case arith::CmpIPredicate::ult:
-        result = lhs->ult(*rhs);
-        break;
-      case arith::CmpIPredicate::ule:
-        result = lhs->ule(*rhs);
-        break;
-      case arith::CmpIPredicate::ugt:
-        result = lhs->ugt(*rhs);
-        break;
-      case arith::CmpIPredicate::uge:
-        result = lhs->uge(*rhs);
-        break;
-      }
-      bind(cmp.getResult(), InterpValue::makeBool(result), frame);
-      return Flow::Advance;
-    }
-
-    if (auto select = dyn_cast<arith::SelectOp>(op)) {
-      FailureOr<APInt> condition = getInt(select.getCondition(), frame);
-      if (failed(condition))
-        return failure();
-      Value chosen =
-          condition->isZero() ? select.getFalseValue() : select.getTrueValue();
-      FailureOr<InterpValue> value = getAny(chosen, frame);
-      if (failed(value))
-        return failure();
-      bind(select.getResult(), *value, frame);
-      return Flow::Advance;
-    }
-
-    // Arith casts.
-    if (isa<arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp, arith::IndexCastOp,
-            arith::IndexCastUIOp>(op)) {
-      FailureOr<APInt> source = getInt(op->getOperand(0), frame);
-      unsigned resultWidth = intWidth(op->getResult(0).getType());
-      if (failed(source) || resultWidth == 0)
-        return failure();
-      APInt result = *source;
-      if (resultWidth < result.getBitWidth()) {
-        result = result.trunc(resultWidth);
-      } else if (resultWidth > result.getBitWidth()) {
-        bool zeroExtend = isa<arith::ExtUIOp, arith::IndexCastUIOp>(op);
-        result =
-            zeroExtend ? result.zext(resultWidth) : result.sext(resultWidth);
-      }
-      bind(op->getResult(0), InterpValue::makeInt(result), frame);
-      return Flow::Advance;
-    }
-
-    // EmitRust arithmetic (signedness is in the type: ui<N>/index unsigned).
-    if (isa<emitrust::AddOp, emitrust::SubOp, emitrust::MulOp, emitrust::DivOp,
-            emitrust::RemOp, emitrust::AndOp, emitrust::OrOp, emitrust::XorOp,
-            emitrust::ShlOp, emitrust::ShrOp>(op)) {
-      Type type = op->getResult(0).getType();
-      if (intWidth(type) == 0)
-        return failure();
-      bool isUnsigned = isUnsignedLike(type);
-      BinKind kind =
-          llvm::TypeSwitch<Operation *, BinKind>(op)
-              .Case<emitrust::AddOp>([](auto) { return BinKind::Add; })
-              .Case<emitrust::SubOp>([](auto) { return BinKind::Sub; })
-              .Case<emitrust::MulOp>([](auto) { return BinKind::Mul; })
-              .Case<emitrust::DivOp>([](auto) { return BinKind::Div; })
-              .Case<emitrust::RemOp>([](auto) { return BinKind::Rem; })
-              .Case<emitrust::AndOp>([](auto) { return BinKind::And; })
-              .Case<emitrust::OrOp>([](auto) { return BinKind::Or; })
-              .Case<emitrust::XorOp>([](auto) { return BinKind::Xor; })
-              .Case<emitrust::ShlOp>([](auto) { return BinKind::Shl; })
-              .Default([](auto) { return BinKind::Shr; });
-      return execBinary(op, kind, isUnsigned, frame);
-    }
-
-    if (auto cmp = dyn_cast<emitrust::CmpOp>(op)) {
-      Type type = cmp.getLhs().getType();
-      if (intWidth(type) == 0)
-        return failure();
-      FailureOr<APInt> lhs = getInt(cmp.getLhs(), frame);
-      FailureOr<APInt> rhs = getInt(cmp.getRhs(), frame);
-      if (failed(lhs) || failed(rhs))
-        return failure();
-      bool result =
-          applyCmp(cmp.getPredicate(), isUnsignedLike(type), *lhs, *rhs);
-      bind(cmp.getResult(), InterpValue::makeBool(result), frame);
-      return Flow::Advance;
-    }
-
-    if (auto cast = dyn_cast<emitrust::CastOp>(op)) {
-      FailureOr<APInt> source = getInt(cast.getSource(), frame);
-      if (failed(source))
-        return failure();
-      FailureOr<APInt> result =
-          applyCast(cast.getSource().getType(), cast.getType(), *source);
-      if (failed(result))
-        return failure();
-      bind(cast.getResult(), InterpValue::makeInt(*result), frame);
-      return Flow::Advance;
-    }
-
-    if (auto select = dyn_cast<emitrust::SelectOp>(op)) {
-      FailureOr<APInt> condition = getInt(select.getCondition(), frame);
-      if (failed(condition))
-        return failure();
-      Value chosen =
-          condition->isZero() ? select.getFalseValue() : select.getTrueValue();
-      FailureOr<InterpValue> value = getAny(chosen, frame);
-      if (failed(value))
-        return failure();
-      bind(select.getResult(), *value, frame);
-      return Flow::Advance;
-    }
-
-    // Scalar places: variable declares a slot, assign writes it, load
-    // reads it; let is the initialized mutable binding of the SCF
-    // conversion. Non-scalar variables get no slot, so their uses defer
-    // the skip to the first load/assign.
-    if (auto variable = dyn_cast<emitrust::VariableOp>(op)) {
-      auto lvalueType = cast<emitrust::LValueType>(variable.getType());
-      unsigned width = intWidth(lvalueType.getValueType());
-      if (width == 0)
-        return Flow::Advance;
-      APInt initial = APInt::getZero(width);
-      if (Attribute init = variable.getInitAttr()) {
-        auto attr = dyn_cast<IntegerAttr>(init);
-        if (!attr)
-          return Flow::Advance;
-        initial = attr.getValue();
-      }
-      frame.slots[variable.getResult()] = InterpValue::makeInt(initial);
-      return Flow::Advance;
-    }
-    if (auto let = dyn_cast<emitrust::LetOp>(op)) {
-      FailureOr<InterpValue> init = getAny(let.getInit(), frame);
-      if (failed(init))
-        return failure();
-      frame.slots[let.getResult()] = *init;
-      return Flow::Advance;
-    }
-    if (auto assign = dyn_cast<emitrust::AssignOp>(op)) {
-      auto slot = frame.slots.find(assign.getVar());
-      if (slot == frame.slots.end())
-        return failure();
-      FailureOr<InterpValue> value = getAny(assign.getValue(), frame);
-      if (failed(value))
-        return failure();
-      slot->second = *value;
-      return Flow::Advance;
-    }
-    if (auto load = dyn_cast<emitrust::LoadOp>(op)) {
-      auto slot = frame.slots.find(load.getOperand());
-      if (slot == frame.slots.end())
-        return failure();
-      bind(load.getResult(), slot->second, frame);
-      return Flow::Advance;
-    }
-
-    // Calls.
-    if (auto callOpaque = dyn_cast<emitrust::CallOpaqueOp>(op))
-      return execCallOpaque(callOpaque, frame);
-    if (auto callOp = dyn_cast<func::CallOp>(op)) {
-      FunctionOpInterface callee = resolveFunction(callOp.getCallee());
-      if (!callee || callee.getNumArguments() != callOp->getNumOperands() ||
-          callee.getResultTypes().size() != callOp->getNumResults())
-        return failure();
-      FailureOr<SmallVector<InterpValue>> args =
-          getAll(callOp->getOperands(), frame);
-      if (failed(args))
-        return failure();
-      FailureOr<SmallVector<InterpValue>> results = call(callee, *args);
-      if (failed(results) || results->size() != callOp->getNumResults())
-        return failure();
-      for (auto [result, value] : llvm::zip(callOp->getResults(), *results))
-        bind(result, value, frame);
-      return Flow::Advance;
-    }
-
-    // Structured control flow: scf.
-    if (auto ifOp = dyn_cast<scf::IfOp>(op))
-      return execScfIf(ifOp, frame);
-    if (auto whileOp = dyn_cast<scf::WhileOp>(op))
-      return execScfWhile(whileOp, frame);
-    if (auto forOp = dyn_cast<scf::ForOp>(op))
-      return execScfFor(forOp, frame);
-    if (auto switchOp = dyn_cast<scf::IndexSwitchOp>(op))
-      return execScfIndexSwitch(switchOp, frame);
-
-    // Structured control flow: emitrust.
-    if (auto ifOp = dyn_cast<emitrust::IfOp>(op))
-      return execEmitRustIf(ifOp, frame);
-    if (auto loopOp = dyn_cast<emitrust::LoopOp>(op))
-      return execEmitRustLoop(loopOp, frame);
-    if (auto forOp = dyn_cast<emitrust::ForOp>(op))
-      return execEmitRustFor(forOp, frame);
-    if (auto switchOp = dyn_cast<emitrust::SwitchOp>(op))
-      return execEmitRustSwitch(switchOp, frame);
-    if (isa<emitrust::BreakOp>(op))
-      return Flow::Break;
-    if (isa<emitrust::ContinueOp>(op))
-      return Flow::Continue;
-
-    // Anything else — memory/place ops beyond scalar slots, cells,
-    // globals, structs, floats, opaque literals, method calls — is
-    // unsupported coverage.
-    return failure();
+    return llvm::TypeSwitch<Operation *, FailureOr<Flow>>(op)
+        // Constants and poison.
+        .Case<arith::ConstantOp>(
+            [&](arith::ConstantOp c) { return execArithConstant(c, frame); })
+        .Case<emitrust::ConstantOp>([&](emitrust::ConstantOp c) {
+          return execEmitRustConstant(c, frame);
+        })
+        .Case<ub::PoisonOp>(
+            [&](ub::PoisonOp p) { return execPoison(p, frame); })
+        // Arith integer arithmetic (signedness is in the opcode).
+        .Case<arith::AddIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Add, false, frame);
+        })
+        .Case<arith::SubIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Sub, false, frame);
+        })
+        .Case<arith::MulIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Mul, false, frame);
+        })
+        .Case<arith::DivSIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Div, false, frame);
+        })
+        .Case<arith::DivUIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Div, true, frame);
+        })
+        .Case<arith::RemSIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Rem, false, frame);
+        })
+        .Case<arith::RemUIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Rem, true, frame);
+        })
+        .Case<arith::AndIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::And, false, frame);
+        })
+        .Case<arith::OrIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Or, false, frame);
+        })
+        .Case<arith::XOrIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Xor, false, frame);
+        })
+        .Case<arith::ShLIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Shl, false, frame);
+        })
+        .Case<arith::ShRSIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Shr, false, frame);
+        })
+        .Case<arith::ShRUIOp>([&](Operation *o) {
+          return execBinary(o, BinKind::Shr, true, frame);
+        })
+        .Case<arith::CmpIOp>(
+            [&](arith::CmpIOp cmp) { return execArithCmp(cmp, frame); })
+        .Case<arith::SelectOp>([&](arith::SelectOp sel) {
+          return execSelect(sel.getCondition(), sel.getTrueValue(),
+                            sel.getFalseValue(), sel.getResult(), frame);
+        })
+        // Arith casts.
+        .Case<arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp,
+              arith::IndexCastOp, arith::IndexCastUIOp>(
+            [&](Operation *o) { return execArithCast(o, frame); })
+        // EmitRust arithmetic (signedness is in the type: ui<N>/index
+        // unsigned).
+        .Case<emitrust::AddOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Add, frame);
+        })
+        .Case<emitrust::SubOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Sub, frame);
+        })
+        .Case<emitrust::MulOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Mul, frame);
+        })
+        .Case<emitrust::DivOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Div, frame);
+        })
+        .Case<emitrust::RemOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Rem, frame);
+        })
+        .Case<emitrust::AndOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::And, frame);
+        })
+        .Case<emitrust::OrOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Or, frame);
+        })
+        .Case<emitrust::XorOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Xor, frame);
+        })
+        .Case<emitrust::ShlOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Shl, frame);
+        })
+        .Case<emitrust::ShrOp>([&](Operation *o) {
+          return execEmitRustBinary(o, BinKind::Shr, frame);
+        })
+        .Case<emitrust::CmpOp>(
+            [&](emitrust::CmpOp cmp) { return execEmitRustCmp(cmp, frame); })
+        .Case<emitrust::CastOp>([&](emitrust::CastOp cast) {
+          return execEmitRustCast(cast, frame);
+        })
+        .Case<emitrust::SelectOp>([&](emitrust::SelectOp sel) {
+          return execSelect(sel.getCondition(), sel.getTrueValue(),
+                            sel.getFalseValue(), sel.getResult(), frame);
+        })
+        // Scalar places: variable declares a slot, assign writes it, load
+        // reads it; let is the initialized mutable binding of the SCF
+        // conversion. Non-scalar variables get no slot, so their uses defer
+        // the skip to the first load/assign.
+        .Case<emitrust::VariableOp>(
+            [&](emitrust::VariableOp v) { return execVariable(v, frame); })
+        .Case<emitrust::LetOp>(
+            [&](emitrust::LetOp l) { return execLet(l, frame); })
+        .Case<emitrust::AssignOp>(
+            [&](emitrust::AssignOp a) { return execAssign(a, frame); })
+        .Case<emitrust::LoadOp>(
+            [&](emitrust::LoadOp l) { return execLoad(l, frame); })
+        // Calls.
+        .Case<emitrust::CallOpaqueOp>(
+            [&](emitrust::CallOpaqueOp c) { return execCallOpaque(c, frame); })
+        .Case<func::CallOp>(
+            [&](func::CallOp c) { return execFuncCall(c, frame); })
+        // Structured control flow: scf.
+        .Case<scf::IfOp>([&](scf::IfOp i) { return execScfIf(i, frame); })
+        .Case<scf::WhileOp>(
+            [&](scf::WhileOp w) { return execScfWhile(w, frame); })
+        .Case<scf::ForOp>([&](scf::ForOp f) { return execScfFor(f, frame); })
+        .Case<scf::IndexSwitchOp>(
+            [&](scf::IndexSwitchOp s) { return execScfIndexSwitch(s, frame); })
+        // Structured control flow: emitrust.
+        .Case<emitrust::IfOp>(
+            [&](emitrust::IfOp i) { return execEmitRustIf(i, frame); })
+        .Case<emitrust::LoopOp>(
+            [&](emitrust::LoopOp l) { return execEmitRustLoop(l, frame); })
+        .Case<emitrust::ForOp>(
+            [&](emitrust::ForOp f) { return execEmitRustFor(f, frame); })
+        .Case<emitrust::SwitchOp>(
+            [&](emitrust::SwitchOp s) { return execEmitRustSwitch(s, frame); })
+        .Case<emitrust::BreakOp>([](auto) { return Flow::Break; })
+        .Case<emitrust::ContinueOp>([](auto) { return Flow::Continue; })
+        // Anything else — memory/place ops beyond scalar slots, cells,
+        // globals, structs, floats, opaque literals, method calls — is
+        // unsupported coverage.
+        .Default([](Operation *) -> FailureOr<Flow> { return failure(); });
   }
 
   /// Runs a structured single-block region body and reads its scf.yield
@@ -783,6 +832,49 @@ private:
     return Flow::Advance;
   }
 
+  struct WhileConditionResult {
+    bool continueLoop;
+    SmallVector<InterpValue> forwarded;
+  };
+
+  FailureOr<WhileConditionResult>
+  execScfWhileBefore(Block &before, ArrayRef<InterpValue> carried,
+                     Frame &frame) {
+    if (before.getNumArguments() != carried.size())
+      return failure();
+    bindAll(before.getArguments(), carried, frame);
+    FailureOr<Flow> flow = execStructuredBlock(before, frame);
+    if (failed(flow) || *flow != Flow::Advance)
+      return failure();
+    auto condition = dyn_cast<scf::ConditionOp>(before.getTerminator());
+    if (!condition)
+      return failure();
+    FailureOr<APInt> conditionValue = getInt(condition.getCondition(), frame);
+    if (failed(conditionValue))
+      return failure();
+    FailureOr<SmallVector<InterpValue>> forwarded =
+        getAll(condition.getArgs(), frame);
+    if (failed(forwarded))
+      return failure();
+    return WhileConditionResult{!conditionValue->isZero(),
+                                std::move(*forwarded)};
+  }
+
+  FailureOr<SmallVector<InterpValue>>
+  execScfWhileAfter(Block &after, ArrayRef<InterpValue> forwarded,
+                    Frame &frame) {
+    if (after.getNumArguments() != forwarded.size())
+      return failure();
+    bindAll(after.getArguments(), forwarded, frame);
+    FailureOr<Flow> flow = execStructuredBlock(after, frame);
+    if (failed(flow) || *flow != Flow::Advance)
+      return failure();
+    auto yield = dyn_cast<scf::YieldOp>(after.getTerminator());
+    if (!yield)
+      return failure();
+    return getAll(yield.getOperands(), frame);
+  }
+
   FailureOr<Flow> execScfWhile(scf::WhileOp op, Frame &frame) {
     FailureOr<SmallVector<InterpValue>> carried = getAll(op.getInits(), frame);
     if (failed(carried))
@@ -794,41 +886,17 @@ private:
     while (true) {
       if (failed(step()))
         return failure();
-      if (before.getNumArguments() != carried->size())
+      FailureOr<WhileConditionResult> cond =
+          execScfWhileBefore(before, *carried, frame);
+      if (failed(cond))
         return failure();
-      for (auto [arg, value] : llvm::zip(before.getArguments(), *carried))
-        bind(arg, value, frame);
-      FailureOr<Flow> flow = execStructuredBlock(before, frame);
-      if (failed(flow) || *flow != Flow::Advance)
-        return failure();
-      auto condition = dyn_cast<scf::ConditionOp>(before.getTerminator());
-      if (!condition)
-        return failure();
-      FailureOr<APInt> conditionValue = getInt(condition.getCondition(), frame);
-      if (failed(conditionValue))
-        return failure();
-      FailureOr<SmallVector<InterpValue>> forwarded =
-          getAll(condition.getArgs(), frame);
-      if (failed(forwarded))
-        return failure();
-      if (conditionValue->isZero()) {
-        if (forwarded->size() != op->getNumResults())
+      if (!cond->continueLoop) {
+        if (cond->forwarded.size() != op->getNumResults())
           return failure();
-        for (auto [result, value] : llvm::zip(op->getResults(), *forwarded))
-          bind(result, value, frame);
+        bindAll(op->getResults(), cond->forwarded, frame);
         return Flow::Advance;
       }
-      if (after.getNumArguments() != forwarded->size())
-        return failure();
-      for (auto [arg, value] : llvm::zip(after.getArguments(), *forwarded))
-        bind(arg, value, frame);
-      flow = execStructuredBlock(after, frame);
-      if (failed(flow) || *flow != Flow::Advance)
-        return failure();
-      auto yield = dyn_cast<scf::YieldOp>(after.getTerminator());
-      if (!yield)
-        return failure();
-      carried = getAll(yield.getOperands(), frame);
+      carried = execScfWhileAfter(after, cond->forwarded, frame);
       if (failed(carried))
         return failure();
     }

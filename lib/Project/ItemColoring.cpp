@@ -476,9 +476,21 @@ private:
   /// `extern "C"` and `namespace` bodies.
   void probeDeclsIn(const clang::DeclContext *context);
 
+  /// Probes one non-implicit, non-system-header declaration.
+  void probeDecl(const clang::Decl *decl);
+
   /// Probes one function item: its signature types (signature-level) and,
   /// when this declaration is the definition, its body (body-level).
   void probeFunction(const clang::FunctionDecl *func);
+
+  /// Probes a record declaration: any inline friend definitions, then the
+  /// record definition itself if it names a graph node.
+  void probeRecordDecl(const clang::RecordDecl *record);
+
+  /// Probes C++ record-level screens (bases, destructors, copy/move/delegating
+  /// constructors).
+  void probeCXXRecordMembers(const clang::CXXRecordDecl *cxxRecord,
+                             llvm::StringRef symbol);
 
   /// Probes one record item: its C++ member shape (bases, destructors,
   /// virtuals, overloaded operators) and its field types.
@@ -676,6 +688,64 @@ bool rejectedAsCopyMoveConstructor(const clang::CXXRecordDecl *record,
          !admitsCopyConstructorAsMethod(ctor);
 }
 
+void AdmissibilityProbe::probeCXXRecordMembers(
+    const clang::CXXRecordDecl *cxxRecord, llvm::StringRef symbol) {
+  // The C++ record rejections `CImporter::collectRecordFields` raises
+  // before any field of the class is collected. Every member is checked
+  // (rather than stopping at the first) so that the tag kept is the
+  // smallest of the set, not the first in declaration order.
+  //
+  // Both record-level screens below are NARROWER than they were, and
+  // deliberately so: screening a construct the importer SUPPORTS is this
+  // probe's unsafe direction -- it colors a portable item Red and drags
+  // every caller down with it, with no diagnostic and no later stage that
+  // could recover it (see test/Project/search-false-red.cpp).
+  if (cxxRecord->getNumBases() > 0 && !admitsSingleBaseAsField(cxxRecord))
+    verdicts.reject(symbol, tag::BaseClass, /*signatureLevel=*/false);
+  for (const clang::CXXMethodDecl *method : cxxRecord->methods()) {
+    // Compiler-synthesized special members carry none of these shapes and
+    // never surface a diagnostic in the importer either.
+    if (method->isImplicit() || method->isDeleted())
+      continue;
+    if (llvm::isa<clang::CXXDestructorDecl>(method) &&
+        !admitsDestructorAsDrop(cxxRecord, method))
+      verdicts.reject(symbol, tag::Destructor, /*signatureLevel=*/false);
+    // The VIRTUAL-METHOD screen that sat here was removed by W2.19a
+    // with the importer's class-level gate it mirrored: a virtual
+    // method no longer disqualifies the class at all (value calls
+    // statically bind; every dynamic channel is a CALL-SITE/expr-site
+    // rejection -- pointer receivers, polymorphic upcasts,
+    // sizeof/alignof -- with no record-level restatement to mirror).
+    // Keeping it would color every virtual-method class falsely Red,
+    // the FR-41 forbidden direction. The accepted residual is a false
+    // GREEN: a method body containing `p->virt()` colors green here
+    // and rejects at import, the under-approximation side the probe's
+    // contract permits (test/Project/coloring-cpp-class-gates.cpp pins
+    // both halves).
+    // FR-118: the screen this probe was MISSING, measured as a live FALSE
+    // GREEN -- the importer rejects a copy/move/delegating constructor
+    // (`CImporter::importCXXMethods`, which is why FR-118 had to undo the
+    // struct_def it had already emitted) while this probe called the class
+    // `admissible`. Mirrors the importer's predicate EXACTLY, including
+    // that a `= default`ed copy constructor is rejected too (the importer
+    // gate runs on the broader user-DECLARED shape; see
+    // test/Import/Cpp/cpp-defaulted-ctor-invalid.cpp), and that a
+    // std-namespace record is exempt because the importer never walks its
+    // methods at all.
+    //
+    // A CONVERSION FUNCTION is deliberately NOT screened: FR-117 OMITS one
+    // and keeps the class importable, so screening it would mint a fresh
+    // false red -- this probe's unsafe direction.
+    // W2.23 narrowed the importer's gate -- the user-provided
+    // `T(const T&)` copy ctor imports -- and this screen narrowed in
+    // lockstep (`admitsCopyConstructorAsMethod` above), or every
+    // admitted copy-ctor class would mint a fresh false Red.
+    if (rejectedAsCopyMoveConstructor(cxxRecord, method))
+      verdicts.reject(symbol, tag::CopyMoveConstructor,
+                      /*signatureLevel=*/false);
+  }
+}
+
 void AdmissibilityProbe::probeRecord(const clang::RecordDecl *record,
                                      llvm::StringRef symbol) {
   // A record is never stub-replaceable — a rejected record is DROPPED, not
@@ -685,62 +755,10 @@ void AdmissibilityProbe::probeRecord(const clang::RecordDecl *record,
     verdicts.reject(symbol, tag::Template, /*signatureLevel=*/false);
     return;
   }
-  if (const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(record)) {
-    // The C++ record rejections `CImporter::collectRecordFields` raises
-    // before any field of the class is collected. Every member is checked
-    // (rather than stopping at the first) so that the tag kept is the
-    // smallest of the set, not the first in declaration order.
-    //
-    // Both record-level screens below are NARROWER than they were, and
-    // deliberately so: screening a construct the importer SUPPORTS is this
-    // probe's unsafe direction -- it colors a portable item Red and drags
-    // every caller down with it, with no diagnostic and no later stage that
-    // could recover it (see test/Project/search-false-red.cpp).
-    if (cxxRecord->getNumBases() > 0 && !admitsSingleBaseAsField(cxxRecord))
-      verdicts.reject(symbol, tag::BaseClass, /*signatureLevel=*/false);
-    for (const clang::CXXMethodDecl *method : cxxRecord->methods()) {
-      // Compiler-synthesized special members carry none of these shapes and
-      // never surface a diagnostic in the importer either.
-      if (method->isImplicit() || method->isDeleted())
-        continue;
-      if (llvm::isa<clang::CXXDestructorDecl>(method) &&
-          !admitsDestructorAsDrop(cxxRecord, method))
-        verdicts.reject(symbol, tag::Destructor, /*signatureLevel=*/false);
-      // The VIRTUAL-METHOD screen that sat here was removed by W2.19a
-      // with the importer's class-level gate it mirrored: a virtual
-      // method no longer disqualifies the class at all (value calls
-      // statically bind; every dynamic channel is a CALL-SITE/expr-site
-      // rejection -- pointer receivers, polymorphic upcasts,
-      // sizeof/alignof -- with no record-level restatement to mirror).
-      // Keeping it would color every virtual-method class falsely Red,
-      // the FR-41 forbidden direction. The accepted residual is a false
-      // GREEN: a method body containing `p->virt()` colors green here
-      // and rejects at import, the under-approximation side the probe's
-      // contract permits (test/Project/coloring-cpp-class-gates.cpp pins
-      // both halves).
-      // FR-118: the screen this probe was MISSING, measured as a live FALSE
-      // GREEN -- the importer rejects a copy/move/delegating constructor
-      // (`CImporter::importCXXMethods`, which is why FR-118 had to undo the
-      // struct_def it had already emitted) while this probe called the class
-      // `admissible`. Mirrors the importer's predicate EXACTLY, including
-      // that a `= default`ed copy constructor is rejected too (the importer
-      // gate runs on the broader user-DECLARED shape; see
-      // test/Import/Cpp/cpp-defaulted-ctor-invalid.cpp), and that a
-      // std-namespace record is exempt because the importer never walks its
-      // methods at all.
-      //
-      // A CONVERSION FUNCTION is deliberately NOT screened: FR-117 OMITS one
-      // and keeps the class importable, so screening it would mint a fresh
-      // false red -- this probe's unsafe direction.
-      // W2.23 narrowed the importer's gate -- the user-provided
-      // `T(const T&)` copy ctor imports -- and this screen narrowed in
-      // lockstep (`admitsCopyConstructorAsMethod` above), or every
-      // admitted copy-ctor class would mint a fresh false Red.
-      if (rejectedAsCopyMoveConstructor(cxxRecord, method))
-        verdicts.reject(symbol, tag::CopyMoveConstructor,
-                        /*signatureLevel=*/false);
-    }
-  }
+  const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(record);
+  if (cxxRecord)
+    probeCXXRecordMembers(cxxRecord, symbol);
+  const bool checkMemberDtor = cxxRecord && !cxxRecord->isInStdNamespace();
   for (const clang::FieldDecl *field : record->fields()) {
     llvm::StringRef fieldTag = typeConstructTag(field->getType());
     if (!fieldTag.empty())
@@ -751,11 +769,9 @@ void AdmissibilityProbe::probeRecord(const clang::RecordDecl *record,
     // drop-order divergence). Before this wave the class was usually Red
     // through the base-dtor screen above; with that screen gone, skipping
     // the member screen would widen a false GREEN (FR-118's lesson).
-    if (const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(record))
-      if (!cxxRecord->isInStdNamespace() &&
-          typeHasTransitiveDestructor(record->getASTContext(),
-                                      field->getType()))
-        verdicts.reject(symbol, tag::Destructor, /*signatureLevel=*/false);
+    if (checkMemberDtor &&
+        typeHasTransitiveDestructor(record->getASTContext(), field->getType()))
+      verdicts.reject(symbol, tag::Destructor, /*signatureLevel=*/false);
   }
 }
 
@@ -769,83 +785,90 @@ void AdmissibilityProbe::probeGlobal(const clang::VarDecl *var) {
     verdicts.reject(symbol, typeTag, /*signatureLevel=*/false);
 }
 
+void AdmissibilityProbe::probeRecordDecl(const clang::RecordDecl *record) {
+  // FR-123: a friend function DEFINED INLINE in this class is an item
+  // graph node (its semantic declaration context is this one, so it
+  // names like a free function), but it is absent from `decls()` and had
+  // to be asked for explicitly through the shared selection rule. It is
+  // probed like the free function it is; a verdict on it now keys a real
+  // node, where before FR-123 neither the node nor the emitted item
+  // existed at all. The arm does not consume `record` — the record below
+  // is still probed as itself.
+  if (llvm::isa<clang::CXXRecordDecl>(record)) {
+    llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
+    collectFriendDefinitions(record, friends);
+    for (const clang::FunctionDecl *func : friends)
+      probeFunction(func);
+  }
+  const clang::RecordDecl *definition = record->getDefinition();
+  if (!definition)
+    return;
+  std::string symbol = recordSymbolFor(definition);
+  if (symbol.empty())
+    return;
+  probeRecord(definition, symbol);
+}
+
+void AdmissibilityProbe::probeDecl(const clang::Decl *decl) {
+  if (const auto *linkageSpec = llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
+    probeDeclsIn(linkageSpec);
+    return;
+  }
+  if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
+    probeDeclsIn(ns);
+    return;
+  }
+  if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
+    // C++ member functions are not item graph nodes (they are declared
+    // inside a record, and their emitted name depends on the class's
+    // assigned struct name), so a verdict on one would key nothing. Their
+    // rejectable shapes — virtual, destructor, overloaded operator — are
+    // probed as part of the enclosing RECORD instead, which is a node.
+    if (llvm::isa<clang::CXXMethodDecl>(func))
+      return;
+    // FR-119, narrowed by W2.25 in lockstep with ItemGraph's node arm: a
+    // free operator of an ADMITTED kind now composes its synthesized
+    // identifier spelling and is probed like any ordinary function.
+    // Every other non-identifier shape still composes the EMPTY symbol
+    // -- ItemGraph mints no node for it, so a verdict would key nothing
+    // -- and probeFunction's empty-symbol early-return skips it; the
+    // screen is safe in debug builds too, because `cFunctionSymbolName`
+    // now tests the DeclarationName itself and never reaches getName()
+    // on a non-identifier.
+    probeFunction(func);
+    return;
+  }
+  if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
+    probeRecordDecl(record);
+    return;
+  }
+  if (llvm::isa<clang::EnumDecl>(decl)) {
+    // Enums are screened as unconditionally admissible. Since FR-113
+    // admitted scoped enums, that is NEARLY true: `CImporter::importEnum`
+    // still rejects a keyword-named enum or enumerator, a value outside
+    // i32, an empty enum, and a cross-TU shape conflict. Those are left
+    // GREEN here deliberately — a false GREEN costs one wasted import
+    // attempt (the allowed, optimistic direction) — see the
+    // under-approximation list.
+    return;
+  }
+  if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+    probeGlobal(var);
+    return;
+  }
+  // Anything else has no key here to record a verdict under. A
+  // `ClassTemplateDecl` in particular arrives here (it is not a
+  // `RecordDecl`) and is skipped — note this is NO LONGER symmetric with
+  // the item graph, which since W2.16 emits one record node per
+  // instantiation: the probe under-approximates, leaving those items
+  // uncolored rather than coloring them wrongly.
+}
+
 void AdmissibilityProbe::probeDeclsIn(const clang::DeclContext *context) {
   for (const clang::Decl *decl : context->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(*sourceManager, decl))
       continue;
-    if (const auto *linkageSpec =
-            llvm::dyn_cast<clang::LinkageSpecDecl>(decl)) {
-      probeDeclsIn(linkageSpec);
-      continue;
-    }
-    if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
-      probeDeclsIn(ns);
-      continue;
-    }
-    if (const auto *func = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
-      // C++ member functions are not item graph nodes (they are declared
-      // inside a record, and their emitted name depends on the class's
-      // assigned struct name), so a verdict on one would key nothing. Their
-      // rejectable shapes — virtual, destructor, overloaded operator — are
-      // probed as part of the enclosing RECORD instead, which is a node.
-      if (llvm::isa<clang::CXXMethodDecl>(func))
-        continue;
-      // FR-119, narrowed by W2.25 in lockstep with ItemGraph's node arm: a
-      // free operator of an ADMITTED kind now composes its synthesized
-      // identifier spelling and is probed like any ordinary function.
-      // Every other non-identifier shape still composes the EMPTY symbol
-      // -- ItemGraph mints no node for it, so a verdict would key nothing
-      // -- and probeFunction's empty-symbol early-return skips it; the
-      // screen is safe in debug builds too, because `cFunctionSymbolName`
-      // now tests the DeclarationName itself and never reaches getName()
-      // on a non-identifier.
-      probeFunction(func);
-      continue;
-    }
-    // FR-123: a friend function DEFINED INLINE in this class is an item
-    // graph node (its semantic declaration context is this one, so it
-    // names like a free function), but it is absent from `decls()` and had
-    // to be asked for explicitly through the shared selection rule. It is
-    // probed like the free function it is; a verdict on it now keys a real
-    // node, where before FR-123 neither the node nor the emitted item
-    // existed at all. The arm does not consume `decl` — the record below
-    // is still probed as itself.
-    if (llvm::isa<clang::CXXRecordDecl>(decl)) {
-      llvm::SmallVector<const clang::FunctionDecl *, 4> friends;
-      collectFriendDefinitions(decl, friends);
-      for (const clang::FunctionDecl *func : friends)
-        probeFunction(func);
-    }
-    if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl)) {
-      const clang::RecordDecl *definition = record->getDefinition();
-      if (!definition)
-        continue;
-      std::string symbol = recordSymbolFor(definition);
-      if (symbol.empty())
-        continue;
-      probeRecord(definition, symbol);
-      continue;
-    }
-    if (llvm::isa<clang::EnumDecl>(decl)) {
-      // Enums are screened as unconditionally admissible. Since FR-113
-      // admitted scoped enums, that is NEARLY true: `CImporter::importEnum`
-      // still rejects a keyword-named enum or enumerator, a value outside
-      // i32, an empty enum, and a cross-TU shape conflict. Those are left
-      // GREEN here deliberately — a false GREEN costs one wasted import
-      // attempt (the allowed, optimistic direction) — see the
-      // under-approximation list.
-      continue;
-    }
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
-      probeGlobal(var);
-      continue;
-    }
-    // Anything else has no key here to record a verdict under. A
-    // `ClassTemplateDecl` in particular arrives here (it is not a
-    // `RecordDecl`) and is skipped — note this is NO LONGER symmetric with
-    // the item graph, which since W2.16 emits one record node per
-    // instantiation: the probe under-approximates, leaving those items
-    // uncolored rather than coloring them wrongly.
+    probeDecl(decl);
   }
 }
 
