@@ -305,6 +305,10 @@ bool needsParens(Prec rank, bool endsInCast, ExprPos pos) {
   llvm_unreachable("unknown expression position");
 }
 
+struct UAExits;
+struct CAbiVerdict;
+struct FuncCAbiDecision;
+
 /// Emitter that translates EmitRust operations into Rust source text.
 ///
 /// The emitter is a functional core over an output stream: besides the
@@ -444,6 +448,10 @@ private:
   /// Emits the Rust rendering of `type`, or fails with a located
   /// "cannot translate type" diagnostic.
   LogicalResult emitType(Location loc, Type type);
+  LogicalResult emitIntegerType(Location loc, IntegerType intType);
+  bool emitLeafType(Type type);
+  LogicalResult emitWrappedType(Location loc, StringRef prefix, Type inner,
+                                StringRef suffix);
 
   /// Emits the Rust expression for a constant `attr`, or fails with a
   /// located diagnostic for unsupported attributes.
@@ -477,6 +485,8 @@ private:
   /// enums, `None` for function pointers, and `[<element-default>; N]` for
   /// arrays.
   LogicalResult emitDefaultValue(Location loc, Type type);
+  bool emitScalarDefaultValue(Type type);
+  bool emitOpaqueDefaultValue(emitrust::OpaqueType opaqueType);
 
   /// Emits the Rust expression for a global initializer of value type
   /// `type`: an ArrayAttr renders as an array literal `[e0, e1, ...]` for
@@ -509,6 +519,30 @@ private:
   /// impl, struct/enum definition, and global operations are allowed at
   /// module level.
   LogicalResult emitModule(ModuleOp moduleOp);
+  void collectMethodRustNames(ModuleOp moduleOp);
+  void computeDropAndNonCopyStructs(ModuleOp moduleOp);
+  bool shouldSeedCAbiReprCStructs(emitrust::FuncOp funcOp) const;
+  void computeCAbiReprCStructs(ModuleOp moduleOp);
+  FailureOr<emitrust::ActorRuntimeOp> validateActorRuntimes(ModuleOp moduleOp);
+  LogicalResult
+  emitOrBucketModuleOp(Operation &op, SmallVectorImpl<StringRef> &modulePaths,
+                       llvm::StringMap<SmallVector<Operation *>> &moduleItems);
+  LogicalResult
+  emitTopLevelModuleOps(ModuleOp moduleOp,
+                        SmallVectorImpl<StringRef> &modulePaths,
+                        llvm::StringMap<SmallVector<Operation *>> &moduleItems);
+  LogicalResult emitOwnedModuleItems(ArrayRef<Operation *> items,
+                                     unsigned depth,
+                                     const llvm::StringSet<> &rootItemNames);
+  LogicalResult emitModuleSegment(
+      StringRef prefix, StringRef segment, ArrayRef<StringRef> segmentPaths,
+      unsigned depth,
+      const llvm::StringMap<SmallVector<Operation *>> &moduleItems,
+      const llvm::StringSet<> &rootItemNames);
+  LogicalResult renderModuleLevel(
+      StringRef prefix, ArrayRef<StringRef> paths, unsigned depth,
+      const llvm::StringMap<SmallVector<Operation *>> &moduleItems,
+      const llvm::StringSet<> &rootItemNames);
   /// Emits `impl <name> { ... }` with the contained functions rendered as
   /// `&mut self` methods one indentation level deeper.
   LogicalResult emitImpl(emitrust::ImplOp implOp);
@@ -561,6 +595,28 @@ private:
   LogicalResult emitVerbatim(emitrust::VerbatimOp verbatimOp);
   /// Emits a `fn` item with typed parameters, return type, and body.
   LogicalResult emitFunc(emitrust::FuncOp funcOp);
+  void resetFuncState();
+  bool condExprFoldsIntoReturn(Operation *def, Value returned,
+                               emitrust::ReturnOp finalReturn) const;
+  void selectTailReturnFold(Block &entryBlock);
+  StringRef classifyCOwnerMethodCAbi(emitrust::FuncOp funcOp,
+                                     emitrust::ImplOp parentImpl,
+                                     bool &actorWrapper) const;
+  FuncCAbiDecision decideFuncCAbi(emitrust::FuncOp funcOp, StringRef symbol,
+                                  bool isMethod, bool inTraitImpl,
+                                  bool isAsyncFn) const;
+  void emitFuncCAbiAttr(StringRef cAbiSymbol, StringRef printedName);
+  void emitFuncHeader(Operation *op, StringRef symbol, StringRef printedName,
+                      bool inTraitImpl, bool isAsyncFn, bool cAbiExport);
+  LogicalResult emitFuncParam(BlockArgument argument, ArrayAttr paramNames,
+                              bool isMethod, bool recordWrapperArgs,
+                              SmallVectorImpl<std::string> &wrapperArgNames,
+                              SmallVectorImpl<Type> &wrapperArgTypes);
+  LogicalResult emitFuncParams(emitrust::FuncOp funcOp, Block &entryBlock,
+                               bool isMethod, bool recordWrapperArgs,
+                               SmallVectorImpl<std::string> &wrapperArgNames,
+                               SmallVectorImpl<Type> &wrapperArgTypes);
+  void insertUnusedAssignAllow(size_t itemStart);
   /// Emits `return;` or `return vX;`.
   LogicalResult emitReturn(emitrust::ReturnOp returnOp);
   /// Emits an opaque call as a statement, a let, or a tuple-destructuring
@@ -582,6 +638,11 @@ private:
   /// Emits `vDst = vSrc;`, rendering an lvalue-typed destination as its
   /// place expression.
   LogicalResult emitAssign(emitrust::AssignOp assignOp);
+  Operation *unwrapInlineAliasForCompoundAssign(Value &val) const;
+  bool matchesCompoundAssignTarget(Value var, Operation *binOp,
+                                   bool &foldOperandZero);
+  LogicalResult emitAssignTarget(Location loc, Value var);
+  FailureOr<bool> tryEmitCompoundAssign(emitrust::AssignOp assignOp);
   /// Emits `let vN: T = vA <symbol> vB;` for binary and comparison ops.
   LogicalResult emitBinary(Operation *op, StringRef symbol);
   /// Emits `let vN: T = -vA;` for the float negation op.
@@ -625,6 +686,10 @@ private:
   BoolCmpShape boolCmpShape(emitrust::CmpOp cmpOp, Value &operand);
   /// Emits `let vN: T = vA as T;`.
   LogicalResult emitCast(emitrust::CastOp castOp);
+  LogicalResult emitCastToEnum(emitrust::CastOp castOp,
+                               emitrust::EnumType enumType);
+  LogicalResult emitIdentityCastSource(Location loc, Value src,
+                                       bool enumSource);
   /// Emits the bit-exact float/integer reinterpretation:
   /// `let vN: fW = fW::from_bits(vA);` for an integer-to-float bitcast,
   /// `let vN: TInt = vA.to_bits();` for a float-to-integer one. A
@@ -1045,6 +1110,14 @@ private:
     bool anyContinueWritten = false;
   };
 
+  /// Running state for one straight-line `analyzeSeq` scan.
+  struct SeqState {
+    Liveness result;
+    bool written = false;
+    bool anyWritten = false;
+    unsigned writes = 0;
+  };
+
   /// `partialWriteBlocks` selects how a projection use of the binding
   /// (`v.x`, `v[i]`) that precedes the first whole write is treated: `true`
   /// (deferral) counts it as a read, since Rust rejects a partial write to an
@@ -1057,6 +1130,28 @@ private:
   Liveness analyzeControl(Operation *op, Value binding, bool enteringWritten,
                           bool enteringAnyWrite, BreakInfo *brk,
                           bool partialWriteBlocks);
+  Liveness analyzeRegionOrEmpty(Region &region, Value binding,
+                                bool enteringWritten, bool enteringAnyWrite,
+                                BreakInfo *brk, bool partialWriteBlocks);
+  Liveness analyzeRegionOrPassThrough(Region &region, Value binding,
+                                      bool enteringWritten,
+                                      bool enteringAnyWrite, BreakInfo *brk,
+                                      bool partialWriteBlocks);
+  Liveness analyzeIfControl(emitrust::IfOp ifOp, Value binding,
+                            bool enteringWritten, bool enteringAnyWrite,
+                            BreakInfo *brk, bool partialWriteBlocks);
+  Liveness analyzeLoopControl(Operation *op, Value binding,
+                              bool enteringWritten, bool partialWriteBlocks);
+  Liveness analyzeSwitchControl(emitrust::SwitchOp sw, Value binding,
+                                bool enteringWritten, bool enteringAnyWrite,
+                                BreakInfo *brk, bool partialWriteBlocks);
+  static bool handleSeqJump(Operation *op, SeqState &state, BreakInfo *brk);
+  static void handleSeqAssign(emitrust::AssignOp assign, Value binding,
+                              bool partialWriteBlocks, SeqState &state);
+  bool mergeSeqControl(Operation *op, Value binding, BreakInfo *brk,
+                       bool partialWriteBlocks, SeqState &state);
+  bool analyzeSeqStep(Operation *op, Value binding, BreakInfo *brk,
+                      bool partialWriteBlocks, SeqState &state);
   /// Decides, for each candidate binding in the function, whether its init is a
   /// dead store; fills `deferredInits`.
   void computeDeferredInits(Block &block);
@@ -1151,6 +1246,14 @@ private:
   /// `binding` before overwriting it -- following fall-through, the
   /// enclosing construct's exit, a loop's BACK EDGE, and `break`/`continue`.
   bool uaReadAfter(Operation *from, Value binding);
+  bool uaLoopTopReads(Operation *loop, Value binding,
+                      llvm::SmallPtrSetImpl<Operation *> &loopTopsSeen);
+  bool uaHandleLoopExits(Block *blk, Value binding, const UAExits &exits,
+                         llvm::SmallPtrSetImpl<Operation *> &loopTopsSeen,
+                         SmallVectorImpl<Operation *> &work);
+  bool uaStepWorkItem(Operation *cur, Value binding,
+                      llvm::SmallPtrSetImpl<Operation *> &loopTopsSeen,
+                      SmallVectorImpl<Operation *> &work);
 
   /// Whether an iteration entered at the TOP of `loopOp` (condition first,
   /// for a `while`) reads `binding` before overwriting it.
@@ -1237,6 +1340,9 @@ private:
   /// dropped ops, which render nothing at their program point).
   void computeFieldInitFuses(emitrust::FuncOp funcOp);
   void considerFieldInitFuse(emitrust::VariableOp variableOp);
+  bool isFieldInitSkippableOp(Operation *op) const;
+  SmallVector<emitrust::AssignOp, 4>
+  collectFieldInitPrefix(emitrust::VariableOp variableOp) const;
 
   /// Emits the fused functional-update `let` for `variableOp` (see
   /// `fieldInitFuses`); called from `emitAssign` at the fuse's last assign.
@@ -1263,6 +1369,9 @@ private:
   /// `computeFieldInitFuses` -- because the gap scan asks which ops render.
   void computeLateInitMerges(emitrust::FuncOp funcOp);
   void considerLateInitMerge(Operation *op);
+  bool lateInitGapBlocksMerge(Operation *declOp, Operation *writeOp) const;
+  bool canMergeLateInitAt(Operation *declOp, Operation *writeOp,
+                          Value binding) const;
 
   /// Conservative "a binding of this type may own drop glue" test, used by the
   /// merge's drop-order gate. Deliberately WIDER than `bindingHasDrop`, which
@@ -1413,6 +1522,12 @@ private:
   /// and after `computeDroppedOps` (dropped consumers are not real uses).
   void computeInlineCandidates(emitrust::FuncOp funcOp);
   void considerInlineCandidate(Operation *op);
+  bool passesInlineProducerGate(Operation *op, bool &selfReadsPlace);
+  SmallVector<OpOperand *, 4> collectRealInlineUses(Value result) const;
+  void considerInlineConstant(emitrust::ConstantOp constant,
+                              ArrayRef<OpOperand *> realUses);
+  bool inlineTreeContainsPlaceRead(Operation *op, bool selfReadsPlace) const;
+  bool hasInlineBarrierBetween(Operation *def, Operation *consumer) const;
 
   /// The precedence rank `op`'s just-captured text renders at.
   Prec capturedPrec(Operation *op, StringRef text);
@@ -1976,141 +2091,264 @@ void RustEmitter::computeUnreachable(Block &block) {
   }
 }
 
+RustEmitter::Liveness
+RustEmitter::analyzeRegionOrEmpty(Region &region, Value binding,
+                                  bool enteringWritten, bool enteringAnyWrite,
+                                  BreakInfo *brk, bool partialWriteBlocks) {
+  if (region.empty())
+    return {};
+  return analyzeSeq(region.front().begin(), region.front().end(), binding,
+                    enteringWritten, enteringAnyWrite, brk, partialWriteBlocks);
+}
+
+RustEmitter::Liveness RustEmitter::analyzeRegionOrPassThrough(
+    Region &region, Value binding, bool enteringWritten, bool enteringAnyWrite,
+    BreakInfo *brk, bool partialWriteBlocks) {
+  if (region.empty())
+    return passThroughLiveness(enteringWritten, enteringAnyWrite);
+  return analyzeSeq(region.front().begin(), region.front().end(), binding,
+                    enteringWritten, enteringAnyWrite, brk, partialWriteBlocks);
+}
+
+RustEmitter::Liveness
+RustEmitter::analyzeIfControl(emitrust::IfOp ifOp, Value binding,
+                              bool enteringWritten, bool enteringAnyWrite,
+                              BreakInfo *brk, bool partialWriteBlocks) {
+  Liveness r;
+  Liveness thenL =
+      analyzeRegionOrEmpty(ifOp.getThenRegion(), binding, enteringWritten,
+                           enteringAnyWrite, brk, partialWriteBlocks);
+  // An if with no else falls through with only the entering write-state.
+  Liveness elseL =
+      analyzeRegionOrPassThrough(ifOp.getElseRegion(), binding, enteringWritten,
+                                 enteringAnyWrite, brk, partialWriteBlocks);
+  r.readFirst = thenL.readFirst || elseL.readFirst;
+  r.hasLoopWrite = thenL.hasLoopWrite || elseL.hasLoopWrite;
+  r.loopReassign = thenL.loopReassign || elseL.loopReassign;
+  bool thenW = thenL.diverges || thenL.writtenAtExit;
+  bool elseW = elseL.diverges || elseL.writtenAtExit;
+  r.writtenAtExit = thenW && elseW;
+  r.anyWriteFallThrough =
+      thenL.anyWriteFallThrough || elseL.anyWriteFallThrough;
+  r.diverges = thenL.diverges && elseL.diverges;
+  r.maxWrites = std::max(thenL.maxWrites, elseL.maxWrites);
+  return r;
+}
+
+RustEmitter::Liveness RustEmitter::analyzeLoopControl(Operation *op,
+                                                      Value binding,
+                                                      bool enteringWritten,
+                                                      bool partialWriteBlocks) {
+  Liveness r;
+  // FR-61c: `emitrust.while` analyzes its BODY like the other loops; its
+  // condition region is a pure chain that can only READ the binding, and
+  // it runs before the body on every iteration (including a zeroth
+  // iteration that never enters the body), so its reads merge in below.
+  Region &body =
+      isa<emitrust::WhileOp>(op) ? op->getRegion(1) : op->getRegion(0);
+  BreakInfo bodyBreaks;
+  Liveness bodyL = analyzeRegionOrEmpty(body, binding, enteringWritten,
+                                        /*enteringAnyWrite=*/false, &bodyBreaks,
+                                        partialWriteBlocks);
+  if (auto whileOp = dyn_cast<emitrust::WhileOp>(op)) {
+    Region &condition = whileOp.getCondition();
+    Liveness condL =
+        analyzeSeq(condition.front().begin(), condition.front().end(), binding,
+                   enteringWritten, /*enteringAnyWrite=*/false,
+                   /*brk=*/nullptr, partialWriteBlocks);
+    // The condition runs first: its read precedes any body write.
+    bodyL.readFirst = condL.readFirst || bodyL.readFirst;
+  }
+  r.readFirst = bodyL.readFirst;
+  r.hasLoopWrite = bodyL.hasLoopWrite || bodyL.maxWrites > 0;
+  // `mut` is needed only when a write can recur, and it recurs exactly when
+  // SOME body path writes the binding and reaches the BACK EDGE -- by
+  // falling through the body, or by a `continue`. A write whose every path
+  // ends in `break`/`return` never reaches it and keeps its bare `let`.
+  // FR-105: this is an ANY-path question, and asking the ALL-path
+  // `writtenAtExit` instead lost the `mut` on the commonest shape there is
+  // (a lifted C `for`, whose write sits under the loop's own condition) --
+  // `error[E0384]` at build time. `anyWriteFallThrough` is reseeded false
+  // at the body entry, so only writes from THIS iteration can qualify.
+  bool backEdgeWrite =
+      bodyL.anyWriteFallThrough || bodyBreaks.anyContinueWritten;
+  r.loopReassign = bodyL.loopReassign || backEdgeWrite;
+  // Leaving the loop with the binding written since the top of the
+  // iteration: through a `break` that had written it, or -- for a `for`/
+  // `while`, whose head can end the loop -- by a body fall-through.
+  r.anyWriteFallThrough = bodyBreaks.anyBreakWritten;
+  if (!isa<emitrust::LoopOp>(op))
+    r.anyWriteFallThrough |= bodyL.anyWriteFallThrough;
+  r.maxWrites = bodyL.maxWrites;
+  if (isa<emitrust::LoopOp>(op)) {
+    // An `emitrust.loop` is a bare `loop {}`; it exits only through a
+    // `break`, so the binding is written at exit exactly when every break
+    // wrote it first. With no break it never exits (diverges).
+    r.writtenAtExit = bodyBreaks.sawBreak && bodyBreaks.allWritten;
+    r.diverges = !bodyBreaks.sawBreak;
+  }
+  // A `for` may exhaust its range and fall through with the binding still
+  // unwritten, so it never guarantees a write at exit.
+  return r;
+}
+
+RustEmitter::Liveness
+RustEmitter::analyzeSwitchControl(emitrust::SwitchOp sw, Value binding,
+                                  bool enteringWritten, bool enteringAnyWrite,
+                                  BreakInfo *brk, bool partialWriteBlocks) {
+  Liveness d = analyzeRegionOrPassThrough(sw.getDefaultRegion(), binding,
+                                          enteringWritten, enteringAnyWrite,
+                                          brk, partialWriteBlocks);
+  Liveness r;
+  r.readFirst = d.readFirst;
+  r.writtenAtExit = d.diverges || d.writtenAtExit;
+  r.anyWriteFallThrough = d.anyWriteFallThrough;
+  r.diverges = d.diverges;
+  r.hasLoopWrite = d.hasLoopWrite;
+  r.loopReassign = d.loopReassign;
+  r.maxWrites = d.maxWrites;
+  for (Region &caseRegion : sw.getCaseRegions()) {
+    Liveness ci =
+        analyzeRegionOrPassThrough(caseRegion, binding, enteringWritten,
+                                   enteringAnyWrite, brk, partialWriteBlocks);
+    r.readFirst |= ci.readFirst;
+    r.anyWriteFallThrough |= ci.anyWriteFallThrough;
+    r.writtenAtExit = r.writtenAtExit && (ci.diverges || ci.writtenAtExit);
+    r.diverges = r.diverges && ci.diverges;
+    r.hasLoopWrite |= ci.hasLoopWrite;
+    r.loopReassign |= ci.loopReassign;
+    r.maxWrites = std::max(r.maxWrites, ci.maxWrites);
+  }
+  return r;
+}
+
 RustEmitter::Liveness RustEmitter::analyzeControl(Operation *op, Value binding,
                                                   bool enteringWritten,
                                                   bool enteringAnyWrite,
                                                   BreakInfo *brk,
                                                   bool partialWriteBlocks) {
-  Liveness r;
-  if (auto ifOp = dyn_cast<emitrust::IfOp>(op)) {
-    auto arm = [&](Region &region) {
-      return region.empty()
-                 ? Liveness{}
-                 : analyzeSeq(region.front().begin(), region.front().end(),
-                              binding, enteringWritten, enteringAnyWrite, brk,
-                              partialWriteBlocks);
-    };
-    Liveness thenL = arm(ifOp.getThenRegion());
-    // An if with no else falls through with only the entering write-state.
-    Liveness elseL =
-        ifOp.getElseRegion().empty()
-            ? passThroughLiveness(enteringWritten, enteringAnyWrite)
-            : arm(ifOp.getElseRegion());
-    r.readFirst = thenL.readFirst || elseL.readFirst;
-    r.hasLoopWrite = thenL.hasLoopWrite || elseL.hasLoopWrite;
-    r.loopReassign = thenL.loopReassign || elseL.loopReassign;
-    bool thenW = thenL.diverges || thenL.writtenAtExit;
-    bool elseW = elseL.diverges || elseL.writtenAtExit;
-    r.writtenAtExit = thenW && elseW;
-    r.anyWriteFallThrough =
-        thenL.anyWriteFallThrough || elseL.anyWriteFallThrough;
-    r.diverges = thenL.diverges && elseL.diverges;
-    r.maxWrites = std::max(thenL.maxWrites, elseL.maxWrites);
-    return r;
-  }
-  if (isa<emitrust::ForOp, emitrust::LoopOp, emitrust::WhileOp>(op)) {
-    // FR-61c: `emitrust.while` analyzes its BODY like the other loops; its
-    // condition region is a pure chain that can only READ the binding, and
-    // it runs before the body on every iteration (including a zeroth
-    // iteration that never enters the body), so its reads merge in below.
-    Region &body =
-        isa<emitrust::WhileOp>(op) ? op->getRegion(1) : op->getRegion(0);
-    BreakInfo bodyBreaks;
-    Liveness bodyL =
-        body.empty()
-            ? Liveness{}
-            : analyzeSeq(body.front().begin(), body.front().end(), binding,
-                         enteringWritten, /*enteringAnyWrite=*/false,
-                         &bodyBreaks, partialWriteBlocks);
-    if (auto whileOp = dyn_cast<emitrust::WhileOp>(op)) {
-      Region &condition = whileOp.getCondition();
-      Liveness condL =
-          analyzeSeq(condition.front().begin(), condition.front().end(),
-                     binding, enteringWritten, /*enteringAnyWrite=*/false,
-                     /*brk=*/nullptr, partialWriteBlocks);
-      // The condition runs first: its read precedes any body write.
-      bodyL.readFirst = condL.readFirst || bodyL.readFirst;
-    }
-    r.readFirst = bodyL.readFirst;
-    r.hasLoopWrite = bodyL.hasLoopWrite || bodyL.maxWrites > 0;
-    // `mut` is needed only when a write can recur, and it recurs exactly when
-    // SOME body path writes the binding and reaches the BACK EDGE -- by
-    // falling through the body, or by a `continue`. A write whose every path
-    // ends in `break`/`return` never reaches it and keeps its bare `let`.
-    // FR-105: this is an ANY-path question, and asking the ALL-path
-    // `writtenAtExit` instead lost the `mut` on the commonest shape there is
-    // (a lifted C `for`, whose write sits under the loop's own condition) --
-    // `error[E0384]` at build time. `anyWriteFallThrough` is reseeded false
-    // at the body entry, so only writes from THIS iteration can qualify.
-    bool backEdgeWrite =
-        bodyL.anyWriteFallThrough || bodyBreaks.anyContinueWritten;
-    r.loopReassign = bodyL.loopReassign || backEdgeWrite;
-    // Leaving the loop with the binding written since the top of the
-    // iteration: through a `break` that had written it, or -- for a `for`/
-    // `while`, whose head can end the loop -- by a body fall-through.
-    r.anyWriteFallThrough = bodyBreaks.anyBreakWritten;
-    if (!isa<emitrust::LoopOp>(op))
-      r.anyWriteFallThrough |= bodyL.anyWriteFallThrough;
-    r.maxWrites = bodyL.maxWrites;
-    if (isa<emitrust::LoopOp>(op)) {
-      // An `emitrust.loop` is a bare `loop {}`; it exits only through a
-      // `break`, so the binding is written at exit exactly when every break
-      // wrote it first. With no break it never exits (diverges).
-      r.writtenAtExit = bodyBreaks.sawBreak && bodyBreaks.allWritten;
-      r.diverges = !bodyBreaks.sawBreak;
-    }
-    // A `for` may exhaust its range and fall through with the binding still
-    // unwritten, so it never guarantees a write at exit.
-    return r;
-  }
-  if (auto sw = dyn_cast<emitrust::SwitchOp>(op)) {
-    auto seq = [&](Region &region) {
-      return region.empty()
-                 ? passThroughLiveness(enteringWritten, enteringAnyWrite)
-                 : analyzeSeq(region.front().begin(), region.front().end(),
-                              binding, enteringWritten, enteringAnyWrite, brk,
-                              partialWriteBlocks);
-    };
-    Liveness d = seq(sw.getDefaultRegion());
-    bool anyWriteFT = d.anyWriteFallThrough;
-    bool anyRead = d.readFirst;
-    bool allWritten = d.diverges || d.writtenAtExit;
-    bool allDiverge = d.diverges;
-    bool loopWrite = d.hasLoopWrite;
-    bool loopReassign = d.loopReassign;
-    unsigned maxWrites = d.maxWrites;
-    for (Region &caseRegion : sw.getCaseRegions()) {
-      Liveness ci = seq(caseRegion);
-      anyRead |= ci.readFirst;
-      anyWriteFT |= ci.anyWriteFallThrough;
-      allWritten = allWritten && (ci.diverges || ci.writtenAtExit);
-      allDiverge = allDiverge && ci.diverges;
-      loopWrite |= ci.hasLoopWrite;
-      loopReassign |= ci.loopReassign;
-      maxWrites = std::max(maxWrites, ci.maxWrites);
-    }
-    r.readFirst = anyRead;
-    r.writtenAtExit = allWritten; // the `_` arm covers every unmatched value
-    r.anyWriteFallThrough = anyWriteFT;
-    r.diverges = allDiverge;
-    r.hasLoopWrite = loopWrite;
-    r.loopReassign = loopReassign;
-    r.maxWrites = maxWrites;
-    return r;
-  }
+  if (auto ifOp = dyn_cast<emitrust::IfOp>(op))
+    return analyzeIfControl(ifOp, binding, enteringWritten, enteringAnyWrite,
+                            brk, partialWriteBlocks);
+  if (isa<emitrust::ForOp, emitrust::LoopOp, emitrust::WhileOp>(op))
+    return analyzeLoopControl(op, binding, enteringWritten, partialWriteBlocks);
+  if (auto sw = dyn_cast<emitrust::SwitchOp>(op))
+    return analyzeSwitchControl(sw, binding, enteringWritten, enteringAnyWrite,
+                                brk, partialWriteBlocks);
   // Any other region-carrying op: conservatively assume its regions may read
   // the binding and never guarantee a write.
-  for (Region &region : op->getRegions())
-    if (!region.empty()) {
-      Liveness sub = analyzeSeq(region.front().begin(), region.front().end(),
-                                binding, enteringWritten, enteringAnyWrite, brk,
-                                partialWriteBlocks);
-      r.readFirst |= sub.readFirst;
-      r.hasLoopWrite |= sub.hasLoopWrite || sub.maxWrites > 0;
-      r.loopReassign |= sub.loopReassign;
-      r.anyWriteFallThrough |= sub.anyWriteFallThrough;
-    }
+  Liveness r;
+  for (Region &region : op->getRegions()) {
+    if (region.empty())
+      continue;
+    Liveness sub =
+        analyzeSeq(region.front().begin(), region.front().end(), binding,
+                   enteringWritten, enteringAnyWrite, brk, partialWriteBlocks);
+    r.readFirst |= sub.readFirst;
+    r.hasLoopWrite |= sub.hasLoopWrite || sub.maxWrites > 0;
+    r.loopReassign |= sub.loopReassign;
+    r.anyWriteFallThrough |= sub.anyWriteFallThrough;
+  }
   return r;
+}
+
+/// Whether any non-base operand of `op` reads `binding` (directly or through
+/// projections). A place-refining projection's operand 0 is its refined base,
+/// not an immediate read.
+static bool opReadsBindingOperand(Operation *op, Value binding) {
+  unsigned baseOperands = isPlaceProjection(op) ? 1 : 0;
+  for (Value operand : llvm::drop_begin(op->getOperands(), baseOperands))
+    if (projectionBase(operand) == binding)
+      return true;
+  return false;
+}
+
+bool RustEmitter::handleSeqJump(Operation *op, SeqState &state,
+                                BreakInfo *brk) {
+  // A `break` exits the enclosing loop: record whether the binding is
+  // written on this path, then end the path.
+  if (isa<emitrust::BreakOp>(op)) {
+    if (brk) {
+      brk->sawBreak = true;
+      brk->allWritten = brk->allWritten && state.written;
+      brk->anyBreakWritten |= state.anyWritten;
+    }
+    state.result.diverges = true;
+    state.result.maxWrites = std::max(state.result.maxWrites, state.writes);
+    return true;
+  }
+  // A `continue` returns to the loop head; this straight-line path ends
+  // without exiting the loop.
+  if (isa<emitrust::ContinueOp>(op)) {
+    if (brk)
+      brk->anyContinueWritten |= state.anyWritten;
+    state.result.diverges = true;
+    state.result.maxWrites = std::max(state.result.maxWrites, state.writes);
+    return true;
+  }
+  return false;
+}
+
+void RustEmitter::handleSeqAssign(emitrust::AssignOp assign, Value binding,
+                                  bool partialWriteBlocks, SeqState &state) {
+  Value target = assign.getVar();
+  if (target == binding) {
+    state.written = true;
+    state.anyWritten = true;
+    ++state.writes;
+  } else if (projectionBase(target) == binding && partialWriteBlocks &&
+             !state.written) {
+    // A partial write (`v.x = ..`). It reads nothing of the binding, but
+    // Rust forbids it before the binding is initialized (E0381), so under
+    // `partialWriteBlocks` it blocks deferral.
+    state.result.readFirst = true;
+  }
+  if (!state.written && projectionBase(assign.getValue()) == binding)
+    state.result.readFirst = true; // the assigned value reads the binding
+}
+
+bool RustEmitter::mergeSeqControl(Operation *op, Value binding, BreakInfo *brk,
+                                  bool partialWriteBlocks, SeqState &state) {
+  Liveness sub = analyzeControl(op, binding, state.written, state.anyWritten,
+                                brk, partialWriteBlocks);
+  if (sub.readFirst && !state.written)
+    state.result.readFirst = true;
+  state.result.hasLoopWrite |= sub.hasLoopWrite;
+  state.result.loopReassign |= sub.loopReassign;
+  // A construct that never falls through ends this path; otherwise the
+  // ANY-write state is its own fall-through state, or the entering one
+  // carried across it.
+  state.anyWritten =
+      sub.anyWriteFallThrough || (state.anyWritten && !sub.diverges);
+  state.writes += sub.maxWrites;
+  if (!state.written && sub.writtenAtExit)
+    state.written = true;
+  if (!sub.diverges)
+    return false;
+  state.result.diverges = true;
+  state.result.maxWrites = std::max(state.result.maxWrites, state.writes);
+  return true;
+}
+
+bool RustEmitter::analyzeSeqStep(Operation *op, Value binding, BreakInfo *brk,
+                                 bool partialWriteBlocks, SeqState &state) {
+  if (handleSeqJump(op, state, brk))
+    return true;
+  // Classify an assignment as a whole write, a partial write, and/or a read
+  // of the binding through its value operand.
+  if (auto assign = dyn_cast<emitrust::AssignOp>(op)) {
+    handleSeqAssign(assign, binding, partialWriteBlocks, state);
+    return false; // `emitrust.assign` carries no regions
+  }
+  if (!state.written && opReadsBindingOperand(op, binding))
+    state.result.readFirst = true;
+  if (op->getNumRegions() > 0)
+    return mergeSeqControl(op, binding, brk, partialWriteBlocks, state);
+  if (!opDiverges(op))
+    return false;
+  state.result.diverges = true;
+  state.result.maxWrites = std::max(state.result.maxWrites, state.writes);
+  return true;
 }
 
 RustEmitter::Liveness
@@ -2118,96 +2356,22 @@ RustEmitter::analyzeSeq(Block::iterator begin, Block::iterator end,
                         Value binding, bool enteringWritten,
                         bool enteringAnyWrite, BreakInfo *brk,
                         bool partialWriteBlocks) {
-  Liveness r;
-  bool written = enteringWritten; // binding written on the current path
-  unsigned writes = 0;            // whole-binding writes on the current path
+  SeqState state;
+  state.written = enteringWritten;
   // FR-105: written on SOME path reaching here, counting only writes
   // since the seed point (the top of the enclosing loop iteration).
-  bool anyWritten = enteringAnyWrite;
+  state.anyWritten = enteringAnyWrite;
   for (auto it = begin; it != end; ++it) {
     Operation *op = &*it;
     if (unreachableOps.count(op) || deadStores.count(op))
       continue;
-    // A `break` exits the enclosing loop: record whether the binding is
-    // written on this path, then end the path.
-    if (isa<emitrust::BreakOp>(op)) {
-      if (brk) {
-        brk->sawBreak = true;
-        brk->allWritten = brk->allWritten && written;
-        brk->anyBreakWritten |= anyWritten;
-      }
-      r.diverges = true;
-      r.maxWrites = std::max(r.maxWrites, writes);
-      return r;
-    }
-    // A `continue` returns to the loop head; this straight-line path ends
-    // without exiting the loop.
-    if (isa<emitrust::ContinueOp>(op)) {
-      if (brk)
-        brk->anyContinueWritten |= anyWritten;
-      r.diverges = true;
-      r.maxWrites = std::max(r.maxWrites, writes);
-      return r;
-    }
-    // Classify an assignment as a whole write, a partial write, and/or a read
-    // of the binding through its value operand.
-    if (auto assign = dyn_cast<emitrust::AssignOp>(op)) {
-      Value target = assign.getVar();
-      if (target == binding) {
-        written = true;
-        anyWritten = true;
-        ++writes;
-      } else if (projectionBase(target) == binding && partialWriteBlocks &&
-                 !written) {
-        // A partial write (`v.x = ..`). It reads nothing of the binding, but
-        // Rust forbids it before the binding is initialized (E0381), so under
-        // `partialWriteBlocks` it blocks deferral.
-        r.readFirst = true;
-      }
-      if (!written && projectionBase(assign.getValue()) == binding)
-        r.readFirst = true; // the assigned value reads the binding
-      continue;             // `emitrust.assign` carries no regions
-    }
-    // A place-refining projection emits nothing and is not itself an event; its
-    // read/write is attributed to the load/store/borrow that consumes it. Only
-    // a non-base operand (e.g. an index that is the binding) reads it here.
-    unsigned baseOperands = isPlaceProjection(op) ? 1 : 0;
-    if (!written &&
-        llvm::any_of(
-            llvm::drop_begin(op->getOperands(), baseOperands),
-            [&](Value operand) { return projectionBase(operand) == binding; }))
-      r.readFirst = true;
-    if (op->getNumRegions() > 0) {
-      Liveness sub = analyzeControl(op, binding, written, anyWritten, brk,
-                                    partialWriteBlocks);
-      if (sub.readFirst && !written)
-        r.readFirst = true;
-      r.hasLoopWrite |= sub.hasLoopWrite;
-      r.loopReassign |= sub.loopReassign;
-      // A construct that never falls through ends this path; otherwise the
-      // ANY-write state is its own fall-through state, or the entering one
-      // carried across it.
-      anyWritten = sub.anyWriteFallThrough || (anyWritten && !sub.diverges);
-      writes += sub.maxWrites;
-      if (!written && sub.writtenAtExit)
-        written = true;
-      if (sub.diverges) {
-        r.diverges = true;
-        r.maxWrites = std::max(r.maxWrites, writes);
-        return r;
-      }
-      continue;
-    }
-    if (opDiverges(op)) {
-      r.diverges = true;
-      r.maxWrites = std::max(r.maxWrites, writes);
-      return r;
-    }
+    if (analyzeSeqStep(op, binding, brk, partialWriteBlocks, state))
+      return state.result;
   }
-  r.writtenAtExit = written;
-  r.anyWriteFallThrough = anyWritten;
-  r.maxWrites = std::max(r.maxWrites, writes);
-  return r;
+  state.result.writtenAtExit = state.written;
+  state.result.anyWriteFallThrough = state.anyWritten;
+  state.result.maxWrites = std::max(state.result.maxWrites, state.writes);
+  return state.result;
 }
 
 void RustEmitter::considerDeferredInit(Operation *op) {
@@ -2575,6 +2739,70 @@ bool RustEmitter::uaReadFromLoopTop(Operation *loopOp, Value binding) {
       .readFirst;
 }
 
+bool RustEmitter::uaLoopTopReads(
+    Operation *loop, Value binding,
+    llvm::SmallPtrSetImpl<Operation *> &loopTopsSeen) {
+  return loopTopsSeen.insert(loop).second && uaReadFromLoopTop(loop, binding);
+}
+
+bool RustEmitter::uaHandleLoopExits(
+    Block *blk, Value binding, const UAExits &exits,
+    llvm::SmallPtrSetImpl<Operation *> &loopTopsSeen,
+    SmallVectorImpl<Operation *> &work) {
+  if (exits.unknown)
+    return true;
+  if (!exits.brk && !exits.cont)
+    return false;
+  Operation *loop = uaEnclosingLoop(blk);
+  if (!loop)
+    return true; // a break with no enclosing loop: assume a read
+  if (exits.cont && uaLoopTopReads(loop, binding, loopTopsSeen))
+    return true;
+  if (exits.brk)
+    work.push_back(loop); // a `break` continues after the loop
+  return false;
+}
+
+bool RustEmitter::uaStepWorkItem(
+    Operation *cur, Value binding,
+    llvm::SmallPtrSetImpl<Operation *> &loopTopsSeen,
+    SmallVectorImpl<Operation *> &work) {
+  Block *blk = cur->getBlock();
+  // Unknown shape (no block, or a multi-block region whose successors this
+  // scan does not model): assume a read.
+  if (!blk || !blk->getParent() || !blk->getParent()->hasOneBlock())
+    return true;
+  Liveness l = analyzeSeq(std::next(cur->getIterator()), blk->end(), binding,
+                          /*enteringWritten=*/false,
+                          /*enteringAnyWrite=*/false, /*brk=*/nullptr,
+                          /*partialWriteBlocks=*/false);
+  if (l.readFirst)
+    return true; // SOME path reads it: the store is live, do not mark
+
+  // The loop exits are followed FIRST and independently of `writtenAtExit`:
+  // that flag summarizes the FALL-THROUGH paths only, and a `break` path
+  // that leaves before the overwrite still carries this store's value out
+  // of the loop.
+  UAExits k;
+  uaExitKinds(std::next(cur->getIterator()), blk->end(), k);
+  if (uaHandleLoopExits(blk, binding, k, loopTopsSeen, work))
+    return true;
+
+  if (l.writtenAtExit)
+    return false; // every fall-through path overwrote it first
+  Operation *parent = blk->getParentOp();
+  if (l.diverges || !parent || isa<emitrust::FuncOp>(parent))
+    return false; // no fall-through, or the function simply ends
+  // Falling out of a LOOP BODY is the back edge: the next iteration starts
+  // at the head, and its reads count. Falling past the loop op itself (the
+  // head's test failing) is covered by pushing the loop op.
+  if (isa<emitrust::ForOp, emitrust::WhileOp, emitrust::LoopOp>(parent) &&
+      uaLoopTopReads(parent, binding, loopTopsSeen))
+    return true;
+  work.push_back(parent);
+  return false;
+}
+
 bool RustEmitter::uaReadAfter(Operation *from, Value binding) {
   // A loop head is asked about at most once: a `false` answer is a proof that
   // no path from that head reads the binding first, and a `true` answer has
@@ -2582,55 +2810,12 @@ bool RustEmitter::uaReadAfter(Operation *from, Value binding) {
   llvm::SmallPtrSet<Operation *, 16> loopTopsSeen;
   llvm::SmallPtrSet<Operation *, 16> visited;
   llvm::SmallVector<Operation *, 8> work{from};
-  auto loopTopReads = [&](Operation *loop) {
-    return loopTopsSeen.insert(loop).second && uaReadFromLoopTop(loop, binding);
-  };
   while (!work.empty()) {
     Operation *cur = work.pop_back_val();
     if (!visited.insert(cur).second)
       continue;
-    Block *blk = cur->getBlock();
-    // Unknown shape (no block, or a multi-block region whose successors this
-    // scan does not model): assume a read.
-    if (!blk || !blk->getParent() || !blk->getParent()->hasOneBlock())
+    if (uaStepWorkItem(cur, binding, loopTopsSeen, work))
       return true;
-    Liveness l = analyzeSeq(std::next(cur->getIterator()), blk->end(), binding,
-                            /*enteringWritten=*/false,
-                            /*enteringAnyWrite=*/false, /*brk=*/nullptr,
-                            /*partialWriteBlocks=*/false);
-    if (l.readFirst)
-      return true; // SOME path reads it: the store is live, do not mark
-
-    // The loop exits are followed FIRST and independently of `writtenAtExit`:
-    // that flag summarizes the FALL-THROUGH paths only, and a `break` path
-    // that leaves before the overwrite still carries this store's value out
-    // of the loop.
-    UAExits k;
-    uaExitKinds(std::next(cur->getIterator()), blk->end(), k);
-    if (k.unknown)
-      return true;
-    if (k.brk || k.cont) {
-      Operation *loop = uaEnclosingLoop(blk);
-      if (!loop)
-        return true; // a break with no enclosing loop: assume a read
-      if (k.cont && loopTopReads(loop))
-        return true;
-      if (k.brk)
-        work.push_back(loop); // a `break` continues after the loop
-    }
-
-    if (l.writtenAtExit)
-      continue; // every fall-through path overwrote it first
-    Operation *parent = blk->getParentOp();
-    if (l.diverges || !parent || isa<emitrust::FuncOp>(parent))
-      continue; // no fall-through, or the function simply ends
-    // Falling out of a LOOP BODY is the back edge: the next iteration starts
-    // at the head, and its reads count. Falling past the loop op itself (the
-    // head's test failing) is covered by pushing the loop op.
-    if (isa<emitrust::ForOp, emitrust::WhileOp, emitrust::LoopOp>(parent) &&
-        loopTopReads(parent))
-      return true;
-    work.push_back(parent);
   }
   return false;
 }
@@ -3166,7 +3351,29 @@ static bool isClassifiedConsumerUse(OpOperand &use) {
       .Default([](Operation *) { return false; });
 }
 
-void RustEmitter::considerInlineCandidate(Operation *op) {
+/// Whether `constant` is eligible to render inline at its consumers.
+static bool isInlineableConstant(emitrust::ConstantOp constant) {
+  Attribute value = constant.getValue();
+  Type type = constant.getResult().getType();
+  if (isa<emitrust::FnPtrType>(type))
+    return false; // `None` inlined loses its inference anchor (E0282)
+  auto intAttr = dyn_cast<IntegerAttr>(value);
+  auto floatAttr = dyn_cast<FloatAttr>(value);
+  if (floatAttr && !floatAttr.getValue().isFinite())
+    return false; // renders as a path expr; a suffix would corrupt it
+  bool isBool = intAttr && intAttr.getType().isInteger(1);
+  bool isOpaque = isa<emitrust::OpaqueAttr>(value);
+  if (isBool || isOpaque)
+    return true;
+  if (!intAttr && !floatAttr)
+    return false; // unknown attribute kind: refuse by default
+  // Numeric constants must carry a literal suffix; a type with no
+  // suffix spelling cannot inline.
+  return !inlineSuffixFor(type).empty();
+}
+
+bool RustEmitter::passesInlineProducerGate(Operation *op,
+                                           bool &selfReadsPlace) {
   // FR-61d-2: `emitrust.global_load` joins the SINGLE-use inline set (a
   // pure module-state read behind the same barrier wall as local loads);
   // it stays out of `isPureProducer` so unused ones are not dropped.
@@ -3175,45 +3382,27 @@ void RustEmitter::considerInlineCandidate(Operation *op) {
   // bypasses `emitBlockBody`'s capture, so promotion would be inert.
   if (op->getNumResults() != 1 ||
       (!isPureProducer(op) && !isa<emitrust::GlobalLoadOp>(op)))
-    return;
-  if (unreachableOps.count(op) || droppedOps.count(op))
-    return;
-  // Producer-specific gates.
-  bool selfReadsPlace = false;
-  if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
-    Attribute value = constant.getValue();
-    Type type = constant.getResult().getType();
-    if (isa<emitrust::FnPtrType>(type))
-      return; // `None` inlined loses its inference anchor (E0282)
-    auto intAttr = dyn_cast<IntegerAttr>(value);
-    auto floatAttr = dyn_cast<FloatAttr>(value);
-    if (floatAttr && !floatAttr.getValue().isFinite())
-      return; // renders as a path expr; a suffix would corrupt it
-    bool isBool = intAttr && intAttr.getType().isInteger(1);
-    bool isOpaque = isa<emitrust::OpaqueAttr>(value);
-    // Numeric constants must carry a literal suffix; a type with no
-    // suffix spelling cannot inline.
-    if (!isBool && !isOpaque && inlineSuffixFor(type).empty())
-      return;
-    if (!isBool && !isOpaque && !intAttr && !floatAttr)
-      return; // unknown attribute kind: refuse by default
-  } else if (auto letOp = dyn_cast<emitrust::LetOp>(op)) {
-    if (letOp.getIsMut() || deferredInits.count(op) ||
-        letHasEmittedAssign(letOp.getResult()))
-      return;
-  } else if (isa<emitrust::LoadOp, emitrust::GlobalLoadOp>(op)) {
+    return false;
+  if (unreachableOps.count(op) || droppedOps.count(op) ||
+      op == tailFoldCandidate)
+    return false;
+  if (auto constant = dyn_cast<emitrust::ConstantOp>(op))
+    return isInlineableConstant(constant);
+  if (auto letOp = dyn_cast<emitrust::LetOp>(op))
+    return !letOp.getIsMut() && !deferredInits.count(op) &&
+           !letHasEmittedAssign(letOp.getResult());
+  if (isa<emitrust::LoadOp, emitrust::GlobalLoadOp>(op))
     selfReadsPlace = true;
-  }
-  // The tail-fold candidate keeps the FR-61a rendering (its consumer is
-  // the function-final return); excluding it here keeps the two
-  // mechanisms disjoint by construction.
-  if (op == tailFoldCandidate)
-    return;
+  return true;
+}
+
+SmallVector<OpOperand *, 4>
+RustEmitter::collectRealInlineUses(Value result) const {
   // Collect the REAL uses (uses inside unreachable code, dropped dead
   // stores, dropped pure ops, FR-63 vacuous asserts, or the FR-63 folded
   // zero-shift amount never render).
   SmallVector<OpOperand *, 4> realUses;
-  for (OpOperand &use : op->getResult(0).getUses()) {
+  for (OpOperand &use : result.getUses()) {
     Operation *owner = use.getOwner();
     if (unreachableOps.count(owner) || deadStores.count(owner) ||
         droppedOps.count(owner) || isVacuousAssert(owner) ||
@@ -3221,57 +3410,84 @@ void RustEmitter::considerInlineCandidate(Operation *op) {
       continue;
     realUses.push_back(&use);
   }
+  return realUses;
+}
+
+void RustEmitter::considerInlineConstant(emitrust::ConstantOp constant,
+                                         ArrayRef<OpOperand *> realUses) {
+  // FR-61d-2: constants are position-independent literals, so neither
+  // the same-block nor the barrier requirement applies at ANY use
+  // count -- but every use must be a classified consumer position. A
+  // MULTI-use constant additionally duplicates its literal at every
+  // site, which only reads well within the measured length threshold: a
+  // long literal repeated at several sites reads worse than a name
+  // (single-use constants stay unthresholded, as in slice 1).
+  if (realUses.size() > 1) {
+    std::optional<size_t> len = inlineConstantTextLength(constant);
+    if (!len || *len > kInlineConstantDupMaxLen)
+      return;
+  }
+  for (OpOperand *use : realUses)
+    if (!isClassifiedConsumerUse(*use))
+      return;
+  inlinedOps.insert(constant.getOperation());
+  inlineTreeReadsPlace[constant.getResult()] = false;
+}
+
+bool RustEmitter::inlineTreeContainsPlaceRead(Operation *op,
+                                              bool selfReadsPlace) const {
+  // Does the candidate's transitive inlined tree re-read a place when its
+  // text renders? (Its own load, or an inlined operand's tree.)
+  if (selfReadsPlace)
+    return true;
+  for (Value operand : op->getOperands()) {
+    Operation *def = operand.getDefiningOp();
+    if (def && inlinedOps.count(def) && inlineTreeReadsPlace.lookup(operand))
+      return true;
+  }
+  return false;
+}
+
+bool RustEmitter::hasInlineBarrierBetween(Operation *def,
+                                          Operation *consumer) const {
+  for (Operation *between = def->getNextNode(); between != consumer;
+       between = between->getNextNode()) {
+    if (unreachableOps.count(between) || deadStores.count(between) ||
+        droppedOps.count(between))
+      continue;
+    if (!isInlineNonBarrier(between))
+      return true;
+  }
+  return false;
+}
+
+void RustEmitter::considerInlineCandidate(Operation *op) {
+  bool selfReadsPlace = false;
+  if (!passesInlineProducerGate(op, selfReadsPlace))
+    return;
+  SmallVector<OpOperand *, 4> realUses =
+      collectRealInlineUses(op->getResult(0));
   if (realUses.empty())
     return;
   if (auto constant = dyn_cast<emitrust::ConstantOp>(op)) {
-    // FR-61d-2: constants are position-independent literals, so neither
-    // the same-block nor the barrier requirement applies at ANY use
-    // count -- but every use must be a classified consumer position. A
-    // MULTI-use constant additionally duplicates its literal at every
-    // site, which only reads well within the measured length threshold: a
-    // long literal repeated at several sites reads worse than a name
-    // (single-use constants stay unthresholded, as in slice 1).
-    if (realUses.size() > 1) {
-      std::optional<size_t> len = inlineConstantTextLength(constant);
-      if (!len || *len > kInlineConstantDupMaxLen)
-        return;
-    }
-    for (OpOperand *use : realUses)
-      if (!isClassifiedConsumerUse(*use))
-        return;
-    inlinedOps.insert(op);
-    inlineTreeReadsPlace[op->getResult(0)] = false;
+    considerInlineConstant(constant, realUses);
     return;
   }
   if (realUses.size() > 1)
     return; // only constants duplicate
   OpOperand *realUse = realUses.front();
   Operation *consumer = realUse->getOwner();
-  if (consumer->getBlock() != op->getBlock())
+  if (consumer->getBlock() != op->getBlock() ||
+      !isClassifiedConsumerUse(*realUse))
     return;
-  if (!isClassifiedConsumerUse(*realUse))
-    return;
-  // Does the candidate's transitive inlined tree re-read a place when its
-  // text renders? (Its own load, or an inlined operand's tree.)
-  bool treeReadsPlace = selfReadsPlace;
-  for (Value operand : op->getOperands())
-    if (Operation *def = operand.getDefiningOp())
-      if (inlinedOps.count(def))
-        treeReadsPlace |= inlineTreeReadsPlace.lookup(operand);
+  bool treeReadsPlace = inlineTreeContainsPlaceRead(op, selfReadsPlace);
   // A place-projection consumer renders on demand at every consuming
   // load/assign/borrow -- possibly past a barrier, possibly repeatedly --
   // so only position-independent (place-read-free) text may inline there.
   if (isa<emitrust::SubscriptOp, emitrust::DerefOp>(consumer) && treeReadsPlace)
     return;
-  // No barrier strictly between def and use.
-  for (Operation *between = op->getNextNode(); between != consumer;
-       between = between->getNextNode()) {
-    if (unreachableOps.count(between) || deadStores.count(between) ||
-        droppedOps.count(between))
-      continue;
-    if (!isInlineNonBarrier(between))
-      return;
-  }
+  if (hasInlineBarrierBetween(op, consumer))
+    return;
   inlinedOps.insert(op);
   inlineTreeReadsPlace[op->getResult(0)] = treeReadsPlace;
 }
@@ -3499,58 +3715,33 @@ static bool valueTreeReachesPlace(Value value, Value root,
   return reaches;
 }
 
-void RustEmitter::considerFieldInitFuse(emitrust::VariableOp variableOp) {
-  // Gate 1: exactly the `let [mut] s: S = S::default();` rendering — a
-  // struct-typed variable with no initializer whose dead default was NOT
-  // dropped in favor of deferred initialization. (Enums are skipped: an
-  // `!emitrust.enum` place has no fields, only the `.0` raw slot.)
-  Operation *varOp = variableOp.getOperation();
-  if (variableOp.getInitAttr() || variableOp.getIsConst() ||
-      deferredInits.count(varOp) || unreachableOps.count(varOp))
-    return;
-  Value result = variableOp.getResult();
-  if (!isa<emitrust::StructType>(
-          cast<emitrust::LValueType>(result.getType()).getValueType()))
-    return;
+bool RustEmitter::isFieldInitSkippableOp(Operation *op) const {
+  if (isPlaceProjection(op) || droppedOps.count(op) || inlinedOps.count(op))
+    return true;
+  // FR-184: a STAGED `let vN: T = <literal>;` does not end the prefix.
+  // An init ATTRIBUTE is a compile-time constant, not an SSA value: such a
+  // variable structurally cannot read the variable being built, and its `let`
+  // renders ahead of the fused literal. A variable with NO init attribute is
+  // SSA-initialized and still ends the prefix (falling through to the assign
+  // check).
+  auto staged = dyn_cast<emitrust::VariableOp>(op);
+  return staged && staged.getInitAttr();
+}
+
+SmallVector<emitrust::AssignOp, 4>
+RustEmitter::collectFieldInitPrefix(emitrust::VariableOp variableOp) const {
   // Gate 2: the maximal prefix of consecutive statement-position assigns
   // to DISTINCT single-level fields of this variable. Ops that render
   // nothing at their own program point — place projections, inlined
-  // single-use producers, dropped pure ops — are skipped: their renders
-  // happen at consumers at-or-after the fuse point, where every field
-  // holds the same value as after the sequential stores. A FR-184 staged
-  // `let` (a variable with a constant init attribute) is skipped too; it
-  // renders ahead of the fuse point and cannot read the variable being
-  // built. ANY other statement (an SSA-initialized `let`, a call, a
-  // nested/indexed or whole-binding store, a dead store, a repeated field,
-  // a value that reads this variable) ends the prefix; everything from
-  // there on renders unchanged.
+  // single-use producers, dropped pure ops — and FR-184 staged constant-init
+  // variables are skipped. ANY other statement ends the prefix.
+  Operation *varOp = variableOp.getOperation();
+  Value result = variableOp.getResult();
   SmallVector<emitrust::AssignOp, 4> fused;
   llvm::StringSet<> seenFields;
   for (Operation *op = varOp->getNextNode(); op; op = op->getNextNode()) {
-    if (isPlaceProjection(op) || droppedOps.count(op) || inlinedOps.count(op))
+    if (isFieldInitSkippableOp(op))
       continue;
-    // FR-184: a STAGED `let vN: T = <literal>;` does not end the prefix.
-    // FR-62's actor-owner `new()` materializes every aggregate field
-    // initializer by staging it in its own initialized variable, loading
-    // it once, and assigning the member whole, so the staged `let` always
-    // sits between the default and the stores -- before this skip the fuse
-    // fired for NONE of that shape. The skip is safe because an init
-    // ATTRIBUTE is a compile-time constant, not an SSA value: such a
-    // variable structurally CANNOT read the variable being built, which is
-    // why it needs no `valueTreeReachesPlace` check of its own (unlike the
-    // assigned values, which are checked below). Nor can it be written
-    // inside the prefix -- any store to it is an assign whose place is not
-    // a single-level member of `result` and so ends the prefix. Its `let`
-    // renders at its own program point, ahead of the fused literal (which
-    // renders at the LAST fused assign), so the literal always lands after
-    // the bindings it names. A variable with NO init attribute is
-    // SSA-initialized from anything, including the target, and still ends
-    // the prefix.
-    if (auto staged = dyn_cast<emitrust::VariableOp>(op)) {
-      if (staged.getInitAttr())
-        continue;
-      break;
-    }
     auto assign = dyn_cast<emitrust::AssignOp>(op);
     if (!assign || deadStores.count(op))
       break;
@@ -3564,32 +3755,46 @@ void RustEmitter::considerFieldInitFuse(emitrust::VariableOp variableOp) {
       break; // the value reads the variable being built
     fused.push_back(assign);
   }
+  return fused;
+}
+
+/// W2.17 x FR-111: whether a distinct field-init prefix of length `fusedCount`
+/// covers every field of `variableOp`'s struct (required for Drop structs so
+/// the functional-update `..S::default()` base drops out).
+static bool fusedPrefixCoversAllFields(emitrust::VariableOp variableOp,
+                                       size_t fusedCount) {
+  Operation *varOp = variableOp.getOperation();
+  auto structType = cast<emitrust::StructType>(
+      cast<emitrust::LValueType>(variableOp.getResult().getType())
+          .getValueType());
+  auto module = varOp->getParentOfType<ModuleOp>();
+  if (!module)
+    return false;
+  auto structDef =
+      dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
+          module, StringAttr::get(varOp->getContext(), structType.getName())));
+  return structDef && fusedCount == structDef.getFieldNames().size();
+}
+
+void RustEmitter::considerFieldInitFuse(emitrust::VariableOp variableOp) {
+  // Gate 1: exactly the `let [mut] s: S = S::default();` rendering — a
+  // struct-typed variable with no initializer whose dead default was NOT
+  // dropped in favor of deferred initialization. (Enums are skipped: an
+  // `!emitrust.enum` place has no fields, only the `.0` raw slot.)
+  Operation *varOp = variableOp.getOperation();
+  if (variableOp.getInitAttr() || variableOp.getIsConst() ||
+      deferredInits.count(varOp) || unreachableOps.count(varOp))
+    return;
+  Value result = variableOp.getResult();
+  if (!isa<emitrust::StructType>(
+          cast<emitrust::LValueType>(result.getType()).getValueType()))
+    return;
+  SmallVector<emitrust::AssignOp, 4> fused = collectFieldInitPrefix(variableOp);
   if (fused.empty())
     return;
-  // W2.17 x FR-111: a destructor-carrying struct fuses ONLY when the
-  // prefix covers EVERY field, because that is exactly the case whose
-  // rendering drops the `..S::default()` functional-update base
-  // (emitFusedFieldInit). A kept base is a whole extra `S` -- constructed,
-  // moved out of field-wise, and then DROPPED; measured: one spurious
-  // `dtor 0 0` line ahead of the real one. `seenFields` keeps the prefix
-  // distinct, so the size compare is exact. The struct_def is a
-  // module-level symbol and `emitrust.impl` is itself a SymbolTable (a
-  // `lookupNearestSymbolFrom` from a method body would miss it): resolve
-  // in the enclosing module directly, like the emission side does. An
-  // UNRESOLVED def must NOT fuse here -- emission's fallback keeps the
-  // base, which has the wrong polarity for Drop types.
-  if (bindingHasDrop(result)) {
-    auto structType = cast<emitrust::StructType>(
-        cast<emitrust::LValueType>(result.getType()).getValueType());
-    emitrust::StructDefOp structDef;
-    if (auto module = varOp->getParentOfType<ModuleOp>())
-      structDef =
-          dyn_cast_or_null<emitrust::StructDefOp>(SymbolTable::lookupSymbolIn(
-              module,
-              StringAttr::get(varOp->getContext(), structType.getName())));
-    if (!structDef || fused.size() != structDef.getFieldNames().size())
-      return;
-  }
+  if (bindingHasDrop(result) &&
+      !fusedPrefixCoversAllFields(variableOp, fused.size()))
+    return;
   for (emitrust::AssignOp assign : fused)
     fusedAssignOwner[assign.getOperation()] = varOp;
   fieldInitFuses[varOp] = std::move(fused);
@@ -3754,15 +3959,41 @@ static bool gapValueIsConsumedByMerge(Value res, Operation *mergeAssign) {
   return assign && assign.getValue() == res;
 }
 
+bool RustEmitter::lateInitGapBlocksMerge(Operation *declOp,
+                                         Operation *writeOp) const {
+  // Does any op between the declaration and the write `writeOp` leave a
+  // may-drop value alive that the merge would not consume?
+  for (Operation *gap = declOp->getNextNode(); gap != writeOp;
+       gap = gap->getNextNode()) {
+    // Skip what renders no binding of its own at this point.
+    if (isPlaceProjection(gap) || inlinedOps.count(gap) ||
+        droppedOps.count(gap))
+      continue;
+    for (Value res : gap->getResults())
+      if (typeMayDrop(res.getType()) &&
+          !gapValueIsConsumedByMerge(res, writeOp))
+        return true;
+  }
+  return false;
+}
+
+bool RustEmitter::canMergeLateInitAt(Operation *declOp, Operation *writeOp,
+                                     Value binding) const {
+  if (unreachableOps.count(writeOp) || droppedOps.count(writeOp) ||
+      fusedAssignOwner.count(writeOp) || lateInitOwner.count(writeOp))
+    return false;
+  // DROP ORDER. Rust drops in reverse DECLARATION order, so sinking a
+  // may-drop declaration past ANOTHER may-drop declaration flips two
+  // destructors.
+  return !typeMayDrop(binding.getType()) ||
+         !lateInitGapBlocksMerge(declOp, writeOp);
+}
+
 /// FR-132: find, for each deferred binding, the assignment that may render its
 /// whole `let`. The gate is SCOPE, not adjacency -- intervening statements that
 /// cannot observe the binding are the common case.
 void RustEmitter::considerLateInitMerge(Operation *op) {
-  if (!deferredInits.count(op))
-    return;
-  // FR-61b keeps priority: an if-expression binding already folds both
-  // program points, and into a strictly better rendering.
-  if (condExprBindings.count(op))
+  if (!deferredInits.count(op) || condExprBindings.count(op))
     return;
   // A declaration that renders nothing (or renders as the function's tail)
   // has no two points to merge.
@@ -3770,54 +4001,26 @@ void RustEmitter::considerLateInitMerge(Operation *op) {
       inlinedOps.count(op) || op == tailFoldCandidate)
     return;
   Value binding = op->getResult(0);
-  // Does any op between the declaration and the write `cur` leave a may-drop
-  // value alive that the merge would not consume?
-  auto gapBlocksMerge = [&](Operation *cur) {
-    for (Operation *gap = op->getNextNode(); gap != cur;
-         gap = gap->getNextNode()) {
-      // Skip what renders no binding of its own at this point.
-      if (isPlaceProjection(gap) || inlinedOps.count(gap) ||
-          droppedOps.count(gap))
-        continue;
-      for (Value res : gap->getResults())
-        if (typeMayDrop(res.getType()) && !gapValueIsConsumedByMerge(res, cur))
-          return true;
-    }
-    return false;
-  };
   // Walk forward IN THE SAME BLOCK. Leaving the block is not an option: the
   // initializing write inside an `if`/`match`/`loop` region would sink the
   // declaration into that region and put the binding out of scope for every
   // read after it.
   for (Operation *cur = op->getNextNode(); cur; cur = cur->getNextNode()) {
-    if (isBindingWrite(cur, binding)) {
-      // A dead store renders nothing, so it is not the program point the
-      // declaration would move to; keep scanning for the surviving write.
-      if (deadStores.count(cur))
-        continue;
-      if (unreachableOps.count(cur) || droppedOps.count(cur) ||
-          fusedAssignOwner.count(cur) || lateInitOwner.count(cur))
+    if (!isBindingWrite(cur, binding)) {
+      // ANY other mention of the binding before its initializing write -- or a
+      // diverging op where emission stops -- refuses.
+      if (opTouchesValue(cur, binding) || opDiverges(cur))
         return;
-      // DROP ORDER. Rust drops in reverse DECLARATION order, so sinking a
-      // may-drop declaration past ANOTHER may-drop declaration flips two
-      // destructors. Measured on the two hand-written orderings of one
-      // program under rustc -O: `dtor 1; dtor 2` became `dtor 2; dtor 1`,
-      // and BOTH crates compiled clean -- a miscompile no build can see.
-      if (typeMayDrop(binding.getType()) && gapBlocksMerge(cur))
-        return;
+      continue;
+    }
+    // A dead store renders nothing, so keep scanning for the surviving write.
+    if (deadStores.count(cur))
+      continue;
+    if (canMergeLateInitAt(op, cur, binding)) {
       lateInitMerges[op] = cur;
       lateInitOwner[cur] = op;
-      return;
     }
-    // ANY other mention of the binding before its initializing write -- a
-    // read, a projection, or a write nested in a region op -- refuses.
-    // Refusing on the mention rather than reasoning about which mentions
-    // render is what keeps the scope rule a rule.
-    if (opTouchesValue(cur, binding))
-      return;
-    // Emission stops at a diverging op; nothing after it renders.
-    if (opDiverges(cur))
-      return;
+    return;
   }
 }
 
@@ -4016,89 +4219,87 @@ LogicalResult RustEmitter::emitOperand(Location loc, Value value, ExprPos pos) {
   return success();
 }
 
-LogicalResult RustEmitter::emitType(Location loc, Type type) {
-  if (auto intType = dyn_cast<IntegerType>(type)) {
-    unsigned width = intType.getWidth();
-    if (width == 1 && intType.isSignless()) {
-      os << "bool";
-      return success();
-    }
-    if (width == 8 || width == 16 || width == 32 || width == 64) {
-      os << (intType.isUnsigned() ? 'u' : 'i') << width;
-      return success();
-    }
-    return emitError(loc) << "cannot translate type " << type;
+LogicalResult RustEmitter::emitIntegerType(Location loc, IntegerType intType) {
+  unsigned width = intType.getWidth();
+  if (width == 1 && intType.isSignless()) {
+    os << "bool";
+    return success();
   }
+  if (width == 8 || width == 16 || width == 32 || width == 64) {
+    os << (intType.isUnsigned() ? 'u' : 'i') << width;
+    return success();
+  }
+  return emitError(loc) << "cannot translate type " << intType;
+}
+
+bool RustEmitter::emitLeafType(Type type) {
   if (isa<IndexType>(type)) {
     os << "usize";
-    return success();
+    return true;
   }
-  if (type.isF32()) {
-    os << "f32";
-    return success();
-  }
-  if (type.isF64()) {
-    os << "f64";
-    return success();
+  if (type.isF32() || type.isF64()) {
+    os << (type.isF32() ? "f32" : "f64");
+    return true;
   }
   if (auto opaqueType = dyn_cast<emitrust::OpaqueType>(type)) {
     // FR-150: an opaque spelling is emitter-owned Rust text (`Vec<i8>`,
     // `Box<Node>`, `Option<i64>`, `String`), so a shadowed prelude name in it
     // is qualified; with nothing shadowed this is the value verbatim.
     os << qualifyPrelude(opaqueType.getValue());
-    return success();
-  }
-  if (auto refType = dyn_cast<emitrust::RefType>(type)) {
-    os << "&";
-    return emitType(loc, refType.getPointee());
-  }
-  if (auto mutRefType = dyn_cast<emitrust::MutRefType>(type)) {
-    os << "&mut ";
-    return emitType(loc, mutRefType.getPointee());
-  }
-  if (auto arrayType = dyn_cast<emitrust::ArrayType>(type)) {
-    os << "[";
-    if (failed(emitType(loc, arrayType.getElementType())))
-      return failure();
-    os << "; " << arrayType.getSize() << "]";
-    return success();
-  }
-  if (auto sliceType = dyn_cast<emitrust::SliceType>(type)) {
-    // Unsized; reaches the output only behind a reference (`&mut [T]`).
-    os << "[";
-    if (failed(emitType(loc, sliceType.getElementType())))
-      return failure();
-    os << "]";
-    return success();
-  }
-  if (auto cellSliceType = dyn_cast<emitrust::CellSliceType>(type)) {
-    // Unsized; reaches the output only behind the shared reference
-    // (`&[std::cell::Cell<T>]`, always fully qualified).
-    os << "[std::cell::Cell<";
-    if (failed(emitType(loc, cellSliceType.getElementType())))
-      return failure();
-    os << ">]";
-    return success();
+    return true;
   }
   if (isa<emitrust::ArgvTableType>(type)) {
     // C99-43 C3: the argv table parameter — one owned NUL-terminated byte
     // vector per command-line argument, borrowed shared. The reference is
     // part of the rendering (the type only ever appears as a parameter).
     os << "&[" << preludeSpelling("Vec") << "<i8>]";
-    return success();
+    return true;
   }
   if (auto structType = dyn_cast<emitrust::StructType>(type)) {
     os << structType.getName();
-    return success();
+    return true;
   }
   if (auto enumType = dyn_cast<emitrust::EnumType>(type)) {
     os << enumType.getName();
-    return success();
+    return true;
   }
   if (auto dataEnumType = dyn_cast<emitrust::DataEnumType>(type)) {
     os << dataEnumType.getName();
-    return success();
+    return true;
   }
+  return false;
+}
+
+LogicalResult RustEmitter::emitWrappedType(Location loc, StringRef prefix,
+                                           Type inner, StringRef suffix) {
+  os << prefix;
+  if (failed(emitType(loc, inner)))
+    return failure();
+  os << suffix;
+  return success();
+}
+
+LogicalResult RustEmitter::emitType(Location loc, Type type) {
+  if (auto intType = dyn_cast<IntegerType>(type))
+    return emitIntegerType(loc, intType);
+  if (emitLeafType(type))
+    return success();
+  if (auto refType = dyn_cast<emitrust::RefType>(type))
+    return emitWrappedType(loc, "&", refType.getPointee(), "");
+  if (auto mutRefType = dyn_cast<emitrust::MutRefType>(type))
+    return emitWrappedType(loc, "&mut ", mutRefType.getPointee(), "");
+  if (auto arrayType = dyn_cast<emitrust::ArrayType>(type))
+    return emitWrappedType(
+        loc, "[", arrayType.getElementType(),
+        ("; " + llvm::Twine(arrayType.getSize()) + "]").str());
+  if (auto sliceType = dyn_cast<emitrust::SliceType>(type))
+    // Unsized; reaches the output only behind a reference (`&mut [T]`).
+    return emitWrappedType(loc, "[", sliceType.getElementType(), "]");
+  if (auto cellSliceType = dyn_cast<emitrust::CellSliceType>(type))
+    // Unsized; reaches the output only behind the shared reference
+    // (`&[std::cell::Cell<T>]`, always fully qualified).
+    return emitWrappedType(loc, "[std::cell::Cell<",
+                           cellSliceType.getElementType(), ">]");
   if (auto fnPtrType = dyn_cast<emitrust::FnPtrType>(type)) {
     // Nullable function pointer: the C null pointer is None, so no unsafe
     // sentinel is ever needed. FR-133's proved-non-null LOCALS render the
@@ -4313,33 +4514,69 @@ LogicalResult RustEmitter::emitPlaceExpr(Location loc, Value value,
       });
 }
 
-LogicalResult RustEmitter::emitDefaultValue(Location loc, Type type) {
+bool RustEmitter::emitScalarDefaultValue(Type type) {
   if (auto intType = dyn_cast<IntegerType>(type)) {
-    if (intType.getWidth() == 1 && intType.isSignless())
-      os << "false";
-    else
-      os << "0";
-    return success();
+    os << (intType.getWidth() == 1 && intType.isSignless() ? "false" : "0");
+    return true;
   }
   if (isa<IndexType>(type)) {
     os << "0";
-    return success();
+    return true;
   }
   if (type.isF32() || type.isF64()) {
     os << "0.0";
-    return success();
+    return true;
   }
+  if (isa<emitrust::FnPtrType>(type)) {
+    // A default-initialized function pointer is the C null pointer.
+    os << "None";
+    return true;
+  }
+  return false;
+}
+
+bool RustEmitter::emitOpaqueDefaultValue(emitrust::OpaqueType opaqueType) {
+  StringRef spelling = opaqueType.getValue();
+  if (spelling == "String") {
+    os << preludeSpelling("String") << "::new()";
+    return true;
+  }
+  if (spelling == "__EmitrustFile") {
+    os << "__EmitrustFile::Null";
+    return true;
+  }
+  if (spelling.starts_with("Vec<")) {
+    os << preludeSpelling("Vec") << "::new()";
+    return true;
+  }
+  if (spelling.starts_with("BTreeMap<")) {
+    os << "BTreeMap::new()";
+    return true;
+  }
+  if (spelling.starts_with("BTreeSet<")) {
+    os << "BTreeSet::new()";
+    return true;
+  }
+  if (spelling.starts_with("Option<")) {
+    os << "None";
+    return true;
+  }
+  if (spelling.starts_with("Box<")) {
+    os << "Default::default()";
+    return true;
+  }
+  return false;
+}
+
+LogicalResult RustEmitter::emitDefaultValue(Location loc, Type type) {
+  if (emitScalarDefaultValue(type))
+    return success();
   if (auto structType = dyn_cast<emitrust::StructType>(type)) {
     os << structType.getName() << "::default()";
     return success();
   }
   if (auto enumType = dyn_cast<emitrust::EnumType>(type)) {
     os << enumType.getName() << "::default()";
-    return success();
-  }
-  if (isa<emitrust::FnPtrType>(type)) {
-    // A default-initialized function pointer is the C null pointer.
-    os << "None";
     return success();
   }
   if (auto arrayType = dyn_cast<emitrust::ArrayType>(type)) {
@@ -4349,65 +4586,9 @@ LogicalResult RustEmitter::emitDefaultValue(Location loc, Type type) {
     os << "; " << arrayType.getSize() << "]";
     return success();
   }
-  if (auto opaqueType = dyn_cast<emitrust::OpaqueType>(type)) {
-    // The opaque types a variable is declared with are the String staging
-    // binding of the sprintf lowering (default: the empty string), the
-    // owned FILE* handle of the stdio lowering (default: C's NULL), and
-    // (W2.3) a recognized `std::vector<T>`/`std::string` local (default:
-    // `Vec::new()`/`String::new()`, mirroring the real C++ default
-    // constructor's empty-container result) — every STL local's importer-
-    // side construction (`emitStlConstruct`) always follows up with an
-    // explicit `emitrust.assign` immediately after, so this default value
-    // is dead code for every STL-recognized program the importer produces,
-    // but `emitVariable` renders it unconditionally for every
-    // no-initializer `emitrust.variable`.
-    if (opaqueType.getValue() == "String") {
-      os << preludeSpelling("String") << "::new()";
+  if (auto opaqueType = dyn_cast<emitrust::OpaqueType>(type))
+    if (emitOpaqueDefaultValue(opaqueType))
       return success();
-    }
-    if (opaqueType.getValue() == "__EmitrustFile") {
-      os << "__EmitrustFile::Null";
-      return success();
-    }
-    if (opaqueType.getValue().starts_with("Vec<")) {
-      os << preludeSpelling("Vec") << "::new()";
-      return success();
-    }
-    // W2.20: the same defensive arm for the ordered associative
-    // families. Like the Vec/String arms above these are dead for every
-    // program the importer produces (`emitStlConstruct` always follows a
-    // map/set local with an explicit `emitrust.assign` of
-    // `BTreeMap::new()`), but the empty container is the right default
-    // for a no-initializer declaration and matches C++'s default ctor.
-    if (opaqueType.getValue().starts_with("BTreeMap<")) {
-      os << "BTreeMap::new()";
-      return success();
-    }
-    if (opaqueType.getValue().starts_with("BTreeSet<")) {
-      os << "BTreeSet::new()";
-      return success();
-    }
-    // The C99-43 C1 Option-of-cursor cell (`Option<i64>`, the staged
-    // out-cell temp of a single-global-or-NULL call): the default is the
-    // C null pointer, mirroring `!emitrust.fn_ptr`'s None above.
-    if (opaqueType.getValue().starts_with("Option<")) {
-      os << "None";
-      return success();
-    }
-    // W2.21: the defensive arm for a `Box<T>` (std::unique_ptr) place. Like
-    // the arms above this is dead for every program the importer produces
-    // (`emitStlBoxLocalInit` always follows the place with an explicit
-    // `emitrust.assign` of `Box::new(..)`, and a Box local with no
-    // initializer is a located rejection because C++'s default-constructed
-    // unique_ptr is NULL), but `emitVariable` renders a default for every
-    // no-initializer `emitrust.variable` and dies at translate time
-    // otherwise. `Default::default()` resolves under the emitted
-    // `let x: Box<T> =` annotation.
-    if (opaqueType.getValue().starts_with("Box<")) {
-      os << "Default::default()";
-      return success();
-    }
-  }
   return emitError(loc) << "no default value for type " << type;
 }
 
@@ -5087,17 +5268,17 @@ static bool cAbiParamIsNeverAccessed(emitrust::FuncOp funcOp,
 /// point of the faithfulness predicate is that "the pointer member 'buffer',
 /// emitted as an i64 data-pointer cursor rather than an address" tells the
 /// person who wrote the C something the generic sentence never could.
-static CAbiVerdict classifyCAbiSignature(Operation *from, FunctionType type) {
-  CAbiVerdict verdict;
+namespace {
+struct CAbiSignatureSummary {
   unsigned sliceCount = 0;
   unsigned refCount = 0;
-  // FR-202: the LAST slice parameter seen, which is the only one when the
-  // class-2 attempt below runs (it requires `sliceCount == 1`).
   unsigned sliceIndex = 0;
   bool sliceIsShared = false;
   Type sliceElem;
   bool sawOther = false;
   bool sawByValueStruct = false;
+  unsigned refIndex = 0;
+  bool refIsMut = false;
   bool refIsStruct = false;
   bool refFaithful = false;
   StringRef refStructName;
@@ -5105,210 +5286,226 @@ static CAbiVerdict classifyCAbiSignature(Operation *from, FunctionType type) {
   std::string byValueBlocker;
   StringRef byValueStructName;
   bool byValueBlockerIsResult = false;
+};
+} // namespace
 
-  auto noteByValueStruct = [&](emitrust::StructType structType, bool isResult) {
-    sawByValueStruct = true;
-    std::string reason;
-    if (!cAbiStructIsFaithful(from, structType.getName(), reason) &&
-        byValueBlocker.empty()) {
-      byValueBlocker = reason;
-      byValueStructName = structType.getName();
-      byValueBlockerIsResult = isResult;
-    }
-  };
-
-  for (auto [index, input] : llvm::enumerate(type.getInputs())) {
-    if (isCAbiScalarType(input))
-      continue;
-    if (auto structType = dyn_cast<emitrust::StructType>(input)) {
-      noteByValueStruct(structType, /*isResult=*/false);
-      continue;
-    }
-    Type pointee;
-    bool isMut = false;
-    if (auto mutRef = dyn_cast<emitrust::MutRefType>(input)) {
-      pointee = mutRef.getPointee();
-      isMut = true;
-    } else if (auto ref = dyn_cast<emitrust::RefType>(input)) {
-      pointee = ref.getPointee();
-    }
-    if (!pointee) {
-      sawOther = true;
-      continue;
-    }
-    // A slice is a REFERENCE too, and counts against the same cap; it is
-    // separated here only so its refusal keeps FR-139's wording.
-    if (auto sliceType = dyn_cast<emitrust::SliceType>(pointee)) {
-      ++sliceCount;
-      sliceIndex = index;
-      sliceIsShared = !isMut;
-      sliceElem = sliceType.getElementType();
-      continue;
-    }
-    ++refCount;
-    verdict.refIndex = index;
-    verdict.refIsMut = isMut;
-    if (auto structType = dyn_cast<emitrust::StructType>(pointee)) {
-      refIsStruct = true;
-      refStructName = structType.getName();
-      refFaithful = cAbiStructIsFaithful(from, refStructName, refBlocker);
-    }
+static Type unwrapRefPointee(Type type, bool &isMut) {
+  if (auto mutRef = dyn_cast<emitrust::MutRefType>(type)) {
+    isMut = true;
+    return mutRef.getPointee();
   }
+  if (auto ref = dyn_cast<emitrust::RefType>(type)) {
+    isMut = false;
+    return ref.getPointee();
+  }
+  return Type();
+}
+
+static void noteCAbiByValueStruct(Operation *from,
+                                  emitrust::StructType structType,
+                                  bool isResult,
+                                  CAbiSignatureSummary &summary) {
+  summary.sawByValueStruct = true;
+  std::string reason;
+  if (!cAbiStructIsFaithful(from, structType.getName(), reason) &&
+      summary.byValueBlocker.empty()) {
+    summary.byValueBlocker = std::move(reason);
+    summary.byValueStructName = structType.getName();
+    summary.byValueBlockerIsResult = isResult;
+  }
+}
+
+static void scanCAbiInput(Operation *from, unsigned index, Type input,
+                          CAbiSignatureSummary &summary) {
+  if (isCAbiScalarType(input))
+    return;
+  if (auto structType = dyn_cast<emitrust::StructType>(input)) {
+    noteCAbiByValueStruct(from, structType, /*isResult=*/false, summary);
+    return;
+  }
+  bool isMut = false;
+  Type pointee = unwrapRefPointee(input, isMut);
+  if (!pointee) {
+    summary.sawOther = true;
+    return;
+  }
+  // A slice is a REFERENCE too, and counts against the same cap; it is
+  // separated here only so its refusal keeps FR-139's wording.
+  if (auto sliceType = dyn_cast<emitrust::SliceType>(pointee)) {
+    ++summary.sliceCount;
+    summary.sliceIndex = index;
+    summary.sliceIsShared = !isMut;
+    summary.sliceElem = sliceType.getElementType();
+    return;
+  }
+  ++summary.refCount;
+  summary.refIndex = index;
+  summary.refIsMut = isMut;
+  if (auto structType = dyn_cast<emitrust::StructType>(pointee)) {
+    summary.refIsStruct = true;
+    summary.refStructName = structType.getName();
+    summary.refFaithful =
+        cAbiStructIsFaithful(from, summary.refStructName, summary.refBlocker);
+  }
+}
+
+static CAbiSignatureSummary scanCAbiSignature(Operation *from,
+                                              FunctionType type) {
+  CAbiSignatureSummary summary;
+  for (auto [index, input] : llvm::enumerate(type.getInputs()))
+    scanCAbiInput(from, index, input, summary);
   for (Type result : type.getResults()) {
     if (isCAbiScalarType(result))
       continue;
     if (auto structType = dyn_cast<emitrust::StructType>(result)) {
-      noteByValueStruct(structType, /*isResult=*/true);
+      noteCAbiByValueStruct(from, structType, /*isResult=*/true, summary);
       continue;
     }
-    sawOther = true;
+    summary.sawOther = true;
   }
+  return summary;
+}
 
+static std::optional<CAbiVerdict>
+tryClassifySingleSliceCAbi(Operation *from, const CAbiSignatureSummary &s) {
+  if (s.sliceCount != 1 || s.refCount != 0 || s.sawOther || s.sawByValueStruct)
+    return std::nullopt;
+  auto funcOp = dyn_cast<emitrust::FuncOp>(from);
+  if (!funcOp)
+    return std::nullopt;
   // FR-202 class 2: ONE shared byte slice, everything else scalar, and a
-  // must-access bound PROVEN from the body. This is checked before FR-139's
-  // blanket slice refusal below and narrows it by exactly this shape; every
-  // slice that fails any clause still lands there, with FR-139's sentence
-  // unchanged. The structural cap is respected rather than relaxed: the
-  // wrapper's parameter is a raw `*const u8`, ONE register, so nothing shifts
-  // and no second reference exists to alias.
-  if (sliceCount == 1 && refCount == 0 && !sawOther && !sawByValueStruct &&
-      sliceIsShared && isCAbiOneByteElement(sliceElem)) {
-    if (auto funcOp = dyn_cast<emitrust::FuncOp>(from))
-      if (std::optional<uint64_t> bound =
-              cAbiProvenSliceBound(funcOp, sliceIndex)) {
-        verdict.kind = CAbiClass::SliceBound;
-        verdict.refIndex = sliceIndex;
-        verdict.sliceBound = *bound;
-        verdict.sliceElemType = sliceElem;
-        return verdict;
-      }
+  // must-access bound PROVEN from the body.
+  if (s.sliceIsShared && isCAbiOneByteElement(s.sliceElem)) {
+    if (std::optional<uint64_t> bound =
+            cAbiProvenSliceBound(funcOp, s.sliceIndex)) {
+      CAbiVerdict verdict;
+      verdict.kind = CAbiClass::SliceBound;
+      verdict.refIndex = s.sliceIndex;
+      verdict.sliceBound = *bound;
+      verdict.sliceElemType = s.sliceElem;
+      return verdict;
+    }
   }
   // FR-226 class 3: ONE slice parameter the body NEVER ACCESSES, everything
-  // else scalar. Checked AFTER class 2 and before FR-139's blanket refusal, so
-  // it can only ever catch a slice that class 2 declined -- and the two are
-  // disjoint by construction, because a proven bound requires at least one
-  // access and this requires none. Neither the SHARED-ness nor the one-byte
-  // ELEMENT clause of class 2 is repeated, and both omissions are load-bearing
-  // rather than oversights: the element width matters to class 2 only because
-  // it builds a slice of that element out of the caller's bytes, and this
-  // wrapper builds nothing and spells the parameter as an opaque pointer, so
-  // there is no width to get wrong; `&mut` matters to class 2 for FR-181's
-  // aliasing reason, and an empty slice borrows none of the caller's memory.
-  // Without the element relaxation this class could not fire for the corpus
-  // shape at all -- a C `spx_ctx *` imports as `&mut [SpxCtx]`.
-  if (sliceCount == 1 && refCount == 0 && !sawOther && !sawByValueStruct) {
-    if (auto funcOp = dyn_cast<emitrust::FuncOp>(from))
-      if (cAbiParamIsNeverAccessed(funcOp, sliceIndex)) {
-        verdict.kind = CAbiClass::UnaccessedPointer;
-        verdict.refIndex = sliceIndex;
-        verdict.refIsMut = !sliceIsShared;
-        return verdict;
-      }
+  // else scalar.
+  if (cAbiParamIsNeverAccessed(funcOp, s.sliceIndex)) {
+    CAbiVerdict verdict;
+    verdict.kind = CAbiClass::UnaccessedPointer;
+    verdict.refIndex = s.sliceIndex;
+    verdict.refIsMut = !s.sliceIsShared;
+    return verdict;
   }
-  // A slice, and anything with no C spelling at all, keeps FR-139's wording
-  // whatever else is in the signature. (A slice beside a reference is also
-  // over the structural cap below; either refusal is correct and this one is
-  // the pinned one.)
-  if (sliceCount != 0 || sawOther) {
-    // FR-209: FR-139's sentence is accurate for a signature that really is
-    // unscalar, and it stays VERBATIM for every one of them. It is not
-    // accurate for the shape below, which is why this arm exists: the C
-    // author wrote `int outer(Ctx *c) { return helper(c); }` -- a signature
-    // with nothing wrong with it -- and was told only that the signature is
-    // not all-scalar. The slice is not in the C at all; it is what the
-    // importer MADE of the parameter because the body delegates it, and
-    // FR-100's forwarding fixpoint keeps a reference across a forward only
-    // for an arithmetic pointee. Naming the delegation and the pointee-kind
-    // rule is the difference between an actionable diagnostic and a riddle.
-    if (sliceCount != 0)
-      if (auto records = from->getAttrOfType<ArrayAttr>(
-              emitrust::kSliceParamDelegationAttrName))
-        for (Attribute record : records) {
-          auto entry = dyn_cast<DictionaryAttr>(record);
-          if (!entry)
-            continue;
-          auto index = entry.getAs<IntegerAttr>("index");
-          auto param = entry.getAs<StringAttr>("param");
-          auto callee = entry.getAs<StringAttr>("callee");
-          if (!index || !param || !callee)
-            continue;
-          // The record is a REASON, not a claim about the type: only
-          // believe it against a parameter this signature really does
-          // carry as a slice, so a stale or mismatched attribute degrades
-          // to FR-139's wording rather than describing the wrong argument.
-          uint64_t position = index.getValue().getZExtValue();
-          if (position >= type.getNumInputs())
-            continue;
-          Type input = type.getInput(position);
-          Type pointee;
-          if (auto mutRef = dyn_cast<emitrust::MutRefType>(input))
-            pointee = mutRef.getPointee();
-          else if (auto ref = dyn_cast<emitrust::RefType>(input))
-            pointee = ref.getPointee();
-          if (!pointee || !isa<emitrust::SliceType>(pointee))
-            continue;
-          verdict.blocker =
-              ("its parameter '" + param.getValue() +
-               "' is a slice rather than a reference because the body "
-               "forwards the whole pointer to '" +
-               callee.getValue() +
-               "', and forwarding keeps a reference only for an arithmetic "
-               "pointee; a slice is a two-register fat pointer with no C "
-               "spelling")
-                  .str();
-          if (auto site = entry.getAs<mlir::LocationAttr>("site"))
-            verdict.delegationSite = mlir::Location(site);
-          return verdict;
-        }
+  return std::nullopt;
+}
+
+static bool tryApplySliceDelegationRecord(Attribute record, FunctionType type,
+                                          CAbiVerdict &verdict) {
+  auto entry = dyn_cast<DictionaryAttr>(record);
+  if (!entry)
+    return false;
+  auto index = entry.getAs<IntegerAttr>("index");
+  auto param = entry.getAs<StringAttr>("param");
+  auto callee = entry.getAs<StringAttr>("callee");
+  if (!index || !param || !callee)
+    return false;
+  uint64_t position = index.getValue().getZExtValue();
+  if (position >= type.getNumInputs())
+    return false;
+  bool isMut = false;
+  Type pointee = unwrapRefPointee(type.getInput(position), isMut);
+  if (!pointee || !isa<emitrust::SliceType>(pointee))
+    return false;
+  verdict.blocker =
+      ("its parameter '" + param.getValue() +
+       "' is a slice rather than a reference because the body forwards the "
+       "whole pointer to '" +
+       callee.getValue() +
+       "', and forwarding keeps a reference only for an arithmetic pointee; a "
+       "slice is a two-register fat pointer with no C spelling")
+          .str();
+  if (auto site = entry.getAs<mlir::LocationAttr>("site"))
+    verdict.delegationSite = mlir::Location(site);
+  return true;
+}
+
+static bool matchCAbiDelegatedSliceBlocker(Operation *from, FunctionType type,
+                                           CAbiVerdict &verdict) {
+  auto records =
+      from->getAttrOfType<ArrayAttr>(emitrust::kSliceParamDelegationAttrName);
+  if (!records)
+    return false;
+  for (Attribute record : records)
+    if (tryApplySliceDelegationRecord(record, type, verdict))
+      return true;
+  return false;
+}
+
+static CAbiVerdict classifySingleRefCAbi(const CAbiSignatureSummary &s) {
+  CAbiVerdict verdict;
+  verdict.refIndex = s.refIndex;
+  verdict.refIsMut = s.refIsMut;
+  if (!s.refIsStruct) {
     verdict.blocker = kCAbiNotAllScalarBlocker.str();
     return verdict;
   }
-  // THE structural cap: at most ONE reference parameter, ever. Two are
-  // `noalias` to LLVM and a C caller may legally alias them -- measured at
-  // rustc 1.96.1 -O3, `kernel(a,b)` called with `a == b` returned 10 where
-  // the clang native returned 104, exit 0, no diagnostic. No library can
-  // disprove that its caller aliases, so this is not relaxable by analysis.
-  if (refCount >= 2) {
+  if (!s.refFaithful) {
     verdict.blocker =
-        ("it takes " + llvm::Twine(refCount) +
+        ("it takes a pointer to '" + s.refStructName +
+         "', whose layout model is not ABI-faithful (" + s.refBlocker + ")")
+            .str();
+    return verdict;
+  }
+  if (s.sawByValueStruct) {
+    verdict.blocker =
+        "it combines a pointer parameter with a by-value aggregate "
+        "elsewhere in the signature, a mixture this wave does not admit";
+    return verdict;
+  }
+  verdict.kind = CAbiClass::StructPointer;
+  verdict.refStructName = s.refStructName;
+  return verdict;
+}
+
+static CAbiVerdict classifyCAbiSignature(Operation *from, FunctionType type) {
+  CAbiSignatureSummary s = scanCAbiSignature(from, type);
+  if (std::optional<CAbiVerdict> sliceVerdict =
+          tryClassifySingleSliceCAbi(from, s))
+    return *sliceVerdict;
+
+  CAbiVerdict verdict;
+  verdict.refIndex = s.refIndex;
+  verdict.refIsMut = s.refIsMut;
+  // A slice, and anything with no C spelling at all, keeps FR-139's wording
+  // whatever else is in the signature (except FR-209's delegation diagnostic).
+  if (s.sliceCount != 0 || s.sawOther) {
+    if (s.sliceCount != 0 &&
+        matchCAbiDelegatedSliceBlocker(from, type, verdict))
+      return verdict;
+    verdict.blocker = kCAbiNotAllScalarBlocker.str();
+    return verdict;
+  }
+  // THE structural cap: at most ONE reference parameter, ever.
+  if (s.refCount >= 2) {
+    verdict.blocker =
+        ("it takes " + llvm::Twine(s.refCount) +
          " pointer arguments; a C caller may legally alias them, and two "
          "&mut references built from aliased pointers miscompile (measured)")
             .str();
     return verdict;
   }
-  if (refCount == 1) {
-    if (!refIsStruct) {
-      verdict.blocker = kCAbiNotAllScalarBlocker.str();
-      return verdict;
-    }
-    if (!refFaithful) {
-      verdict.blocker =
-          ("it takes a pointer to '" + refStructName +
-           "', whose layout model is not ABI-faithful (" + refBlocker + ")")
-              .str();
-      return verdict;
-    }
-    if (sawByValueStruct) {
-      verdict.blocker =
-          "it combines a pointer parameter with a by-value aggregate "
-          "elsewhere in the signature, a mixture this wave does not admit";
-      return verdict;
-    }
-    verdict.kind = CAbiClass::StructPointer;
-    verdict.refStructName = refStructName;
-    return verdict;
-  }
-  if (!byValueBlocker.empty()) {
+  if (s.refCount == 1)
+    return classifySingleRefCAbi(s);
+  if (!s.byValueBlocker.empty()) {
     verdict.blocker =
-        ("it " + llvm::Twine(byValueBlockerIsResult ? "returns" : "takes") +
-         " '" + byValueStructName +
+        ("it " + llvm::Twine(s.byValueBlockerIsResult ? "returns" : "takes") +
+         " '" + s.byValueStructName +
          "' by value, whose layout model is not ABI-faithful (" +
-         byValueBlocker + ")")
+         s.byValueBlocker + ")")
             .str();
     return verdict;
   }
   verdict.kind =
-      sawByValueStruct ? CAbiClass::ByValueStruct : CAbiClass::Scalar;
+      s.sawByValueStruct ? CAbiClass::ByValueStruct : CAbiClass::Scalar;
   return verdict;
 }
 
@@ -5382,13 +5579,8 @@ static bool moduleItemsNeedsRootImport(ArrayRef<Operation *> items,
   return needs;
 }
 
-LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
-  // FR-57a: a module carrying an `emitrust.extern_decl`-marked declaration
-  // is one translation unit's SHARD, not a program — the marked symbol's
-  // definition lives in another TU. Refuse it up front, mirroring FR-52's
-  // contract that forgetting a resolution step cannot silently emit a
-  // broken crate. Walk (not just the top level): a marked body-less method
-  // declaration sits inside an `emitrust.impl`.
+static LogicalResult verifyNoDeferredExternDecls(ModuleOp moduleOp) {
+  // FR-57a: refuse a module carrying an `emitrust.extern_decl`-marked decl.
   Operation *deferred = nullptr;
   moduleOp.walk([&](Operation *op) {
     if (!op->hasAttr(emitrust::kExternDeclAttrName))
@@ -5396,32 +5588,29 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
     deferred = op;
     return WalkResult::interrupt();
   });
-  if (deferred) {
-    auto symbol =
-        deferred->getAttrOfType<StringAttr>(SymbolTable::getSymbolAttrName());
-    return deferred->emitError()
-           << "unresolved deferred external '"
-           << (symbol ? symbol.getValue() : llvm::StringRef("<unknown>"))
-           << "': the module must be linked against the defining translation "
-              "unit before Rust emission";
-  }
-  // FR-110: collect every C++ method member's in-impl spelling up front --
-  // method_call and qualified call_opaque sites print through this map, and
-  // both can appear in functions emitted BEFORE the impl that owns the
-  // member (the impls are appended at the end of the module).
+  if (!deferred)
+    return success();
+  auto symbol =
+      deferred->getAttrOfType<StringAttr>(SymbolTable::getSymbolAttrName());
+  return deferred->emitError()
+         << "unresolved deferred external '"
+         << (symbol ? symbol.getValue() : llvm::StringRef("<unknown>"))
+         << "': the module must be linked against the defining translation "
+            "unit before Rust emission";
+}
+
+void RustEmitter::collectMethodRustNames(ModuleOp moduleOp) {
+  // FR-110: collect every C++ method member's in-impl spelling up front.
   for (auto implOp : moduleOp.getOps<emitrust::ImplOp>())
     for (auto funcOp : implOp.getBody().front().getOps<emitrust::FuncOp>())
       if (auto rustName = funcOp->getAttrOfType<StringAttr>(
               emitrust::kMethodRustNameAttrName))
         methodRustNames[SymbolTable::getSymbolName(funcOp).getValue()] = {
             implOp.getStructName(), rustName.getValue()};
-  // FR-70: a module reaching emission with an external-requirement GLOBAL
-  // still marked skipped `emitrust-lower-external-requirements`. Unlike a
-  // marked FUNCTION (body-less, so translation dies naturally), a
-  // declaration-only global is perfectly renderable — as DEFAULTED
-  // thread_local storage the C program never had — so silence here would be
-  // a miscompile, not an error. Refuse instead, completing the FR-52 marker
-  // contract for the global side.
+}
+
+static LogicalResult verifyNoUnloweredExternalGlobals(ModuleOp moduleOp) {
+  // FR-70: refuse any external-requirement global that skipped lowering.
   for (auto globalOp : moduleOp.getOps<emitrust::GlobalOp>())
     if (globalOp->hasAttr(emitrust::kExternalRequirementAttrName))
       return globalOp.emitError()
@@ -5429,490 +5618,422 @@ LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
              << globalOp.getSymName()
              << "': emitrust-lower-external-requirements must run before "
                 "Rust emission";
-  // FR-80, the ADDRESS side of the same contract: a surviving
-  // `emitrust.global_addr` was never rewritten to its `E::<getter>()` call
-  // — the lowering was skipped, or the target was never a requirement (a
-  // DEFINED const global's address has no supported Rust spelling). The op
-  // has no rendering of its own, so silence is impossible, but the named
-  // refusal beats a generic translation failure.
-  {
-    emitrust::GlobalAddrOp leakedAddr;
-    moduleOp.walk([&](emitrust::GlobalAddrOp addrOp) {
-      leakedAddr = addrOp;
-      return WalkResult::interrupt();
-    });
-    if (leakedAddr)
-      return leakedAddr.emitError()
-             << "unlowered external-requirement address of '"
-             << leakedAddr.getGlobal()
-             << "': emitrust-lower-external-requirements must run before "
-                "Rust emission";
-  }
-  // FR-78 marker contract: an `emitrust.opaque_union`-marked struct_def is
-  // a differing-aggregate-arm C union imported as an opaque byte blob. The
-  // importer rejects every access through any arm at its own site; if one
-  // leaks here anyway, nothing structural catches it — `emitrust.member`
-  // field names are not cross-checked against the struct_def, so the
-  // verifier passes and the rendered Rust selects a field the struct does
-  // not have: rustc E0609, a whole-crate loss with no source location
-  // (exactly how the pre-FR-78 union placeholder died). Refuse ANY member
-  // selection on a marked type — with ONE enumerated allowance (FR-83):
-  // a selection of the marked struct_def's single BLOB field by its own
-  // name, cross-checked against the def right here, so the selected field
-  // provably exists and the E0609 hazard cannot recur. That is how FR-83
-  // renders arm accesses as blob byte views; an arm name, any other name,
-  // or a marked def without exactly one field still refuses.
+  // FR-80: refuse any surviving `emitrust.global_addr`.
+  emitrust::GlobalAddrOp leakedAddr;
+  moduleOp.walk([&](emitrust::GlobalAddrOp addrOp) {
+    leakedAddr = addrOp;
+    return WalkResult::interrupt();
+  });
+  if (leakedAddr)
+    return leakedAddr.emitError()
+           << "unlowered external-requirement address of '"
+           << leakedAddr.getGlobal()
+           << "': emitrust-lower-external-requirements must run before "
+              "Rust emission";
+  return success();
+}
+
+static StringRef memberBaseStructName(emitrust::MemberOp memberOp) {
+  auto lvalueType =
+      dyn_cast<emitrust::LValueType>(memberOp.getOperand().getType());
+  if (!lvalueType)
+    return StringRef();
+  auto structType = dyn_cast<emitrust::StructType>(lvalueType.getValueType());
+  return structType ? structType.getName() : StringRef();
+}
+
+static LogicalResult verifyNoOpaqueUnionMemberLeaks(ModuleOp moduleOp) {
+  // FR-78 / FR-83: refuse member selections on `emitrust.opaque_union`
+  // structs other than the single cross-checked blob field.
   llvm::StringMap<StringAttr> opaqueUnionBlobFields;
-  for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>())
-    if (structDefOp->hasAttr(emitrust::kOpaqueUnionAttrName)) {
-      ArrayAttr fieldNames = structDefOp.getFieldNames();
-      StringAttr blobField = fieldNames.size() == 1
-                                 ? dyn_cast<StringAttr>(fieldNames[0])
-                                 : StringAttr();
-      opaqueUnionBlobFields[structDefOp.getSymName()] = blobField;
-    }
-  if (!opaqueUnionBlobFields.empty()) {
-    emitrust::MemberOp leaked;
-    llvm::StringRef leakedUnion;
-    moduleOp.walk([&](emitrust::MemberOp memberOp) {
-      auto lvalueType =
-          dyn_cast<emitrust::LValueType>(memberOp.getOperand().getType());
-      auto structType =
-          lvalueType ? dyn_cast<emitrust::StructType>(lvalueType.getValueType())
-                     : emitrust::StructType();
-      if (!structType)
-        return WalkResult::advance();
-      auto it = opaqueUnionBlobFields.find(structType.getName());
-      if (it == opaqueUnionBlobFields.end())
-        return WalkResult::advance();
-      if (it->second && memberOp.getMember() == it->second.getValue())
-        return WalkResult::advance();
-      leaked = memberOp;
-      leakedUnion = structType.getName();
-      return WalkResult::interrupt();
-    });
-    if (leaked)
-      return leaked.emitError()
-             << "opaque union '" << leakedUnion
-             << "' member access leaked to emission; the importer must "
-                "reject this at the access site";
+  for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>()) {
+    if (!structDefOp->hasAttr(emitrust::kOpaqueUnionAttrName))
+      continue;
+    ArrayAttr fieldNames = structDefOp.getFieldNames();
+    StringAttr blobField = fieldNames.size() == 1
+                               ? dyn_cast<StringAttr>(fieldNames[0])
+                               : StringAttr();
+    opaqueUnionBlobFields[structDefOp.getSymName()] = blobField;
   }
-  // FR-173: the GENERAL structural backstop the marker check above is one
-  // special case of. FR-78 only inspects member ops whose BASE TYPE is the
-  // marked union, so a selection made against the PARENT struct sailed
-  // straight through -- measured at HEAD, a module selecting "opaque" on a
-  // `struct S` with fields ["cmd", "u"] translated with rc=0 and rendered
-  // `v0.opaque[...]`, which is the very rustc E0609 whole-crate loss FR-78
-  // exists to prevent, just reached by a different route. So cross-check
-  // EVERY `emitrust.member` whose base names a struct_def OF THIS MODULE
-  // against that def's field list; a struct type this module carries no
-  // def for (an extern or opaque record) has no field list here and is not
-  // this check's business.
-  //
-  // ORDER IS LOAD-BEARING: this runs AFTER the marker check, never before.
-  // An ARM selection on a marked union violates both rules at once, and
-  // FR-78's wording is the one that names the broken contract and the
-  // importer's obligation (test/Target/Rust/errors.mlir pins it, and
-  // test/Target/Rust/member-field-backstop.mlir pins the ordering).
-  {
-    llvm::StringMap<llvm::StringSet<>> structFields;
-    for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>()) {
-      llvm::StringSet<> &names = structFields[structDefOp.getSymName()];
-      for (Attribute nameAttr : structDefOp.getFieldNames())
-        if (auto str = dyn_cast<StringAttr>(nameAttr))
-          names.insert(str.getValue());
-    }
-    emitrust::MemberOp bad;
-    llvm::StringRef badStruct;
-    moduleOp.walk([&](emitrust::MemberOp memberOp) {
-      auto lvalueType =
-          dyn_cast<emitrust::LValueType>(memberOp.getOperand().getType());
-      auto structType =
-          lvalueType ? dyn_cast<emitrust::StructType>(lvalueType.getValueType())
-                     : emitrust::StructType();
-      if (!structType)
-        return WalkResult::advance();
-      auto it = structFields.find(structType.getName());
-      if (it == structFields.end())
-        return WalkResult::advance();
-      if (it->second.contains(memberOp.getMember()))
-        return WalkResult::advance();
-      bad = memberOp;
-      badStruct = structType.getName();
-      return WalkResult::interrupt();
-    });
-    if (bad)
-      return bad.emitError()
-             << "member '" << bad.getMember() << "' does not exist on struct '"
-             << badStruct << "'";
-  }
-  // FR-77: a fn-ptr constant is rendered by writing its opaque
-  // `Some(<name>)` text verbatim, and that name is NOT a symbol use — no
-  // verifier, no walk, nothing structural keeps a planner change from
-  // handing this emitter a module that spells out a function it does not
-  // contain. The rendered crate would be rustc E0425: a whole-crate loss
-  // this emitter could have refused with a located diagnostic. So, marker-
-  // contract style, refuse any identifier-shaped fn_ptr-typed
-  // `Some(<name>)` — global initializers (recursed through aggregates) and
-  // `emitrust.constant` rvalues alike — whose name is not a function item
-  // of this module.
-  {
-    llvm::StringSet<> fnItems;
-    moduleOp.walk(
-        [&](emitrust::FuncOp fn) { fnItems.insert(fn.getSymName()); });
-    for (auto globalOp : moduleOp.getOps<emitrust::GlobalOp>())
-      if (Attribute init = globalOp.getInitAttr())
-        if (failed(verifyFnPtrTargetsPresent(globalOp.getOperation(), init,
-                                             globalOp.getType(), fnItems)))
-          return failure();
-    WalkResult dangling = moduleOp.walk([&](emitrust::ConstantOp constant) {
-      if (failed(verifyFnPtrTargetsPresent(constant.getOperation(),
-                                           constant.getValue(),
-                                           constant.getType(), fnItems)))
-        return WalkResult::interrupt();
+  if (opaqueUnionBlobFields.empty())
+    return success();
+  emitrust::MemberOp leaked;
+  llvm::StringRef leakedUnion;
+  moduleOp.walk([&](emitrust::MemberOp memberOp) {
+    StringRef structName = memberBaseStructName(memberOp);
+    if (structName.empty())
       return WalkResult::advance();
-    });
-    if (dangling.wasInterrupted())
+    auto it = opaqueUnionBlobFields.find(structName);
+    if (it == opaqueUnionBlobFields.end())
+      return WalkResult::advance();
+    if (it->second && memberOp.getMember() == it->second.getValue())
+      return WalkResult::advance();
+    leaked = memberOp;
+    leakedUnion = structName;
+    return WalkResult::interrupt();
+  });
+  if (!leaked)
+    return success();
+  return leaked.emitError()
+         << "opaque union '" << leakedUnion
+         << "' member access leaked to emission; the importer must "
+            "reject this at the access site";
+}
+
+static LogicalResult verifyStructMemberFieldsExist(ModuleOp moduleOp) {
+  // FR-173: cross-check every `emitrust.member` whose base names a
+  // `struct_def` of this module against that def's field list. Must run
+  // AFTER `verifyNoOpaqueUnionMemberLeaks`.
+  llvm::StringMap<llvm::StringSet<>> structFields;
+  for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>()) {
+    llvm::StringSet<> &names = structFields[structDefOp.getSymName()];
+    for (Attribute nameAttr : structDefOp.getFieldNames())
+      if (auto str = dyn_cast<StringAttr>(nameAttr))
+        names.insert(str.getValue());
+  }
+  emitrust::MemberOp bad;
+  llvm::StringRef badStruct;
+  moduleOp.walk([&](emitrust::MemberOp memberOp) {
+    StringRef structName = memberBaseStructName(memberOp);
+    if (structName.empty())
+      return WalkResult::advance();
+    auto it = structFields.find(structName);
+    if (it == structFields.end() || it->second.contains(memberOp.getMember()))
+      return WalkResult::advance();
+    bad = memberOp;
+    badStruct = structName;
+    return WalkResult::interrupt();
+  });
+  if (!bad)
+    return success();
+  return bad.emitError() << "member '" << bad.getMember()
+                         << "' does not exist on struct '" << badStruct << "'";
+}
+
+static LogicalResult verifyModuleFnPtrTargets(ModuleOp moduleOp) {
+  // FR-77: refuse any identifier-shaped fn_ptr `Some(<name>)` whose target is
+  // not a function item of this module.
+  llvm::StringSet<> fnItems;
+  moduleOp.walk([&](emitrust::FuncOp fn) { fnItems.insert(fn.getSymName()); });
+  for (auto globalOp : moduleOp.getOps<emitrust::GlobalOp>()) {
+    Attribute init = globalOp.getInitAttr();
+    if (init && failed(verifyFnPtrTargetsPresent(globalOp.getOperation(), init,
+                                                 globalOp.getType(), fnItems)))
       return failure();
   }
-  // W2.17: the has_drop struct set, collected once before any function is
-  // emitted -- the per-function liveness analyses consult it to keep every
-  // binding of a destructor-carrying struct initialized and its stores live.
+  WalkResult dangling = moduleOp.walk([&](emitrust::ConstantOp constant) {
+    if (failed(verifyFnPtrTargetsPresent(constant.getOperation(),
+                                         constant.getValue(),
+                                         constant.getType(), fnItems)))
+      return WalkResult::interrupt();
+    return WalkResult::advance();
+  });
+  return dangling.wasInterrupted() ? failure() : success();
+}
+
+static bool isStructLocallyNonCopy(emitrust::StructDefOp def) {
+  if (def->hasAttr(emitrust::kHasDropAttrName) ||
+      def->hasAttr(emitrust::kHasCopyCtorAttrName))
+    return true;
+  for (Attribute a : def.getFieldTypes()) {
+    auto opaque = dyn_cast<emitrust::OpaqueType>(cast<TypeAttr>(a).getValue());
+    if (opaque && (opaque.getValue().starts_with("Vec<") ||
+                   opaque.getValue() == "String"))
+      return true;
+  }
+  return false;
+}
+
+static bool structHasNonCopyField(emitrust::StructDefOp def,
+                                  const llvm::StringSet<> &nonCopyNames) {
+  for (Attribute a : def.getFieldTypes()) {
+    Type type = cast<TypeAttr>(a).getValue();
+    while (auto arrayType = dyn_cast<emitrust::ArrayType>(type))
+      type = arrayType.getElementType();
+    auto structType = dyn_cast<emitrust::StructType>(type);
+    if (structType && nonCopyNames.contains(structType.getName()))
+      return true;
+  }
+  return false;
+}
+
+void RustEmitter::computeDropAndNonCopyStructs(ModuleOp moduleOp) {
+  // W2.17: the has_drop struct set.
   dropStructNames.clear();
-  for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>())
-    if (structDefOp->hasAttr(emitrust::kHasDropAttrName))
-      dropStructNames.insert(structDefOp.getSymName());
-  // FR-124: the non-Copy struct set. Seed with the per-struct local
-  // triggers (the exact predicates emitStructDef used before this pass),
-  // then propagate through struct-typed fields to a fixpoint: a struct
-  // with a non-Copy field cannot derive Copy (E0204). Fields form a DAG
-  // in the emitted image, so the fixpoint terminates trivially.
-  // FR-150: the shadowed-prelude set, collected before ANY item is rendered
-  // because the very first struct_def may already carry a fn-ptr field whose
-  // `Option<..>` needs the qualified spelling. A module that shadows nothing
-  // leaves this empty and every rendering below is byte-identical to what it
-  // was before this FR.
-  shadowedPreludeNames = emitrust::collectShadowedPreludeNames(moduleOp);
   nonCopyStructNames.clear();
-  {
-    llvm::SmallVector<emitrust::StructDefOp> structDefs(
-        moduleOp.getOps<emitrust::StructDefOp>());
-    auto locallyNonCopy = [](emitrust::StructDefOp def) {
-      if (def->hasAttr(emitrust::kHasDropAttrName))
-        return true;
-      // W2.23: a class with a user copy constructor loses `Copy` too -- the
-      // imported ctor call is the ONLY copy point, and a bitwise `Copy` at a
-      // by-value pass would silently substitute for the user's constructor.
-      if (def->hasAttr(emitrust::kHasCopyCtorAttrName))
-        return true;
-      return llvm::any_of(def.getFieldTypes(), [](Attribute a) {
-        auto opaque =
-            dyn_cast<emitrust::OpaqueType>(cast<TypeAttr>(a).getValue());
-        return opaque && (opaque.getValue().starts_with("Vec<") ||
-                          opaque.getValue() == "String");
-      });
-    };
-    for (auto def : structDefs)
-      if (locallyNonCopy(def))
+  llvm::SmallVector<emitrust::StructDefOp> structDefs(
+      moduleOp.getOps<emitrust::StructDefOp>());
+  for (auto def : structDefs) {
+    if (def->hasAttr(emitrust::kHasDropAttrName))
+      dropStructNames.insert(def.getSymName());
+    if (isStructLocallyNonCopy(def))
+      nonCopyStructNames.insert(def.getSymName());
+  }
+  // FR-124: propagate non-Copy through struct-typed fields to a fixpoint.
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (auto def : structDefs) {
+      if (nonCopyStructNames.contains(def.getSymName()))
+        continue;
+      if (structHasNonCopyField(def, nonCopyStructNames)) {
         nonCopyStructNames.insert(def.getSymName());
-    bool changed = true;
-    while (changed) {
-      changed = false;
-      for (auto def : structDefs) {
-        if (nonCopyStructNames.contains(def.getSymName()))
-          continue;
-        bool fieldNonCopy = llvm::any_of(def.getFieldTypes(), [&](Attribute a) {
-          Type type = cast<TypeAttr>(a).getValue();
-          while (auto arrayType = dyn_cast<emitrust::ArrayType>(type))
-            type = arrayType.getElementType();
-          auto structType = dyn_cast<emitrust::StructType>(type);
-          return structType &&
-                 nonCopyStructNames.contains(structType.getName());
-        });
-        if (fieldNonCopy) {
-          nonCopyStructNames.insert(def.getSymName());
-          changed = true;
-        }
+        changed = true;
       }
     }
   }
-  // FR-182: the structs rendered `#[repr(C)]`, decided BEFORE any item is
-  // emitted -- a struct_def is rendered long before the exported function
-  // that names it, so the answer cannot be discovered in `emitFunc`.
-  //
-  // The closure is TRANSITIVE and that is a correctness requirement, not an
-  // optimisation: if exported `A` contains `B`, A's own field offsets depend
-  // on B's layout, so B must be `#[repr(C)]` too or A's asserted offsets are
-  // not the ones rustc will use. MEASURED (FR-181 spike): `#[repr(C)]` makes
-  // flac_validate byte-identical to the clang native on all 6 corpus
-  // vectors, where the default repr is WRONG and SILENT -- the struct is the
-  // same SIZE under both reprs, so no size check catches it, and
-  // `improper_ctypes_definitions` does not fire for a raw pointer to a
-  // non-`repr(C)` struct.
-  //
-  // Empty without `--c-abi-exports`; that is what keeps every crate golden
-  // byte-identical, and it is checked, not assumed
-  // (test/Driver/c-abi-exports-structs.c diffs the two roots).
+}
+
+static bool funcContainsAsyncHandleCall(Operation *op) {
+  bool isAsyncFn = false;
+  op->walk([&](emitrust::MethodCallOp call) {
+    if (isAsyncHandleCall(call))
+      isAsyncFn = true;
+  });
+  return isAsyncFn;
+}
+
+static void noteCAbiReachableStruct(Type type, llvm::StringSet<> &reprCStructs,
+                                    SmallVectorImpl<StringRef> &worklist) {
+  Type inner = type;
+  bool isMut = false;
+  if (Type pointee = unwrapRefPointee(inner, isMut))
+    inner = pointee;
+  while (auto arrayType = dyn_cast<emitrust::ArrayType>(inner))
+    inner = arrayType.getElementType();
+  if (auto structType = dyn_cast<emitrust::StructType>(inner))
+    if (reprCStructs.insert(structType.getName()).second)
+      worklist.push_back(structType.getName());
+}
+
+bool RustEmitter::shouldSeedCAbiReprCStructs(emitrust::FuncOp funcOp) const {
+  StringAttr symbolAttr = SymbolTable::getSymbolName(funcOp);
+  if (!symbolAttr)
+    return false;
+  StringRef symbol = symbolAttr.getValue();
+  // Same gates as `emitFunc`: skip per-TU module items, unexported items,
+  // requirement-generic items, and async functions.
+  if (!itemModulePath(symbol).empty() || itemVisibility(symbol).empty() ||
+      funcOp->hasAttr(emitrust::kExternalsGenericAttrName))
+    return false;
+  if (funcContainsAsyncHandleCall(funcOp))
+    return false;
+  CAbiVerdict verdict = classifyCAbiSignature(funcOp, funcOp.getFunctionType());
+  // FR-226: an unaccessed pointer is spelled `*mut core::ffi::c_void` and
+  // makes no layout claim about its pointee.
+  return verdict.kind != CAbiClass::Refused &&
+         verdict.kind != CAbiClass::Scalar &&
+         verdict.kind != CAbiClass::UnaccessedPointer;
+}
+
+void RustEmitter::computeCAbiReprCStructs(ModuleOp moduleOp) {
+  // FR-182: transitive closure of `#[repr(C)]` structs reachable from
+  // admitted C-ABI signatures. Empty without `--c-abi-exports`.
   cAbiReprCStructs.clear();
   cAbiPointerWrappers.clear();
-  if (options.cAbiExports) {
-    llvm::StringMap<emitrust::StructDefOp> structDefsByName;
-    for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>())
-      structDefsByName[structDefOp.getSymName()] = structDefOp;
-    llvm::SmallVector<StringRef> worklist;
-    auto noteReachable = [&](Type type) {
-      Type inner = type;
-      if (auto mutRef = dyn_cast<emitrust::MutRefType>(inner))
-        inner = mutRef.getPointee();
-      else if (auto ref = dyn_cast<emitrust::RefType>(inner))
-        inner = ref.getPointee();
-      while (auto arrayType = dyn_cast<emitrust::ArrayType>(inner))
-        inner = arrayType.getElementType();
-      if (auto structType = dyn_cast<emitrust::StructType>(inner))
-        if (cAbiReprCStructs.insert(structType.getName()).second)
-          worklist.push_back(structType.getName());
-    };
-    for (auto funcOp : moduleOp.getOps<emitrust::FuncOp>()) {
-      StringAttr symbolAttr = SymbolTable::getSymbolName(funcOp);
-      if (!symbolAttr)
-        continue;
-      StringRef symbol = symbolAttr.getValue();
-      // The same three gates `emitFunc` applies: a per-TU module item is
-      // translation-unit-local and never exported (FR-159), an unexported
-      // item has no C symbol to give, and a requirement-generic item has no
-      // single symbol at all (FR-52).
-      if (!itemModulePath(symbol).empty() || itemVisibility(symbol).empty() ||
-          funcOp->hasAttr(emitrust::kExternalsGenericAttrName))
-        continue;
-      // ...and FR-62 slice 5c's: an `async fn` has no C calling convention.
-      bool isAsyncFn = false;
-      funcOp->walk([&](emitrust::MethodCallOp call) {
-        if (isAsyncHandleCall(call))
-          isAsyncFn = true;
-      });
-      if (isAsyncFn)
-        continue;
-      CAbiVerdict verdict =
-          classifyCAbiSignature(funcOp, funcOp.getFunctionType());
-      // FR-226: an unaccessed pointer is spelled `*mut core::ffi::c_void` and
-      // is never dereferenced, so the wrapper makes NO layout claim about the
-      // pointee and the struct behind it does not join the `#[repr(C)]`
-      // closure. Noting it here would be worse than redundant: it would add a
-      // repr and layout assertions to a struct that never crosses the
-      // boundary, shifting the emitted bytes of an unrelated item, and it
-      // would make the export hostage to a faithfulness verdict nothing in it
-      // depends on.
-      if (verdict.kind == CAbiClass::Refused ||
-          verdict.kind == CAbiClass::Scalar ||
-          verdict.kind == CAbiClass::UnaccessedPointer)
-        continue;
-      for (Type input : funcOp.getFunctionType().getInputs())
-        noteReachable(input);
-      for (Type result : funcOp.getFunctionType().getResults())
-        noteReachable(result);
-    }
-    while (!worklist.empty()) {
-      StringRef name = worklist.pop_back_val();
-      auto found = structDefsByName.find(name);
-      if (found == structDefsByName.end())
-        continue;
-      for (Attribute typeAttr : found->second.getFieldTypes())
-        noteReachable(cast<TypeAttr>(typeAttr).getValue());
-    }
+  if (!options.cAbiExports)
+    return;
+  llvm::StringMap<emitrust::StructDefOp> structDefsByName;
+  for (auto structDefOp : moduleOp.getOps<emitrust::StructDefOp>())
+    structDefsByName[structDefOp.getSymName()] = structDefOp;
+  llvm::SmallVector<StringRef> worklist;
+  for (auto funcOp : moduleOp.getOps<emitrust::FuncOp>()) {
+    if (!shouldSeedCAbiReprCStructs(funcOp))
+      continue;
+    for (Type input : funcOp.getFunctionType().getInputs())
+      noteCAbiReachableStruct(input, cAbiReprCStructs, worklist);
+    for (Type result : funcOp.getFunctionType().getResults())
+      noteCAbiReachableStruct(result, cAbiReprCStructs, worklist);
   }
-  // FR-62 slice 5c: the shared `mod actor_rt` epilogue exists once per
-  // crate and its text is flavor-specific, so every anchor in one module
-  // must agree on the mode. The driver never produces a mixed module
-  // (--actor-mode is global); reaching emission with one must fail loudly
-  // at the disagreeing anchor, never emit one flavor's runtime under the
-  // other's wrappers.
+  while (!worklist.empty()) {
+    auto found = structDefsByName.find(worklist.pop_back_val());
+    if (found == structDefsByName.end())
+      continue;
+    for (Attribute typeAttr : found->second.getFieldTypes())
+      noteCAbiReachableStruct(cast<TypeAttr>(typeAttr).getValue(),
+                              cAbiReprCStructs, worklist);
+  }
+}
+
+FailureOr<emitrust::ActorRuntimeOp>
+RustEmitter::validateActorRuntimes(ModuleOp moduleOp) {
+  // FR-62 slice 5c + FR-179: record every runtime-managed owner and verify
+  // all anchors in the module agree on actor_rt mode.
   emitrust::ActorRuntimeOp firstAnchor;
   for (auto runtime : moduleOp.getOps<emitrust::ActorRuntimeOp>()) {
-    // FR-179: record every runtime-managed owner before any function is
-    // rendered -- the C-ABI wrapper decision in `emitFunc` needs it.
     actorRuntimeOwners.insert(runtime.getActor());
     if (!firstAnchor) {
       firstAnchor = runtime;
       continue;
     }
-    if (runtime.getMode() != firstAnchor.getMode())
-      return runtime.emitError("actor '")
-             << runtime.getActor() << "' mode disagrees with actor '"
-             << firstAnchor.getActor()
-             << "': one module carries one actor_rt runtime flavor";
+    if (runtime.getMode() != firstAnchor.getMode()) {
+      runtime.emitError("actor '")
+          << runtime.getActor() << "' mode disagrees with actor '"
+          << firstAnchor.getActor()
+          << "': one module carries one actor_rt runtime flavor";
+      return failure();
+    }
   }
-  // FR-159: per-TU Rust modules. A top-level item whose SYMBOL is the
-  // absolute path `crate::<module>::<leaf>` is bucketed here and rendered
-  // below inside `mod <module> { .. }` under its leaf name; use sites
-  // already spell the whole path, so nothing else in the emitter changes. A
-  // module whose symbols carry no path leaves both containers empty and
-  // takes the historical flat path, byte for byte.
+  return firstAnchor;
+}
+
+static bool isSupportedModuleLevelOp(Operation *op) {
+  return isa<emitrust::UseOp, emitrust::VerbatimOp, emitrust::FuncOp,
+             emitrust::ImplOp, emitrust::StructDefOp, emitrust::EnumDefOp,
+             emitrust::DataEnumDefOp, emitrust::GlobalOp, emitrust::TraitDefOp,
+             emitrust::ActorRuntimeOp>(op);
+}
+
+LogicalResult RustEmitter::emitOrBucketModuleOp(
+    Operation &op, SmallVectorImpl<StringRef> &modulePaths,
+    llvm::StringMap<SmallVector<Operation *>> &moduleItems) {
+  if (!isSupportedModuleLevelOp(&op))
+    return op.emitOpError("unable to translate op");
+  StringAttr symbol = SymbolTable::getSymbolName(&op);
+  StringRef path = symbol ? itemModulePath(symbol.getValue()) : StringRef();
+  if (path.empty())
+    return emitOperation(op);
+  if (!isa<emitrust::FuncOp, emitrust::StructDefOp, emitrust::EnumDefOp,
+           emitrust::DataEnumDefOp, emitrust::GlobalOp>(&op))
+    return op.emitOpError()
+           << "cannot render '" << symbol.getValue()
+           << "' inside a Rust module: this item kind has no module form";
+  auto [it, inserted] = moduleItems.try_emplace(path);
+  if (inserted)
+    modulePaths.push_back(it->first());
+  it->second.push_back(&op);
+  return success();
+}
+
+LogicalResult RustEmitter::emitTopLevelModuleOps(
+    ModuleOp moduleOp, SmallVectorImpl<StringRef> &modulePaths,
+    llvm::StringMap<SmallVector<Operation *>> &moduleItems) {
   // FR-228: the crate-wide stdout runtime is rendered FIRST, whatever its IR
-  // position. `macro_rules!` scoping is textual, so the `print!`/`println!`
-  // shadows only cover uses that FOLLOW them -- and a use that misses the
-  // shadow silently falls back to std's macro, whose LineWriter would
-  // interleave with the buffered writer and reorder the program's output.
-  // Import puts these at block begin, but a `--link` merge re-seats them
-  // behind every earlier shard's items, so the guarantee is made here.
+  // position.
   for (Operation &op : *moduleOp.getBody())
     if (op.hasAttr(emitrust::kStdoutRuntimeAttrName) &&
         failed(emitOperation(op)))
       return failure();
-  llvm::SmallVector<StringRef> modulePaths;
-  llvm::StringMap<llvm::SmallVector<Operation *>> moduleItems;
   for (Operation &op : *moduleOp.getBody()) {
     if (op.hasAttr(emitrust::kStdoutRuntimeAttrName))
       continue;
-    if (!isa<emitrust::UseOp, emitrust::VerbatimOp, emitrust::FuncOp,
-             emitrust::ImplOp, emitrust::StructDefOp, emitrust::EnumDefOp,
-             emitrust::DataEnumDefOp, emitrust::GlobalOp, emitrust::TraitDefOp,
-             emitrust::ActorRuntimeOp>(&op))
-      return op.emitOpError("unable to translate op");
-    StringAttr symbol = SymbolTable::getSymbolName(&op);
-    StringRef path = symbol ? itemModulePath(symbol.getValue()) : StringRef();
-    if (!path.empty()) {
-      // Only the item kinds whose emitters print `itemLeafName` may be
-      // bucketed. Anything else would render its FULL path where an item
-      // name belongs (`fn crate::tu0::add1`), which is not Rust -- refuse
-      // it here with a location rather than emit it.
-      if (!isa<emitrust::FuncOp, emitrust::StructDefOp, emitrust::EnumDefOp,
-               emitrust::DataEnumDefOp, emitrust::GlobalOp>(&op))
-        return op.emitOpError()
-               << "cannot render '" << symbol.getValue()
-               << "' inside a Rust module: this item kind has no module form";
-      auto [it, inserted] = moduleItems.try_emplace(path);
-      if (inserted)
-        modulePaths.push_back(it->first());
-      it->second.push_back(&op);
-      continue;
-    }
-    if (failed(emitOperation(op)))
+    if (failed(emitOrBucketModuleOp(op, modulePaths, moduleItems)))
       return failure();
   }
-  // FR-173 D2: a module item may still NAME a crate-ROOT item, and inside
-  // `mod tu<N>` a bare name resolves in the MODULE's namespace. The
-  // measured case is the FR-159 sink itself: only a shape-CONFLICTING
-  // record sinks, so a sunk `struct S { struct P p; }` leaves `P` at the
-  // root and the emitted `pub(crate) p: P` is rustc
-  // `error[E0425]: cannot find type 'P' in this scope` -- the whole crate
-  // lost to a rustc error with no source location, which is the direction
-  // FR-159's own escape guard exists to refuse. `use super::*;` at the head
-  // of the module resolves the whole class at once, and a module item's own
-  // name still wins over it (an explicit item shadows a glob import), which
-  // is exactly what the sink needs.
-  //
-  // The import is emitted only for a module that actually REACHES a root
-  // name: an unused `use super::*;` is a rustc `unused_imports` warning
-  // (measured), and every module the emitter produced before FR-173 names
-  // nothing at the root and so keeps its bytes exactly
-  // (test/Target/Rust/module-items.mlir,
-  // test/Driver/link-merge-module-sink.c,
-  // test/EndToEnd/link-module-sink-e2e.c).
+  return success();
+}
+
+static llvm::StringSet<> collectRootItemNames(ModuleOp moduleOp) {
   llvm::StringSet<> rootItemNames;
-  if (!modulePaths.empty())
-    for (Operation &op : *moduleOp.getBody())
-      if (StringAttr symbol = SymbolTable::getSymbolName(&op))
-        if (itemModulePath(symbol.getValue()).empty())
-          rootItemNames.insert(symbol.getValue());
-  // One `mod` per distinct path, as an epilogue in first-appearance order,
-  // each item in the order it had at the top level.
-  //
-  // FR-231: a path may now be NESTED (`crate::geo::inner::twice`, which
-  // FR-231's `--namespace-modules` produces for `namespace geo { namespace
-  // inner { ... } }`), so this renders a real TREE. Writing the dotted path
-  // straight after `mod`, as the pre-FR-231 loop did, spelled `mod geo::inner
-  // {`, which is not Rust -- a crate that does not parse, which is strictly
-  // worse than a located refusal. Two properties are load-bearing and
-  // MEASURED against rustc:
-  //
-  //  - a nested `mod` must be `pub(crate)`. The crate root spells
-  //    `crate::geo::inner::twice`, and a plain `mod inner` is private to
-  //    `geo`, so the root's own use site is rustc E0603. The OUTERMOST level
-  //    keeps the bare `mod`: it is private to the crate root, which is an
-  //    ancestor of every use site, and keeping it bare is what reproduces
-  //    FR-159's per-TU module bytes exactly.
-  //  - a nested module's root import is `use crate::*`, not `use super::*`.
-  //    `super` is the enclosing NAMESPACE module at depth > 1, not the crate
-  //    root, and a glob is not transitively re-exported through the parent's
-  //    own glob.
-  //
-  // A single-segment path renders byte-for-byte as before: the grouping below
-  // preserves first-appearance order, no `#[allow]` fires on a snake_case
-  // `tu<N>`, and depth 0 emits neither `pub(crate)` nor `use crate::*`.
-  std::function<LogicalResult(StringRef, ArrayRef<StringRef>, unsigned)>
-      renderModuleLevel = [&](StringRef prefix, ArrayRef<StringRef> paths,
-                              unsigned depth) -> LogicalResult {
-    llvm::SmallVector<StringRef> segmentOrder;
-    llvm::StringMap<llvm::SmallVector<StringRef>> bySegment;
-    for (StringRef path : paths) {
-      StringRef segment = path.drop_front(prefix.size()).split("::").first;
-      auto [it, inserted] = bySegment.try_emplace(segment);
-      if (inserted)
-        segmentOrder.push_back(it->first());
-      it->second.push_back(path);
-    }
-    for (StringRef segment : segmentOrder) {
-      std::string full = (prefix + segment).str();
-      // FR-140: `--preserve-c-names` keeps a C++ namespace's own
-      // capitalization, so `namespace Game` reaches here as `mod Game` --
-      // rustc's `non_snake_case` lint, which the emitted crate denies. The
-      // cover goes on the `mod` item, the same posture every other item that
-      // can carry a non-snake C spelling takes.
-      if (emitrust::tripsNonSnakeCase(segment))
-        os << "#[allow(non_snake_case)]\n";
-      if (depth > 0)
-        os << "pub(crate) ";
-      os << "mod " << segment << " {\n";
-      increaseIndent();
-      llvm::SmallVector<StringRef> deeper;
-      for (StringRef path : bySegment[segment])
-        if (path.size() > full.size())
-          deeper.push_back(path);
-      auto owned = moduleItems.find(full);
-      if (owned != moduleItems.end()) {
-        if (moduleItemsNeedsRootImport(owned->second, rootItemNames))
-          os << (depth == 0 ? "use super::*;\n" : "use crate::*;\n");
-        llvm::SaveAndRestore moduleScope(moduleItemVisibility,
-                                         StringRef("pub(crate) "));
-        for (Operation *item : owned->second)
-          if (failed(emitOperation(*item)))
-            return failure();
-      }
-      if (!deeper.empty()) {
-        std::string childPrefix = full + "::";
-        if (failed(renderModuleLevel(childPrefix, deeper, depth + 1)))
-          return failure();
-      }
-      decreaseIndent();
-      os << "}\n";
-    }
-    return success();
-  };
-  if (!modulePaths.empty() &&
-      failed(renderModuleLevel(StringRef(), modulePaths, 0)))
+  for (Operation &op : *moduleOp.getBody()) {
+    StringAttr symbol = SymbolTable::getSymbolName(&op);
+    if (symbol && itemModulePath(symbol.getValue()).empty())
+      rootItemNames.insert(symbol.getValue());
+  }
+  return rootItemNames;
+}
+
+LogicalResult
+RustEmitter::emitOwnedModuleItems(ArrayRef<Operation *> items, unsigned depth,
+                                  const llvm::StringSet<> &rootItemNames) {
+  if (moduleItemsNeedsRootImport(items, rootItemNames))
+    os << (depth == 0 ? "use super::*;\n" : "use crate::*;\n");
+  llvm::SaveAndRestore moduleScope(moduleItemVisibility,
+                                   StringRef("pub(crate) "));
+  for (Operation *item : items)
+    if (failed(emitOperation(*item)))
+      return failure();
+  return success();
+}
+
+LogicalResult RustEmitter::emitModuleSegment(
+    StringRef prefix, StringRef segment, ArrayRef<StringRef> segmentPaths,
+    unsigned depth,
+    const llvm::StringMap<SmallVector<Operation *>> &moduleItems,
+    const llvm::StringSet<> &rootItemNames) {
+  std::string full = (prefix + segment).str();
+  // FR-140: `--preserve-c-names` keeps a C++ namespace's own capitalization.
+  if (emitrust::tripsNonSnakeCase(segment))
+    os << "#[allow(non_snake_case)]\n";
+  if (depth > 0)
+    os << "pub(crate) ";
+  os << "mod " << segment << " {\n";
+  increaseIndent();
+  llvm::SmallVector<StringRef> deeper;
+  for (StringRef path : segmentPaths)
+    if (path.size() > full.size())
+      deeper.push_back(path);
+  auto owned = moduleItems.find(full);
+  if (owned != moduleItems.end() &&
+      failed(emitOwnedModuleItems(owned->second, depth, rootItemNames)))
     return failure();
-  // FR-179: the C-ABI wrappers for FR-62 actor-lifted owner methods, at
-  // MODULE scope (a `#[no_mangle] extern "C"` item cannot live inside an
-  // `impl`). Nothing is collected without `--c-abi-exports`, so a default
-  // run reaches this with an empty list and emits not one byte.
+  if (!deeper.empty()) {
+    std::string childPrefix = full + "::";
+    if (failed(renderModuleLevel(childPrefix, deeper, depth + 1, moduleItems,
+                                 rootItemNames)))
+      return failure();
+  }
+  decreaseIndent();
+  os << "}\n";
+  return success();
+}
+
+LogicalResult RustEmitter::renderModuleLevel(
+    StringRef prefix, ArrayRef<StringRef> paths, unsigned depth,
+    const llvm::StringMap<SmallVector<Operation *>> &moduleItems,
+    const llvm::StringSet<> &rootItemNames) {
+  llvm::SmallVector<StringRef> segmentOrder;
+  llvm::StringMap<llvm::SmallVector<StringRef>> bySegment;
+  for (StringRef path : paths) {
+    StringRef segment = path.drop_front(prefix.size()).split("::").first;
+    auto [it, inserted] = bySegment.try_emplace(segment);
+    if (inserted)
+      segmentOrder.push_back(it->first());
+    it->second.push_back(path);
+  }
+  for (StringRef segment : segmentOrder)
+    if (failed(emitModuleSegment(prefix, segment, bySegment[segment], depth,
+                                 moduleItems, rootItemNames)))
+      return failure();
+  return success();
+}
+
+LogicalResult RustEmitter::emitModule(ModuleOp moduleOp) {
+  if (failed(verifyNoDeferredExternDecls(moduleOp)))
+    return failure();
+  collectMethodRustNames(moduleOp);
+  if (failed(verifyNoUnloweredExternalGlobals(moduleOp)))
+    return failure();
+  if (failed(verifyNoOpaqueUnionMemberLeaks(moduleOp)))
+    return failure();
+  if (failed(verifyStructMemberFieldsExist(moduleOp)))
+    return failure();
+  if (failed(verifyModuleFnPtrTargets(moduleOp)))
+    return failure();
+  // FR-150: collect shadowed prelude names before any item is rendered.
+  shadowedPreludeNames = emitrust::collectShadowedPreludeNames(moduleOp);
+  computeDropAndNonCopyStructs(moduleOp);
+  computeCAbiReprCStructs(moduleOp);
+  FailureOr<emitrust::ActorRuntimeOp> firstAnchor =
+      validateActorRuntimes(moduleOp);
+  if (failed(firstAnchor))
+    return failure();
+  llvm::SmallVector<StringRef> modulePaths;
+  llvm::StringMap<llvm::SmallVector<Operation *>> moduleItems;
+  if (failed(emitTopLevelModuleOps(moduleOp, modulePaths, moduleItems)))
+    return failure();
+  if (!modulePaths.empty()) {
+    llvm::StringSet<> rootItemNames = collectRootItemNames(moduleOp);
+    if (failed(renderModuleLevel(StringRef(), modulePaths, 0, moduleItems,
+                                 rootItemNames)))
+      return failure();
+  }
   if (failed(emitCAbiActorWrappers()))
     return failure();
-  // FR-182: and the C-ABI wrappers for exported functions taking one pointer
-  // to an ABI-faithful struct, at MODULE scope for the same reason -- and,
-  // like the actor wrappers, a pure APPEND, so the default (flagless) crate
-  // root is reproduced byte for byte by deleting them.
   if (failed(emitCAbiPointerWrappers()))
     return failure();
-  // FR-62 slice 5b: the shared actor runtime — Handle<M>, the synchronous
-  // call protocol, and the reap/shutdown panic-provenance plumbing — is one
-  // fixed, message-type-generic module, emitted once per crate when any
-  // actor_runtime anchor exists (the same once-per-module epilogue posture
-  // as the importer's __emitrust_fmt_f64 helper, but emitter-owned: the
-  // anchor op is the trigger, no verbatim op carries the text). Slice 5c:
-  // the anchors' shared mode picks the flavor — std::thread/mpsc for
-  // threaded, tokio for async.
-  if (firstAnchor)
-    os << (firstAnchor.getMode() == emitrust::ActorMode::async
+  if (*firstAnchor)
+    os << (firstAnchor->getMode() == emitrust::ActorMode::async
                ? kActorRtModuleAsync
                : kActorRtModule);
   return success();
@@ -6430,19 +6551,32 @@ static bool ownerHasNullaryNew(emitrust::ImplOp implOp) {
   return false;
 }
 
-LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
-  Operation *op = funcOp.getOperation();
-  auto fn = cast<FunctionOpInterface>(op);
+namespace {
+struct FuncCAbiDecision {
+  bool directExport = false;
+  bool actorWrapper = false;
+  bool pointerWrapper = false;
+  CAbiVerdict verdict;
+};
+} // namespace
 
-  // FR-140: a function is the item that carries the allow for its OWN name,
-  // its parameters and its locals -- all three are `non_snake_case` sites and
-  // rustc honours the attribute on the fn for all of them. Which locals exist
-  // is only known once the body has been walked, so the item is rendered into
-  // the emitter's buffer first and the attribute inserted ahead of it after
-  // the fact; deciding up front would mean guessing, and a guess that says
-  // "yes" too often is a byte shift in a golden.
-  const size_t itemStart = openNonSnakeCaseScope();
+static void emitCAbiRefusalWarning(Operation *op, StringRef symbol,
+                                   StringRef blocker,
+                                   const CAbiVerdict &verdict) {
+  // On the LOCATION, not the op: attaching to the operation makes MLIR dump
+  // the whole `emitrust.func` after it.
+  mlir::InFlightDiagnostic warning =
+      mlir::emitWarning(op->getLoc())
+      << "--c-abi-exports: no C-ABI export for '" << symbol << "': " << blocker
+      << "; it stays a plain 'pub fn' and is not reachable by dlsym";
+  if (verdict.delegationSite)
+    warning.attachNote(*verdict.delegationSite)
+        << "the forwarding call is here; pass the helper what it actually "
+           "needs, or give it a pointee the forwarding analysis tracks, and "
+           "the parameter stays a reference";
+}
 
+void RustEmitter::resetFuncState() {
   // Each function opens a fresh value-naming scope: v0, v1, ...
   valueNames.clear();
   valueCount = 0;
@@ -6473,378 +6607,287 @@ LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
   lateInitMerges.clear();
   lateInitOwner.clear();
   unwrappedFnPtrs.clear();
+}
 
-  Region &body = fn.getFunctionBody();
-  if (body.empty())
-    return op->emitOpError("cannot translate a function without a body");
-  if (!body.hasOneBlock())
-    return op->emitOpError("multi-block regions are not supported");
-  computeUnreachable(body.front());
-  computeDeadStores(body.front());
-  computeDeferredInits(body.front());
-  computeCondExprBindings();
-  // FR-190: decided on the IR shape alone, so its position among the other
-  // per-function passes is free -- but it must precede emission, and it is
-  // placed before the drop/inline passes so that anything later which asks
-  // "does this op render?" can consult it.
-  computeBoxDerefFolds(funcOp);
-  if (fn.getNumResults() > 1)
-    return op->emitOpError(
-        "cannot translate a function with more than one result");
+bool RustEmitter::condExprFoldsIntoReturn(
+    Operation *def, Value returned, emitrust::ReturnOp finalReturn) const {
+  Operation *condOp = condExprBindings.lookup(def);
+  if (condOp->getNextNode() != finalReturn)
+    return false;
+  for (OpOperand &use : returned.getUses()) {
+    Operation *owner = use.getOwner();
+    if (isBindingWrite(owner, returned))
+      continue; // an arm assignment, consumed by the rendering
+    if (owner != finalReturn)
+      return false;
+  }
+  return true;
+}
 
-  Block &entryBlock = body.front();
+void RustEmitter::selectTailReturnFold(Block &entryBlock) {
   // FR-61a: find the entry block's last EMITTED op -- the walk stops after
   // the first diverging op, so this is either that op or the block's last.
-  // When it is a return, render it as a tail expression / omit it (void);
-  // when additionally the returned value's defining op immediately precedes
-  // the return, is a single-result let-producing op, and the value's only
-  // use is the return, fold the binding away entirely.
   Operation *lastEmitted = nullptr;
   for (Operation &bodyOp : entryBlock) {
     lastEmitted = &bodyOp;
     if (opDiverges(&bodyOp))
       break;
   }
-  // The cond op consumed by `def` immediately precedes the tail return and
-  // the return is the only READ of `returned` (every other use is an arm
-  // assignment the cond-expression rendering consumes).
-  auto condExprFoldsIntoReturn = [&](Operation *def, Value returned,
-                                     emitrust::ReturnOp finalReturn) {
-    Operation *condOp = condExprBindings.lookup(def);
-    if (condOp->getNextNode() != finalReturn)
-      return false;
-    for (OpOperand &use : returned.getUses()) {
-      Operation *owner = use.getOwner();
-      if (isBindingWrite(owner, returned))
-        continue; // an arm assignment, consumed by the rendering
-      if (owner != finalReturn)
-        return false;
-    }
-    return true;
-  };
-  if (auto finalReturn = dyn_cast_or_null<emitrust::ReturnOp>(lastEmitted)) {
-    tailReturn = finalReturn;
-    if (finalReturn->getNumOperands() == 1) {
-      Value returned = finalReturn->getOperand(0);
-      Operation *def = returned.getDefiningOp();
-      if (def && def == finalReturn->getPrevNode() && returned.hasOneUse() &&
-          def->getNumResults() == 1 && isTailFoldableProducer(def)) {
-        tailFoldCandidate = def;
-      } else if (def && condExprBindings.count(def) &&
-                 condExprFoldsIntoReturn(def, returned, finalReturn)) {
-        // FR-61d slice 3 (FR-215: `emitrust.switch` too): a cond-expression
-        // binding whose consumed `if`/`switch` immediately precedes the tail
-        // return, and whose only READ is that return (its other uses are
-        // exactly the arm assignments the cond-expression rendering
-        // consumes), folds too: the function body ends in the bare
-        // if-/match-expression.
-        //
-        // WITHOUT THIS the switch fold merely TRADES `needless_late_init` for
-        // `clippy::let_and_return` -- the corpus shape is
-        // `let v9: i32; match .. { .. } v9`. The candidate is the COND OP,
-        // not the declaration, because that is where the expression renders
-        // (the declaration is sunk and renders nothing); the declaration
-        // therefore no longer has to be adjacent to it.
-        tailFoldCandidate = condExprBindings.lookup(def);
-      }
-    }
+  auto finalReturn = dyn_cast_or_null<emitrust::ReturnOp>(lastEmitted);
+  if (!finalReturn)
+    return;
+  tailReturn = finalReturn;
+  if (finalReturn->getNumOperands() != 1)
+    return;
+  Value returned = finalReturn->getOperand(0);
+  Operation *def = returned.getDefiningOp();
+  if (!def)
+    return;
+  if (def == finalReturn->getPrevNode() && returned.hasOneUse() &&
+      def->getNumResults() == 1 && isTailFoldableProducer(def)) {
+    tailFoldCandidate = def;
+  } else if (condExprBindings.count(def) &&
+             condExprFoldsIntoReturn(def, returned, finalReturn)) {
+    tailFoldCandidate = condExprBindings.lookup(def);
   }
-  // FR-61d: both run after the tail-fold candidate is known so the
-  // mechanisms stay disjoint; drops run first so a dropped consumer's
-  // operands can inline into (or drop with) the survivors.
-  computeDroppedOps(funcOp);
-  computeInlineCandidates(funcOp);
-  // FR-63 (field_reassign_with_default): after the inline/drop sets — the
-  // fuse's statement scan skips exactly the ops those passes silenced.
-  computeFieldInitFuses(funcOp);
-  // FR-132 (clippy::needless_late_init): LAST -- the gap scan asks which ops
-  // render, so every set that silences an op must already be populated, and
-  // `condExprBindings` must already have claimed the bindings it folds better.
-  computeLateInitMerges(funcOp);
-  // FR-133: after every set that decides how a binding renders -- the
-  // candidate must be a DEFERRED declaration, and its initializing store must
-  // be one that actually renders.
-  computeUnwrappedFnPtrs(funcOp);
-  // FR-106: decided LAST, so every set that silences a store (`deadStores`,
-  // `droppedOps`, `deferredInits`, the late-init merges) is already
-  // populated and a store that never renders cannot be counted. The answer
-  // is applied to the ITEM after its body is rendered, because the attribute
-  // goes on the `fn` -- that is where rustc honours it.
-  itemAllowsUnusedAssign = uaFunctionAtRisk(op);
-  // A function directly inside an `emitrust.impl` is a method, UNLESS it
-  // carries the `static_method` marker (W2.2), in which case it is a
-  // receiverless associated function (`Struct::name(...)`) and every
-  // argument renders like an ordinary parameter. A genuine (receiver-
-  // having) method's first argument is the receiver, named `self` and
-  // rendered as `&mut self` or `&self` depending on whether the impl
-  // verifier-checked receiver type is `!emitrust.mut_ref` (mutating,
-  // historical behavior) or `!emitrust.ref` (const, W2.2). The existing
-  // deref place rendering then yields `(*self).field...` naturally either
-  // way.
-  bool isMethod = isa<emitrust::ImplOp>(op->getParentOp()) &&
-                  !op->hasAttr(emitrust::kStaticMethodAttrName);
-  // W2.17: a TRAIT impl's member never takes a visibility prefix -- measured
-  // rustc "error[E0449]: visibility qualifiers are not permitted here". Only
-  // export mode emits one at all, so this cannot move a binary crate's bytes.
+}
+
+StringRef RustEmitter::classifyCOwnerMethodCAbi(emitrust::FuncOp funcOp,
+                                                emitrust::ImplOp parentImpl,
+                                                bool &actorWrapper) const {
+  if (!hasAllScalarSignatureWithoutReceiver(funcOp.getFunctionType()))
+    return "its signature is not all-scalar (a C-ABI entry point may only "
+           "take and return builtin integer and floating-point types)";
+  if (actorRuntimeOwners.contains(parentImpl.getStructName()))
+    return "its FR-62 owner struct is managed by an actor runtime, whose "
+           "single instance lives in the spawned mailbox loop; a C-ABI "
+           "singleton beside it would be a second copy of the state";
+  if (!ownerHasNullaryNew(parentImpl))
+    return "its FR-62 owner struct has no zero-argument new(), so a C-ABI "
+           "singleton has nothing to construct from";
+  actorWrapper = true;
+  return "";
+}
+
+FuncCAbiDecision RustEmitter::decideFuncCAbi(emitrust::FuncOp funcOp,
+                                             StringRef symbol, bool isMethod,
+                                             bool inTraitImpl,
+                                             bool isAsyncFn) const {
+  FuncCAbiDecision decision;
+  // FR-159: never for an item inside a per-TU module.
+  if (!options.cAbiExports || inTraitImpl || !moduleItemVisibility.empty() ||
+      itemVisibility(symbol).empty())
+    return decision;
+  Operation *op = funcOp.getOperation();
   auto parentImpl = dyn_cast<emitrust::ImplOp>(op->getParentOp());
-  bool inTraitImpl = parentImpl && parentImpl.getTraitName().has_value();
-  StringRef symbol = SymbolTable::getSymbolName(op).getValue();
-  // FR-62 slice 5c: a function that method_calls an ASYNC actor handle
-  // (the driver of an async-mode actor — the pass guarantees handles never
-  // escape the constructing driver) renders `async fn`: its handle calls
-  // all carry `.await`, which needs the async context. Everything else is
-  // byte-identical to the pre-async rendering.
-  bool isAsyncFn = false;
-  op->walk([&](emitrust::MethodCallOp call) {
-    if (isAsyncHandleCall(call))
-      isAsyncFn = true;
-  });
-  // FR-110: a C++ method member prints its in-impl spelling (`fn get`, not
-  // `fn box_i32_get`) while KEEPING the mangled symbol in the IR --
-  // visibility, the mutability query, and FR-52's symbol namespace all
-  // still key on `symbol`. Attribute-keyed, never prefix-parsed (a Phase-4
-  // C owner method shares `method_of` but its symbol was never
-  // struct-prefixed).
-  // FR-159: an item rendered inside `mod tu<N>` prints its LEAF name; the
-  // symbol keeps the whole path, so every use site, every lookup and every
-  // linkage query above still sees `crate::tu0::helper`.
-  StringRef printedName = itemLeafName(symbol);
-  if (auto rustName =
-          op->getAttrOfType<StringAttr>(emitrust::kMethodRustNameAttrName))
-    printedName = rustName.getValue();
-  // FR-208: the symbol a C caller actually links against. `emitrust.c_symbol`
-  // is present only where the FR-53 idiomatic rename MOVED the C spelling
-  // (see the attribute's own comment); absent it, the item name already IS
-  // the C symbol and the historical `#[no_mangle]` spelling is exact.
-  StringRef cAbiSymbol = printedName;
-  if (auto cSymbol = op->getAttrOfType<StringAttr>(emitrust::kCSymbolAttrName))
-    cAbiSymbol = cSymbol.getValue();
-  // FR-140: the function's own name. A file-static's FR-73 per-TU prefix
-  // composes onto the C spelling (`tu0_mix__up`), so a name that was clean
-  // in C can still arrive here tripping.
-  noteBoundName(printedName);
-  // FR-139: an EXPORTED function whose whole signature is C-ABI scalar is
-  // additionally given a bare C symbol, so a dlopen/dlsym host can call it
-  // through an ordinary C declaration. Everything else keeps the plain
-  // `pub fn` it has always had -- and says why, because the alternative
-  // failure mode is a dlsym that returns null in somebody else's harness
-  // with no explanation anywhere. A warning rather than an error: a crate
-  // holds many functions and typically only one of them is the target.
-  //
-  // The blockers below are not stylistic. `extern "C"` on a `&[T]` parameter
-  // compiles with only a non-FFI-safe warning and then MISCOMPILES across
-  // the boundary (FR-138, measured). `#[no_mangle]` on a generic item has no
-  // single symbol to name. `extern "C" async fn` is not Rust at all.
-  bool cAbiExport = false;
-  // FR-179: set when this function is an FR-62 actor-lifted C owner method
-  // whose C signature (the receiver dropped) is all-scalar. The method
-  // itself keeps the `pub fn ...(&mut self, ...)` it has always had, byte
-  // for byte; a module-scope `#[no_mangle] extern "C"` wrapper delegating
-  // through a per-owner thread_local singleton is emitted for it instead.
-  bool cAbiActorWrapper = false;
-  // FR-182: set when this function's signature is scalars plus exactly ONE
-  // reference to an ABI-faithful struct (class 1). The function itself keeps
-  // the `pub fn f(t: &mut T, ...)` it has always had, byte for byte; a
-  // module-scope `#[export_name] unsafe extern "C"` wrapper taking `*mut T`
-  // and delegating in one statement is emitted for it instead.
-  bool cAbiPointerWrapper = false;
-  // FR-182: the signature's classification, and the storage its per-shape
-  // refusal wording lives in (`blocker` is a StringRef).
-  CAbiVerdict cAbiVerdict;
-  std::string cAbiBlockerStorage;
-  // FR-179: the discriminator between the two kinds of impl member that
-  // reach here, attribute-keyed and never prefix-parsed (see FR-110 above).
-  // A genuine C++ member carries `emitrust.method_rust_name`; a receiverless
-  // C++ static member fails `isMethod`; an imported destructor lands in a
-  // TRAIT impl and fails `!inTraitImpl`. What is left is exactly the
-  // Phase-4 C owner method, whose symbol is still the bare C name -- the
-  // one case for which exporting that name is what the C source said.
   bool isCOwnerMethod =
       isMethod && !op->hasAttr(emitrust::kMethodRustNameAttrName);
-  // FR-159: never for an item inside a per-TU module. Such an item is
-  // translation-unit-local by construction, so a `#[no_mangle] extern "C"`
-  // symbol for it would export a name C never had.
-  if (options.cAbiExports && !inTraitImpl && moduleItemVisibility.empty() &&
-      !itemVisibility(symbol).empty()) {
-    StringRef blocker;
-    if (isAsyncFn)
-      blocker = "it is an async fn, which has no C calling convention";
-    else if (op->hasAttr(emitrust::kExternalsGenericAttrName))
-      blocker = "it is generic over the external-requirements trait (FR-52), "
-                "so it has no single symbol to name";
-    else if (isCOwnerMethod) {
-      // FR-179: the FR-62 lift moved this C function onto an owner struct.
-      // The C signature it had is the method's minus the synthesized
-      // receiver, and refusing the export for the receiver alone would be a
-      // defect: the lifted STATE is real (the body reads and writes it), so
-      // "do not lift it" is not the alternative -- a singleton the wrapper
-      // borrows is.
-      if (!hasAllScalarSignatureWithoutReceiver(funcOp.getFunctionType()))
-        blocker = "its signature is not all-scalar (a C-ABI entry point may "
-                  "only take and return builtin integer and floating-point "
-                  "types)";
-      else if (actorRuntimeOwners.contains(parentImpl.getStructName()))
-        blocker = "its FR-62 owner struct is managed by an actor runtime, "
-                  "whose single instance lives in the spawned mailbox loop; "
-                  "a C-ABI singleton beside it would be a second copy of the "
-                  "state";
-      else if (!ownerHasNullaryNew(parentImpl))
-        blocker = "its FR-62 owner struct has no zero-argument new(), so a "
-                  "C-ABI singleton has nothing to construct from";
-      else
-        cAbiActorWrapper = true;
-    } else {
-      // FR-182 widens FR-139's all-scalar gate by exactly TWO struct shapes
-      // and refuses everything else PER SHAPE, in that shape's own words.
-      cAbiVerdict = classifyCAbiSignature(op, funcOp.getFunctionType());
-      // FR-182's two STRUCT classes are for MODULE-SCOPE free functions
-      // only. Inside an `emitrust.impl` the first argument is a synthesized
-      // receiver and not a C parameter at all, the emitted symbol is not a
-      // name C ever had, and a delegating wrapper would have no module-scope
-      // callee to name; the one impl member that does carry a real C
-      // signature is the FR-62 C owner method, and it took the actor path
-      // above. Such a member keeps FR-139's wording -- which is exactly what
-      // it got before FR-182 (pinned for `box_step` by
-      // test/Driver/c-abi-exports-actor-cxx.cpp).
-      if (isa<emitrust::ImplOp>(op->getParentOp()) &&
-          cAbiVerdict.kind != CAbiClass::Scalar)
-        cAbiVerdict = {CAbiClass::Refused, kCAbiNotAllScalarBlocker.str()};
-      if (cAbiVerdict.kind == CAbiClass::Refused) {
-        cAbiBlockerStorage = cAbiVerdict.blocker;
-        blocker = cAbiBlockerStorage;
-      }
-    }
-    if (blocker.empty() && !cAbiActorWrapper) {
-      // Classes 1 and 2 get a wrapper and NOT the C ABI on the function
-      // itself: their parameter is a Rust reference where C has a pointer,
-      // and for class 2 it is a TWO-register fat pointer where C has one.
-      cAbiPointerWrapper = cAbiVerdict.kind == CAbiClass::StructPointer ||
-                           cAbiVerdict.kind == CAbiClass::SliceBound ||
-                           cAbiVerdict.kind == CAbiClass::UnaccessedPointer;
-      cAbiExport = !cAbiPointerWrapper;
-    } else if (!blocker.empty()) {
-      // On the LOCATION, not the op: this is a message for the person who
-      // wrote the C, and attaching it to the operation makes MLIR dump the
-      // whole `emitrust.func` after it.
-      mlir::InFlightDiagnostic warning =
-          mlir::emitWarning(op->getLoc())
-          << "--c-abi-exports: no C-ABI export for '" << symbol
-          << "': " << blocker
-          << "; it stays a plain 'pub fn' and is not reachable by dlsym";
-      // FR-209: the refusal names the delegation; the NOTE points at the
-      // line that performed it, which is somewhere else in the file and is
-      // the only place the author can act. Nothing else in this diagnostic
-      // has a second location to offer, so the note rides exactly this one
-      // shape.
-      if (cAbiVerdict.delegationSite)
-        warning.attachNote(*cAbiVerdict.delegationSite)
-            << "the forwarding call is here; pass the helper what it "
-               "actually needs, or give it a pointee the forwarding "
-               "analysis tracks, and the parameter stays a reference";
+  StringRef blocker;
+  std::string blockerStorage;
+  if (isAsyncFn) {
+    blocker = "it is an async fn, which has no C calling convention";
+  } else if (op->hasAttr(emitrust::kExternalsGenericAttrName)) {
+    blocker = "it is generic over the external-requirements trait (FR-52), "
+              "so it has no single symbol to name";
+  } else if (isCOwnerMethod) {
+    blocker =
+        classifyCOwnerMethodCAbi(funcOp, parentImpl, decision.actorWrapper);
+  } else {
+    decision.verdict = classifyCAbiSignature(op, funcOp.getFunctionType());
+    if (parentImpl && decision.verdict.kind != CAbiClass::Scalar)
+      decision.verdict = {CAbiClass::Refused, kCAbiNotAllScalarBlocker.str()};
+    if (decision.verdict.kind == CAbiClass::Refused) {
+      blockerStorage = decision.verdict.blocker;
+      blocker = blockerStorage;
     }
   }
-  if (cAbiExport) {
-    // FR-208: `#[no_mangle]` exports the ITEM's name, and the item's name is
-    // the FR-53 idiomatic rename -- so `int SPX_add(int, int)` exported
-    // `spx_add`, a symbol the C program never had and no C caller can link
-    // against. When the importer carried the original C spelling (it does so
-    // only when the rename actually moved it), `#[export_name]` supplies THAT
-    // while the item, and every internal call site, stay byte for byte what
-    // they were. Equal spellings keep the historical `#[no_mangle]`, so every
-    // already-snake_case C program's crate is unchanged to the byte.
-    if (cAbiSymbol == printedName)
-      os << "#[no_mangle]\n";
-    else
-      os << "#[export_name = \"" << cAbiSymbol << "\"]\n";
+  if (!blocker.empty()) {
+    emitCAbiRefusalWarning(op, symbol, blocker, decision.verdict);
+    return decision;
   }
+  if (decision.actorWrapper)
+    return decision;
+  decision.pointerWrapper =
+      decision.verdict.kind == CAbiClass::StructPointer ||
+      decision.verdict.kind == CAbiClass::SliceBound ||
+      decision.verdict.kind == CAbiClass::UnaccessedPointer;
+  decision.directExport = !decision.pointerWrapper;
+  return decision;
+}
+
+void RustEmitter::emitFuncCAbiAttr(StringRef cAbiSymbol,
+                                   StringRef printedName) {
+  // FR-208: keep `#[no_mangle]` when the C symbol matches the Rust item name;
+  // use `#[export_name]` when FR-53 renamed the item.
+  if (cAbiSymbol == printedName)
+    os << "#[no_mangle]\n";
+  else
+    os << "#[export_name = \"" << cAbiSymbol << "\"]\n";
+}
+
+void RustEmitter::emitFuncHeader(Operation *op, StringRef symbol,
+                                 StringRef printedName, bool inTraitImpl,
+                                 bool isAsyncFn, bool cAbiExport) {
   os << (inTraitImpl ? StringRef("") : itemVisibility(symbol))
      << (cAbiExport ? "extern \"C\" " : "") << (isAsyncFn ? "async fn " : "fn ")
      << printedName;
   // FR-52: a function in the transitive closure of a caller of an external
-  // requirement is generic over the requirement trait. Everything else keeps
-  // the signature it always had, so a project with no requirements is
-  // byte-identical.
+  // requirement is generic over the requirement trait.
   if (auto generic =
           op->getAttrOfType<StringAttr>(emitrust::kExternalsGenericAttrName))
     os << "<" << emitrust::kExternalsTypeParam << ": " << generic.getValue()
        << ">";
-  os << "(";
-  // FR-61e slice 2: a function carrying `emitrust.param_names` binds each
-  // non-receiver argument under its slot's spelling through the same
-  // uniquifier as named locals (arguments are named first, so a same-named
-  // body local uniquifies to `<name>_1`, never the parameter). Empty
-  // slots -- unnamed C parameters, by-value shadows whose variable already
-  // took the name, cursor inputs -- keep the generated vN.
-  auto paramNames = op->getAttrOfType<ArrayAttr>(emitrust::kParamNamesAttrName);
-  // FR-179: the wrapper's parameters must be spelled exactly like the
-  // method's, so they are captured here rather than re-derived later.
-  SmallVector<std::string> wrapperArgNames;
-  SmallVector<Type> wrapperArgTypes;
+}
+
+static StringRef carriedParamName(ArrayAttr paramNames, unsigned argNumber) {
+  if (!paramNames || argNumber >= paramNames.size())
+    return StringRef();
+  auto slot = dyn_cast<StringAttr>(paramNames[argNumber]);
+  return slot ? slot.getValue() : StringRef();
+}
+
+LogicalResult
+RustEmitter::emitFuncParam(BlockArgument argument, ArrayAttr paramNames,
+                           bool isMethod, bool recordWrapperArgs,
+                           SmallVectorImpl<std::string> &wrapperArgNames,
+                           SmallVectorImpl<Type> &wrapperArgTypes) {
+  if (isMethod && argument.getArgNumber() == 0) {
+    // The receiver is hard-wired `self`; its slot, if any, is ignored.
+    valueNames[argument] = "self";
+    os << (isa<emitrust::RefType>(argument.getType()) ? "&self" : "&mut self");
+    return success();
+  }
+  StringRef carried = carriedParamName(paramNames, argument.getArgNumber());
+  std::string argName =
+      carried.empty() ? assignName(argument) : claimName(argument, carried);
+  os << argName << ": ";
+  if (failed(emitType(argument.getLoc(), argument.getType())))
+    return failure();
+  if (recordWrapperArgs) {
+    wrapperArgNames.push_back(std::move(argName));
+    wrapperArgTypes.push_back(argument.getType());
+  }
+  return success();
+}
+
+LogicalResult
+RustEmitter::emitFuncParams(emitrust::FuncOp funcOp, Block &entryBlock,
+                            bool isMethod, bool recordWrapperArgs,
+                            SmallVectorImpl<std::string> &wrapperArgNames,
+                            SmallVectorImpl<Type> &wrapperArgTypes) {
+  auto paramNames =
+      funcOp->getAttrOfType<ArrayAttr>(emitrust::kParamNamesAttrName);
   bool first = true;
   for (BlockArgument argument : entryBlock.getArguments()) {
     if (!first)
       os << ", ";
     first = false;
-    if (isMethod && argument.getArgNumber() == 0) {
-      // The receiver is hard-wired `self`; its slot, if any, is ignored.
-      valueNames[argument] = "self";
-      os << (isa<emitrust::RefType>(argument.getType()) ? "&self"
-                                                        : "&mut self");
-      continue;
-    }
-    StringRef carried;
-    if (paramNames && argument.getArgNumber() < paramNames.size())
-      if (auto slot = dyn_cast<StringAttr>(paramNames[argument.getArgNumber()]))
-        carried = slot.getValue();
-    std::string argName =
-        carried.empty() ? assignName(argument) : claimName(argument, carried);
-    os << argName << ": ";
-    if (failed(emitType(argument.getLoc(), argument.getType())))
+    if (failed(emitFuncParam(argument, paramNames, isMethod, recordWrapperArgs,
+                             wrapperArgNames, wrapperArgTypes)))
       return failure();
-    if (cAbiActorWrapper || cAbiPointerWrapper) {
-      wrapperArgNames.push_back(std::move(argName));
-      wrapperArgTypes.push_back(argument.getType());
-    }
   }
+  return success();
+}
+
+void RustEmitter::insertUnusedAssignAllow(size_t itemStart) {
+  if (!itemAllowsUnusedAssign)
+    return;
+  itemAllowsUnusedAssign = false;
+  os.flush();
+  StringRef item = StringRef(buffer).substr(itemStart);
+  size_t indent = item.size() - item.ltrim(' ').size();
+  buffer.insert(itemStart,
+                std::string(indent, ' ') + "#[allow(unused_assignments)]\n");
+}
+
+LogicalResult RustEmitter::emitFunc(emitrust::FuncOp funcOp) {
+  Operation *op = funcOp.getOperation();
+  auto fn = cast<FunctionOpInterface>(op);
+  const size_t itemStart = openNonSnakeCaseScope();
+  resetFuncState();
+
+  Region &body = fn.getFunctionBody();
+  if (body.empty())
+    return op->emitOpError("cannot translate a function without a body");
+  if (!body.hasOneBlock())
+    return op->emitOpError("multi-block regions are not supported");
+  if (fn.getNumResults() > 1)
+    return op->emitOpError(
+        "cannot translate a function with more than one result");
+
+  Block &entryBlock = body.front();
+  computeUnreachable(entryBlock);
+  computeDeadStores(entryBlock);
+  computeDeferredInits(entryBlock);
+  computeCondExprBindings();
+  computeBoxDerefFolds(funcOp);
+  selectTailReturnFold(entryBlock);
+  computeDroppedOps(funcOp);
+  computeInlineCandidates(funcOp);
+  computeFieldInitFuses(funcOp);
+  computeLateInitMerges(funcOp);
+  computeUnwrappedFnPtrs(funcOp);
+  itemAllowsUnusedAssign = uaFunctionAtRisk(op);
+
+  auto parentImpl = dyn_cast<emitrust::ImplOp>(op->getParentOp());
+  bool isMethod = parentImpl && !op->hasAttr(emitrust::kStaticMethodAttrName);
+  bool inTraitImpl = parentImpl && parentImpl.getTraitName().has_value();
+  StringRef symbol = SymbolTable::getSymbolName(op).getValue();
+  bool isAsyncFn = funcContainsAsyncHandleCall(op);
+
+  StringRef printedName = itemLeafName(symbol);
+  if (auto rustName =
+          op->getAttrOfType<StringAttr>(emitrust::kMethodRustNameAttrName))
+    printedName = rustName.getValue();
+  StringRef cAbiSymbol = printedName;
+  if (auto cSymbol = op->getAttrOfType<StringAttr>(emitrust::kCSymbolAttrName))
+    cAbiSymbol = cSymbol.getValue();
+  noteBoundName(printedName);
+
+  FuncCAbiDecision cAbi =
+      decideFuncCAbi(funcOp, symbol, isMethod, inTraitImpl, isAsyncFn);
+  if (cAbi.directExport)
+    emitFuncCAbiAttr(cAbiSymbol, printedName);
+  emitFuncHeader(op, symbol, printedName, inTraitImpl, isAsyncFn,
+                 cAbi.directExport);
+
+  os << "(";
+  SmallVector<std::string> wrapperArgNames;
+  SmallVector<Type> wrapperArgTypes;
+  if (failed(emitFuncParams(funcOp, entryBlock, isMethod,
+                            cAbi.actorWrapper || cAbi.pointerWrapper,
+                            wrapperArgNames, wrapperArgTypes)))
+    return failure();
   os << ")";
-  if (fn.getNumResults() == 1) {
+
+  Type resultType =
+      fn.getNumResults() == 1 ? fn.getResultTypes().front() : Type();
+  if (resultType) {
     os << " -> ";
-    if (failed(emitType(op->getLoc(), fn.getResultTypes().front())))
+    if (failed(emitType(op->getLoc(), resultType)))
       return failure();
   }
-  if (cAbiActorWrapper)
+  if (cAbi.actorWrapper)
     cAbiActorWrappers.push_back(
         {op->getLoc(), parentImpl.getStructName(), symbol, cAbiSymbol,
          printedName, itemVisibility(symbol), std::move(wrapperArgNames),
-         std::move(wrapperArgTypes),
-         fn.getNumResults() == 1 ? fn.getResultTypes().front() : Type()});
-  if (cAbiPointerWrapper)
+         std::move(wrapperArgTypes), resultType});
+  if (cAbi.pointerWrapper)
     cAbiPointerWrappers.push_back(
         {op->getLoc(), symbol, cAbiSymbol, printedName, itemVisibility(symbol),
-         std::move(wrapperArgNames), std::move(wrapperArgTypes),
-         fn.getNumResults() == 1 ? fn.getResultTypes().front() : Type(),
-         cAbiVerdict.refIndex, cAbiVerdict.refIsMut, cAbiVerdict.refStructName,
-         cAbiVerdict.sliceBound, cAbiVerdict.sliceElemType,
-         cAbiVerdict.kind == CAbiClass::UnaccessedPointer});
+         std::move(wrapperArgNames), std::move(wrapperArgTypes), resultType,
+         cAbi.verdict.refIndex, cAbi.verdict.refIsMut,
+         cAbi.verdict.refStructName, cAbi.verdict.sliceBound,
+         cAbi.verdict.sliceElemType,
+         cAbi.verdict.kind == CAbiClass::UnaccessedPointer});
+
   os << " {\n";
   increaseIndent();
   if (failed(emitBlockBody(entryBlock)))
     return failure();
   decreaseIndent();
   os << "}\n";
-  if (itemAllowsUnusedAssign) {
-    // FR-106 reuses FR-140's insertion mechanism: render the item, then
-    // prefix it at its OWN indentation, so a method inside an
-    // `emitrust.impl` lines up with its `fn`. Inserting before
-    // `closeNonSnakeCaseScope` keeps a stacked pair in a fixed order
-    // (`non_snake_case` first).
-    itemAllowsUnusedAssign = false;
-    os.flush();
-    StringRef item = StringRef(buffer).substr(itemStart);
-    size_t indent = item.size() - item.ltrim(' ').size();
-    buffer.insert(itemStart,
-                  std::string(indent, ' ') + "#[allow(unused_assignments)]\n");
-  }
+  insertUnusedAssignAllow(itemStart);
   closeNonSnakeCaseScope(itemStart);
   return success();
 }
@@ -7418,6 +7461,78 @@ bool RustEmitter::isSamePureReadPlace(Value kept, Value dropped) {
   return false;
 }
 
+Operation *RustEmitter::unwrapInlineAliasForCompoundAssign(Value &val) const {
+  Operation *binOp = val.getDefiningOp();
+  // FR-63: look through inline pass-through `emitrust.let` aliases for SSA
+  // targets (refusing zero-shift initializers, which render their lhs alone).
+  while (auto alias = dyn_cast_if_present<emitrust::LetOp>(binOp)) {
+    Value init = alias.getInit();
+    Operation *initDef = init.getDefiningOp();
+    if (!initDef || !inlineExprs.count(val) || !inlineExprs.count(init) ||
+        zeroShiftLhs(initDef))
+      break;
+    val = init;
+    binOp = initDef;
+  }
+  return binOp;
+}
+
+bool RustEmitter::matchesCompoundAssignTarget(Value var, Operation *binOp,
+                                              bool &foldOperandZero) {
+  if (isa<emitrust::LValueType>(var.getType())) {
+    Value op0val = binOp->getOperand(0);
+    Operation *op0 = op0val.getDefiningOp();
+    return op0 && isa<emitrust::LoadOp>(op0) && inlineExprs.count(op0val) &&
+           isSamePureReadPlace(var, op0->getOperand(0));
+  }
+  if (binOp->getOperand(0) == var)
+    return true;
+  // Commutative integer leg: `a = e + a` -> `a += e` when `e` is pure.
+  const bool commutes = binOp->getOperand(1) == var &&
+                        isa<IntegerType>(binOp->getResult(0).getType()) &&
+                        isa<emitrust::AddOp, emitrust::MulOp, emitrust::AndOp,
+                            emitrust::OrOp, emitrust::XorOp>(binOp) &&
+                        isPureRenderedValue(binOp->getOperand(0));
+  foldOperandZero = commutes;
+  return commutes;
+}
+
+LogicalResult RustEmitter::emitAssignTarget(Location loc, Value var) {
+  if (isa<emitrust::LValueType>(var.getType()))
+    // Whole-place assignment target: a bare `*p = ..` needs no parens.
+    return emitPlaceExpr(loc, var, /*derefNeedsParens=*/false);
+  // Assign targets are mut bindings, which never inline: name rendering.
+  return emitOperand(loc, var, ExprPos::stmt());
+}
+
+FailureOr<bool>
+RustEmitter::tryEmitCompoundAssign(emitrust::AssignOp assignOp) {
+  // FR-63: fold a self-referential compound assignment `v = v <op> e` into the
+  // Rust compound-assign operator `v <op>= e` (clippy::assign_op_pattern).
+  Location loc = assignOp.getLoc();
+  Value var = assignOp.getVar();
+  Value val = assignOp.getValue();
+  Operation *binOp = isa<emitrust::LValueType>(var.getType())
+                         ? val.getDefiningOp()
+                         : unwrapInlineAliasForCompoundAssign(val);
+  if (!binOp || !inlineExprs.count(val))
+    return false;
+  StringRef sym = compoundAssignSymbol(binOp);
+  if (sym.empty())
+    return false;
+  bool foldOperandZero = false;
+  if (!matchesCompoundAssignTarget(var, binOp, foldOperandZero))
+    return false;
+  if (failed(emitAssignTarget(loc, var)))
+    return failure();
+  os << " " << sym << " ";
+  Value rhs = binOp->getOperand(foldOperandZero ? 0 : 1);
+  if (failed(emitOperand(loc, rhs, ExprPos::stmt())))
+    return failure();
+  os << ";\n";
+  return true;
+}
+
 LogicalResult RustEmitter::emitAssign(emitrust::AssignOp assignOp) {
   Operation *op = assignOp.getOperation();
   // A dead store emits nothing: its written value is never read.
@@ -7437,122 +7552,15 @@ LogicalResult RustEmitter::emitAssign(emitrust::AssignOp assignOp) {
   // whole `let [mut] x: T = rhs;` here (see `computeLateInitMerges`).
   if (Operation *declOp = lateInitOwner.lookup(op))
     return emitMergedLateInit(declOp, assignOp);
-  Location loc = op->getLoc();
-  Value var = assignOp.getVar();
-
-  // FR-63: fold a self-referential compound assignment `v = v <op> e` into the
-  // Rust compound-assign operator `v <op>= e` (clippy::assign_op_pattern).
-  // Conservative gate (single evaluation, no double-compute):
-  //   1. the RHS renders inline here (a value hoisted to its own `let` would be
-  //      double-computed if folded), so it must be in `inlineExprs`;
-  //   2. the RHS op is a foldable integer binary op (`compoundAssignSymbol`);
-  //   3. the RHS's first operand is the target's current value. Two shapes:
-  //      - SSA binding: the operand IS the target SSA value (`i = i + 1`);
-  //      - PLACE target (FR-61f bare variable, FR-63 projection): the operand
-  //        is an `emitrust.load` of the SAME place, rendering INLINE (a load
-  //        bound to its own `let vN` -- e.g. hoisted before a method-call
-  //        barrier -- must NOT fold, or dropping the `<op>=` operand orphans
-  //        that binding: rustc unused-variable error, not a miscompile,
-  //        caught here). The importer materializes the LHS place and the RHS
-  //        load's place as SEPARATE SSA chains, so SSA identity is not
-  //        required: `isSamePureReadPlace` accepts structurally identical,
-  //        provably PURE projection chains (member/enum_raw/subscript/deref
-  //        down to a root `emitrust.variable`, every index/deref-base operand
-  //        a constant, a name, or a pure inline twin). Today such a place
-  //        renders twice (LHS place + RHS load); the fold renders it once --
-  //        legal only because re-rendering was effect-free, so dropping one
-  //        render cannot change behaviour. When purity or identity is
-  //        unprovable (a call in an index, differing indices, a hoisted
-  //        operand), the assign keeps its `p = p <op> e` form.
-  // `v = v + e` and `v += e` compute the same value for such a side-effect-free
-  // target (identical overflow behaviour on the signed/infix path -- unsigned
-  // `+ - *` render `.wrapping_*` and are excluded upstream), so stdout is
-  // unchanged and the byte-diff oracle stays green.
-  {
-    Value val = assignOp.getValue();
-    Operation *binOp = val.getDefiningOp();
-    // FR-63 (assign_op_pattern residue): the lost-copy cycle breaker wraps
-    // every rotated back-edge value in a pass-through alias
-    // (`%t = emitrust.let %rhs`) before the backedge assign, so `binOp` is
-    // the LetOp and the identity checks below never fired. When the target
-    // is an SSA binding and BOTH the alias and its initializer render
-    // inline in this statement (the alias's own `let` never emits -- its
-    // text IS the initializer's text), look through the alias chain.
-    // Restricted to the SSA-binding leg: place targets keep the exact
-    // load-identity gate pinned by compound-assign-place/-projection.mlir.
-    // A zero-shift initializer is refused: it renders its lhs ALONE
-    // (`v = v;`), so "folding" it would resurrect the dropped amount as
-    // `v <<= 0`.
-    if (!isa<emitrust::LValueType>(var.getType())) {
-      while (auto alias = dyn_cast_if_present<emitrust::LetOp>(binOp)) {
-        Value init = alias.getInit();
-        Operation *initDef = init.getDefiningOp();
-        if (!initDef || !inlineExprs.count(val) || !inlineExprs.count(init) ||
-            zeroShiftLhs(initDef))
-          break;
-        val = init;
-        binOp = initDef;
-      }
-    }
-    if (binOp && inlineExprs.count(val)) {
-      StringRef sym = compoundAssignSymbol(binOp);
-      bool selfRef = false;
-      // When set, the target is operand ONE and the fold renders operand
-      // ZERO as the compound-assign right-hand side (`a = e + a` -> `a += e`).
-      bool foldOperandZero = false;
-      if (!sym.empty()) {
-        if (!isa<emitrust::LValueType>(var.getType())) {
-          selfRef = binOp->getOperand(0) == var;
-          // FR-63 (assign_op_pattern residue), commutative leg: clippy also
-          // flags `a = e + a`. Fold only when the op is commutative with an
-          // identical infix rendering on INTEGERS (`+ * & | ^`; unsigned
-          // `+`/`*` already returned an empty symbol above via the
-          // wrapping-method exclusion, floats are excluded because swapping
-          // addition/multiplication operands is NaN-payload-order sensitive)
-          // and operand 0 is provably pure to reorder against the read of
-          // the target (a name, a literal, or a pure inline load/cast chain;
-          // anything the purity walker cannot prove keeps the plain form).
-          // `a = a + e` and `a += e` both evaluate `e`, read `a`, add, and
-          // store -- only the operand order of the commutative op differs.
-          const bool commutes =
-              !selfRef && binOp->getOperand(1) == var &&
-              isa<IntegerType>(binOp->getResult(0).getType()) &&
-              isa<emitrust::AddOp, emitrust::MulOp, emitrust::AndOp,
-                  emitrust::OrOp, emitrust::XorOp>(binOp) &&
-              isPureRenderedValue(binOp->getOperand(0));
-          selfRef = selfRef || commutes;
-          foldOperandZero = commutes;
-        } else {
-          Value op0val = binOp->getOperand(0);
-          Operation *op0 = op0val.getDefiningOp();
-          selfRef = op0 && isa<emitrust::LoadOp>(op0) &&
-                    inlineExprs.count(op0val) &&
-                    isSamePureReadPlace(var, op0->getOperand(0));
-        }
-      }
-      if (selfRef) {
-        if (failed(isa<emitrust::LValueType>(var.getType())
-                       ? emitPlaceExpr(loc, var, /*derefNeedsParens=*/false)
-                       : emitOperand(loc, var, ExprPos::stmt())))
-          return failure();
-        os << " " << sym << " ";
-        if (failed(emitOperand(loc, binOp->getOperand(foldOperandZero ? 0 : 1),
-                               ExprPos::stmt())))
-          return failure();
-        os << ";\n";
-        return success();
-      }
-    }
-  }
-
-  if (isa<emitrust::LValueType>(var.getType())) {
-    // Whole-place assignment target: a bare `*p = ..` needs no parens.
-    if (failed(emitPlaceExpr(loc, var, /*derefNeedsParens=*/false)))
-      return failure();
-  } else if (failed(emitOperand(loc, var, ExprPos::stmt()))) {
-    // Assign targets are mut bindings, which never inline: name rendering.
+  FailureOr<bool> compound = tryEmitCompoundAssign(assignOp);
+  if (failed(compound))
     return failure();
-  }
+  if (*compound)
+    return success();
+
+  Location loc = op->getLoc();
+  if (failed(emitAssignTarget(loc, assignOp.getVar())))
+    return failure();
   os << " = ";
   if (failed(emitOperand(loc, assignOp.getValue(), ExprPos::stmt())))
     return failure();
@@ -7844,80 +7852,63 @@ LogicalResult RustEmitter::emitCmp(emitrust::CmpOp cmpOp) {
   return emitBinary(op, symbol);
 }
 
+LogicalResult RustEmitter::emitCastToEnum(emitrust::CastOp castOp,
+                                          emitrust::EnumType enumType) {
+  Operation *op = castOp.getOperation();
+  // FR-113: resolved in the enclosing module's table (`EnumDefOp::lookupFrom`).
+  auto enumDef = emitrust::EnumDefOp::lookupFrom(op, enumType.getName());
+  if (!enumDef)
+    return op->emitOpError("cast to enum type ")
+           << enumType << " requires a visible emitrust.enum_def";
+  if (failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
+    return failure();
+  os << enumType.getName() << "(";
+  // FR-63: drop identity ` as u32/i32` when the operand already has the
+  // enum's storage type.
+  if (rendersAsEnumUnderlying(enumDef, op->getOperand(0).getType())) {
+    if (failed(
+            emitOperand(op->getLoc(), op->getOperand(0), ExprPos::delimited())))
+      return failure();
+    os << ");\n";
+    return success();
+  }
+  if (failed(
+          emitOperand(op->getLoc(), op->getOperand(0), ExprPos::castSource())))
+    return failure();
+  os << " as " << enumStorageSpelling(enumDef) << ");\n";
+  return success();
+}
+
+LogicalResult RustEmitter::emitIdentityCastSource(Location loc, Value src,
+                                                  bool enumSource) {
+  ExprPos pos = enumSource ? ExprPos::receiver() : ExprPos::stmt();
+  if (failed(emitOperand(loc, src, pos)))
+    return failure();
+  if (enumSource)
+    os << ".0";
+  os << ";\n";
+  return success();
+}
+
 LogicalResult RustEmitter::emitCast(emitrust::CastOp castOp) {
   Operation *op = castOp.getOperation();
   // Rust has no `as bool`; a boolean-producing conversion must be modeled
   // as a comparison instead of a cast.
   if (op->getResult(0).getType().isInteger(1))
     return op->emitOpError("cannot translate a cast to bool");
-  // Integer-to-enum: the open-enum tuple struct is constructed around the
-  // source converted to the enum's storage type, preserving the value
-  // exactly as C's conversion to the underlying type does.
-  if (auto enumType =
-          dyn_cast<emitrust::EnumType>(op->getResult(0).getType())) {
-    // FR-113: resolved in the enclosing module's table (EnumDefOp::
-    // lookupFrom) -- `emitrust.impl` is a SymbolTable, so the previous
-    // nearest-table lookup could never see a module-level enum_def from
-    // inside a C++ method and hard-errored on every cast-to-enum there.
-    auto enumDef = emitrust::EnumDefOp::lookupFrom(op, enumType.getName());
-    if (!enumDef)
-      return op->emitOpError("cast to enum type ")
-             << enumType << " requires a visible emitrust.enum_def";
-    if (failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
-      return failure();
-    os << enumType.getName() << "(";
-    // FR-63 (clippy::unnecessary_cast): the constructor argument converts
-    // to the raw field's type; when the operand already renders at exactly
-    // that type the ` as u32/i32` is the identity and drops -- the operand
-    // then sits bare between the call parens (Delimited, which never
-    // parenthesizes), so an infix operand also sheds its cast-source
-    // parens: `Temp((v - 4i32) as i32)` -> `Temp(v - 4i32)`. Any width or
-    // signedness conversion keeps the cast; the ctor's Postfix/no-tail
-    // classification is unchanged either way.
-    if (rendersAsEnumUnderlying(enumDef, op->getOperand(0).getType())) {
-      if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                             ExprPos::delimited())))
-        return failure();
-      os << ");\n";
-      return success();
-    }
-    if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                           ExprPos::castSource())))
-      return failure();
-    os << " as " << enumStorageSpelling(enumDef) << ");\n";
-    return success();
-  }
+  // Integer-to-enum: construct the open-enum tuple struct around the source
+  // converted to the enum's storage type.
+  if (auto enumType = dyn_cast<emitrust::EnumType>(op->getResult(0).getType()))
+    return emitCastToEnum(castOp, enumType);
   if (failed(emitLetPrologue(op->getResult(0), /*isMut=*/false)))
     return failure();
-  // An enum-typed source gets `.0` appended (postfix binds tighter than
-  // `as`), so it needs the stricter receiver parenthesization.
   bool enumSource = isa<emitrust::EnumType>(op->getOperand(0).getType());
-  // FR-63 (clippy::unnecessary_cast): an identity ` as T` tail drops. The
-  // enum source keeps its `.0` raw read (the field IS the target type);
-  // any other source renders exactly as it would at its own statement
-  // (Stmt never parenthesizes), and `capturedPrec`/`capturedEndsInCast`
-  // inherit its classification so consumers parenthesize the text that
-  // was ACTUALLY emitted. Spelling only: the operand is still read, so no
-  // binding is orphaned and read-tracking is untouched.
-  if (isIdentityCastTail(castOp)) {
-    if (enumSource) {
-      if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                             ExprPos::receiver())))
-        return failure();
-      os << ".0";
-    } else if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                                  ExprPos::stmt()))) {
-      return failure();
-    }
-    os << ";\n";
-    return success();
-  }
-  if (failed(emitOperand(op->getLoc(), op->getOperand(0),
-                         enumSource ? ExprPos::receiver()
-                                    : ExprPos::castSource())))
+  // FR-63 (clippy::unnecessary_cast): an identity ` as T` tail drops.
+  if (isIdentityCastTail(castOp))
+    return emitIdentityCastSource(op->getLoc(), op->getOperand(0), enumSource);
+  ExprPos srcPos = enumSource ? ExprPos::receiver() : ExprPos::castSource();
+  if (failed(emitOperand(op->getLoc(), op->getOperand(0), srcPos)))
     return failure();
-  // Enum-to-integer: the raw value is read out of the tuple struct's only
-  // field before the `as` conversion.
   if (enumSource)
     os << ".0";
   os << " as ";
