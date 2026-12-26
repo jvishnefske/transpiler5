@@ -479,34 +479,82 @@ FailureOr<Value> CImporter::emitScanArg(const clang::Expr *expr, ScanKind kind,
       .getResult();
 }
 
-FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
-                                          unsigned formatIndex) {
-  Location loc = translateLoc(call->getBeginLoc());
-  llvm::StringRef name = formatIndex == 0 ? "scanf" : "fscanf";
-  if (formatIndex > 0) {
-    if (call->getNumArgs() < 1)
-      return emitError(loc) << "unsupported: fscanf without a stream argument";
-    // Only the literal `stdin` (canonicalized through Darwin's `__stdinp`
-    // spelling). A real FILE* stream would need the whole scanner over an
-    // owned handle, which no measured corpus case asks for.
-    const auto *stream = llvm::dyn_cast<clang::DeclRefExpr>(
-        call->getArg(0)->IgnoreParenImpCasts());
-    const clang::NamedDecl *streamDecl =
-        stream ? llvm::dyn_cast<clang::NamedDecl>(stream->getDecl()) : nullptr;
-    if (!streamDecl || !streamDecl->getDeclName().isIdentifier() ||
-        canonicalStreamName(streamDecl->getName()) != "stdin")
-      return emitError(translateLoc(call->getArg(0)->getBeginLoc()))
-             << "unsupported: fscanf on a FILE* stream other than stdin";
+LogicalResult CImporter::parseScanfFormatDirective(
+    Location loc, llvm::StringRef format, size_t &i,
+    SmallVectorImpl<CImporter::ScanKind> &directives) {
+  size_t start = i++;
+  if (i >= format.size())
+    return emitError(loc) << "unsupported: trailing '%' in a scanf format";
+  // The directive's spelling for the diagnostic: '%' through the first
+  // character that is not a flag, width digit or length modifier.
+  size_t end = i;
+  while (end < format.size() &&
+         (llvm::isDigit(format[end]) ||
+          llvm::StringRef("*hljztL").contains(format[end])))
+    ++end;
+  if (end < format.size())
+    ++end;
+  llvm::StringRef spelling = format.substr(start, end - start);
+  if (format[i] == '*')
+    return emitError(loc) << "unsupported: scanf assignment suppression in '"
+                          << spelling << "'";
+  if (llvm::isDigit(format[i])) {
+    // A width bounds how much input a directive reads, so it is the
+    // second question: a directive whose conversion is refused anyway
+    // (`%7s`, the bounded spelling of `%s`) reports that conversion,
+    // not its width.
+    char widthConversion = spelling.back();
+    bool knownConversion =
+        llvm::StringRef("duc").contains(widthConversion) ||
+        llvm::StringRef("aAeEfFgG").contains(widthConversion);
+    bool spellingEndsInConversion =
+        end > i && !llvm::isDigit(widthConversion) &&
+        !llvm::StringRef("*hljztL").contains(widthConversion);
+    if (spellingEndsInConversion && !knownConversion)
+      return emitError(loc)
+             << "unsupported: scanf conversion '%" << widthConversion
+             << "' (only %d, %u, %c and %a/%e/%f/%g are supported)";
+    return emitError(loc) << "unsupported: scanf field width in '" << spelling
+                          << "'";
   }
-  if (call->getNumArgs() <= formatIndex)
-    return emitError(loc) << "unsupported: " << name
-                          << " without a format string";
-  const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
-      call->getArg(formatIndex)->IgnoreParenImpCasts());
-  if (!literal || !literal->isOrdinary())
-    return emitError(loc)
-           << "unsupported: scanf format must be an ordinary string literal";
-  llvm::StringRef format = literal->getString();
+  // `l` is admitted ONLY as the float family's `double` selector; before
+  // anything else it is still a length-modifier rejection, and so is
+  // every other modifier including `L`.
+  llvm::StringRef floatConversions = "aAeEfFgG";
+  bool isDouble = false;
+  if (format[i] == 'l' && i + 1 < format.size() &&
+      floatConversions.contains(format[i + 1])) {
+    isDouble = true;
+    ++i;
+  } else if (llvm::StringRef("hljztL").contains(format[i])) {
+    return emitError(loc) << "unsupported: scanf length modifier in '"
+                          << spelling << "'";
+  }
+  char conversion = format[i++];
+  if (conversion == 'd') {
+    directives.push_back(CImporter::ScanKind::Int);
+    return success();
+  }
+  if (conversion == 'u') {
+    directives.push_back(CImporter::ScanKind::Unsigned);
+    return success();
+  }
+  if (conversion == 'c') {
+    directives.push_back(CImporter::ScanKind::Char);
+    return success();
+  }
+  if (floatConversions.contains(conversion)) {
+    directives.push_back(isDouble ? CImporter::ScanKind::Double
+                                  : CImporter::ScanKind::Float);
+    return success();
+  }
+  return emitError(loc) << "unsupported: scanf conversion '%" << conversion
+                        << "' (only %d, %u, %c and %a/%e/%f/%g are supported)";
+}
+
+LogicalResult CImporter::parseScanfFormatString(
+    Location loc, llvm::StringRef format,
+    SmallVectorImpl<CImporter::ScanKind> &directives) {
   for (char c : format)
     if (!isScanSpace(c) && (c < 0x20 || c > 0x7e))
       return emitError(loc) << "unsupported: non-printable or non-ASCII byte "
@@ -526,84 +574,60 @@ FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
   // Rust cannot reproduce arrive from RUNTIME stdin, so they cannot be
   // refused HERE at all -- `__emitrust_scan_float_text` panics loudly on
   // them instead. `%L` stays refused: long double is x87 80-bit.
-  SmallVector<ScanKind> directives;
   for (size_t i = 0; i < format.size();) {
     if (isScanSpace(format[i])) {
       while (i < format.size() && isScanSpace(format[i]))
         ++i;
-      directives.push_back(ScanKind::Whitespace);
+      directives.push_back(CImporter::ScanKind::Whitespace);
       continue;
     }
     if (format[i] != '%')
       return emitError(loc) << "unsupported: literal-match character '"
                             << format[i] << "' in a scanf format";
-    size_t start = i++;
-    if (i >= format.size())
-      return emitError(loc) << "unsupported: trailing '%' in a scanf format";
-    // The directive's spelling for the diagnostic: '%' through the first
-    // character that is not a flag, width digit or length modifier.
-    size_t end = i;
-    while (end < format.size() &&
-           (llvm::isDigit(format[end]) ||
-            llvm::StringRef("*hljztL").contains(format[end])))
-      ++end;
-    if (end < format.size())
-      ++end;
-    llvm::StringRef spelling = format.substr(start, end - start);
-    if (format[i] == '*')
-      return emitError(loc) << "unsupported: scanf assignment suppression in '"
-                            << spelling << "'";
-    if (llvm::isDigit(format[i])) {
-      // A width bounds how much input a directive reads, so it is the
-      // second question: a directive whose conversion is refused anyway
-      // (`%7s`, the bounded spelling of `%s`) reports that conversion,
-      // not its width.
-      char widthConversion = spelling.back();
-      bool knownConversion =
-          llvm::StringRef("duc").contains(widthConversion) ||
-          llvm::StringRef("aAeEfFgG").contains(widthConversion);
-      bool spellingEndsInConversion =
-          end > i && !llvm::isDigit(widthConversion) &&
-          !llvm::StringRef("*hljztL").contains(widthConversion);
-      if (spellingEndsInConversion && !knownConversion)
-        return emitError(loc)
-               << "unsupported: scanf conversion '%" << widthConversion
-               << "' (only %d, %u, %c and %a/%e/%f/%g are supported)";
-      return emitError(loc)
-             << "unsupported: scanf field width in '" << spelling << "'";
-    }
-    // `l` is admitted ONLY as the float family's `double` selector; before
-    // anything else it is still a length-modifier rejection, and so is
-    // every other modifier including `L`.
-    llvm::StringRef floatConversions = "aAeEfFgG";
-    bool isDouble = false;
-    if (format[i] == 'l' && i + 1 < format.size() &&
-        floatConversions.contains(format[i + 1])) {
-      isDouble = true;
-      ++i;
-    } else if (llvm::StringRef("hljztL").contains(format[i])) {
-      return emitError(loc)
-             << "unsupported: scanf length modifier in '" << spelling << "'";
-    }
-    char conversion = format[i++];
-    if (conversion == 'd')
-      directives.push_back(ScanKind::Int);
-    else if (conversion == 'u')
-      directives.push_back(ScanKind::Unsigned);
-    else if (conversion == 'c')
-      directives.push_back(ScanKind::Char);
-    else if (floatConversions.contains(conversion))
-      directives.push_back(isDouble ? ScanKind::Double : ScanKind::Float);
-    else
-      return emitError(loc)
-             << "unsupported: scanf conversion '%" << conversion
-             << "' (only %d, %u, %c and %a/%e/%f/%g are supported)";
+    if (failed(parseScanfFormatDirective(loc, format, i, directives)))
+      return failure();
   }
+  return success();
+}
 
-  unsigned conversions = 0;
-  for (ScanKind kind : directives)
-    if (kind != ScanKind::Whitespace)
-      ++conversions;
+static bool isStdinStreamExpr(const clang::Expr *arg) {
+  const auto *stream =
+      llvm::dyn_cast<clang::DeclRefExpr>(arg->IgnoreParenImpCasts());
+  const clang::NamedDecl *streamDecl =
+      stream ? llvm::dyn_cast<clang::NamedDecl>(stream->getDecl()) : nullptr;
+  return streamDecl && streamDecl->getDeclName().isIdentifier() &&
+         canonicalStreamName(streamDecl->getName()) == "stdin";
+}
+
+FailureOr<Value> CImporter::emitScanfCall(const clang::CallExpr *call,
+                                          unsigned formatIndex) {
+  Location loc = translateLoc(call->getBeginLoc());
+  llvm::StringRef name = formatIndex == 0 ? "scanf" : "fscanf";
+  if (formatIndex > 0) {
+    if (call->getNumArgs() < 1)
+      return emitError(loc) << "unsupported: fscanf without a stream argument";
+    // Only the literal `stdin` (canonicalized through Darwin's `__stdinp`
+    // spelling). A real FILE* stream would need the whole scanner over an
+    // owned handle, which no measured corpus case asks for.
+    if (!isStdinStreamExpr(call->getArg(0)))
+      return emitError(translateLoc(call->getArg(0)->getBeginLoc()))
+             << "unsupported: fscanf on a FILE* stream other than stdin";
+  }
+  if (call->getNumArgs() <= formatIndex)
+    return emitError(loc) << "unsupported: " << name
+                          << " without a format string";
+  const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
+      call->getArg(formatIndex)->IgnoreParenImpCasts());
+  if (!literal || !literal->isOrdinary())
+    return emitError(loc)
+           << "unsupported: scanf format must be an ordinary string literal";
+
+  SmallVector<ScanKind> directives;
+  if (failed(parseScanfFormatString(loc, literal->getString(), directives)))
+    return failure();
+
+  unsigned conversions = llvm::count_if(
+      directives, [](ScanKind kind) { return kind != ScanKind::Whitespace; });
   if (conversions != call->getNumArgs() - formatIndex - 1)
     return emitError(loc) << "unsupported: scanf conversion count does not "
                              "match the argument count";
@@ -833,6 +857,67 @@ static bool isConstantZeroIndex(Value cursor) {
   return attr && attr.getValue().isZero();
 }
 
+static Type classifyCharRegionPlaceElement(Value place, Type i8Type,
+                                           Type ui8Type, bool allowUnsignedByte,
+                                           bool &isSliceParamRegion) {
+  auto lvalueType = llvm::dyn_cast<emitrust::LValueType>(place.getType());
+  if (!lvalueType)
+    return Type();
+  if (auto arrayType =
+          llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType())) {
+    // FR-88: a ui8 (uint8_t) LOCAL/staged array is a byte-family
+    // region too — the ctr_prng `memcpy(personalization_buf, ...)`
+    // destination — under the same u8-helper gate the FR-72
+    // slice-param branch uses; str*-family positions
+    // (allowUnsignedByte=false) keep the historical char-array
+    // rejection wording verbatim.
+    if (arrayType.getElementType() == i8Type ||
+        (allowUnsignedByte && arrayType.getElementType() == ui8Type))
+      return arrayType.getElementType();
+    return Type();
+  }
+  if (auto sliceBase =
+          llvm::dyn_cast<emitrust::SliceType>(lvalueType.getValueType())) {
+    // FR-72: a byte-slice PARAMETER region (the (deref'd backing,
+    // cursor) decomposition of a `char */uint8_t *` — or FR-71-admitted
+    // `void *` — parameter) reslices at the argument's cursor exactly
+    // like the general slice-param call machinery; the slice's own
+    // length keeps every helper access bounds-checked.
+    if (sliceBase.getElementType() == i8Type ||
+        sliceBase.getElementType() == ui8Type) {
+      isSliceParamRegion = true;
+      return sliceBase.getElementType();
+    }
+  }
+  return Type();
+}
+
+static LogicalResult validateCharSliceParamRegion(Location loc, Value place,
+                                                  Type elementType,
+                                                  Type ui8Type, bool isMut,
+                                                  bool allowUnsignedByte) {
+  // The str*-family/strchr/atoi/strlen/sprintf helpers are i8-typed;
+  // only the byte-family callers (memset/memcpy/memmove/memcmp) carry
+  // u8 helper images, so a ui8 region anywhere else rejects here
+  // instead of failing element typing only at rustc (E0308).
+  if (elementType == ui8Type && !allowUnsignedByte)
+    return emitError(loc) << "unsupported: string function argument over "
+                             "an unsigned char region";
+  // A shared (const-pointee) slice parameter can only be a SOURCE
+  // region: the SliceOfOp verifier and translate both accept a `mut`
+  // reslice of it, so without this check the emitted `&mut (*p)[..]`
+  // would fail only at rustc (E0596).
+  if (isMut) {
+    auto deref = place.getDefiningOp<emitrust::DerefOp>();
+    if (!deref ||
+        !llvm::isa<emitrust::MutRefType>(deref.getOperand().getType()))
+      return emitError(loc) << "unsupported: a shared byte-slice "
+                               "parameter cannot be a mutable string "
+                               "argument";
+  }
+  return success();
+}
+
 FailureOr<Value> CImporter::emitCharRegionSlice(Location loc,
                                                 const PtrExprValue &pointer,
                                                 bool isMut,
@@ -878,62 +963,19 @@ FailureOr<Value> CImporter::emitCharRegionSlice(Location loc,
   if (!pointer.cursor)
     return emitError(loc) << "unsupported: string function argument over a "
                              "pointer with no region cursor";
-  auto lvalueType = llvm::dyn_cast<emitrust::LValueType>(place.getType());
   Type i8Type = builder.getIntegerType(8);
   Type ui8Type =
       IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
-  Type elementType;
   bool isSliceParamRegion = false;
-  if (lvalueType) {
-    if (auto arrayType =
-            llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType())) {
-      // FR-88: a ui8 (uint8_t) LOCAL/staged array is a byte-family
-      // region too — the ctr_prng `memcpy(personalization_buf, ...)`
-      // destination — under the same u8-helper gate the FR-72
-      // slice-param branch uses; str*-family positions
-      // (allowUnsignedByte=false) keep the historical char-array
-      // rejection wording verbatim.
-      if (arrayType.getElementType() == i8Type ||
-          (allowUnsignedByte && arrayType.getElementType() == ui8Type))
-        elementType = arrayType.getElementType();
-    } else if (auto sliceBase = llvm::dyn_cast<emitrust::SliceType>(
-                   lvalueType.getValueType())) {
-      // FR-72: a byte-slice PARAMETER region (the (deref'd backing,
-      // cursor) decomposition of a `char */uint8_t *` — or FR-71-admitted
-      // `void *` — parameter) reslices at the argument's cursor exactly
-      // like the general slice-param call machinery; the slice's own
-      // length keeps every helper access bounds-checked.
-      if (sliceBase.getElementType() == i8Type ||
-          sliceBase.getElementType() == ui8Type) {
-        elementType = sliceBase.getElementType();
-        isSliceParamRegion = true;
-      }
-    }
-  }
+  Type elementType = classifyCharRegionPlaceElement(
+      place, i8Type, ui8Type, allowUnsignedByte, isSliceParamRegion);
   if (!elementType)
     return emitError(loc) << "unsupported: string function argument must "
                              "designate a char array";
-  if (isSliceParamRegion) {
-    // The str*-family/strchr/atoi/strlen/sprintf helpers are i8-typed;
-    // only the byte-family callers (memset/memcpy/memmove/memcmp) carry
-    // u8 helper images, so a ui8 region anywhere else rejects here
-    // instead of failing element typing only at rustc (E0308).
-    if (elementType == ui8Type && !allowUnsignedByte)
-      return emitError(loc) << "unsupported: string function argument over "
-                               "an unsigned char region";
-    // A shared (const-pointee) slice parameter can only be a SOURCE
-    // region: the SliceOfOp verifier and translate both accept a `mut`
-    // reslice of it, so without this check the emitted `&mut (*p)[..]`
-    // would fail only at rustc (E0596).
-    if (isMut) {
-      auto deref = place.getDefiningOp<emitrust::DerefOp>();
-      if (!deref ||
-          !llvm::isa<emitrust::MutRefType>(deref.getOperand().getType()))
-        return emitError(loc) << "unsupported: a shared byte-slice "
-                                 "parameter cannot be a mutable string "
-                                 "argument";
-    }
-  }
+  if (isSliceParamRegion &&
+      failed(validateCharSliceParamRegion(loc, place, elementType, ui8Type,
+                                          isMut, allowUnsignedByte)))
+    return failure();
   auto sliceType = emitrust::SliceType::get(elementType);
   Type refType = isMut ? Type(emitrust::MutRefType::get(sliceType))
                        : Type(emitrust::RefType::get(sliceType));
@@ -1224,6 +1266,135 @@ LogicalResult CImporter::emitMemsetCall(const clang::CallExpr *call) {
   return success();
 }
 
+static bool isPlainSingleBaseRegionArg(const CharRegionArg &arg) {
+  return !arg.isMember() && !arg.pointer.literalBacking &&
+         !arg.pointer.backing && !arg.pointer.slicePlace &&
+         !arg.pointer.member && !arg.pointer.baseIndex &&
+         arg.pointer.multiBases.empty();
+}
+
+static bool isNonByteTypedMemberArg(const CharRegionArg &arg, Type i8Type,
+                                    Type ui8Type) {
+  return arg.isMember() && arg.memberElement != i8Type &&
+         arg.memberElement != ui8Type;
+}
+
+FailureOr<bool> CImporter::tryEmitSameRootMemcpy(
+    Location loc, llvm::StringRef name, const CharRegionArg &dst,
+    const CharRegionArg &src, const clang::VarDecl *dstRoot, Value count) {
+  if (dst.isMember() != src.isMember())
+    return emitError(loc)
+           << "unsupported: " << name
+           << " source and destination point into the same object '"
+           << dstRoot->getName() << "'";
+  if (dst.isMember()) {
+    if (dst.memberPath == src.memberPath) {
+      Type ui8Type =
+          IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
+      auto sliceType = emitrust::SliceType::get(dst.memberElement);
+      // The WHOLE member array is borrowed (cursor 0): the helper's
+      // dst/src cursors are absolute element offsets into the member,
+      // so a slice starting at the dst cursor would shift the copy
+      // window (the spike-mandated byte-diff caught exactly that).
+      Value zero = createIntConstant(loc, builder.getIntegerType(64), 0);
+      Value slice = builder
+                        .create<emitrust::SliceOfOp>(
+                            loc, emitrust::MutRefType::get(sliceType),
+                            dst.memberPlace, zero,
+                            /*is_mut=*/true)
+                        .getResult();
+      llvm::StringRef helper = dst.memberElement == ui8Type
+                                   ? "__emitrust_memcpy_within_u8"
+                                   : "__emitrust_memcpy_within";
+      requestStringHelper(helper);
+      builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), builder.getStringAttr(helper),
+          /*args=*/ArrayAttr(),
+          ValueRange{slice, dst.memberCursor, src.memberCursor, count});
+      return true;
+    }
+    // Distinct member paths of one root: disjoint fields, admitted
+    // below. (Defensive: a proper prefix would be a matcher bug —
+    // array leaves have no fields — but reject rather than emit.)
+    size_t common = std::min(dst.memberPath.size(), src.memberPath.size());
+    if (llvm::ArrayRef(dst.memberPath).take_front(common) ==
+        llvm::ArrayRef(src.memberPath).take_front(common))
+      return emitError(loc)
+             << "unsupported: " << name
+             << " source and destination point into the same object '"
+             << dstRoot->getName() << "'";
+    return false;
+  }
+  // FR-72: source and destination in the same PARAMETER reject. The
+  // array shape below is a deliberate UB refinement over a PROVABLE
+  // whole region; a parameter's extent is not provable, and silently
+  // riding `copy_within` would make an overlapping (C-undefined)
+  // memcpy uncertifiable by the byte-diff oracle.
+  if (llvm::isa<clang::ParmVarDecl>(dstRoot))
+    return emitError(loc)
+           << "unsupported: " << name
+           << " source and destination point into the same slice "
+              "parameter '"
+           << dstRoot->getName() << "'";
+  // Both arguments point into the same object: two slice borrows
+  // would alias a mutable borrow, so the whole array is borrowed
+  // mutably once and the helper receives both element cursors
+  // (`copy_within`; its memmove semantics refine C's undefined
+  // overlapping memcpy).
+  PtrExprValue whole{
+      dstRoot, createIntConstant(loc, builder.getIntegerType(64), 0), Value()};
+  FailureOr<Value> slice = emitCharRegionSlice(loc, whole, /*isMut=*/true);
+  if (failed(slice))
+    return failure();
+  requestStringHelper("__emitrust_memcpy_within");
+  builder.create<emitrust::CallOpaqueOp>(
+      loc, TypeRange(), builder.getStringAttr("__emitrust_memcpy_within"),
+      /*args=*/ArrayAttr(),
+      ValueRange{*slice, dst.pointer.cursor, src.pointer.cursor, count});
+  return true;
+}
+
+FailureOr<bool> CImporter::tryEmitSameOwnerRegionMemcpy(
+    Location loc, llvm::StringRef name, const CharRegionArg &dst,
+    const CharRegionArg &src, const clang::VarDecl *dstRoot,
+    const clang::VarDecl *srcRoot, Value count) {
+  if (!dstRoot || !srcRoot || !isCurrentOwnerRegionRoot(dstRoot) ||
+      !isCurrentOwnerRegionRoot(srcRoot) || !isPlainSingleBaseRegionArg(dst) ||
+      !isPlainSingleBaseRegionArg(src))
+    return false;
+  // Defensive: the shared region is only provable when both roots
+  // really resolve to one place. Every owner-region parameter is bound
+  // to `receiverDataPlace` in the method prologue, so this holds by
+  // construction; a mismatch would be a planning bug, and rejecting is
+  // safer than emitting a copy over the wrong region.
+  auto dstIt = symbols.find(dstRoot);
+  auto srcIt = symbols.find(srcRoot);
+  if (dstIt == symbols.end() || srcIt == symbols.end() ||
+      dstIt->second != srcIt->second)
+    return emitError(loc) << "unsupported: " << name
+                          << " source and destination point into the same "
+                             "owner region '"
+                          << currentMethodOwner->getName() << "'";
+  // The WHOLE receiver region is borrowed (cursor 0): the helper's
+  // dst/src cursors are absolute element offsets into it, so starting
+  // the slice at the dst cursor would shift the copy window.
+  PtrExprValue whole{
+      dstRoot, createIntConstant(loc, builder.getIntegerType(64), 0), Value()};
+  FailureOr<Value> slice = emitCharRegionSlice(loc, whole, /*isMut=*/true,
+                                               /*allowUnsignedByte=*/true);
+  if (failed(slice))
+    return failure();
+  llvm::StringRef helper = isUnsignedByteRegion(*slice)
+                               ? "__emitrust_memcpy_within_u8"
+                               : "__emitrust_memcpy_within";
+  requestStringHelper(helper);
+  builder.create<emitrust::CallOpaqueOp>(
+      loc, TypeRange(), builder.getStringAttr(helper),
+      /*args=*/ArrayAttr(),
+      ValueRange{*slice, dst.pointer.cursor, src.pointer.cursor, count});
+  return true;
+}
+
 LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
                                         llvm::StringRef name) {
   Location loc = translateLoc(call->getBeginLoc());
@@ -1252,14 +1423,12 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
   // which is where the corpus 037/038/039 family dies today). The
   // representation is scattered directly into `dst` instead. Every shape
   // this declines falls straight through to that unchanged rejection.
-  {
-    FailureOr<bool> handled =
-        tryEmitObjectRepresentationMemcpy(call, name, *dst, loc);
-    if (failed(handled))
-      return failure();
-    if (*handled)
-      return success();
-  }
+  if (FailureOr<bool> handled =
+          tryEmitObjectRepresentationMemcpy(call, name, *dst, loc);
+      failed(handled))
+    return failure();
+  else if (*handled)
+    return success();
   FailureOr<CharRegionArg> src = emitByteRegionArg(
       call->getArg(1), /*isMut=*/false, /*interceptMember=*/true);
   if (failed(src))
@@ -1278,181 +1447,59 @@ LogicalResult CImporter::emitMemcpyCall(const clang::CallExpr *call,
   Type wallI8Type = builder.getIntegerType(8);
   Type wallUi8Type =
       IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
-  auto isTypedMember = [&](const CharRegionArg &arg) {
-    return arg.isMember() && arg.memberElement != wallI8Type &&
-           arg.memberElement != wallUi8Type;
-  };
-  if (isTypedMember(*dst) || isTypedMember(*src))
+  if (isNonByteTypedMemberArg(*dst, wallI8Type, wallUi8Type) ||
+      isNonByteTypedMemberArg(*src, wallI8Type, wallUi8Type))
     return emitError(loc) << "unsupported: string function argument over "
-                          << typedRegionDesc(isTypedMember(*dst)
+                          << typedRegionDesc(isNonByteTypedMemberArg(
+                                                 *dst, wallI8Type, wallUi8Type)
                                                  ? dst->memberElement
                                                  : src->memberElement);
   // FR-74/87 aliasing key: a member region borrows only its FIELD, so
-  // the collision key is (root, field-path). Member paths always end at
-  // an ARRAY leaf, so two DISTINCT paths of one root can never prefix-
-  // overlap — they are disjoint fields and the two-borrow emission below
-  // is legal Rust — while the SAME path is a provable whole region and
-  // rides `copy_within` on the member place (memmove's overlap-correct
-  // semantics, refining C's undefined overlapping memcpy; the naive
-  // two-borrow form is rustc E0502). A member/non-member mix on one
-  // root has no provable relation and rejects.
+  // the collision key is (root, field-path).
   const clang::VarDecl *dstRoot =
       dst->isMember() ? dst->memberRoot : dst->pointer.base;
   const clang::VarDecl *srcRoot =
       src->isMember() ? src->memberRoot : src->pointer.base;
   if (dstRoot && dstRoot == srcRoot) {
-    if (dst->isMember() != src->isMember())
-      return emitError(loc)
-             << "unsupported: " << name
-             << " source and destination point into the same object '"
-             << dstRoot->getName() << "'";
-    if (dst->isMember()) {
-      if (dst->memberPath == src->memberPath) {
-        Type ui8Type =
-            IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
-        auto sliceType = emitrust::SliceType::get(dst->memberElement);
-        // The WHOLE member array is borrowed (cursor 0): the helper's
-        // dst/src cursors are absolute element offsets into the member,
-        // so a slice starting at the dst cursor would shift the copy
-        // window (the spike-mandated byte-diff caught exactly that).
-        Value zero = createIntConstant(loc, builder.getIntegerType(64), 0);
-        Value slice = builder
-                          .create<emitrust::SliceOfOp>(
-                              loc, emitrust::MutRefType::get(sliceType),
-                              dst->memberPlace, zero,
-                              /*is_mut=*/true)
-                          .getResult();
-        llvm::StringRef helper = dst->memberElement == ui8Type
-                                     ? "__emitrust_memcpy_within_u8"
-                                     : "__emitrust_memcpy_within";
-        requestStringHelper(helper);
-        builder.create<emitrust::CallOpaqueOp>(
-            loc, TypeRange(), builder.getStringAttr(helper),
-            /*args=*/ArrayAttr(),
-            ValueRange{slice, dst->memberCursor, src->memberCursor, count});
-        return success();
-      }
-      // Distinct member paths of one root: disjoint fields, admitted
-      // below. (Defensive: a proper prefix would be a matcher bug —
-      // array leaves have no fields — but reject rather than emit.)
-      size_t common = std::min(dst->memberPath.size(), src->memberPath.size());
-      if (llvm::ArrayRef(dst->memberPath).take_front(common) ==
-          llvm::ArrayRef(src->memberPath).take_front(common))
-        return emitError(loc)
-               << "unsupported: " << name
-               << " source and destination point into the same object '"
-               << dstRoot->getName() << "'";
-    } else {
-      // FR-72: source and destination in the same PARAMETER reject. The
-      // array shape below is a deliberate UB refinement over a PROVABLE
-      // whole region; a parameter's extent is not provable, and silently
-      // riding `copy_within` would make an overlapping (C-undefined)
-      // memcpy uncertifiable by the byte-diff oracle.
-      if (llvm::isa<clang::ParmVarDecl>(dstRoot))
-        return emitError(loc)
-               << "unsupported: " << name
-               << " source and destination point into the same slice "
-                  "parameter '"
-               << dstRoot->getName() << "'";
-      // Both arguments point into the same object: two slice borrows
-      // would alias a mutable borrow, so the whole array is borrowed
-      // mutably once and the helper receives both element cursors
-      // (`copy_within`; its memmove semantics refine C's undefined
-      // overlapping memcpy).
-      PtrExprValue whole{dstRoot,
-                         createIntConstant(loc, builder.getIntegerType(64), 0),
-                         Value()};
-      FailureOr<Value> slice = emitCharRegionSlice(loc, whole, /*isMut=*/true);
-      if (failed(slice))
-        return failure();
-      requestStringHelper("__emitrust_memcpy_within");
-      builder.create<emitrust::CallOpaqueOp>(
-          loc, TypeRange(), builder.getStringAttr("__emitrust_memcpy_within"),
-          /*args=*/ArrayAttr(),
-          ValueRange{*slice, dst->pointer.cursor, src->pointer.cursor, count});
+    FailureOr<bool> handled =
+        tryEmitSameRootMemcpy(loc, name, *dst, *src, dstRoot, count);
+    if (failed(handled))
+      return failure();
+    if (*handled)
       return success();
-    }
   }
   // Two DISTINCT parameter declarations of one Phase-4 owner method are
   // still two cursors into ONE region: `planOwners` promotes a class
-  // all-or-nothing over a single storage base
-  // (`info.storageBases.size() != 1` disqualifies otherwise), so every
-  // data-pointer parameter of the method is an i64 element index into the
-  // receiver's `self.data` and `symbols` maps them all to the SAME
-  // `receiverDataPlace`. The (root, field-path) key above keys on the
-  // DECLARATION, so it cannot see that, and the pair fell through to the
-  // two-slice image below: `&mut self.data[dst..]` alongside
-  // `&self.data[src..]`, rustc E0502, a crate that does not build, with
-  // the tool still exiting 0 (the FR-140/141/142/146 silent-unbuildable
-  // class). The FR-72 objection that made a same-PARAMETER copy reject —
-  // a parameter's extent is not provable — does not apply here: the
-  // extent IS provable, it is the owner's own array, and the cursors are
-  // ABSOLUTE offsets into it, which is exactly the condition the same-root
-  // array branch above rides `copy_within` on. So this joins that image
-  // (memmove semantics, refining C's undefined OVERLAPPING memcpy exactly
-  // as the same-root branch does; a count that runs off the region panics
-  // where C read out of bounds — the loud direction, never a wrong byte).
-  // Only the plain single-base pointer shape qualifies: a literal
-  // backing, a heap backing, an unwrapped nullable slice, a `&s.member`
-  // base or a multi-base cursor resolves through a place that is NOT the
-  // receiver data member, so those decline to the historical images.
-  if (!dst->isMember() && !src->isMember() && dstRoot && srcRoot &&
-      isCurrentOwnerRegionRoot(dstRoot) && isCurrentOwnerRegionRoot(srcRoot) &&
-      !dst->pointer.literalBacking && !src->pointer.literalBacking &&
-      !dst->pointer.backing && !src->pointer.backing &&
-      !dst->pointer.slicePlace && !src->pointer.slicePlace &&
-      !dst->pointer.member && !src->pointer.member && !dst->pointer.baseIndex &&
-      !src->pointer.baseIndex && dst->pointer.multiBases.empty() &&
-      src->pointer.multiBases.empty()) {
-    // Defensive: the shared region is only provable when both roots
-    // really resolve to one place. Every owner-region parameter is bound
-    // to `receiverDataPlace` in the method prologue, so this holds by
-    // construction; a mismatch would be a planning bug, and rejecting is
-    // safer than emitting a copy over the wrong region.
-    auto dstIt = symbols.find(dstRoot);
-    auto srcIt = symbols.find(srcRoot);
-    if (dstIt == symbols.end() || srcIt == symbols.end() ||
-        dstIt->second != srcIt->second)
-      return emitError(loc) << "unsupported: " << name
-                            << " source and destination point into the same "
-                               "owner region '"
-                            << currentMethodOwner->getName() << "'";
-    // The WHOLE receiver region is borrowed (cursor 0): the helper's
-    // dst/src cursors are absolute element offsets into it, so starting
-    // the slice at the dst cursor would shift the copy window.
-    PtrExprValue whole{dstRoot,
-                       createIntConstant(loc, builder.getIntegerType(64), 0),
-                       Value()};
-    FailureOr<Value> slice = emitCharRegionSlice(loc, whole, /*isMut=*/true,
-                                                 /*allowUnsignedByte=*/true);
-    if (failed(slice))
-      return failure();
-    llvm::StringRef helper = isUnsignedByteRegion(*slice)
-                                 ? "__emitrust_memcpy_within_u8"
-                                 : "__emitrust_memcpy_within";
-    requestStringHelper(helper);
-    builder.create<emitrust::CallOpaqueOp>(
-        loc, TypeRange(), builder.getStringAttr(helper),
-        /*args=*/ArrayAttr(),
-        ValueRange{*slice, dst->pointer.cursor, src->pointer.cursor, count});
+  // all-or-nothing over a single storage base.
+  if (FailureOr<bool> handled = tryEmitSameOwnerRegionMemcpy(
+          loc, name, *dst, *src, dstRoot, srcRoot, count);
+      failed(handled))
+    return failure();
+  else if (*handled)
     return success();
-  }
+  return emitTwoSliceMemcpy(loc, name, *dst, *src, count);
+}
+
+LogicalResult CImporter::emitTwoSliceMemcpy(Location loc, llvm::StringRef name,
+                                            const CharRegionArg &dst,
+                                            const CharRegionArg &src,
+                                            Value count) {
   // FR-146: two regions of the SAME heap allocation share no named base
   // (both roots are null), so the (root, path) key above cannot see the
   // collision; their identity is the synthesized backing place. The
   // `copy_within` refinement above needs a PROVABLE whole region, which a
   // pointer's cursor into an allocation is not, so the pair rejects
   // rather than emitting the two-borrow form (rustc E0502).
-  if (!dst->isMember() && !src->isMember() && dst->pointer.backing &&
-      dst->pointer.backing == src->pointer.backing)
+  if (!dst.isMember() && !src.isMember() && dst.pointer.backing &&
+      dst.pointer.backing == src.pointer.backing)
     return emitError(loc) << "unsupported: " << name
                           << " source and destination point into the same "
                              "allocation";
-  FailureOr<Value> dstSlice = emitByteRegionSlice(loc, *dst, /*isMut=*/true,
+  FailureOr<Value> dstSlice = emitByteRegionSlice(loc, dst, /*isMut=*/true,
                                                   /*allowUnsignedByte=*/true);
   if (failed(dstSlice))
     return failure();
-  FailureOr<Value> srcSlice = emitByteRegionSlice(loc, *src, /*isMut=*/false,
+  FailureOr<Value> srcSlice = emitByteRegionSlice(loc, src, /*isMut=*/false,
                                                   /*allowUnsignedByte=*/true);
   if (failed(srcSlice))
     return failure();

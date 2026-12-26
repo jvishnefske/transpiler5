@@ -127,6 +127,318 @@ LogicalResult CImporter::importGlobalVar(const clang::VarDecl *var) {
   return createGlobal(canonical, typeDecl, symbolName, loc);
 }
 
+bool CImporter::isWholeProgramPointerGlobalReconstructible(
+    llvm::StringRef symbolName) const {
+  auto basesIt = wholeProgram.pointerGlobalBases.find(symbolName);
+  auto baseDeclIt =
+      wholeProgram.pointerGlobalSoleFileScopeBase.find(symbolName);
+  return basesIt != wholeProgram.pointerGlobalBases.end() &&
+         basesIt->second.size() == 1 &&
+         baseDeclIt != wholeProgram.pointerGlobalSoleFileScopeBase.end() &&
+         !wholeProgram.pointerGlobalHasBodyRebind.contains(symbolName);
+}
+
+LogicalResult CImporter::checkFreshGlobalSymbol(llvm::StringRef name,
+                                                Location loc) const {
+  if (SymbolTable::lookupSymbolIn(module, name))
+    return emitError(loc) << "unsupported: global variable '" << name
+                          << "' collides with an existing symbol";
+  return success();
+}
+
+std::optional<int64_t>
+CImporter::computeFlatCursorOffset(clang::QualType objectType,
+                                   int64_t byteOffset) const {
+  clang::QualType innermost = astContext().getBaseElementType(objectType);
+  int64_t innerBytes = astContext().getTypeSizeInChars(innermost).getQuantity();
+  if (innerBytes <= 0 || byteOffset < 0 || byteOffset % innerBytes != 0)
+    return std::nullopt;
+  return byteOffset / innerBytes;
+}
+
+LogicalResult CImporter::createPointerCursorGlobal(OpBuilder &moduleBuilder,
+                                                   llvm::StringRef name,
+                                                   int64_t start,
+                                                   Location loc) {
+  if (failed(checkFreshGlobalSymbol(name, loc)))
+    return failure();
+  IntegerType i64Type = builder.getIntegerType(64);
+  moduleBuilder.create<emitrust::GlobalOp>(
+      loc, moduleBuilder.getStringAttr(name), TypeAttr::get(i64Type),
+      moduleBuilder.getIntegerAttr(i64Type, start), UnitAttr());
+  return success();
+}
+
+LogicalResult CImporter::parsePointerGlobalInit(
+    const clang::VarDecl *decl, PointerRegion &facts,
+    const clang::CompoundLiteralExpr *&literalInit,
+    const clang::StringLiteral *&stringInit, int64_t &initByteOffset,
+    Location &initLoc) {
+  const clang::Expr *init = decl->getInit();
+  if (!init)
+    return success();
+  initLoc = translateLoc(init->getBeginLoc());
+  const clang::APValue *value = decl->evaluateValue();
+  if (!value || !value->isLValue())
+    return emitError(initLoc) << "unsupported: global pointer initializer";
+  if (value->isNullPointer())
+    return emitError(initLoc) << "unsupported: null pointer constant "
+                                 "assigned to a pointer variable";
+  initByteOffset = value->getLValueOffset().getQuantity();
+  clang::APValue::LValueBase lvalueBase = value->getLValueBase();
+  if (const auto *baseDecl = lvalueBase.dyn_cast<const clang::ValueDecl *>()) {
+    const auto *baseVar = llvm::dyn_cast<clang::VarDecl>(baseDecl);
+    if (!baseVar || baseVar->hasLocalStorage())
+      return emitError(initLoc) << "unsupported: global pointer initializer";
+    PointerRegion initBinding;
+    initBinding.bases.push_back(
+        PointerBaseBinding{baseVar->getCanonicalDecl(), init->getBeginLoc()});
+    mergeRegionFacts(facts, initBinding);
+    return success();
+  }
+  if (const auto *baseExpr = lvalueBase.dyn_cast<const clang::Expr *>()) {
+    literalInit = llvm::dyn_cast<clang::CompoundLiteralExpr>(baseExpr);
+    stringInit = llvm::dyn_cast<clang::StringLiteral>(baseExpr);
+    if (literalInit || stringInit)
+      return success();
+  }
+  return emitError(initLoc) << "unsupported: global pointer initializer";
+}
+
+LogicalResult CImporter::validatePointerGlobalFacts(
+    const PointerRegion &facts, const clang::CompoundLiteralExpr *literalInit,
+    const clang::StringLiteral *stringInit, llvm::StringRef symbolName,
+    Location loc) {
+  if (!facts.invalidReason.empty())
+    return emitError(translateLoc(facts.invalidLoc)) << facts.invalidReason;
+  if (facts.literalBase)
+    return emitError(translateLoc(facts.literalLoc))
+           << "unsupported: global pointer bound to a string literal";
+  unsigned baseKinds = (facts.bases.empty() ? 0 : 1) +
+                       (facts.allocSite ? 1 : 0) + (literalInit ? 1 : 0) +
+                       (stringInit ? 1 : 0);
+  if (facts.bases.size() >= 2) {
+    const PointerBaseBinding &first = facts.bases[0];
+    const PointerBaseBinding &second = facts.bases[1];
+    InFlightDiagnostic diag = emitError(loc);
+    diag << "unsupported: global pointer '" << symbolName
+         << "' would join objects '" << first.base->getName() << "' and '"
+         << second.base->getName() << "' into one region";
+    diag.attachNote(translateLoc(first.loc))
+        << "bound to '" << first.base->getName() << "' here";
+    diag.attachNote(translateLoc(second.loc))
+        << "bound to '" << second.base->getName() << "' here";
+    return diag;
+  }
+  if (baseKinds > 1)
+    return emitError(loc) << "unsupported: global pointer '" << symbolName
+                          << "' bound to multiple objects";
+  if (baseKinds == 0)
+    return emitError(loc) << "unsupported: global pointer variable '"
+                          << symbolName << "' has no known target object";
+  // Member-rooted bases (CTS-P9) are a pointer-local shape: the stored
+  // global cursor scheme has no member projection to store.
+  if (!facts.bases.empty() && facts.bases.front().member)
+    return emitError(translateLoc(facts.bases.front().loc))
+           << "unsupported: global pointer bound to a struct member";
+  return success();
+}
+
+LogicalResult CImporter::importPointerGlobalAlloc(const PointerGlobalSpec &spec,
+                                                  const PointerRegion &facts) {
+  Location allocLoc = translateLoc(facts.allocLoc);
+  FailureOr<Type> elementType = mapType(spec.pointee, allocLoc);
+  if (failed(elementType))
+    return failure();
+  Type backingType = emitrust::ArrayType::get(builder.getContext(),
+                                              facts.allocCount, *elementType);
+  std::string backingName =
+      globalRustName((spec.symbolName + "_backing").str());
+  if (failed(checkFreshGlobalSymbol(backingName, spec.loc)))
+    return failure();
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  moduleBuilder.create<emitrust::GlobalOp>(
+      spec.loc, moduleBuilder.getStringAttr(backingName),
+      TypeAttr::get(backingType), Attribute(), UnitAttr());
+  if (failed(createPointerCursorGlobal(moduleBuilder, spec.symbolName, 0,
+                                       spec.loc)))
+    return failure();
+  pointerGlobals[spec.key] = PointerGlobalInfo{
+      spec.key, backingName, backingType, spec.symbolName.str()};
+  return success();
+}
+
+LogicalResult CImporter::importPointerGlobalCompoundLiteral(
+    const PointerGlobalSpec &spec, const PointerRegion &facts,
+    const clang::CompoundLiteralExpr *literalInit) {
+  Location litLoc = translateLoc(literalInit->getBeginLoc());
+  clang::QualType literalType = literalInit->getType();
+  FailureOr<Type> backingType = mapType(literalType, litLoc);
+  if (failed(backingType))
+    return failure();
+  clang::Expr::EvalResult literalValue;
+  if (!literalInit->getInitializer()->EvaluateAsRValue(literalValue,
+                                                       astContext()) ||
+      literalValue.HasSideEffects)
+    return emitError(litLoc) << "unsupported: non-constant global initializer";
+  FailureOr<Attribute> init =
+      convertAPValueInit(literalValue.Val, *backingType, literalType, litLoc);
+  if (failed(init))
+    return failure();
+  // Data-pointer members of the backing bind through the pointer
+  // global's own key (the backing is 1:1 with the pointer), so
+  // `s->f`-style member reads resolve statically (CTS-P2).
+  collectGlobalMemberBindings(spec.key, literalValue.Val, literalType,
+                              literalInit->getBeginLoc());
+  std::string backingName =
+      globalRustName((spec.symbolName + "_backing").str());
+  if (failed(checkFreshGlobalSymbol(backingName, spec.loc)))
+    return failure();
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  moduleBuilder.create<emitrust::GlobalOp>(
+      spec.loc, moduleBuilder.getStringAttr(backingName),
+      TypeAttr::get(*backingType), *init, UnitAttr());
+  if (astContext().getAsConstantArrayType(literalType)) {
+    std::optional<int64_t> start =
+        computeFlatCursorOffset(literalType, spec.initByteOffset);
+    if (!start)
+      return emitError(litLoc) << "unsupported: global pointer initializer";
+    if (failed(createPointerCursorGlobal(moduleBuilder, spec.symbolName, *start,
+                                         spec.loc)))
+      return failure();
+    pointerGlobals[spec.key] = PointerGlobalInfo{
+        spec.key, backingName, *backingType, spec.symbolName.str()};
+    return success();
+  }
+  if (facts.hasArithmetic)
+    return emitError(translateLoc(facts.arithmeticLoc))
+           << "unsupported: arithmetic on the address of a scalar object";
+  if (spec.initByteOffset != 0 ||
+      !astContext().hasSameUnqualifiedType(spec.pointee, literalType))
+    return emitError(litLoc)
+           << "unsupported: pointer type does not match its target object";
+  pointerGlobals[spec.key] =
+      PointerGlobalInfo{spec.key, backingName, *backingType, std::string()};
+  return success();
+}
+
+LogicalResult CImporter::importPointerGlobalStringLiteral(
+    const PointerGlobalSpec &spec, const PointerRegion &facts,
+    const clang::StringLiteral *stringInit) {
+  Location bindLoc = translateLoc(stringInit->getBeginLoc());
+  if (facts.hasWriteThrough)
+    return emitError(translateLoc(facts.writeThroughLoc))
+           << "unsupported: write through a pointer to a string literal "
+              "(the literal is read-only)";
+  // Nullable literal regions are outside the CTS-P8 scope, matching the
+  // function-local literal-region policy.
+  if (facts.nullable)
+    return emitError(translateLoc(facts.nullableLoc))
+           << "unsupported: null pointer constant assigned to a pointer "
+              "into a string literal";
+  if (!stringInit->isOrdinary())
+    return emitError(bindLoc) << "unsupported: non-ordinary string "
+                                 "literal bound to a pointer";
+  FailureOr<Type> elementType = mapType(spec.pointee, bindLoc);
+  if (failed(elementType))
+    return failure();
+  Type byteType = builder.getIntegerType(8);
+  if (*elementType != byteType)
+    return emitError(bindLoc) << "unsupported: pointer element type does not "
+                                 "match its string literal";
+  // The backing holds the bytes plus the terminating NUL, so a
+  // strlen-style walk terminates inside the array. Non-ASCII bytes are
+  // rejected so the region's contents stay exact through the ASCII-only
+  // `%s`/`%c` printing helpers (the CTS-P1/C99-28 policy).
+  uint64_t length = stringInit->getLength();
+  SmallVector<Attribute> bytes;
+  bytes.reserve(length + 1);
+  for (uint64_t i = 0; i != length; ++i) {
+    uint32_t byte = stringInit->getCodeUnit(i);
+    if (byte > 127)
+      return emitError(bindLoc) << "unsupported: non-ASCII byte in "
+                                   "string literal bound to a pointer";
+    bytes.push_back(IntegerAttr::get(byteType, static_cast<int64_t>(byte)));
+  }
+  bytes.push_back(IntegerAttr::get(byteType, 0));
+  // The initializer's byte offset is the flat cursor directly (i8
+  // elements); anything past one-past-the-end is not a constant C
+  // pointer value, so the bound is defensive.
+  if (spec.initByteOffset < 0 ||
+      static_cast<uint64_t>(spec.initByteOffset) > length + 1)
+    return emitError(spec.initLoc) << "unsupported: global pointer initializer";
+  auto backingType =
+      emitrust::ArrayType::get(builder.getContext(), length + 1, byteType);
+  std::string backingName =
+      globalRustName((spec.symbolName + "_backing").str());
+  if (failed(checkFreshGlobalSymbol(backingName, spec.loc)))
+    return failure();
+  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+  moduleBuilder.create<emitrust::GlobalOp>(
+      spec.loc, moduleBuilder.getStringAttr(backingName),
+      TypeAttr::get(backingType), builder.getArrayAttr(bytes),
+      moduleBuilder.getUnitAttr());
+  if (failed(createPointerCursorGlobal(moduleBuilder, spec.symbolName,
+                                       spec.initByteOffset, spec.loc)))
+    return failure();
+  pointerGlobals[spec.key] = PointerGlobalInfo{
+      spec.key, backingName, backingType, spec.symbolName.str()};
+  return success();
+}
+
+LogicalResult
+CImporter::importPointerGlobalObjectBase(const PointerGlobalSpec &spec,
+                                         const PointerRegion &facts) {
+  const PointerBaseBinding &binding = facts.bases.front();
+  const clang::VarDecl *base = binding.base;
+  Location bindLoc = translateLoc(binding.loc);
+  if (base->hasLocalStorage()) // Defensive; `addBase` rejects this first.
+    return emitError(bindLoc)
+           << "unsupported: global pointer bound to local object '"
+           << base->getName() << "' (the borrow would outlive the object)";
+  if (const clang::ConstantArrayType *array =
+          astContext().getAsConstantArrayType(base->getType())) {
+    bool matchesLevel = false;
+    for (const clang::ConstantArrayType *level = array; level;
+         level = astContext().getAsConstantArrayType(level->getElementType())) {
+      if (astContext().hasSameUnqualifiedType(spec.pointee,
+                                              level->getElementType())) {
+        matchesLevel = true;
+        break;
+      }
+    }
+    if (!matchesLevel)
+      return emitError(bindLoc)
+             << "unsupported: pointer element type does not match its "
+                "target array";
+    std::optional<int64_t> start =
+        computeFlatCursorOffset(base->getType(), spec.initByteOffset);
+    if (!start)
+      return emitError(spec.initLoc)
+             << "unsupported: global pointer initializer";
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    if (failed(createPointerCursorGlobal(moduleBuilder, spec.symbolName, *start,
+                                         spec.loc)))
+      return failure();
+    pointerGlobals[spec.key] =
+        PointerGlobalInfo{base, std::string(), Type(), spec.symbolName.str()};
+    return success();
+  }
+  if (isPointerType(base->getType())) // Defensive; `addBase` forbids it.
+    return emitError(bindLoc)
+           << "unsupported: global pointer bound to a pointer object";
+  if (facts.hasArithmetic)
+    return emitError(translateLoc(facts.arithmeticLoc))
+           << "unsupported: arithmetic on the address of a scalar object";
+  if (spec.initByteOffset != 0 ||
+      !astContext().hasSameUnqualifiedType(spec.pointee, base->getType()))
+    return emitError(bindLoc)
+           << "unsupported: pointer type does not match its target object";
+  pointerGlobals[spec.key] =
+      PointerGlobalInfo{base, std::string(), Type(), std::string()};
+  return success();
+}
+
 LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
                                              const clang::VarDecl *decl,
                                              llvm::StringRef symbolName,
@@ -137,30 +449,8 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
   // types — import nothing.
   if (!key->isReferenced())
     return success();
-  // Program-wide facts are merged per TU by `planOwners`; an externally
-  // visible pointer global in a multi-file project could be rebound by a TU
-  // whose facts are not visible when this one imports. W3.4 G8: the
-  // whole-program pointer-global facts (W3.2 COMMIT B) prove otherwise for a
-  // SINGLE file-scope base never reassigned anywhere — the same eligibility
-  // `deferExternPointerGlobal` uses for the extern-declaration side. This
-  // gate fires only when the DEFINING TU itself references the pointer
-  // global (the referenced-only skip above handles the pure-definition,
-  // used-elsewhere shared-header shape); a divergent multi-base rebinding
-  // keeps rejecting. Legitimate under the closed-program assumption
-  // (`importCProject` sees every TU).
-  bool wholeProgramReconstructible = false;
-  {
-    auto basesIt = wholeProgram.pointerGlobalBases.find(symbolName);
-    auto baseDeclIt =
-        wholeProgram.pointerGlobalSoleFileScopeBase.find(symbolName);
-    wholeProgramReconstructible =
-        basesIt != wholeProgram.pointerGlobalBases.end() &&
-        basesIt->second.size() == 1 &&
-        baseDeclIt != wholeProgram.pointerGlobalSoleFileScopeBase.end() &&
-        !wholeProgram.pointerGlobalHasBodyRebind.contains(symbolName);
-  }
   if (!currentSoleTU && key->isExternallyVisible() &&
-      !wholeProgramReconstructible)
+      !isWholeProgramPointerGlobalReconstructible(symbolName))
     return emitError(loc) << "unsupported: pointer-typed global variable "
                              "with external linkage in a multi-file project";
   if (isRustKeyword(symbolName))
@@ -170,12 +460,6 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
     return emitError(loc) << "unsupported: global variable name "
                              "'__emitrust_tl' is reserved for the "
                              "thread-local accessor binder";
-  auto checkFreshSymbol = [&](llvm::StringRef name) -> LogicalResult {
-    if (SymbolTable::lookupSymbolIn(module, name))
-      return emitError(loc) << "unsupported: global variable '" << name
-                            << "' collides with an existing symbol";
-    return success();
-  };
 
   clang::QualType pointee =
       decl->getType().getCanonicalType()->getPointeeType();
@@ -189,286 +473,29 @@ LogicalResult CImporter::importPointerGlobal(const clang::VarDecl *key,
   const clang::StringLiteral *stringInit = nullptr;
   int64_t initByteOffset = 0;
   Location initLoc = loc;
-  // Converts the initializer's byte offset into the flat cursor unit: the
-  // number of innermost (non-array) elements of `objectType` it spans.
-  // Fails (nullopt) when the offset does not land on an element boundary.
-  auto flatCursorOffset =
-      [&](clang::QualType objectType) -> std::optional<int64_t> {
-    clang::QualType innermost = astContext().getBaseElementType(objectType);
-    int64_t innerBytes =
-        astContext().getTypeSizeInChars(innermost).getQuantity();
-    if (innerBytes <= 0 || initByteOffset < 0 ||
-        initByteOffset % innerBytes != 0)
-      return std::nullopt;
-    return initByteOffset / innerBytes;
-  };
-  if (const clang::Expr *init = decl->getInit()) {
-    initLoc = translateLoc(init->getBeginLoc());
-    const clang::APValue *value = decl->evaluateValue();
-    if (!value || !value->isLValue())
-      return emitError(initLoc) << "unsupported: global pointer initializer";
-    if (value->isNullPointer())
-      return emitError(initLoc) << "unsupported: null pointer constant "
-                                   "assigned to a pointer variable";
-    initByteOffset = value->getLValueOffset().getQuantity();
-    clang::APValue::LValueBase lvalueBase = value->getLValueBase();
-    if (const auto *baseDecl =
-            lvalueBase.dyn_cast<const clang::ValueDecl *>()) {
-      const auto *baseVar = llvm::dyn_cast<clang::VarDecl>(baseDecl);
-      if (!baseVar || baseVar->hasLocalStorage())
-        return emitError(initLoc) << "unsupported: global pointer initializer";
-      PointerRegion initBinding;
-      initBinding.bases.push_back(
-          PointerBaseBinding{baseVar->getCanonicalDecl(), init->getBeginLoc()});
-      mergeRegionFacts(facts, initBinding);
-    } else if (const auto *baseExpr =
-                   lvalueBase.dyn_cast<const clang::Expr *>()) {
-      literalInit = llvm::dyn_cast<clang::CompoundLiteralExpr>(baseExpr);
-      stringInit = llvm::dyn_cast<clang::StringLiteral>(baseExpr);
-      if (!literalInit && !stringInit)
-        return emitError(initLoc) << "unsupported: global pointer initializer";
-    } else {
-      return emitError(initLoc) << "unsupported: global pointer initializer";
-    }
-  }
+  if (failed(parsePointerGlobalInit(decl, facts, literalInit, stringInit,
+                                    initByteOffset, initLoc)))
+    return failure();
+  if (failed(validatePointerGlobalFacts(facts, literalInit, stringInit,
+                                        symbolName, loc)))
+    return failure();
 
-  // Region validation, mirroring `emitPointerLocal`: the first
-  // invalidating construct (a binding to a local object, a copied global
-  // pointer, an escaping address, ...) rejects at its own site.
-  if (!facts.invalidReason.empty())
-    return emitError(translateLoc(facts.invalidLoc)) << facts.invalidReason;
-  if (facts.literalBase)
-    return emitError(translateLoc(facts.literalLoc))
-           << "unsupported: global pointer bound to a string literal";
-  unsigned baseKinds = (facts.bases.empty() ? 0 : 1) +
-                       (facts.allocSite ? 1 : 0) + (literalInit ? 1 : 0) +
-                       (stringInit ? 1 : 0);
-  if (baseKinds > 1 || facts.bases.size() >= 2) {
-    if (facts.bases.size() >= 2) {
-      const PointerBaseBinding &first = facts.bases[0];
-      const PointerBaseBinding &second = facts.bases[1];
-      InFlightDiagnostic diag = emitError(loc);
-      diag << "unsupported: global pointer '" << symbolName
-           << "' would join objects '" << first.base->getName() << "' and '"
-           << second.base->getName() << "' into one region";
-      diag.attachNote(translateLoc(first.loc))
-          << "bound to '" << first.base->getName() << "' here";
-      diag.attachNote(translateLoc(second.loc))
-          << "bound to '" << second.base->getName() << "' here";
-      return diag;
-    }
-    return emitError(loc) << "unsupported: global pointer '" << symbolName
-                          << "' bound to multiple objects";
-  }
-  if (baseKinds == 0)
-    return emitError(loc) << "unsupported: global pointer variable '"
-                          << symbolName << "' has no known target object";
-  // Member-rooted bases (CTS-P9) are a pointer-local shape: the stored
-  // global cursor scheme has no member projection to store.
-  if (!facts.bases.empty() && facts.bases.front().member)
-    return emitError(translateLoc(facts.bases.front().loc))
-           << "unsupported: global pointer bound to a struct member";
+  PointerGlobalSpec spec{key,     pointee, symbolName, initByteOffset,
+                         initLoc, loc};
+  // Shape 1: a promoted constant-size allocation.
+  if (facts.allocSite)
+    return importPointerGlobalAlloc(spec, facts);
 
-  OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
-  IntegerType i64Type = builder.getIntegerType(64);
-  auto createCursorGlobal = [&](llvm::StringRef name,
-                                int64_t start) -> LogicalResult {
-    if (failed(checkFreshSymbol(name)))
-      return failure();
-    moduleBuilder.create<emitrust::GlobalOp>(
-        loc, moduleBuilder.getStringAttr(name), TypeAttr::get(i64Type),
-        moduleBuilder.getIntegerAttr(i64Type, start), UnitAttr());
-    return success();
-  };
+  // Shape 2: a file-scope compound literal.
+  if (literalInit)
+    return importPointerGlobalCompoundLiteral(spec, facts, literalInit);
 
-  // Shape 1: a promoted constant-size allocation — a zero-initialized
-  // backing array global plus the cursor global.
-  if (facts.allocSite) {
-    Location allocLoc = translateLoc(facts.allocLoc);
-    FailureOr<Type> elementType = mapType(pointee, allocLoc);
-    if (failed(elementType))
-      return failure();
-    Type backingType = emitrust::ArrayType::get(builder.getContext(),
-                                                facts.allocCount, *elementType);
-    std::string backingName = globalRustName((symbolName + "_backing").str());
-    if (failed(checkFreshSymbol(backingName)))
-      return failure();
-    moduleBuilder.create<emitrust::GlobalOp>(
-        loc, moduleBuilder.getStringAttr(backingName),
-        TypeAttr::get(backingType), Attribute(), UnitAttr());
-    if (failed(createCursorGlobal(symbolName, 0)))
-      return failure();
-    pointerGlobals[key] =
-        PointerGlobalInfo{key, backingName, backingType, symbolName.str()};
-    return success();
-  }
+  // Shape 2b: a file-scope string-literal initializer (`char *s = "...";`).
+  if (stringInit)
+    return importPointerGlobalStringLiteral(spec, facts, stringInit);
 
-  // Shape 2: a file-scope compound literal — a synthesized
-  // constant-initialized backing global; degenerate for scalar/struct
-  // literals, cursor-carrying for array literals.
-  if (literalInit) {
-    Location initLoc = translateLoc(literalInit->getBeginLoc());
-    clang::QualType literalType = literalInit->getType();
-    FailureOr<Type> backingType = mapType(literalType, initLoc);
-    if (failed(backingType))
-      return failure();
-    clang::Expr::EvalResult literalValue;
-    if (!literalInit->getInitializer()->EvaluateAsRValue(literalValue,
-                                                         astContext()) ||
-        literalValue.HasSideEffects)
-      return emitError(initLoc)
-             << "unsupported: non-constant global initializer";
-    FailureOr<Attribute> init = convertAPValueInit(
-        literalValue.Val, *backingType, literalType, initLoc);
-    if (failed(init))
-      return failure();
-    // Data-pointer members of the backing bind through the pointer
-    // global's own key (the backing is 1:1 with the pointer), so
-    // `s->f`-style member reads resolve statically (CTS-P2).
-    collectGlobalMemberBindings(key, literalValue.Val, literalType,
-                                literalInit->getBeginLoc());
-    std::string backingName = globalRustName((symbolName + "_backing").str());
-    if (failed(checkFreshSymbol(backingName)))
-      return failure();
-    moduleBuilder.create<emitrust::GlobalOp>(
-        loc, moduleBuilder.getStringAttr(backingName),
-        TypeAttr::get(*backingType), *init, UnitAttr());
-    if (astContext().getAsConstantArrayType(literalType)) {
-      std::optional<int64_t> start = flatCursorOffset(literalType);
-      if (!start)
-        return emitError(initLoc) << "unsupported: global pointer initializer";
-      if (failed(createCursorGlobal(symbolName, *start)))
-        return failure();
-      pointerGlobals[key] =
-          PointerGlobalInfo{key, backingName, *backingType, symbolName.str()};
-      return success();
-    }
-    if (facts.hasArithmetic)
-      return emitError(translateLoc(facts.arithmeticLoc))
-             << "unsupported: arithmetic on the address of a scalar object";
-    if (initByteOffset != 0 ||
-        !astContext().hasSameUnqualifiedType(pointee, literalType))
-      return emitError(initLoc)
-             << "unsupported: pointer type does not match its target object";
-    pointerGlobals[key] =
-        PointerGlobalInfo{key, backingName, *backingType, std::string()};
-    return success();
-  }
-
-  // Shape 2b: a file-scope string-literal initializer (`char *s = "...";`,
-  // CTS-L3) — the CTS-P1 read-only literal backing lifted to module scope.
-  // The literal's bytes plus the terminating NUL become an immutable
-  // `<name>_backing` byte-array global (never written: any write through
-  // the region is rejected below, since writing a C string literal is UB),
-  // and the pointer becomes a stored i64 cursor global into it.
-  if (stringInit) {
-    Location bindLoc = translateLoc(stringInit->getBeginLoc());
-    if (facts.hasWriteThrough)
-      return emitError(translateLoc(facts.writeThroughLoc))
-             << "unsupported: write through a pointer to a string literal "
-                "(the literal is read-only)";
-    // Nullable literal regions are outside the CTS-P8 scope, matching the
-    // function-local literal-region policy.
-    if (facts.nullable)
-      return emitError(translateLoc(facts.nullableLoc))
-             << "unsupported: null pointer constant assigned to a pointer "
-                "into a string literal";
-    if (!stringInit->isOrdinary())
-      return emitError(bindLoc) << "unsupported: non-ordinary string "
-                                   "literal bound to a pointer";
-    FailureOr<Type> elementType = mapType(pointee, bindLoc);
-    if (failed(elementType))
-      return failure();
-    Type byteType = builder.getIntegerType(8);
-    if (*elementType != byteType)
-      return emitError(bindLoc)
-             << "unsupported: pointer element type does not match its "
-                "string literal";
-    // The backing holds the bytes plus the terminating NUL, so a
-    // strlen-style walk terminates inside the array. Non-ASCII bytes are
-    // rejected so the region's contents stay exact through the ASCII-only
-    // `%s`/`%c` printing helpers (the CTS-P1/C99-28 policy).
-    uint64_t length = stringInit->getLength();
-    SmallVector<Attribute> bytes;
-    bytes.reserve(length + 1);
-    for (uint64_t i = 0; i != length; ++i) {
-      uint32_t byte = stringInit->getCodeUnit(i);
-      if (byte > 127)
-        return emitError(bindLoc) << "unsupported: non-ASCII byte in "
-                                     "string literal bound to a pointer";
-      bytes.push_back(IntegerAttr::get(byteType, static_cast<int64_t>(byte)));
-    }
-    bytes.push_back(IntegerAttr::get(byteType, 0));
-    // The initializer's byte offset is the flat cursor directly (i8
-    // elements); anything past one-past-the-end is not a constant C
-    // pointer value, so the bound is defensive.
-    if (initByteOffset < 0 ||
-        static_cast<uint64_t>(initByteOffset) > length + 1)
-      return emitError(initLoc) << "unsupported: global pointer initializer";
-    auto backingType =
-        emitrust::ArrayType::get(builder.getContext(), length + 1, byteType);
-    std::string backingName = globalRustName((symbolName + "_backing").str());
-    if (failed(checkFreshSymbol(backingName)))
-      return failure();
-    moduleBuilder.create<emitrust::GlobalOp>(
-        loc, moduleBuilder.getStringAttr(backingName),
-        TypeAttr::get(backingType), builder.getArrayAttr(bytes),
-        moduleBuilder.getUnitAttr());
-    if (failed(createCursorGlobal(symbolName, initByteOffset)))
-      return failure();
-    pointerGlobals[key] =
-        PointerGlobalInfo{key, backingName, backingType, symbolName.str()};
-    return success();
-  }
-
-  // Shape 3: a real global object base. The base's own `emitrust.global`
-  // is resolved at each access (it may be declared later in the TU); the
-  // type compatibility check runs on the C types, mirroring
-  // `emitPointerLocal`.
-  const PointerBaseBinding &binding = facts.bases.front();
-  const clang::VarDecl *base = binding.base;
-  Location bindLoc = translateLoc(binding.loc);
-  if (base->hasLocalStorage()) // Defensive; `addBase` rejects this first.
-    return emitError(bindLoc)
-           << "unsupported: global pointer bound to local object '"
-           << base->getName() << "' (the borrow would outlive the object)";
-  if (const clang::ConstantArrayType *array =
-          astContext().getAsConstantArrayType(base->getType())) {
-    bool matchesLevel = false;
-    for (const clang::ConstantArrayType *level = array; level;
-         level = astContext().getAsConstantArrayType(level->getElementType())) {
-      if (astContext().hasSameUnqualifiedType(pointee,
-                                              level->getElementType())) {
-        matchesLevel = true;
-        break;
-      }
-    }
-    if (!matchesLevel)
-      return emitError(bindLoc)
-             << "unsupported: pointer element type does not match its "
-                "target array";
-    std::optional<int64_t> start = flatCursorOffset(base->getType());
-    if (!start)
-      return emitError(initLoc) << "unsupported: global pointer initializer";
-    if (failed(createCursorGlobal(symbolName, *start)))
-      return failure();
-    pointerGlobals[key] =
-        PointerGlobalInfo{base, std::string(), Type(), symbolName.str()};
-    return success();
-  }
-  if (isPointerType(base->getType())) // Defensive; `addBase` forbids it.
-    return emitError(bindLoc)
-           << "unsupported: global pointer bound to a pointer object";
-  if (facts.hasArithmetic)
-    return emitError(translateLoc(facts.arithmeticLoc))
-           << "unsupported: arithmetic on the address of a scalar object";
-  if (initByteOffset != 0 ||
-      !astContext().hasSameUnqualifiedType(pointee, base->getType()))
-    return emitError(bindLoc)
-           << "unsupported: pointer type does not match its target object";
-  pointerGlobals[key] =
-      PointerGlobalInfo{base, std::string(), Type(), std::string()};
-  return success();
+  // Shape 3: a real global object base.
+  return importPointerGlobalObjectBase(spec, facts);
 }
 
 LogicalResult CImporter::deferExternPointerGlobal(const clang::VarDecl *key,
@@ -776,6 +803,35 @@ const clang::VarDecl *CImporter::referencedStringTable(const clang::Expr *e) {
   return stringTables.contains(canonical) ? canonical : nullptr;
 }
 
+FailureOr<bool> CImporter::resolveExistingGlobalSymbol(
+    const clang::VarDecl *key, const clang::VarDecl *decl,
+    llvm::StringRef symbolName, Location loc) {
+  Operation *existing = SymbolTable::lookupSymbolIn(module, symbolName);
+  if (!existing)
+    return false;
+  auto existingGlobal = llvm::dyn_cast<emitrust::GlobalOp>(existing);
+  if (!deferExternGlobals || !existingGlobal)
+    return emitError(loc) << "unsupported: global variable '" << symbolName
+                          << "' collides with an existing symbol";
+  // Project import: a second file-scope definition of the same external
+  // global. A tentative definition (no initializer) yields to a real one;
+  // two real definitions are a duplicate-definition error.
+  if (significantInit(decl) == nullptr) {
+    globals[key] = GlobalInfo{symbolName.str(), existingGlobal.getType()};
+    return true;
+  }
+  if (existingGlobal.getInitAttr())
+    return emitError(loc)
+           << "unsupported: conflicting definition of global variable '"
+           << symbolName << "' (already defined in another translation unit)";
+  // Upgrade the tentative definition to this one. Routed through
+  // `eraseTopLevelOp` because this is a MODULE-BODY operation: a live
+  // recoverable-import checkpoint (FR-42) anchors on the last such
+  // operation and must be moved back if that is the one going away.
+  eraseTopLevelOp(existingGlobal.getOperation());
+  return false;
+}
+
 LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
                                       const clang::VarDecl *decl,
                                       llvm::StringRef symbolName,
@@ -806,29 +862,12 @@ LogicalResult CImporter::createGlobal(const clang::VarDecl *key,
     return emitError(loc) << "unsupported: global variable name "
                              "'__emitrust_tl' is reserved for the "
                              "thread-local accessor binder";
-  if (Operation *existing = SymbolTable::lookupSymbolIn(module, symbolName)) {
-    auto existingGlobal = llvm::dyn_cast<emitrust::GlobalOp>(existing);
-    if (!deferExternGlobals || !existingGlobal)
-      return emitError(loc) << "unsupported: global variable '" << symbolName
-                            << "' collides with an existing symbol";
-    // Project import: a second file-scope definition of the same external
-    // global. A tentative definition (no initializer) yields to a real one;
-    // two real definitions are a duplicate-definition error.
-    bool incomingHasInit = significantInit(decl) != nullptr;
-    if (!incomingHasInit) {
-      globals[key] = GlobalInfo{symbolName.str(), existingGlobal.getType()};
-      return success();
-    }
-    if (existingGlobal.getInitAttr())
-      return emitError(loc)
-             << "unsupported: conflicting definition of global variable '"
-             << symbolName << "' (already defined in another translation unit)";
-    // Upgrade the tentative definition to this one. Routed through
-    // `eraseTopLevelOp` because this is a MODULE-BODY operation: a live
-    // recoverable-import checkpoint (FR-42) anchors on the last such
-    // operation and must be moved back if that is the one going away.
-    eraseTopLevelOp(existingGlobal.getOperation());
-  }
+  if (FailureOr<bool> resolved =
+          resolveExistingGlobalSymbol(key, decl, symbolName, loc);
+      failed(resolved))
+    return failure();
+  else if (*resolved)
+    return success();
 
   clang::QualType qualType = decl->getType();
   // C99-7: scan the whole global's type (pointer globals bypass
@@ -901,6 +940,39 @@ static bool stringLiteralHasNonAscii(const clang::StringLiteral *literal) {
   return false;
 }
 
+FailureOr<Attribute> CImporter::convertGlobalFnPtrInit(
+    const clang::Expr *init, emitrust::FnPtrType fnPtrType, Location initLoc) {
+  const clang::Expr *e = stripTrivia(init);
+  if (e->isNullPointerConstant(astContext(),
+                               clang::Expr::NPC_NeverValueDependent) !=
+      clang::Expr::NPCK_NotNull)
+    return Attribute(emitrust::OpaqueAttr::get(builder.getContext(), "None"));
+  // A fn-ptr-to-fn-ptr conversion (prototype-less pointer bound to a
+  // prototyped function) is transparent here; the signature check below
+  // runs against the global's own fn_ptr type.
+  if (const auto *bitcast = llvm::dyn_cast<clang::ImplicitCastExpr>(e);
+      bitcast && bitcast->getCastKind() == clang::CK_BitCast &&
+      isFunctionPointer(bitcast->getSubExpr()->getType()))
+    e = stripTrivia(bitcast->getSubExpr());
+  const clang::Expr *fnExpr = nullptr;
+  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+    if (cast->getCastKind() == clang::CK_FunctionToPointerDecay)
+      fnExpr = cast->getSubExpr();
+  } else if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+    if (unary->getOpcode() == clang::UO_AddrOf)
+      fnExpr = unary->getSubExpr();
+  }
+  if (!fnExpr)
+    return emitError(initLoc)
+           << "unsupported: global function pointer initializer";
+  FailureOr<std::string> name =
+      resolveFunctionPointerTarget(fnExpr, fnPtrType, initLoc);
+  if (failed(name))
+    return failure();
+  return Attribute(emitrust::OpaqueAttr::get(
+      builder.getContext(), (llvm::Twine("Some(") + *name + ")").str()));
+}
+
 FailureOr<Attribute> CImporter::convertGlobalInit(const clang::VarDecl *decl,
                                                   Type type, Location loc) {
   const clang::Expr *init = significantInit(decl);
@@ -923,37 +995,8 @@ FailureOr<Attribute> CImporter::convertGlobalInit(const clang::VarDecl *decl,
   // A function-pointer global initializer is either the null constant
   // (`None`) or a direct function reference (`Some(name)`, after the
   // signature check); both are emitted as opaque attributes.
-  if (auto fnPtrType = llvm::dyn_cast<emitrust::FnPtrType>(type)) {
-    const clang::Expr *e = stripTrivia(init);
-    if (e->isNullPointerConstant(astContext(),
-                                 clang::Expr::NPC_NeverValueDependent) !=
-        clang::Expr::NPCK_NotNull)
-      return Attribute(emitrust::OpaqueAttr::get(builder.getContext(), "None"));
-    // A fn-ptr-to-fn-ptr conversion (prototype-less pointer bound to a
-    // prototyped function) is transparent here; the signature check below
-    // runs against the global's own fn_ptr type.
-    if (const auto *bitcast = llvm::dyn_cast<clang::ImplicitCastExpr>(e))
-      if (bitcast->getCastKind() == clang::CK_BitCast &&
-          isFunctionPointer(bitcast->getSubExpr()->getType()))
-        e = stripTrivia(bitcast->getSubExpr());
-    const clang::Expr *fnExpr = nullptr;
-    if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
-      if (cast->getCastKind() == clang::CK_FunctionToPointerDecay)
-        fnExpr = cast->getSubExpr();
-    } else if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e)) {
-      if (unary->getOpcode() == clang::UO_AddrOf)
-        fnExpr = unary->getSubExpr();
-    }
-    if (!fnExpr)
-      return emitError(initLoc)
-             << "unsupported: global function pointer initializer";
-    FailureOr<std::string> name =
-        resolveFunctionPointerTarget(fnExpr, fnPtrType, initLoc);
-    if (failed(name))
-      return failure();
-    return Attribute(emitrust::OpaqueAttr::get(
-        builder.getContext(), (llvm::Twine("Some(") + *name + ")").str()));
-  }
+  if (auto fnPtrType = llvm::dyn_cast<emitrust::FnPtrType>(type))
+    return convertGlobalFnPtrInit(init, fnPtrType, initLoc);
   // Static storage duration requires a constant initializer (C11 6.7.9p4);
   // clang's constant evaluator produces the folded value. For aggregates
   // it also resolves designators and zero-fills the uninitialized holes,
@@ -997,6 +1040,151 @@ static bool isZeroAPValue(const clang::APValue &value) {
   }
 }
 
+FailureOr<Attribute>
+CImporter::convertArrayAPValueInit(const clang::APValue &value,
+                                   emitrust::ArrayType arrayType,
+                                   clang::QualType cType, Location loc) {
+  if (!value.isArray() || value.getArraySize() != arrayType.getSize())
+    return emitError(loc)
+           << "unsupported: global initializer does not match its type";
+  const clang::ArrayType *cArray =
+      cType.isNull() ? nullptr : astContext().getAsArrayType(cType);
+  clang::QualType cElement =
+      cArray ? cArray->getElementType() : clang::QualType();
+  Type elementType = arrayType.getElementType();
+  SmallVector<Attribute> elements;
+  elements.reserve(arrayType.getSize());
+  for (unsigned i = 0, n = value.getArrayInitializedElts(); i != n; ++i) {
+    FailureOr<Attribute> element = convertAPValueInit(
+        value.getArrayInitializedElt(i), elementType, cElement, loc);
+    if (failed(element))
+      return failure();
+    elements.push_back(*element);
+  }
+  // Elements beyond the explicitly initialized prefix share the filler
+  // value (C99 zero-fill of partial and designated initialization).
+  if (elements.size() < arrayType.getSize()) {
+    if (!value.hasArrayFiller())
+      return emitError(loc)
+             << "unsupported: global initializer does not match its type";
+    FailureOr<Attribute> filler =
+        convertAPValueInit(value.getArrayFiller(), elementType, cElement, loc);
+    if (failed(filler))
+      return failure();
+    elements.append(arrayType.getSize() - elements.size(), *filler);
+  }
+  return Attribute(builder.getArrayAttr(elements));
+}
+
+FailureOr<Attribute> CImporter::convertUnionAPValueInit(
+    const clang::APValue &value, emitrust::StructDefOp structDef,
+    const clang::RecordDecl *unionRecord, Location loc) {
+  ArrayAttr slotTypes = structDef.getFieldTypes();
+  if (slotTypes.size() != 1)
+    return emitError(loc)
+           << "unsupported: global initializer does not match its type";
+  Type slotType = llvm::cast<TypeAttr>(slotTypes[0]).getValue();
+  // FR-78: an opaque union's constant admits only the ALL-ZERO value
+  // (no active arm, or an active arm whose value is recursively
+  // zero) — that is static-storage zero-fill, which lands on the
+  // blob's zero bytes exactly. Anything else would need the arm's
+  // byte image, which the blob model does not carry this wave; a
+  // located rejection at the global keeps the record importable
+  // while the constant stays out (never silently wrong bytes).
+  if (opaqueUnions.contains(unionRecord)) {
+    if (!isZeroAPValue(value))
+      return emitError(loc) << "unsupported: opaque union arm initializer";
+    auto blobType = llvm::cast<emitrust::ArrayType>(slotType);
+    SmallVector<Attribute> zeros(
+        blobType.getSize(),
+        builder.getIntegerAttr(blobType.getElementType(), 0));
+    return Attribute(
+        builder.getArrayAttr({Attribute(builder.getArrayAttr(zeros))}));
+  }
+  FailureOr<Attribute> slot =
+      convertAnonymousSlotInit(value, unionRecord, slotType, loc);
+  if (failed(slot))
+    return failure();
+  return Attribute(builder.getArrayAttr({*slot}));
+}
+
+FailureOr<Attribute>
+CImporter::convertStructAPValueInit(const clang::APValue &value,
+                                    emitrust::StructType structType,
+                                    clang::QualType cType, Location loc) {
+  auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
+      SymbolTable::lookupSymbolIn(module, structType.getName()));
+  if (!structDef)
+    return emitError(loc) << "unsupported: global initializer for this type";
+  // A union global carries a Union APValue, not a Struct one; it
+  // initializes its single storage slot (the union imports as a
+  // one-field struct, see `collectUnionSlot`) exactly like an
+  // anonymous union member's slot, bit-exact across a signedness or
+  // float pun.
+  if (const clang::RecordDecl *unionRecord =
+          structDefRecords.lookup(structType.getName());
+      unionRecord && unionRecord->isUnion())
+    return convertUnionAPValueInit(value, structDef, unionRecord, loc);
+  if (!value.isStruct())
+    return emitError(loc)
+           << "unsupported: global initializer does not match its type";
+  ArrayAttr fieldTypes = structDef.getFieldTypes();
+  SmallVector<Attribute> fields;
+  fields.reserve(fieldTypes.size());
+  // An imported record converts field by field along the C structure,
+  // which resolves flattened anonymous members; the struct_def's
+  // flattened type list is consumed in step. Synthesized struct_defs
+  // (owner structs, which never carry a C initializer in practice)
+  // have no record and keep the positional conversion.
+  if (const clang::RecordDecl *defRecord =
+          structDefRecords.lookup(structType.getName())) {
+    unsigned typeIndex = 0;
+    if (failed(convertRecordAPValue(value, defRecord, fieldTypes, typeIndex,
+                                    fields, loc)))
+      return failure();
+    if (typeIndex != fieldTypes.size() || fields.size() != fieldTypes.size())
+      return emitError(loc)
+             << "unsupported: global initializer does not match its type";
+    return Attribute(builder.getArrayAttr(fields));
+  }
+  if (value.getStructNumFields() != fieldTypes.size())
+    return emitError(loc)
+           << "unsupported: global initializer does not match its type";
+  SmallVector<clang::QualType> cFields;
+  if (const clang::RecordDecl *record =
+          cType.isNull() ? nullptr : recordOfType(cType))
+    for (const clang::FieldDecl *field : record->fields())
+      cFields.push_back(field->getType());
+  for (auto [i, fieldType] : llvm::enumerate(fieldTypes)) {
+    FailureOr<Attribute> field = convertAPValueInit(
+        value.getStructField(i), llvm::cast<TypeAttr>(fieldType).getValue(),
+        i < cFields.size() ? cFields[i] : clang::QualType(), loc);
+    if (failed(field))
+      return failure();
+    fields.push_back(*field);
+  }
+  return Attribute(builder.getArrayAttr(fields));
+}
+
+FailureOr<Attribute> CImporter::convertFnPtrAPValueInit(
+    const clang::APValue &value, emitrust::FnPtrType fnPtrType, Location loc) {
+  if (!value.isLValue())
+    return emitError(loc)
+           << "unsupported: global initializer does not match its type";
+  if (value.isNullPointer())
+    return Attribute(emitrust::OpaqueAttr::get(builder.getContext(), "None"));
+  const auto *callee = llvm::dyn_cast_or_null<clang::FunctionDecl>(
+      value.getLValueBase().dyn_cast<const clang::ValueDecl *>());
+  if (!callee || !value.getLValueOffset().isZero())
+    return emitError(loc) << "unsupported: global function pointer initializer";
+  FailureOr<std::string> name =
+      resolveFunctionPointerDecl(callee, fnPtrType, loc);
+  if (failed(name))
+    return failure();
+  return Attribute(emitrust::OpaqueAttr::get(
+      builder.getContext(), (llvm::Twine("Some(") + *name + ")").str()));
+}
+
 FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
                                                    Type type,
                                                    clang::QualType cType,
@@ -1034,143 +1222,15 @@ FailureOr<Attribute> CImporter::convertAPValueInit(const clang::APValue &value,
     // narrows it to the f64 the type policy substitutes (CTS 00204).
     return Attribute(floatAttrFor(floatType, value.getFloat()));
   }
-  if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(type)) {
-    if (!value.isArray() || value.getArraySize() != arrayType.getSize())
-      return emitError(loc)
-             << "unsupported: global initializer does not match its type";
-    const clang::ArrayType *cArray =
-        cType.isNull() ? nullptr : astContext().getAsArrayType(cType);
-    clang::QualType cElement =
-        cArray ? cArray->getElementType() : clang::QualType();
-    Type elementType = arrayType.getElementType();
-    SmallVector<Attribute> elements;
-    elements.reserve(arrayType.getSize());
-    for (unsigned i = 0, n = value.getArrayInitializedElts(); i != n; ++i) {
-      FailureOr<Attribute> element = convertAPValueInit(
-          value.getArrayInitializedElt(i), elementType, cElement, loc);
-      if (failed(element))
-        return failure();
-      elements.push_back(*element);
-    }
-    // Elements beyond the explicitly initialized prefix share the filler
-    // value (C99 zero-fill of partial and designated initialization).
-    if (elements.size() < arrayType.getSize()) {
-      if (!value.hasArrayFiller())
-        return emitError(loc)
-               << "unsupported: global initializer does not match its type";
-      FailureOr<Attribute> filler = convertAPValueInit(
-          value.getArrayFiller(), elementType, cElement, loc);
-      if (failed(filler))
-        return failure();
-      elements.append(arrayType.getSize() - elements.size(), *filler);
-    }
-    return Attribute(builder.getArrayAttr(elements));
-  }
-  if (auto structType = llvm::dyn_cast<emitrust::StructType>(type)) {
-    auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
-        SymbolTable::lookupSymbolIn(module, structType.getName()));
-    if (!structDef)
-      return emitError(loc) << "unsupported: global initializer for this type";
-    // A union global carries a Union APValue, not a Struct one; it
-    // initializes its single storage slot (the union imports as a
-    // one-field struct, see `collectUnionSlot`) exactly like an
-    // anonymous union member's slot, bit-exact across a signedness or
-    // float pun.
-    if (const clang::RecordDecl *unionRecord =
-            structDefRecords.lookup(structType.getName());
-        unionRecord && unionRecord->isUnion()) {
-      ArrayAttr slotTypes = structDef.getFieldTypes();
-      if (slotTypes.size() != 1)
-        return emitError(loc)
-               << "unsupported: global initializer does not match its type";
-      Type slotType = llvm::cast<TypeAttr>(slotTypes[0]).getValue();
-      // FR-78: an opaque union's constant admits only the ALL-ZERO value
-      // (no active arm, or an active arm whose value is recursively
-      // zero) — that is static-storage zero-fill, which lands on the
-      // blob's zero bytes exactly. Anything else would need the arm's
-      // byte image, which the blob model does not carry this wave; a
-      // located rejection at the global keeps the record importable
-      // while the constant stays out (never silently wrong bytes).
-      bool isOpaqueUnion = opaqueUnions.contains(unionRecord);
-      if (isOpaqueUnion && !isZeroAPValue(value))
-        return emitError(loc) << "unsupported: opaque union arm initializer";
-      if (isOpaqueUnion) {
-        auto blobType = llvm::cast<emitrust::ArrayType>(slotType);
-        SmallVector<Attribute> zeros(
-            blobType.getSize(),
-            builder.getIntegerAttr(blobType.getElementType(), 0));
-        return Attribute(
-            builder.getArrayAttr({Attribute(builder.getArrayAttr(zeros))}));
-      }
-      FailureOr<Attribute> slot =
-          convertAnonymousSlotInit(value, unionRecord, slotType, loc);
-      if (failed(slot))
-        return failure();
-      return Attribute(builder.getArrayAttr({*slot}));
-    }
-    if (!value.isStruct())
-      return emitError(loc)
-             << "unsupported: global initializer does not match its type";
-    const clang::RecordDecl *record =
-        cType.isNull() ? nullptr : recordOfType(cType);
-    SmallVector<clang::QualType> cFields;
-    if (record)
-      for (const clang::FieldDecl *field : record->fields())
-        cFields.push_back(field->getType());
-    ArrayAttr fieldTypes = structDef.getFieldTypes();
-    SmallVector<Attribute> fields;
-    fields.reserve(fieldTypes.size());
-    // An imported record converts field by field along the C structure,
-    // which resolves flattened anonymous members; the struct_def's
-    // flattened type list is consumed in step. Synthesized struct_defs
-    // (owner structs, which never carry a C initializer in practice)
-    // have no record and keep the positional conversion.
-    if (const clang::RecordDecl *record =
-            structDefRecords.lookup(structType.getName())) {
-      unsigned typeIndex = 0;
-      if (failed(convertRecordAPValue(value, record, fieldTypes, typeIndex,
-                                      fields, loc)))
-        return failure();
-      if (typeIndex != fieldTypes.size() || fields.size() != fieldTypes.size())
-        return emitError(loc)
-               << "unsupported: global initializer does not match its type";
-      return Attribute(builder.getArrayAttr(fields));
-    }
-    if (value.getStructNumFields() != fieldTypes.size())
-      return emitError(loc)
-             << "unsupported: global initializer does not match its type";
-    for (auto [i, fieldType] : llvm::enumerate(fieldTypes)) {
-      FailureOr<Attribute> field = convertAPValueInit(
-          value.getStructField(i), llvm::cast<TypeAttr>(fieldType).getValue(),
-          i < cFields.size() ? cFields[i] : clang::QualType(), loc);
-      if (failed(field))
-        return failure();
-      fields.push_back(*field);
-    }
-    return Attribute(builder.getArrayAttr(fields));
-  }
+  if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(type))
+    return convertArrayAPValueInit(value, arrayType, cType, loc);
+  if (auto structType = llvm::dyn_cast<emitrust::StructType>(type))
+    return convertStructAPValueInit(value, structType, cType, loc);
   // A function-pointer element (a fn_ptr struct field, CTS-L3): the
   // evaluator yields an lvalue whose base is the target function
-  // declaration (or the null constant, `None`). The signature check is the
-  // same one every fn_ptr constant goes through.
-  if (auto fnPtrType = llvm::dyn_cast<emitrust::FnPtrType>(type)) {
-    if (!value.isLValue())
-      return emitError(loc)
-             << "unsupported: global initializer does not match its type";
-    if (value.isNullPointer())
-      return Attribute(emitrust::OpaqueAttr::get(builder.getContext(), "None"));
-    const auto *callee = llvm::dyn_cast_or_null<clang::FunctionDecl>(
-        value.getLValueBase().dyn_cast<const clang::ValueDecl *>());
-    if (!callee || !value.getLValueOffset().isZero())
-      return emitError(loc)
-             << "unsupported: global function pointer initializer";
-    FailureOr<std::string> name =
-        resolveFunctionPointerDecl(callee, fnPtrType, loc);
-    if (failed(name))
-      return failure();
-    return Attribute(emitrust::OpaqueAttr::get(
-        builder.getContext(), (llvm::Twine("Some(") + *name + ")").str()));
-  }
+  // declaration (or the null constant, `None`).
+  if (auto fnPtrType = llvm::dyn_cast<emitrust::FnPtrType>(type))
+    return convertFnPtrAPValueInit(value, fnPtrType, loc);
   return emitError(loc) << "unsupported: global initializer for this type";
 }
 

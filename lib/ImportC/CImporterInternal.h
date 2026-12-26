@@ -2226,6 +2226,16 @@ private:
   /// varargs), fn_ptr component types outside the verifier set, and
   /// everything else produce a located diagnostic.
   FailureOr<Type> mapType(clang::QualType type, Location loc);
+  bool isVaListCanonicalType(clang::QualType canonical) const;
+  FailureOr<Type> mapBuiltinType(const clang::BuiltinType *builtin,
+                                 clang::QualType canonical, Location loc);
+  FailureOr<Type> mapRecordType(const clang::RecordDecl *decl,
+                                clang::QualType canonical, Location loc);
+  FailureOr<Type> mapConstantArrayType(const clang::ConstantArrayType *array,
+                                       clang::QualType canonical, Location loc);
+  FailureOr<Type> mapEnumType(const clang::EnumType *enumType, Location loc);
+  FailureOr<Type> mapFunctionPointerType(clang::QualType canonical,
+                                         Location loc);
 
   /// W2.3 STL recognition: maps a RecordType decl living in namespace
   /// `std` (per `Decl::isInStdNamespace()`, which transparently unwraps
@@ -2250,6 +2260,33 @@ private:
   /// recognized STL type".
   FailureOr<Type> mapStdLibraryType(const clang::RecordDecl *decl,
                                     Location loc);
+  FailureOr<Type>
+  mapStdVectorType(const clang::ClassTemplateSpecializationDecl *spec,
+                   Location loc);
+  FailureOr<Type>
+  mapStdArrayType(const clang::ClassTemplateSpecializationDecl *spec,
+                  Location loc);
+  FailureOr<Type>
+  mapStdPairType(const clang::RecordDecl *decl,
+                 const clang::ClassTemplateSpecializationDecl *spec,
+                 Location loc);
+  FailureOr<Type>
+  mapStdOptionalType(const clang::ClassTemplateSpecializationDecl *spec,
+                     Location loc);
+  FailureOr<Type>
+  mapStdVariantType(const clang::ClassTemplateSpecializationDecl *spec,
+                    Location loc);
+  FailureOr<Type>
+  mapStdOrderedContainerType(llvm::StringRef name,
+                             const clang::ClassTemplateSpecializationDecl *spec,
+                             Location loc);
+  FailureOr<Type>
+  mapStdBasicStringType(const clang::ClassTemplateSpecializationDecl *spec,
+                        Location loc);
+  FailureOr<Type>
+  mapStdUniquePtrType(const clang::ClassTemplateSpecializationDecl *spec,
+                      Location loc);
+  FailureOr<Type> rejectUnrecognizedStdType(llvm::StringRef name, Location loc);
 
   /// Maps a C function-parameter type: data-pointer parameters `T*` become
   /// `!emitrust.mut_ref<T>` for `ParamKind::ScalarRef` and
@@ -2268,6 +2305,16 @@ private:
                                ParamKind kind,
                                clang::QualType voidByteElem = clang::QualType(),
                                bool sharedConstRecord = false);
+  FailureOr<Type> mapCxxReferenceParamType(clang::QualType referent,
+                                           Location loc);
+  FailureOr<Type> mapVoidPointerParamType(clang::QualType pointee,
+                                          ParamKind kind,
+                                          clang::QualType voidByteElem,
+                                          Location loc);
+  FailureOr<Type> mapPointerParamType(clang::QualType pointee, Location loc,
+                                      ParamKind kind,
+                                      clang::QualType voidByteElem,
+                                      bool sharedConstRecord);
 
   /// FR-71: the byte element (`char` or `unsigned char`) the admission
   /// scan recorded for the `index`th parameter of `func` — non-null
@@ -2295,6 +2342,19 @@ private:
   /// TU-wide call-site consensus (`voidParamCallSitesAllByteViews`).
   /// Results are cached per canonical declaration.
   ArrayRef<ParamKind> classifyPointerParams(const clang::FunctionDecl *func);
+  bool isNullableSliceParamCandidate(const clang::Stmt *body,
+                                     const clang::ParmVarDecl *param) const;
+  void
+  classifyTraitDeclPointerParams(const clang::FunctionDecl *func,
+                                 SmallVectorImpl<ParamKind> &kinds,
+                                 SmallVectorImpl<clang::QualType> &byteElems);
+  void
+  classifyDefinedPointerParams(const clang::FunctionDecl *definition,
+                               SmallVectorImpl<ParamKind> &kinds,
+                               SmallVectorImpl<clang::QualType> &byteElems);
+  void applyAddressTakenSliceForcing(const clang::FunctionDecl *func,
+                                     const clang::FunctionDecl *canonical,
+                                     SmallVectorImpl<ParamKind> &kinds);
 
   /// Principal-kind classification of a data-pointer return type (CTS-P2):
   /// each `return` site contributes one located constraint, and the
@@ -4415,6 +4475,44 @@ private:
   LogicalResult importPointerGlobal(const clang::VarDecl *key,
                                     const clang::VarDecl *decl,
                                     llvm::StringRef symbolName, Location loc);
+  bool
+  isWholeProgramPointerGlobalReconstructible(llvm::StringRef symbolName) const;
+  LogicalResult checkFreshGlobalSymbol(llvm::StringRef name,
+                                       Location loc) const;
+  std::optional<int64_t> computeFlatCursorOffset(clang::QualType objectType,
+                                                 int64_t byteOffset) const;
+  LogicalResult createPointerCursorGlobal(OpBuilder &moduleBuilder,
+                                          llvm::StringRef name, int64_t start,
+                                          Location loc);
+  LogicalResult
+  parsePointerGlobalInit(const clang::VarDecl *decl, PointerRegion &facts,
+                         const clang::CompoundLiteralExpr *&literalInit,
+                         const clang::StringLiteral *&stringInit,
+                         int64_t &initByteOffset, Location &initLoc);
+  LogicalResult
+  validatePointerGlobalFacts(const PointerRegion &facts,
+                             const clang::CompoundLiteralExpr *literalInit,
+                             const clang::StringLiteral *stringInit,
+                             llvm::StringRef symbolName, Location loc);
+  struct PointerGlobalSpec {
+    const clang::VarDecl *key;
+    clang::QualType pointee;
+    llvm::StringRef symbolName;
+    int64_t initByteOffset;
+    Location initLoc;
+    Location loc;
+  };
+  LogicalResult importPointerGlobalAlloc(const PointerGlobalSpec &spec,
+                                         const PointerRegion &facts);
+  LogicalResult importPointerGlobalCompoundLiteral(
+      const PointerGlobalSpec &spec, const PointerRegion &facts,
+      const clang::CompoundLiteralExpr *literalInit);
+  LogicalResult
+  importPointerGlobalStringLiteral(const PointerGlobalSpec &spec,
+                                   const PointerRegion &facts,
+                                   const clang::StringLiteral *stringInit);
+  LogicalResult importPointerGlobalObjectBase(const PointerGlobalSpec &spec,
+                                              const PointerRegion &facts);
 
   /// Emits `g = rhs` for an imported pointer-typed global: a recognized
   /// allocation call re-zeroes the synthesized backing (exact calloc
@@ -4438,6 +4536,10 @@ private:
   LogicalResult createGlobal(const clang::VarDecl *key,
                              const clang::VarDecl *decl,
                              llvm::StringRef symbolName, Location loc);
+  FailureOr<bool> resolveExistingGlobalSymbol(const clang::VarDecl *key,
+                                              const clang::VarDecl *decl,
+                                              llvm::StringRef symbolName,
+                                              Location loc);
 
   /// Registers an `extern`-only global reference (project import) without
   /// creating an `emitrust.global`: records the mapping so uses in this TU
@@ -4520,6 +4622,9 @@ private:
   /// with located diagnostics.
   FailureOr<Attribute> convertGlobalInit(const clang::VarDecl *decl, Type type,
                                          Location loc);
+  FailureOr<Attribute> convertGlobalFnPtrInit(const clang::Expr *init,
+                                              emitrust::FnPtrType fnPtrType,
+                                              Location initLoc);
 
   /// Converts a constant-evaluated `clang::APValue` to the initializer
   /// attribute for a global of value type `type`: IntegerAttr/BoolAttr for
@@ -4538,6 +4643,21 @@ private:
   FailureOr<Attribute> convertAPValueInit(const clang::APValue &value,
                                           Type type, clang::QualType cType,
                                           Location loc);
+  FailureOr<Attribute> convertArrayAPValueInit(const clang::APValue &value,
+                                               emitrust::ArrayType arrayType,
+                                               clang::QualType cType,
+                                               Location loc);
+  FailureOr<Attribute>
+  convertUnionAPValueInit(const clang::APValue &value,
+                          emitrust::StructDefOp structDef,
+                          const clang::RecordDecl *unionRecord, Location loc);
+  FailureOr<Attribute> convertStructAPValueInit(const clang::APValue &value,
+                                                emitrust::StructType structType,
+                                                clang::QualType cType,
+                                                Location loc);
+  FailureOr<Attribute> convertFnPtrAPValueInit(const clang::APValue &value,
+                                               emitrust::FnPtrType fnPtrType,
+                                               Location loc);
 
   /// Maps the C type of one struct field: a data-pointer field is stored
   /// as a plain i64 cursor member (CTS-P2 — a cursor is a borrow-free Copy
@@ -5302,6 +5422,18 @@ private:
   /// overlapping memcpy).
   LogicalResult emitMemcpyCall(const clang::CallExpr *call,
                                llvm::StringRef name);
+  FailureOr<bool> tryEmitSameRootMemcpy(Location loc, llvm::StringRef name,
+                                        const CharRegionArg &dst,
+                                        const CharRegionArg &src,
+                                        const clang::VarDecl *dstRoot,
+                                        Value count);
+  FailureOr<bool> tryEmitSameOwnerRegionMemcpy(
+      Location loc, llvm::StringRef name, const CharRegionArg &dst,
+      const CharRegionArg &src, const clang::VarDecl *dstRoot,
+      const clang::VarDecl *srcRoot, Value count);
+  LogicalResult emitTwoSliceMemcpy(Location loc, llvm::StringRef name,
+                                   const CharRegionArg &dst,
+                                   const CharRegionArg &src, Value count);
 
   /// FR-93: the multi-base-SOURCE arm of `emitMemcpyCall` (the aes tail
   /// `memcpy(ctx->Iv, Iv, 16)`): a member/window destination with a
@@ -6104,6 +6236,12 @@ private:
   /// out-argument from `float *` to `double *`. `L` (x87 80-bit long
   /// double) stays a rejection: no Rust type holds it.
   enum class ScanKind { Whitespace, Int, Unsigned, Char, Float, Double };
+  static LogicalResult
+  parseScanfFormatDirective(Location loc, llvm::StringRef format, size_t &i,
+                            SmallVectorImpl<ScanKind> &directives);
+  static LogicalResult
+  parseScanfFormatString(Location loc, llvm::StringRef format,
+                         SmallVectorImpl<ScanKind> &directives);
 
   /// Requests one `__emitrust_scan_*` / `__emitrust_stdin_*` helper (and
   /// the primitives it calls), emitted once per module in `kScanHelpers`
@@ -10198,113 +10336,135 @@ usableSliceCalleeDef(const clang::CallExpr *call) {
 /// which is why the two flavors share one walker: a deref/arrow benign
 /// arm or the FR-92 positional arm edited in only one of two copies is
 /// the maintenance hazard this fold removes.
+static inline bool isBenignArrowParamAccess(const clang::MemberExpr *member) {
+  // FR-120: a CONST method through a non-const pointer receiver stacks
+  // a NoOp qualification cast OVER the LValueToRValue read (`p->get()`
+  // for `Counter *p` binding the method's implicit `const Counter *`),
+  // which the single-peel `asPointerParamRef` misses — so the parameter
+  // used to classify SLICE and every call site died with the
+  // scalar-as-slice wording. Peel the NoOp stack HERE, scoped to the
+  // benign-arrow screen: looping the peel inside the SHARED
+  // `asPointerParamRef` was measured to break the FR-100 CONSTPTR pin
+  // (test/Import/C/scalar-out-param-forward-invalid.c), whose
+  // slice-forwarding proof deliberately requires a BARE parameter ref.
+  const clang::Expr *arrowBase = stripTrivia(member->getBase());
+  while (const auto *cast =
+             llvm::dyn_cast<clang::ImplicitCastExpr>(arrowBase)) {
+    if (cast->getCastKind() != clang::CK_NoOp)
+      break;
+    arrowBase = stripTrivia(cast->getSubExpr());
+  }
+  return member->isArrow() && asPointerParamRef(arrowBase);
+}
+
+static inline void collectCallDeferredSliceArgs(
+    const clang::CallExpr *call,
+    llvm::SmallVectorImpl<std::pair<const clang::ParmVarDecl *,
+                                    const clang::ParmVarDecl *>> *edges,
+    llvm::DenseMap<const clang::ParmVarDecl *, SliceParamDelegation> *notes,
+    llvm::SmallPtrSetImpl<const clang::Expr *> &deferred) {
+  // FR-100: a USABLE callee is a direct, in-TU definition with a body,
+  // non-variadic, of matching arity. Anything else (an indirect call, a
+  // body-less or other-TU callee, a variadic one, an arity mismatch)
+  // records no edge, so the argument falls through to the conservative
+  // slice demand below and keeps its historical located rejection.
+  const clang::FunctionDecl *calleeDef =
+      edges ? usableSliceCalleeDef(call) : nullptr;
+  for (auto [index, arg] : llvm::enumerate(call->arguments())) {
+    if (isForwardedArrayPointerParam(arg)) {
+      deferred.insert(arg); // FR-92: positional, pointee-keyed.
+      continue;
+    }
+    if (!calleeDef)
+      continue;
+    const clang::ParmVarDecl *fwd = asPointerParamRef(arg);
+    if (!fwd)
+      continue;
+    bool scalarPointee =
+        fwd->getType().getCanonicalType()->getPointeeType()->isArithmeticType();
+    if (!scalarPointee) {
+      if (!notes)
+        continue;
+      // FR-209: NO behavior change here -- the parameter still falls
+      // through to the conservative slice demand below, exactly as it has
+      // since FR-100. What is recorded is WHY, because this is the one
+      // slice class whose cause is invisible in the signature the user
+      // wrote: `int outer(Ctx *c) { return helper(c); }` is refused by
+      // `--c-abi-exports` for "its signature is not all-scalar" and the
+      // signature has nothing wrong with it. The FIRST such call wins;
+      // it is the one whose line the note points at, and a second
+      // forwarding site would not change the answer.
+      //
+      // The demand this appearance carries is SUSPENDED here (the argument
+      // joins `deferred`, so the walk below skips the bare reference that
+      // would insert it) and RESTORED WHOLESALE by
+      // `computeForwardSliceParams`, which is the only caller that can
+      // pass `notes`. That is not a behavior change dressed up: the set it
+      // hands on is identical. It is what makes "the delegation is the
+      // SOLE reason" decidable at all -- with the demand left in place
+      // every recorded parameter is in the seed set by construction, and
+      // `helper(c); return c[1].a;` would be told the forward made it a
+      // slice when the subscript did.
+      notes->try_emplace(fwd,
+                         SliceParamDelegation{calleeDef, call->getExprLoc(),
+                                              /*soleReason=*/false});
+      deferred.insert(arg);
+      continue;
+    }
+    edges->emplace_back(fwd, calleeDef->getParamDecl(index));
+    deferred.insert(arg);
+  }
+}
+
 static inline void collectSliceParamsImpl(
     const clang::Stmt *stmt,
     llvm::SmallPtrSetImpl<const clang::ParmVarDecl *> &sliceParams,
     llvm::SmallVectorImpl<std::pair<const clang::ParmVarDecl *,
                                     const clang::ParmVarDecl *>> *edges,
     llvm::DenseMap<const clang::ParmVarDecl *, SliceParamDelegation> *notes =
-        nullptr) {
+        nullptr);
+
+static inline bool tryCollectCallSliceParams(
+    const clang::CallExpr *call,
+    llvm::SmallPtrSetImpl<const clang::ParmVarDecl *> &sliceParams,
+    llvm::SmallVectorImpl<std::pair<const clang::ParmVarDecl *,
+                                    const clang::ParmVarDecl *>> *edges,
+    llvm::DenseMap<const clang::ParmVarDecl *, SliceParamDelegation> *notes) {
+  llvm::SmallPtrSet<const clang::Expr *, 4> deferred;
+  collectCallDeferredSliceArgs(call, edges, notes, deferred);
+  if (deferred.empty())
+    return false;
+  // Walk the callee and the non-forwarding arguments only; the
+  // forwarded references carry no local demand of their own.
+  collectSliceParamsImpl(call->getCallee(), sliceParams, edges, notes);
+  for (const clang::Expr *arg : call->arguments())
+    if (!deferred.contains(arg))
+      collectSliceParamsImpl(arg, sliceParams, edges, notes);
+  return true;
+}
+
+static inline void collectSliceParamsImpl(
+    const clang::Stmt *stmt,
+    llvm::SmallPtrSetImpl<const clang::ParmVarDecl *> &sliceParams,
+    llvm::SmallVectorImpl<std::pair<const clang::ParmVarDecl *,
+                                    const clang::ParmVarDecl *>> *edges,
+    llvm::DenseMap<const clang::ParmVarDecl *, SliceParamDelegation> *notes) {
   if (!stmt)
     return;
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
-    if (unary->getOpcode() == clang::UO_Deref &&
-        asPointerParamRef(unary->getSubExpr()))
-      return; // Benign direct dereference; do not descend into the read.
-  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt)) {
-    // FR-120: a CONST method through a non-const pointer receiver stacks
-    // a NoOp qualification cast OVER the LValueToRValue read (`p->get()`
-    // for `Counter *p` binding the method's implicit `const Counter *`),
-    // which the single-peel `asPointerParamRef` misses — so the parameter
-    // used to classify SLICE and every call site died with the
-    // scalar-as-slice wording. Peel the NoOp stack HERE, scoped to the
-    // benign-arrow screen: looping the peel inside the SHARED
-    // `asPointerParamRef` was measured to break the FR-100 CONSTPTR pin
-    // (test/Import/C/scalar-out-param-forward-invalid.c), whose
-    // slice-forwarding proof deliberately requires a BARE parameter ref.
-    const clang::Expr *arrowBase = stripTrivia(member->getBase());
-    while (const auto *cast =
-               llvm::dyn_cast<clang::ImplicitCastExpr>(arrowBase)) {
-      if (cast->getCastKind() != clang::CK_NoOp)
-        break;
-      arrowBase = stripTrivia(cast->getSubExpr());
-    }
-    if (member->isArrow() && asPointerParamRef(arrowBase))
-      return; // Benign arrow access; the base has no other children.
-  }
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    // FR-100: a USABLE callee is a direct, in-TU definition with a body,
-    // non-variadic, of matching arity. Anything else (an indirect call, a
-    // body-less or other-TU callee, a variadic one, an arity mismatch)
-    // records no edge, so the argument falls through to the conservative
-    // slice demand below and keeps its historical located rejection.
-    const clang::FunctionDecl *calleeDef =
-        edges ? usableSliceCalleeDef(call) : nullptr;
-    llvm::SmallPtrSet<const clang::Expr *, 4> deferred;
-    for (auto [index, arg] : llvm::enumerate(call->arguments())) {
-      if (isForwardedArrayPointerParam(arg)) {
-        deferred.insert(arg); // FR-92: positional, pointee-keyed.
-        continue;
-      }
-      if (!calleeDef)
-        continue;
-      const clang::ParmVarDecl *fwd = asPointerParamRef(arg);
-      if (!fwd)
-        continue;
-      bool scalarPointee = fwd->getType()
-                               .getCanonicalType()
-                               ->getPointeeType()
-                               ->isArithmeticType();
-      if (!scalarPointee && !notes)
-        continue;
-      if (!scalarPointee) {
-        // FR-209: NO behavior change here -- the parameter still falls
-        // through to the conservative slice demand below, exactly as it has
-        // since FR-100. What is recorded is WHY, because this is the one
-        // slice class whose cause is invisible in the signature the user
-        // wrote: `int outer(Ctx *c) { return helper(c); }` is refused by
-        // `--c-abi-exports` for "its signature is not all-scalar" and the
-        // signature has nothing wrong with it. The FIRST such call wins;
-        // it is the one whose line the note points at, and a second
-        // forwarding site would not change the answer.
-        //
-        // The demand this appearance carries is SUSPENDED here (the argument
-        // joins `deferred`, so the walk below skips the bare reference that
-        // would insert it) and RESTORED WHOLESALE by
-        // `computeForwardSliceParams`, which is the only caller that can
-        // pass `notes`. That is not a behavior change dressed up: the set it
-        // hands on is identical. It is what makes "the delegation is the
-        // SOLE reason" decidable at all -- with the demand left in place
-        // every recorded parameter is in the seed set by construction, and
-        // `helper(c); return c[1].a;` would be told the forward made it a
-        // slice when the subscript did.
-        notes->try_emplace(fwd,
-                           SliceParamDelegation{calleeDef, call->getExprLoc(),
-                                                /*soleReason=*/false});
-        deferred.insert(arg);
-        continue;
-      }
-      edges->emplace_back(fwd, calleeDef->getParamDecl(index));
-      deferred.insert(arg);
-    }
-    if (!deferred.empty()) {
-      // Walk the callee and the non-forwarding arguments only; the
-      // forwarded references carry no local demand of their own.
-      collectSliceParamsImpl(call->getCallee(), sliceParams, edges, notes);
-      SmallVector<const clang::Expr *, 8> remaining;
-      llvm::copy_if(call->arguments(), std::back_inserter(remaining),
-                    [&](const clang::Expr *candidate) {
-                      return !deferred.contains(candidate);
-                    });
-      for (const clang::Expr *arg : remaining)
-        collectSliceParamsImpl(arg, sliceParams, edges, notes);
-      return;
-    }
-  }
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt);
+      unary && unary->getOpcode() == clang::UO_Deref &&
+      asPointerParamRef(unary->getSubExpr()))
+    return; // Benign direct dereference; do not descend into the read.
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt);
+      member && isBenignArrowParamAccess(member))
+    return; // Benign arrow access; the base has no other children.
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+      call && tryCollectCallSliceParams(call, sliceParams, edges, notes))
+    return;
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
-    if (const auto *param = llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()))
-      if (isPointerType(param->getType()))
-        sliceParams.insert(param);
+    if (const auto *param = llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl());
+        param && isPointerType(param->getType()))
+      sliceParams.insert(param);
   for (const clang::Stmt *child : stmt->children())
     collectSliceParamsImpl(child, sliceParams, edges, notes);
 }
@@ -10355,16 +10515,9 @@ static inline bool voidParamCondOk(const clang::Expr *cond,
   return voidParamOnlyTruthTested(e, param);
 }
 
-/// Returns whether every use of the `void *` parameter `param` below
-/// `stmt` is a truth test: the condition position of if/while/do/for and
-/// of the conditional operator, or a `!` in any expression position. Such
-/// a parameter never acts as a pointer at all, so it classifies as an
-/// integer carrier (`ParamKind::Carrier`, CTS-P3); any other appearance
-/// keeps the historical void-pointer-parameter rejection.
-static inline bool voidParamOnlyTruthTested(const clang::Stmt *stmt,
-                                            const clang::ParmVarDecl *param) {
-  if (!stmt)
-    return true;
+static inline std::optional<bool>
+voidParamControlFlowTruthTested(const clang::Stmt *stmt,
+                                const clang::ParmVarDecl *param) {
   if (const auto *ifStmt = llvm::dyn_cast<clang::IfStmt>(stmt))
     return voidParamCondOk(ifStmt->getCond(), param) &&
            voidParamOnlyTruthTested(ifStmt->getInit(), param) &&
@@ -10387,15 +10540,32 @@ static inline bool voidParamOnlyTruthTested(const clang::Stmt *stmt,
     return voidParamCondOk(conditional->getCond(), param) &&
            voidParamOnlyTruthTested(conditional->getTrueExpr(), param) &&
            voidParamOnlyTruthTested(conditional->getFalseExpr(), param);
+  return std::nullopt;
+}
+
+/// Returns whether every use of the `void *` parameter `param` below
+/// `stmt` is a truth test: the condition position of if/while/do/for and
+/// of the conditional operator, or a `!` in any expression position. Such
+/// a parameter never acts as a pointer at all, so it classifies as an
+/// integer carrier (`ParamKind::Carrier`, CTS-P3); any other appearance
+/// keeps the historical void-pointer-parameter rejection.
+static inline bool voidParamOnlyTruthTested(const clang::Stmt *stmt,
+                                            const clang::ParmVarDecl *param) {
+  if (!stmt)
+    return true;
+  if (std::optional<bool> handled =
+          voidParamControlFlowTruthTested(stmt, param))
+    return *handled;
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
     if (unary->getOpcode() == clang::UO_LNot)
       return voidParamCondOk(unary, param);
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl() == param)
       return false; // A use that no truth-test context consumed.
-  return llvm::all_of(stmt->children(), [param](const clang::Stmt *child) {
-    return voidParamOnlyTruthTested(child, param);
-  });
+  for (const clang::Stmt *child : stmt->children())
+    if (!voidParamOnlyTruthTested(child, param))
+      return false;
+  return true;
 }
 
 /// FR-71: the byte-cursor admission scan for a `void *` parameter.
@@ -10462,45 +10632,54 @@ static inline bool voidParamMemCallOk(const clang::CallExpr *call,
   return voidParamByteUsesOk(call->getCallee(), param, elem);
 }
 
+static inline unsigned memCallByteRegionArgs(const clang::CallExpr *call) {
+  const clang::FunctionDecl *callee = call->getDirectCallee();
+  if (!callee || !callee->getDeclName().isIdentifier() ||
+      callee->getDefinition() || call->getNumArgs() != 3)
+    return 0;
+  llvm::StringRef name = callee->getName();
+  if (name == "memset")
+    return 1;
+  if (name == "memcpy" || name == "memmove" || name == "memcmp")
+    return 2;
+  return 0;
+}
+
+static inline std::optional<bool>
+voidParamByteCastOk(const clang::CastExpr *cast,
+                    const clang::ParmVarDecl *param, clang::QualType &elem) {
+  if ((!llvm::isa<clang::ImplicitCastExpr>(cast) &&
+       !llvm::isa<clang::CStyleCastExpr>(cast)) ||
+      cast->getCastKind() != clang::CK_BitCast ||
+      asPointerParamRef(cast->getSubExpr()) != param)
+    return std::nullopt;
+  clang::QualType to = cast->getType().getCanonicalType();
+  if (!to->isPointerType())
+    return false;
+  clang::ASTContext &ctx = param->getASTContext();
+  clang::QualType pointee =
+      to->getPointeeType().getCanonicalType().getUnqualifiedType();
+  if (!ctx.hasSameType(pointee, ctx.CharTy) &&
+      !ctx.hasSameType(pointee, ctx.UnsignedCharTy))
+    return false; // Non-byte pointee: outside the subset.
+  if (elem.isNull())
+    elem = pointee;
+  else if (!ctx.hasSameType(elem, pointee))
+    return false; // Mixed byte pointees: the element is ambiguous.
+  return true;    // The conversion consumed the reference below it.
+}
+
 static inline bool voidParamByteUsesOk(const clang::Stmt *stmt,
                                        const clang::ParmVarDecl *param,
                                        clang::QualType &elem) {
   if (!stmt)
     return true;
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    const clang::FunctionDecl *callee = call->getDirectCallee();
-    if (callee && callee->getDeclName().isIdentifier() &&
-        !callee->getDefinition() && call->getNumArgs() == 3) {
-      llvm::StringRef name = callee->getName();
-      unsigned regionArgs = 0;
-      if (name == "memset")
-        regionArgs = 1;
-      else if (name == "memcpy" || name == "memmove" || name == "memcmp")
-        regionArgs = 2;
-      if (regionArgs)
-        return voidParamMemCallOk(call, param, elem, regionArgs);
-    }
-  }
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
+    if (unsigned regionArgs = memCallByteRegionArgs(call))
+      return voidParamMemCallOk(call, param, elem, regionArgs);
   if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt))
-    if ((llvm::isa<clang::ImplicitCastExpr>(cast) ||
-         llvm::isa<clang::CStyleCastExpr>(cast)) &&
-        cast->getCastKind() == clang::CK_BitCast &&
-        asPointerParamRef(cast->getSubExpr()) == param) {
-      clang::QualType to = cast->getType().getCanonicalType();
-      if (!to->isPointerType())
-        return false;
-      clang::ASTContext &ctx = param->getASTContext();
-      clang::QualType pointee =
-          to->getPointeeType().getCanonicalType().getUnqualifiedType();
-      if (!ctx.hasSameType(pointee, ctx.CharTy) &&
-          !ctx.hasSameType(pointee, ctx.UnsignedCharTy))
-        return false; // Non-byte pointee: outside the subset.
-      if (elem.isNull())
-        elem = pointee;
-      else if (!ctx.hasSameType(elem, pointee))
-        return false; // Mixed byte pointees: the element is ambiguous.
-      return true;    // The conversion consumed the reference below it.
-    }
+    if (std::optional<bool> handled = voidParamByteCastOk(cast, param, elem))
+      return *handled;
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt))
     if (ref->getDecl() == param)
       return false; // A use no byte conversion consumed.
@@ -10598,6 +10777,63 @@ enum class NullGuardClass {
   Neg
 };
 
+static inline bool isParamNullComparison(const clang::BinaryOperator *binary,
+                                         const clang::ParmVarDecl *param) {
+  if (binary->getOpcode() != clang::BO_EQ &&
+      binary->getOpcode() != clang::BO_NE)
+    return false;
+  clang::ASTContext &ctx = param->getASTContext();
+  const clang::Expr *lhs = binary->getLHS();
+  const clang::Expr *rhs = binary->getRHS();
+  const clang::Expr *pointerSide = nullptr;
+  if (isNullPointerConstantShape(lhs, ctx))
+    pointerSide = rhs;
+  else if (isNullPointerConstantShape(rhs, ctx))
+    pointerSide = lhs;
+  return pointerSide && nullableParamRefUnder(pointerSide) == param;
+}
+
+static inline NullGuardClass invertNullGuardClass(NullGuardClass cls) {
+  if (cls == NullGuardClass::Pos)
+    return NullGuardClass::Neg;
+  if (cls == NullGuardClass::Neg)
+    return NullGuardClass::Pos;
+  return NullGuardClass::None;
+}
+
+static inline NullGuardClass nullableGuardClass(const clang::Expr *cond,
+                                                const clang::ParmVarDecl *param,
+                                                bool nonNull, bool &ok,
+                                                bool &sawTest, bool &sawUse);
+
+static inline std::optional<NullGuardClass>
+nullableBinaryGuardClass(const clang::BinaryOperator *binary,
+                         const clang::ParmVarDecl *param, bool nonNull,
+                         bool &ok, bool &sawTest, bool &sawUse) {
+  if (isParamNullComparison(binary, param)) {
+    sawTest = true;
+    return binary->getOpcode() == clang::BO_EQ ? NullGuardClass::Neg
+                                               : NullGuardClass::Pos;
+  }
+  const bool isAnd = binary->getOpcode() == clang::BO_LAnd;
+  const bool isOr = binary->getOpcode() == clang::BO_LOr;
+  if (!isAnd && !isOr)
+    return std::nullopt;
+  NullGuardClass lhs =
+      nullableGuardClass(binary->getLHS(), param, nonNull, ok, sawTest, sawUse);
+  NullGuardClass rhs =
+      nullableGuardClass(binary->getRHS(), param, nonNull, ok, sawTest, sawUse);
+  // A Pos/Neg mix is a contradictory test; decline the parameter.
+  if ((lhs == NullGuardClass::Pos && rhs == NullGuardClass::Neg) ||
+      (lhs == NullGuardClass::Neg && rhs == NullGuardClass::Pos))
+    ok = false;
+  // `A && B` true implies BOTH true (Pos wins); `A || B` false implies BOTH
+  // false (Neg wins).
+  const NullGuardClass target =
+      isAnd ? NullGuardClass::Pos : NullGuardClass::Neg;
+  return (lhs == target || rhs == target) ? target : NullGuardClass::None;
+}
+
 /// FR-88: classifies a guard condition against `param`, consuming the
 /// qualifying null-test spellings; every unrecognized subtree is walked
 /// generally (with the INCOMING `nonNull` fact, never a promoted one:
@@ -10617,69 +10853,15 @@ static inline NullGuardClass nullableGuardClass(const clang::Expr *cond,
       return nullableGuardClass(cast->getSubExpr(), param, nonNull, ok, sawTest,
                                 sawUse);
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
-    if (unary->getOpcode() == clang::UO_LNot) {
-      NullGuardClass sub = nullableGuardClass(unary->getSubExpr(), param,
-                                              nonNull, ok, sawTest, sawUse);
+    if (unary->getOpcode() == clang::UO_LNot)
       // `!X` proves by the OPPOSITE edge: X Pos means "X true => non-null",
       // so `!X` false => X true => non-null (Neg), and symmetrically.
-      if (sub == NullGuardClass::Pos)
-        return NullGuardClass::Neg;
-      if (sub == NullGuardClass::Neg)
-        return NullGuardClass::Pos;
-      return NullGuardClass::None;
-    }
-  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(e)) {
-    if (binary->getOpcode() == clang::BO_EQ ||
-        binary->getOpcode() == clang::BO_NE) {
-      clang::ASTContext &ctx = param->getASTContext();
-      const clang::Expr *lhs = binary->getLHS();
-      const clang::Expr *rhs = binary->getRHS();
-      bool lhsNull = isNullPointerConstantShape(lhs, ctx);
-      bool rhsNull = isNullPointerConstantShape(rhs, ctx);
-      const clang::Expr *pointerSide = nullptr;
-      if (lhsNull)
-        pointerSide = rhs;
-      else if (rhsNull)
-        pointerSide = lhs;
-      if (pointerSide && nullableParamRefUnder(pointerSide) == param) {
-        sawTest = true;
-        return binary->getOpcode() == clang::BO_EQ ? NullGuardClass::Neg
-                                                   : NullGuardClass::Pos;
-      }
-      // Not this parameter's test: fall through to the general walk.
-    }
-    if (binary->getOpcode() == clang::BO_LAnd) {
-      NullGuardClass lhs = nullableGuardClass(binary->getLHS(), param, nonNull,
-                                              ok, sawTest, sawUse);
-      NullGuardClass rhs = nullableGuardClass(binary->getRHS(), param, nonNull,
-                                              ok, sawTest, sawUse);
-      // `A && B` true implies BOTH true, so a Pos conjunct proves
-      // non-null; a Neg conjunct proves nothing here (and falsity of the
-      // conjunction proves nothing either). A Pos/Neg mix is a
-      // contradictory test; decline the parameter.
-      if ((lhs == NullGuardClass::Pos && rhs == NullGuardClass::Neg) ||
-          (lhs == NullGuardClass::Neg && rhs == NullGuardClass::Pos))
-        ok = false;
-      if (lhs == NullGuardClass::Pos || rhs == NullGuardClass::Pos)
-        return NullGuardClass::Pos;
-      return NullGuardClass::None;
-    }
-    if (binary->getOpcode() == clang::BO_LOr) {
-      NullGuardClass lhs = nullableGuardClass(binary->getLHS(), param, nonNull,
-                                              ok, sawTest, sawUse);
-      NullGuardClass rhs = nullableGuardClass(binary->getRHS(), param, nonNull,
-                                              ok, sawTest, sawUse);
-      // `A || B` false implies BOTH false, so a Neg disjunct proves
-      // non-null on the false edge (tinycrypt's `if (p == NULL || bad)
-      // return;`); a Pos disjunct proves nothing in a disjunction.
-      if ((lhs == NullGuardClass::Pos && rhs == NullGuardClass::Neg) ||
-          (lhs == NullGuardClass::Neg && rhs == NullGuardClass::Pos))
-        ok = false;
-      if (lhs == NullGuardClass::Neg || rhs == NullGuardClass::Neg)
-        return NullGuardClass::Neg;
-      return NullGuardClass::None;
-    }
-  }
+      return invertNullGuardClass(nullableGuardClass(
+          unary->getSubExpr(), param, nonNull, ok, sawTest, sawUse));
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(e))
+    if (std::optional<NullGuardClass> cls = nullableBinaryGuardClass(
+            binary, param, nonNull, ok, sawTest, sawUse))
+      return *cls;
   // Unrecognized condition shape: no claim; walk it generally so any
   // stray use of the parameter inside still disqualifies.
   if (!nullableParamUsesOk(e, param, nonNull, sawTest, sawUse))
@@ -10732,6 +10914,63 @@ static inline bool nullableIfOk(const clang::IfStmt *ifStmt,
   return true;
 }
 
+static inline bool nullableCompoundOk(const clang::CompoundStmt *compound,
+                                      const clang::ParmVarDecl *param,
+                                      bool nonNull, bool &sawTest,
+                                      bool &sawUse) {
+  // Sequence-aware walk: a `Neg`-guard early exit proves the parameter
+  // non-null from the NEXT statement to the end of this compound (the
+  // parameter is never reassigned in a qualifying body — reassignment
+  // is an unconsumed use — so the fact can never be invalidated).
+  bool flag = nonNull;
+  for (const clang::Stmt *child : compound->body()) {
+    const auto *childIf = llvm::dyn_cast<clang::IfStmt>(child);
+    bool provenAfter = false;
+    bool ok =
+        childIf
+            ? nullableIfOk(childIf, param, flag, sawTest, sawUse, provenAfter)
+            : nullableParamUsesOk(child, param, flag, sawTest, sawUse);
+    if (!ok)
+      return false;
+    flag |= provenAfter;
+  }
+  return true;
+}
+
+static inline bool
+nullableConditionalOk(const clang::ConditionalOperator *conditional,
+                      const clang::ParmVarDecl *param, bool nonNull,
+                      bool &sawTest, bool &sawUse) {
+  bool ok = true;
+  NullGuardClass cls = nullableGuardClass(conditional->getCond(), param,
+                                          nonNull, ok, sawTest, sawUse);
+  if (!ok)
+    return false;
+  return nullableParamUsesOk(conditional->getTrueExpr(), param,
+                             nonNull || cls == NullGuardClass::Pos, sawTest,
+                             sawUse) &&
+         nullableParamUsesOk(conditional->getFalseExpr(), param,
+                             nonNull || cls == NullGuardClass::Neg, sawTest,
+                             sawUse);
+}
+
+static inline unsigned memCallNullableSourceStart(const clang::CallExpr *call) {
+  const clang::FunctionDecl *callee = call->getDirectCallee();
+  if (!callee || !callee->getDeclName().isIdentifier() ||
+      callee->getDefinition() || call->getNumArgs() != 3)
+    return 3;
+  llvm::StringRef name = callee->getName();
+  // SOURCE positions only: the const pointee excludes every written
+  // region, so memset's destination and memcpy/memmove's destination
+  // never consume the reference (a const argument there is a clang
+  // constraint violation anyway).
+  if (name == "memcpy" || name == "memmove")
+    return 1;
+  if (name == "memcmp")
+    return 0;
+  return 3;
+}
+
 /// FR-88: the guard-dominance scan for a NULLABLE byte-slice parameter
 /// candidate (`const uint8_t *`). Returns whether every use of `param`
 /// below `stmt` is either (a) a qualifying null TEST — a bare truth test,
@@ -10761,78 +11000,23 @@ static inline bool nullableParamUsesOk(const clang::Stmt *stmt,
     bool provenAfter = false;
     return nullableIfOk(ifStmt, param, nonNull, sawTest, sawUse, provenAfter);
   }
-  if (const auto *compound = llvm::dyn_cast<clang::CompoundStmt>(stmt)) {
-    // Sequence-aware walk: a `Neg`-guard early exit proves the parameter
-    // non-null from the NEXT statement to the end of this compound (the
-    // parameter is never reassigned in a qualifying body — reassignment
-    // is an unconsumed use — so the fact can never be invalidated).
-    bool flag = nonNull;
-    for (const clang::Stmt *child : compound->body()) {
-      const auto *childIf = llvm::dyn_cast<clang::IfStmt>(child);
-      bool provenAfter = false;
-      bool ok =
-          childIf
-              ? nullableIfOk(childIf, param, flag, sawTest, sawUse, provenAfter)
-              : nullableParamUsesOk(child, param, flag, sawTest, sawUse);
-      if (!ok)
-        return false;
-      flag |= provenAfter;
-    }
-    return true;
-  }
+  if (const auto *compound = llvm::dyn_cast<clang::CompoundStmt>(stmt))
+    return nullableCompoundOk(compound, param, nonNull, sawTest, sawUse);
   if (const auto *conditional =
-          llvm::dyn_cast<clang::ConditionalOperator>(stmt)) {
-    bool ok = true;
-    NullGuardClass cls = nullableGuardClass(conditional->getCond(), param,
-                                            nonNull, ok, sawTest, sawUse);
-    if (!ok)
-      return false;
-    return nullableParamUsesOk(conditional->getTrueExpr(), param,
-                               nonNull || cls == NullGuardClass::Pos, sawTest,
-                               sawUse) &&
-           nullableParamUsesOk(conditional->getFalseExpr(), param,
-                               nonNull || cls == NullGuardClass::Neg, sawTest,
-                               sawUse);
-  }
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    const clang::FunctionDecl *callee = call->getDirectCallee();
-    if (callee && callee->getDeclName().isIdentifier() &&
-        !callee->getDefinition() && call->getNumArgs() == 3) {
-      llvm::StringRef name = callee->getName();
-      // SOURCE positions only: the const pointee excludes every written
-      // region, so memset's destination and memcpy/memmove's destination
-      // never consume the reference (a const argument there is a clang
-      // constraint violation anyway).
-      unsigned firstSource = 3;
-      if (name == "memcpy" || name == "memmove")
-        firstSource = 1;
-      else if (name == "memcmp")
-        firstSource = 0;
-      if (firstSource < 2)
-        return nullableMemCallOk(call, param, nonNull, sawTest, sawUse,
-                                 firstSource);
-    }
-  }
+          llvm::dyn_cast<clang::ConditionalOperator>(stmt))
+    return nullableConditionalOk(conditional, param, nonNull, sawTest, sawUse);
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt))
+    if (unsigned firstSource = memCallNullableSourceStart(call);
+        firstSource < 2)
+      return nullableMemCallOk(call, param, nonNull, sawTest, sawUse,
+                               firstSource);
   if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
-    if (binary->getOpcode() == clang::BO_EQ ||
-        binary->getOpcode() == clang::BO_NE) {
+    if (isParamNullComparison(binary, param)) {
       // A null comparison in ANY expression position is a consumed test
       // (emission intercepts every pointer null comparison of a nullable
       // parameter, wherever it appears).
-      clang::ASTContext &ctx = param->getASTContext();
-      const clang::Expr *lhs = binary->getLHS();
-      const clang::Expr *rhs = binary->getRHS();
-      bool lhsNull = isNullPointerConstantShape(lhs, ctx);
-      bool rhsNull = isNullPointerConstantShape(rhs, ctx);
-      const clang::Expr *pointerSide = nullptr;
-      if (lhsNull)
-        pointerSide = rhs;
-      else if (rhsNull)
-        pointerSide = lhs;
-      if (pointerSide && nullableParamRefUnder(pointerSide) == param) {
-        sawTest = true;
-        return true;
-      }
+      sawTest = true;
+      return true;
     }
   if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt))
     if (cast->getCastKind() == clang::CK_PointerToBoolean &&
