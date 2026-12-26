@@ -117,26 +117,30 @@ private:
   llvm::SmallVector<unsigned> parent;
 };
 
-} // namespace
+/// Seed assignment table produced from directory rules and overrides.
+struct SeedTable {
+  llvm::SmallVector<unsigned> unitSeed;
+  llvm::SmallVector<std::string> seedNames;
+};
 
-PartitionPlan emitrustcc::planPartition(
-    llvm::ArrayRef<PartitionUnit> units, llvm::StringRef binCrateName,
-    llvm::ArrayRef<std::pair<std::string, std::string>> overrides) {
-  PartitionPlan plan;
-  size_t count = units.size();
-
-  // Parse every unit's graphs once.
-  llvm::SmallVector<llvm::SmallVector<GraphNode>> nodes(count);
-  llvm::SmallVector<llvm::SmallVector<GraphEdge>> edges(count);
+/// Parses every unit's item-graph texts into per-unit node and edge tables.
+void parseAllUnitGraphs(
+    llvm::ArrayRef<PartitionUnit> units,
+    llvm::SmallVectorImpl<llvm::SmallVector<GraphNode>> &nodes,
+    llvm::SmallVectorImpl<llvm::SmallVector<GraphEdge>> &edges) {
   for (auto [i, unit] : llvm::enumerate(units))
     for (const std::string &text : unit.graphTexts)
       parseGraphText(text, nodes[i], edges[i]);
+}
 
-  // First-definer index (lowest unit wins, matching the merge's
-  // first-occurrence dedup of shared-header types), plus the c_main owner.
-  llvm::StringMap<std::pair<unsigned, llvm::StringRef>> firstDef;
-  std::optional<unsigned> binUnit;
-  for (unsigned i = 0; i < count; ++i)
+/// Builds the first-definer index (lowest unit wins, matching the merge's
+/// first-occurrence dedup of shared-header types) and locates the `c_main`
+/// owner.
+void indexFirstDefinitions(
+    llvm::ArrayRef<llvm::SmallVector<GraphNode>> nodes,
+    llvm::StringMap<std::pair<unsigned, llvm::StringRef>> &firstDef,
+    std::optional<unsigned> &binUnit) {
+  for (unsigned i = 0; i < nodes.size(); ++i)
     for (const GraphNode &node : nodes[i]) {
       if (!node.isDefinition)
         continue;
@@ -144,26 +148,38 @@ PartitionPlan emitrustcc::planPartition(
       if (node.symbol == "c_main" && node.kind == "function" && !binUnit)
         binUnit = i;
     }
+}
 
-  // Seed crates: override longest-prefix match on the unit's first source
-  // path, else its parent directory. Seeds keyed by (override name | dir
-  // path); seed order is first-unit order, which every later ordering
-  // inherits.
-  llvm::SmallVector<unsigned> unitSeed(count);
-  llvm::SmallVector<std::string> seedKeys;  // directory or override tag
-  llvm::SmallVector<std::string> seedNames; // display/package name basis
+/// Finds the longest-prefix override matching `path`, or nullptr if none.
+const std::pair<std::string, std::string> *findBestOverride(
+    llvm::StringRef path,
+    llvm::ArrayRef<std::pair<std::string, std::string>> overrides) {
+  const std::pair<std::string, std::string> *best = nullptr;
+  for (const auto &entry : overrides)
+    if (path.starts_with(entry.first) &&
+        (!best || entry.first.size() > best->first.size()))
+      best = &entry;
+  return best;
+}
+
+/// Seeds crates: override longest-prefix match on the unit's first source
+/// path, else its parent directory. Seeds are keyed by (override name | dir
+/// path); seed order is first-unit order, which every later ordering inherits.
+SeedTable
+seedCrates(llvm::ArrayRef<PartitionUnit> units,
+           llvm::ArrayRef<std::pair<std::string, std::string>> overrides) {
+  SeedTable table;
+  table.unitSeed.resize(units.size());
+  llvm::SmallVector<std::string> seedKeys; // directory or override tag
   llvm::StringMap<unsigned> seedByKey;
-  for (unsigned i = 0; i < count; ++i) {
+  for (unsigned i = 0; i < units.size(); ++i) {
     // NOT a ternary with a "" literal: that would materialize a temporary
     // std::string as the common type and leave the StringRef dangling.
     llvm::StringRef path;
     if (!units[i].sourcePaths.empty())
       path = units[i].sourcePaths.front();
-    const std::pair<std::string, std::string> *best = nullptr;
-    for (const auto &entry : overrides)
-      if (path.starts_with(entry.first) &&
-          (!best || entry.first.size() > best->first.size()))
-        best = &entry;
+    const std::pair<std::string, std::string> *best =
+        findBestOverride(path, overrides);
     std::string key;
     std::string nameBasis;
     if (best) {
@@ -177,80 +193,113 @@ PartitionPlan emitrustcc::planPartition(
     auto [it, inserted] = seedByKey.try_emplace(key, seedKeys.size());
     if (inserted) {
       seedKeys.push_back(key);
-      seedNames.push_back(nameBasis);
+      table.seedNames.push_back(nameBasis);
     }
-    unitSeed[i] = it->second;
+    table.unitSeed[i] = it->second;
   }
-  unsigned seedCount = seedKeys.size();
-  UnionFind merged(seedCount);
+  return table;
+}
 
-  // Forced condensations first: globals crossing the boundary (FR-51 never
-  // exports a global) and impl blocks away from their type's crate (Rust's
-  // orphan rule). Notes are emitted only when the pair is actually split.
-  auto condense = [&](unsigned fromSeed, unsigned toSeed,
-                      const llvm::Twine &reason) {
+/// Drives forced, SCC, and bin-inbound condensations over seeded crates.
+class PartitionCondenser {
+public:
+  PartitionCondenser(
+      const llvm::SmallVector<llvm::SmallVector<GraphEdge>> &edges,
+      const llvm::StringMap<std::pair<unsigned, llvm::StringRef>> &firstDef,
+      const SeedTable &seeds, UnionFind &merged, PartitionPlan &plan)
+      : edges(edges), firstDef(firstDef), seeds(seeds), merged(merged),
+        plan(plan) {}
+
+  void condense(unsigned fromSeed, unsigned toSeed, const llvm::Twine &reason) {
     unsigned a = merged.find(fromSeed);
     unsigned b = merged.find(toSeed);
     if (a == b)
       return;
     unsigned survivor = std::min(a, b);
     unsigned absorbed = std::max(a, b);
-    plan.notes.push_back(("condensing '" + seedNames[absorbed] + "' into '" +
-                          seedNames[survivor] + "': " + reason)
+    plan.notes.push_back(("condensing '" + seeds.seedNames[absorbed] +
+                          "' into '" + seeds.seedNames[survivor] +
+                          "': " + reason)
                              .str());
     merged.unite(a, b);
-  };
+  }
 
-  for (unsigned i = 0; i < count; ++i) {
-    for (const GraphEdge &edge : edges[i]) {
+  /// Forced condensations first: globals crossing the boundary (FR-51 never
+  /// exports a global) and impl blocks away from their type's crate (Rust's
+  /// orphan rule). Notes are emitted only when the pair is actually split.
+  void applyForcedCondensations(llvm::ArrayRef<PartitionUnit> units) {
+    for (unsigned i = 0; i < units.size(); ++i) {
+      condenseCrossCrateGlobals(i);
+      condenseOrphanImpls(i, units[i]);
+    }
+  }
+
+  /// Iterates SCC condensation and bin-inbound condensation to a fixpoint:
+  /// each pass only merges nodes, so the loop terminates.
+  void condenseToFixpoint(std::optional<unsigned> binUnit) {
+    while (true) {
+      std::set<std::pair<unsigned, unsigned>> graph = computeCrateEdges();
+      if (condenseAnyCycle(graph))
+        continue;
+      if (!condenseBinInbound(graph, binUnit))
+        break;
+    }
+  }
+
+private:
+  void condenseCrossCrateGlobals(unsigned unitIndex) {
+    for (const GraphEdge &edge : edges[unitIndex]) {
       if (edge.to.empty())
         continue;
       auto it = firstDef.find(edge.to);
       if (it == firstDef.end())
         continue;
-      auto [defUnit, defKind] = it->second;
-      if (defUnit == i)
+      unsigned defUnit = it->second.first;
+      if (defUnit == unitIndex)
         continue;
       if (edge.kind == "ReadsGlobal" || edge.kind == "WritesGlobal")
-        condense(unitSeed[i], unitSeed[defUnit],
+        condense(seeds.unitSeed[unitIndex], seeds.unitSeed[defUnit],
                  "global '" + edge.to +
                      "' cannot cross a crate boundary (globals are never "
                      "exported)");
     }
-    for (const std::string &implType : units[i].implTypes) {
+  }
+
+  void condenseOrphanImpls(unsigned unitIndex, const PartitionUnit &unit) {
+    for (const std::string &implType : unit.implTypes) {
       auto it = firstDef.find(implType);
-      if (it != firstDef.end() && it->second.first != i)
-        condense(unitSeed[i], unitSeed[it->second.first],
+      if (it != firstDef.end() && it->second.first != unitIndex)
+        condense(seeds.unitSeed[unitIndex], seeds.unitSeed[it->second.first],
                  "impl block for '" + implType +
                      "' must live in its type's crate");
     }
   }
 
-  // Iterate SCC condensation and bin-inbound condensation to a fixpoint:
-  // each pass only merges nodes, so the loop terminates.
-  auto crateEdges = [&]() {
+  void addUnitCrateEdges(unsigned unitIndex,
+                         std::set<std::pair<unsigned, unsigned>> &result) {
+    for (const GraphEdge &edge : edges[unitIndex]) {
+      if (edge.to.empty())
+        continue;
+      auto it = firstDef.find(edge.to);
+      if (it == firstDef.end())
+        continue;
+      unsigned from = merged.find(seeds.unitSeed[unitIndex]);
+      unsigned to = merged.find(seeds.unitSeed[it->second.first]);
+      if (from != to)
+        result.insert({from, to});
+    }
+  }
+
+  std::set<std::pair<unsigned, unsigned>> computeCrateEdges() {
     std::set<std::pair<unsigned, unsigned>> result;
-    for (unsigned i = 0; i < count; ++i)
-      for (const GraphEdge &edge : edges[i]) {
-        if (edge.to.empty())
-          continue;
-        auto it = firstDef.find(edge.to);
-        if (it == firstDef.end())
-          continue;
-        unsigned defUnit = it->second.first;
-        unsigned from = merged.find(unitSeed[i]);
-        unsigned to = merged.find(unitSeed[defUnit]);
-        if (from != to)
-          result.insert({from, to});
-      }
+    for (unsigned i = 0; i < edges.size(); ++i)
+      addUnitCrateEdges(i, result);
     return result;
-  };
+  }
 
-  bool changed = true;
-
-  // Cycle: path suffix from `target` plus the back edge, condensed into its
-  // smallest member.
-  auto condenseCycle = [&](llvm::ArrayRef<unsigned> path, unsigned target) {
+  /// Cycle: path suffix from `target` plus the back edge, condensed into its
+  /// smallest member.
+  void condenseCycle(llvm::ArrayRef<unsigned> path, unsigned target) {
     llvm::SmallVector<unsigned> cycle;
     bool in = false;
     for (unsigned v : path) {
@@ -262,18 +311,17 @@ PartitionPlan emitrustcc::planPartition(
     for (unsigned v : cycle) {
       if (!names.empty())
         names += " -> ";
-      names += seedNames[v];
+      names += seeds.seedNames[v];
     }
     unsigned survivor = *llvm::min_element(cycle);
     for (unsigned v : cycle)
       if (v != survivor)
         condense(v, survivor, "dependency cycle " + names);
-    changed = true;
-  };
+  }
 
-  auto dfsFromRoot = [&](unsigned root,
-                         std::map<unsigned, llvm::SmallVector<unsigned>> &succ,
-                         llvm::DenseSet<unsigned> &done) {
+  bool dfsFromRoot(unsigned root,
+                   const std::map<unsigned, llvm::SmallVector<unsigned>> &succ,
+                   llvm::DenseSet<unsigned> &done) {
     llvm::SmallVector<unsigned> path;
     llvm::DenseSet<unsigned> onPath;
     // Iterative DFS with an explicit color scheme: a sentinel marks
@@ -282,36 +330,36 @@ PartitionPlan emitrustcc::planPartition(
     work.push_back({root, 0});
     path.push_back(root);
     onPath.insert(root);
-    while (!work.empty() && !changed) {
+    while (!work.empty()) {
       auto &[vertex, next] = work.back();
-      llvm::ArrayRef<unsigned> out = succ[vertex];
-      if (next < out.size()) {
-        unsigned target = out[next++];
-        if (onPath.contains(target)) {
-          condenseCycle(path, target);
-          break;
-        }
-        if (!done.contains(target)) {
-          work.push_back({target, 0});
-          path.push_back(target);
-          onPath.insert(target);
-        }
+      auto it = succ.find(vertex);
+      llvm::ArrayRef<unsigned> out =
+          it == succ.end() ? llvm::ArrayRef<unsigned>{} : it->second;
+      if (next >= out.size()) {
+        done.insert(vertex);
+        onPath.erase(vertex);
+        path.pop_back();
+        work.pop_back();
         continue;
       }
-      done.insert(vertex);
-      onPath.erase(vertex);
-      path.pop_back();
-      work.pop_back();
+      unsigned target = out[next++];
+      if (onPath.contains(target)) {
+        condenseCycle(path, target);
+        return true;
+      }
+      if (!done.contains(target)) {
+        work.push_back({target, 0});
+        path.push_back(target);
+        onPath.insert(target);
+      }
     }
-  };
+    return false;
+  }
 
-  while (changed) {
-    changed = false;
-    std::set<std::pair<unsigned, unsigned>> graph = crateEdges();
-
-    // Cycle detection by iterative DFS over the condensed crate graph;
-    // roots visited in id order for determinism. On finding a back edge,
-    // condense the whole cycle into its smallest member and restart.
+  /// Cycle detection by iterative DFS over the condensed crate graph; roots
+  /// visited in id order for determinism. On finding a back edge, condenses
+  /// the whole cycle into its smallest member and returns true.
+  bool condenseAnyCycle(const std::set<std::pair<unsigned, unsigned>> &graph) {
     std::map<unsigned, llvm::SmallVector<unsigned>> succ;
     std::set<unsigned> vertices;
     for (const auto &[from, to] : graph) {
@@ -321,20 +369,22 @@ PartitionPlan emitrustcc::planPartition(
     }
     llvm::DenseSet<unsigned> done;
     for (unsigned root : vertices) {
-      if (changed)
-        break;
       if (done.contains(root))
         continue;
-      dfsFromRoot(root, succ, done);
+      if (dfsFromRoot(root, succ, done))
+        return true;
     }
-    if (changed)
-      continue;
+    return false;
+  }
 
-    // Bin-inbound: cargo cannot depend on a binary crate, so a crate that
-    // references items in the bin crate is condensed into it.
+  /// Bin-inbound: cargo cannot depend on a binary crate, so a crate that
+  /// references items in the bin crate is condensed into it.
+  bool condenseBinInbound(const std::set<std::pair<unsigned, unsigned>> &graph,
+                          std::optional<unsigned> binUnit) {
     if (!binUnit)
-      continue;
-    unsigned binRoot = merged.find(unitSeed[*binUnit]);
+      return false;
+    bool changed = false;
+    unsigned binRoot = merged.find(seeds.unitSeed[*binUnit]);
     for (const auto &[from, to] : graph)
       if (to == binRoot && from != binRoot) {
         condense(from, binRoot,
@@ -342,18 +392,30 @@ PartitionPlan emitrustcc::planPartition(
                  "cannot depend on");
         changed = true;
       }
+    return changed;
   }
 
-  // Final crates, ordered by earliest member unit.
-  llvm::SmallVector<int> rootCrate(seedCount, -1);
+  const llvm::SmallVector<llvm::SmallVector<GraphEdge>> &edges;
+  const llvm::StringMap<std::pair<unsigned, llvm::StringRef>> &firstDef;
+  const SeedTable &seeds;
+  UnionFind &merged;
+  PartitionPlan &plan;
+};
+
+/// Materializes final crates ordered by earliest member unit and
+/// disambiguates name collisions deterministically.
+void finalizeCrates(size_t count, llvm::StringRef binCrateName,
+                    std::optional<unsigned> binUnit, const SeedTable &seeds,
+                    UnionFind &merged, PartitionPlan &plan) {
+  llvm::SmallVector<int> rootCrate(seeds.seedNames.size(), -1);
   for (unsigned i = 0; i < count; ++i) {
-    unsigned root = merged.find(unitSeed[i]);
+    unsigned root = merged.find(seeds.unitSeed[i]);
     if (rootCrate[root] < 0) {
       rootCrate[root] = static_cast<int>(plan.crates.size());
       PartitionCrate crate;
-      crate.isBin = binUnit && merged.find(unitSeed[*binUnit]) == root;
+      crate.isBin = binUnit && merged.find(seeds.unitSeed[*binUnit]) == root;
       crate.name = crate.isBin ? std::string(binCrateName)
-                               : sanitizeCrateName(seedNames[root]);
+                               : sanitizeCrateName(seeds.seedNames[root]);
       plan.crates.push_back(std::move(crate));
     }
     unsigned crateIndex = static_cast<unsigned>(rootCrate[root]);
@@ -368,22 +430,63 @@ PartitionPlan emitrustcc::planPartition(
     if (++uses > 1)
       crate.name += "_" + std::to_string(uses);
   }
+}
 
-  // Crate-level deps from the final assignment.
-  for (unsigned i = 0; i < count; ++i)
-    for (const GraphEdge &edge : edges[i]) {
-      if (edge.to.empty())
-        continue;
-      auto it = firstDef.find(edge.to);
-      if (it == firstDef.end())
-        continue;
-      unsigned from = plan.unitCrate[i];
-      unsigned to = plan.unitCrate[it->second.first];
-      if (from != to && !llvm::is_contained(plan.crates[from].deps, to))
-        plan.crates[from].deps.push_back(to);
-    }
+/// Adds crate-level dependencies contributed by one unit's graph edges.
+void addUnitFinalDeps(
+    unsigned unitIndex, llvm::ArrayRef<GraphEdge> unitEdges,
+    const llvm::StringMap<std::pair<unsigned, llvm::StringRef>> &firstDef,
+    PartitionPlan &plan) {
+  for (const GraphEdge &edge : unitEdges) {
+    if (edge.to.empty())
+      continue;
+    auto it = firstDef.find(edge.to);
+    if (it == firstDef.end())
+      continue;
+    unsigned from = plan.unitCrate[unitIndex];
+    unsigned to = plan.unitCrate[it->second.first];
+    if (from != to && !llvm::is_contained(plan.crates[from].deps, to))
+      plan.crates[from].deps.push_back(to);
+  }
+}
+
+/// Computes sorted crate-level dependency lists from the final assignment.
+void populateCrateDeps(
+    const llvm::SmallVector<llvm::SmallVector<GraphEdge>> &edges,
+    const llvm::StringMap<std::pair<unsigned, llvm::StringRef>> &firstDef,
+    PartitionPlan &plan) {
+  for (unsigned i = 0; i < edges.size(); ++i)
+    addUnitFinalDeps(i, edges[i], firstDef, plan);
   for (PartitionCrate &crate : plan.crates)
     llvm::sort(crate.deps);
+}
+
+} // namespace
+
+PartitionPlan emitrustcc::planPartition(
+    llvm::ArrayRef<PartitionUnit> units, llvm::StringRef binCrateName,
+    llvm::ArrayRef<std::pair<std::string, std::string>> overrides) {
+  PartitionPlan plan;
+  size_t count = units.size();
+
+  // Parse every unit's graphs once.
+  llvm::SmallVector<llvm::SmallVector<GraphNode>> nodes(count);
+  llvm::SmallVector<llvm::SmallVector<GraphEdge>> edges(count);
+  parseAllUnitGraphs(units, nodes, edges);
+
+  llvm::StringMap<std::pair<unsigned, llvm::StringRef>> firstDef;
+  std::optional<unsigned> binUnit;
+  indexFirstDefinitions(nodes, firstDef, binUnit);
+
+  SeedTable seeds = seedCrates(units, overrides);
+  UnionFind merged(seeds.seedNames.size());
+
+  PartitionCondenser condenser(edges, firstDef, seeds, merged, plan);
+  condenser.applyForcedCondensations(units);
+  condenser.condenseToFixpoint(binUnit);
+
+  finalizeCrates(count, binCrateName, binUnit, seeds, merged, plan);
+  populateCrateDeps(edges, firstDef, plan);
 
   return plan;
 }
