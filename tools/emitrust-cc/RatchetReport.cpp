@@ -184,25 +184,61 @@ std::string emitrustcc::renderRatchetManifest(const RatchetManifest &manifest) {
   return text;
 }
 
+static bool parseRatchetCount(llvm::StringRef value, unsigned &out,
+                              std::string &error) {
+  if (value.trim().getAsInteger(10, out)) {
+    error = ("unparsable count '" + value + "'").str();
+    return false;
+  }
+  return true;
+}
+
+static bool parseRatchetShardToken(llvm::StringRef token, unsigned &admitted,
+                                   unsigned &rejected, std::string &error) {
+  if (token.consume_front("admitted="))
+    return parseRatchetCount(token, admitted, error);
+  if (token.consume_front("rejected="))
+    return parseRatchetCount(token, rejected, error);
+  return true;
+}
+
+static bool parseRatchetManifestEntry(llvm::StringRef line,
+                                      emitrustcc::RatchetManifest &manifest,
+                                      std::string &error) {
+  if (line.consume_front("admitted-total:"))
+    return parseRatchetCount(line, manifest.admittedTotal, error);
+  if (line.consume_front("rejected-total:"))
+    return parseRatchetCount(line, manifest.rejectedTotal, error);
+  if (line.consume_front("crates:"))
+    return parseRatchetCount(line, manifest.crates, error);
+  if (line.consume_front("condensation-warnings:"))
+    return parseRatchetCount(line, manifest.condensationWarnings, error);
+  if (line.consume_front("shard '")) {
+    auto [key, rest] = line.split("':");
+    unsigned admitted = 0;
+    unsigned rejected = 0;
+    for (llvm::StringRef token : llvm::split(rest.trim(), ' '))
+      if (!parseRatchetShardToken(token, admitted, rejected, error))
+        return false;
+    manifest.shards.emplace_back(key.str(), std::make_pair(admitted, rejected));
+    return true;
+  }
+  if (line.consume_front("tag '")) {
+    auto [tag, rest] = line.split("':");
+    unsigned count = 0;
+    if (!parseRatchetCount(rest, count, error))
+      return false;
+    manifest.tags[tag.str()] = count;
+    return true;
+  }
+  error = ("unrecognized manifest line '" + line + "'").str();
+  return false;
+}
+
 bool emitrustcc::parseRatchetManifest(llvm::StringRef text,
                                       RatchetManifest &manifest,
                                       std::string &error) {
   bool sawHeader = false;
-  auto parseCount = [&](llvm::StringRef value, unsigned &out) {
-    if (value.trim().getAsInteger(10, out)) {
-      error = ("unparsable count '" + value + "'").str();
-      return false;
-    }
-    return true;
-  };
-  auto parseShardToken = [&](llvm::StringRef token, unsigned &admitted,
-                             unsigned &rejected) {
-    if (token.consume_front("admitted="))
-      return parseCount(token, admitted);
-    if (token.consume_front("rejected="))
-      return parseCount(token, rejected);
-    return true;
-  };
   for (llvm::StringRef line : llvm::split(text, '\n')) {
     line = line.trim();
     if (line.empty() || line.starts_with("#"))
@@ -215,36 +251,8 @@ bool emitrustcc::parseRatchetManifest(llvm::StringRef text,
       sawHeader = true;
       continue;
     }
-    if (line.consume_front("admitted-total:")) {
-      if (!parseCount(line, manifest.admittedTotal))
-        return false;
-    } else if (line.consume_front("rejected-total:")) {
-      if (!parseCount(line, manifest.rejectedTotal))
-        return false;
-    } else if (line.consume_front("crates:")) {
-      if (!parseCount(line, manifest.crates))
-        return false;
-    } else if (line.consume_front("condensation-warnings:")) {
-      if (!parseCount(line, manifest.condensationWarnings))
-        return false;
-    } else if (line.consume_front("shard '")) {
-      auto [key, rest] = line.split("':");
-      unsigned admitted = 0, rejected = 0;
-      for (llvm::StringRef token : llvm::split(rest.trim(), ' '))
-        if (!parseShardToken(token, admitted, rejected))
-          return false;
-      manifest.shards.emplace_back(key.str(),
-                                   std::make_pair(admitted, rejected));
-    } else if (line.consume_front("tag '")) {
-      auto [tag, rest] = line.split("':");
-      unsigned count = 0;
-      if (!parseCount(rest, count))
-        return false;
-      manifest.tags[tag.str()] = count;
-    } else {
-      error = ("unrecognized manifest line '" + line + "'").str();
+    if (!parseRatchetManifestEntry(line, manifest, error))
       return false;
-    }
   }
   if (!sawHeader) {
     error = "empty manifest";

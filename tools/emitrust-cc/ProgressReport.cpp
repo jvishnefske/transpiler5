@@ -528,6 +528,93 @@ llvm::StringSet<> collectEmittedSymbols(ModuleOp module) {
   return symbols;
 }
 
+static ProgressItem buildOffGraphProgressItem(
+    const CollapsedRejection &entry,
+    const llvm::StringMap<const CollapsedRejection *> &primaryBySymbol,
+    const ColorIndex &colors) {
+  ProgressItem item;
+  item.symbol = entry.symbol;
+  item.status = entry.stubbed ? ItemStatus::Stubbed : ItemStatus::Dropped;
+  item.blockerTag = entry.blockerTag;
+  item.diagnostic = entry.diagnostic;
+  item.file = entry.file;
+  item.line = entry.line;
+  item.column = entry.column;
+  // FR-49: an off-graph item has no color of its own — it is not a node —
+  // so it borrows its enclosing class's chain. `ownerSymbol` is the only
+  // available key: the symbol here is a bare member spelling that three
+  // sibling classes may share.
+  attributeRoot(item, /*own=*/nullptr, lookupColor(colors, entry.ownerSymbol),
+                entry.ownerSymbol);
+  resolveCascadeRoot(item, &entry, primaryBySymbol, colors);
+  return item;
+}
+
+static ProgressItem buildGraphNodeProgressItem(
+    const ItemNode &node,
+    const llvm::StringMap<std::vector<const CollapsedRejection *>> &bySymbol,
+    const llvm::StringMap<const CollapsedRejection *> &primaryBySymbol,
+    const ColorIndex &colors, const llvm::StringSet<> &emittedSymbols) {
+  ProgressItem item;
+  item.symbol = node.symbol;
+  item.kind = itemKindName(node.kind).str();
+  item.linkage = itemLinkageName(node.linkage).str();
+  item.tuIndex = node.tuIndex;
+  item.file = node.file;
+  item.line = node.line;
+  item.column = node.column;
+
+  auto found = bySymbol.find(node.symbol);
+  // FR-126: a "not reached: sibling specialization" row is a
+  // per-TU fact — another TU whose walk got past the failing sibling
+  // may have emitted this very specialization. Emission wins: the row
+  // only describes why THIS TU never visited the item, not a defect of
+  // the item itself. (A real rejection row alongside an emitted symbol
+  // keeps its pre-existing dropped/stubbed reading.)
+  if (found != bySymbol.end() && emittedSymbols.contains(node.symbol) &&
+      llvm::all_of(found->second, [](const CollapsedRejection *e) {
+        return e->blockerTag == "template-sibling-not-reached";
+      }))
+    found = bySymbol.end();
+  if (found != bySymbol.end()) {
+    const std::vector<const CollapsedRejection *> &entries = found->second;
+    bool stubbed = llvm::any_of(
+        entries, [](const CollapsedRejection *e) { return e->stubbed; });
+    item.status = stubbed ? ItemStatus::Stubbed : ItemStatus::Dropped;
+    // The FIRST rejection in declaration-walk order names the construct a
+    // reader should look at; a later one is the same fault seen through
+    // another translation unit.
+    const CollapsedRejection *primary = entries.front();
+    item.blockerTag = primary->blockerTag;
+    item.diagnostic = primary->diagnostic;
+    item.file = primary->file;
+    item.line = primary->line;
+    item.column = primary->column;
+  } else if (!node.isDefinition) {
+    item.status = ItemStatus::Declared;
+  } else if (emittedSymbols.contains(node.symbol)) {
+    item.status = ItemStatus::Ported;
+  } else {
+    item.status = ItemStatus::Missing;
+    // FR-115: a definition node with no ledger row and no emitted symbol
+    // was never VISITED by the import — it was only ever demanded from
+    // code that was itself rejected first. The tag is an honest
+    // attribution of that fact, not a fabricated diagnostic: `blocker`
+    // gets the tag, `diagnostic` stays empty (nothing was ever
+    // diagnosed), and `attributeRoot` below either credits a real root
+    // from the item's poison chain or self-roots it as unreached. Rides
+    // the existing schema; the 5-value `status` vocabulary the RealWorld
+    // ratchet parses is untouched.
+    item.blockerTag = "unreached-by-import";
+  }
+  // FR-49: a graph item has its own chain, so it needs no owner.
+  attributeRoot(item, lookupColor(colors, node.symbol),
+                /*ownerColor=*/nullptr, /*ownerSymbol=*/"");
+  if (found != bySymbol.end())
+    resolveCascadeRoot(item, found->second.front(), primaryBySymbol, colors);
+  return item;
+}
+
 ProgressReport buildProgressReport(llvm::StringRef crateName,
                                    const ItemGraph *graph,
                                    const ItemColoring *coloring,
@@ -563,86 +650,14 @@ ProgressReport buildProgressReport(llvm::StringRef crateName,
       bySymbol[entry.symbol].push_back(&entry);
       continue;
     }
-    ProgressItem item;
-    item.symbol = entry.symbol;
-    item.status = entry.stubbed ? ItemStatus::Stubbed : ItemStatus::Dropped;
-    item.blockerTag = entry.blockerTag;
-    item.diagnostic = entry.diagnostic;
-    item.file = entry.file;
-    item.line = entry.line;
-    item.column = entry.column;
-    // FR-49: an off-graph item has no color of its own — it is not a node —
-    // so it borrows its enclosing class's chain. `ownerSymbol` is the only
-    // available key: the symbol here is a bare member spelling that three
-    // sibling classes may share.
-    attributeRoot(item, /*own=*/nullptr, lookupColor(colors, entry.ownerSymbol),
-                  entry.ownerSymbol);
-    resolveCascadeRoot(item, &entry, primaryBySymbol, colors);
-    report.offGraphItems.push_back(std::move(item));
+    report.offGraphItems.push_back(
+        buildOffGraphProgressItem(entry, primaryBySymbol, colors));
   }
 
   if (graph) {
-    for (const ItemNode &node : graph->nodes) {
-      ProgressItem item;
-      item.symbol = node.symbol;
-      item.kind = itemKindName(node.kind).str();
-      item.linkage = itemLinkageName(node.linkage).str();
-      item.tuIndex = node.tuIndex;
-      item.file = node.file;
-      item.line = node.line;
-      item.column = node.column;
-
-      auto found = bySymbol.find(node.symbol);
-      // FR-126: a "not reached: sibling specialization" row is a
-      // per-TU fact — another TU whose walk got past the failing sibling
-      // may have emitted this very specialization. Emission wins: the row
-      // only describes why THIS TU never visited the item, not a defect of
-      // the item itself. (A real rejection row alongside an emitted symbol
-      // keeps its pre-existing dropped/stubbed reading.)
-      if (found != bySymbol.end() && emittedSymbols.contains(node.symbol) &&
-          llvm::all_of(found->second, [](const CollapsedRejection *e) {
-            return e->blockerTag == "template-sibling-not-reached";
-          }))
-        found = bySymbol.end();
-      if (found != bySymbol.end()) {
-        const std::vector<const CollapsedRejection *> &entries = found->second;
-        bool stubbed = llvm::any_of(
-            entries, [](const CollapsedRejection *e) { return e->stubbed; });
-        item.status = stubbed ? ItemStatus::Stubbed : ItemStatus::Dropped;
-        // The FIRST rejection in declaration-walk order names the construct a
-        // reader should look at; a later one is the same fault seen through
-        // another translation unit.
-        const CollapsedRejection *primary = entries.front();
-        item.blockerTag = primary->blockerTag;
-        item.diagnostic = primary->diagnostic;
-        item.file = primary->file;
-        item.line = primary->line;
-        item.column = primary->column;
-      } else if (!node.isDefinition) {
-        item.status = ItemStatus::Declared;
-      } else if (emittedSymbols.contains(node.symbol)) {
-        item.status = ItemStatus::Ported;
-      } else {
-        item.status = ItemStatus::Missing;
-        // FR-115: a definition node with no ledger row and no emitted symbol
-        // was never VISITED by the import — it was only ever demanded from
-        // code that was itself rejected first. The tag is an honest
-        // attribution of that fact, not a fabricated diagnostic: `blocker`
-        // gets the tag, `diagnostic` stays empty (nothing was ever
-        // diagnosed), and `attributeRoot` below either credits a real root
-        // from the item's poison chain or self-roots it as unreached. Rides
-        // the existing schema; the 5-value `status` vocabulary the RealWorld
-        // ratchet parses is untouched.
-        item.blockerTag = "unreached-by-import";
-      }
-      // FR-49: a graph item has its own chain, so it needs no owner.
-      attributeRoot(item, lookupColor(colors, node.symbol),
-                    /*ownerColor=*/nullptr, /*ownerSymbol=*/"");
-      if (found != bySymbol.end())
-        resolveCascadeRoot(item, found->second.front(), primaryBySymbol,
-                           colors);
-      report.items.push_back(std::move(item));
-    }
+    for (const ItemNode &node : graph->nodes)
+      report.items.push_back(buildGraphNodeProgressItem(
+          node, bySymbol, primaryBySymbol, colors, emittedSymbols));
   }
 
   llvm::stable_sort(report.items,

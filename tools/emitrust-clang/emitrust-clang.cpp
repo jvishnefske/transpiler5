@@ -217,6 +217,122 @@ static std::optional<std::string> findRealCompiler() {
 ///        applied to the driver exactly as clang's main applies it.
 /// \param log the optional shim log, receiving each cc1 line and its hash.
 /// \returns the C compile jobs found; empty when there are none.
+static bool parseCc1ImportArg(const llvm::opt::ArgStringList &cc1, size_t &i,
+                              CompileJob &job) {
+  const size_t e = cc1.size();
+  llvm::StringRef arg(cc1[i]);
+  if (arg == "-I" && i + 1 != e) {
+    job.importArgs.push_back(("-I" + llvm::StringRef(cc1[++i])).str());
+    return true;
+  }
+  if (arg.starts_with("-I")) {
+    job.importArgs.push_back(arg.str());
+    return true;
+  }
+  if (arg == "-D" && i + 1 != e) {
+    job.importArgs.push_back(("-D" + llvm::StringRef(cc1[++i])).str());
+    return true;
+  }
+  if (arg.starts_with("-D") && arg.size() > 2) {
+    job.importArgs.push_back(arg.str());
+    return true;
+  }
+  if ((arg == "-isystem" || arg == "-include" || arg == "-idirafter") &&
+      i + 1 != e) {
+    // Semantic preprocessor inputs, same class as -D: a kernel TU's
+    // semantics live behind `-include compiler_types.h`, so dropping
+    // the flag would import a different program than the one the real
+    // compile built.
+    job.importArgs.push_back(arg.str());
+    job.importArgs.push_back(cc1[++i]);
+    return true;
+  }
+  if (arg.starts_with("-std=") || arg == "-fshort-enums" ||
+      arg == "-fno-signed-char" || arg == "-fsigned-char") {
+    // FR-56: layout-affecting ABI flags the import pipeline HONORS —
+    // the clang AST applies them, so sizeof folds and type mappings
+    // follow (pinned in test/Driver/emitrust-clang-target-abi.c). The
+    // cc1 spellings are also valid driver spellings.
+    job.importArgs.push_back(arg.str());
+    return true;
+  }
+  if (arg == "-triple" && i + 1 != e) {
+    // FR-56: the cc1 triple is the truth about the target the real
+    // compile laid types out for (`-target`, `-m32` and friends all
+    // land here), and the import must reflect it. Forwarded as the
+    // driver-level `--target=` since the import drives its own clang
+    // driver; for a host compile this is the default triple and a
+    // measured no-op.
+    job.importArgs.push_back(("--target=" + llvm::StringRef(cc1[++i])).str());
+    return true;
+  }
+  return false;
+}
+
+static void parseCc1Flag(const llvm::opt::ArgStringList &cc1, size_t &i,
+                         CompileJob &job, bool &emitsObject,
+                         std::string &language) {
+  const size_t e = cc1.size();
+  llvm::StringRef arg(cc1[i]);
+  if (arg == "-emit-obj") {
+    emitsObject = true;
+  } else if (arg == "-o" && i + 1 != e) {
+    job.output = cc1[++i];
+  } else if (arg == "-x" && i + 1 != e) {
+    language = cc1[++i];
+  } else if (parseCc1ImportArg(cc1, i, job)) {
+    return;
+  } else if (arg == "-fpack-struct" || arg.starts_with("-fpack-struct=")) {
+    // FR-56: the measured cannot-honor set; see the field comment.
+    job.unsupportedAbiFlags.push_back(arg.str());
+  } else if (!arg.starts_with("-") && !language.empty()) {
+    // cc1 places its single input after the `-x <language>` pair; any
+    // earlier bare argument is an option value already consumed above.
+    job.input = arg.str();
+  }
+}
+
+static std::string computeCc1Hash(const llvm::opt::ArgStringList &cc1) {
+  llvm::MD5 md5;
+  for (const std::string &arg : emitrust::canonicalizeCc1Args(
+           llvm::ArrayRef<const char *>(cc1.data(), cc1.size()))) {
+    md5.update(arg);
+    md5.update(llvm::StringRef("\0", 1));
+  }
+  llvm::MD5::MD5Result digest = md5.final();
+  llvm::SmallString<32> hex;
+  llvm::MD5::stringifyResult(digest, hex);
+  return std::string(hex);
+}
+
+static std::optional<CompileJob>
+buildCc1CompileJob(const llvm::opt::ArgStringList &cc1,
+                   llvm::raw_ostream *log) {
+  if (cc1.empty() || llvm::StringRef(cc1.front()) != "-cc1")
+    return std::nullopt;
+
+  CompileJob job;
+  bool emitsObject = false;
+  std::string language;
+  for (size_t i = 0, e = cc1.size(); i != e; ++i)
+    parseCc1Flag(cc1, i, job, emitsObject, language);
+
+  job.cc1Hash = computeCc1Hash(cc1);
+  job.cc1Args.assign(cc1.begin(), cc1.end());
+
+  if (log) {
+    *log << "cc1:";
+    for (const char *arg : cc1)
+      *log << " " << arg;
+    *log << "\ncc1-key: " << job.cc1Hash << "\n";
+  }
+
+  if (emitsObject && language == "c" && !job.input.empty() &&
+      !job.output.empty())
+    return job;
+  return std::nullopt;
+}
+
 static std::vector<CompileJob>
 classifyCompileJobs(llvm::ArrayRef<const char *> args, llvm::StringRef realCC,
                     const clang::driver::ParsedClangName &targetAndMode,
@@ -239,90 +355,9 @@ classifyCompileJobs(llvm::ArrayRef<const char *> args, llvm::StringRef realCC,
     return jobs;
 
   for (const clang::driver::Command &command : compilation->getJobs()) {
-    const llvm::opt::ArgStringList &cc1 = command.getArguments();
-    if (cc1.empty() || llvm::StringRef(cc1.front()) != "-cc1")
-      continue;
-
-    CompileJob job;
-    bool emitsObject = false;
-    std::string language;
-    for (size_t i = 0, e = cc1.size(); i != e; ++i) {
-      llvm::StringRef arg(cc1[i]);
-      if (arg == "-emit-obj") {
-        emitsObject = true;
-      } else if (arg == "-o" && i + 1 != e) {
-        job.output = cc1[++i];
-      } else if (arg == "-x" && i + 1 != e) {
-        language = cc1[++i];
-      } else if (arg == "-I" && i + 1 != e) {
-        job.importArgs.push_back(("-I" + llvm::StringRef(cc1[++i])).str());
-      } else if (arg.starts_with("-I")) {
-        job.importArgs.push_back(arg.str());
-      } else if (arg == "-D" && i + 1 != e) {
-        job.importArgs.push_back(("-D" + llvm::StringRef(cc1[++i])).str());
-      } else if (arg.starts_with("-D") && arg.size() > 2) {
-        job.importArgs.push_back(arg.str());
-      } else if (arg == "-isystem" && i + 1 != e) {
-        job.importArgs.push_back("-isystem");
-        job.importArgs.push_back(cc1[++i]);
-      } else if ((arg == "-include" || arg == "-idirafter") && i + 1 != e) {
-        // Semantic preprocessor inputs, same class as -D: a kernel TU's
-        // semantics live behind `-include compiler_types.h`, so dropping
-        // the flag would import a different program than the one the real
-        // compile built.
-        job.importArgs.push_back(arg.str());
-        job.importArgs.push_back(cc1[++i]);
-      } else if (arg.starts_with("-std=")) {
-        job.importArgs.push_back(arg.str());
-      } else if (arg == "-triple" && i + 1 != e) {
-        // FR-56: the cc1 triple is the truth about the target the real
-        // compile laid types out for (`-target`, `-m32` and friends all
-        // land here), and the import must reflect it. Forwarded as the
-        // driver-level `--target=` since the import drives its own clang
-        // driver; for a host compile this is the default triple and a
-        // measured no-op.
-        job.importArgs.push_back(
-            ("--target=" + llvm::StringRef(cc1[++i])).str());
-      } else if (arg == "-fshort-enums" || arg == "-fno-signed-char" ||
-                 arg == "-fsigned-char") {
-        // FR-56: layout-affecting ABI flags the import pipeline HONORS —
-        // the clang AST applies them, so sizeof folds and type mappings
-        // follow (pinned in test/Driver/emitrust-clang-target-abi.c). The
-        // cc1 spellings are also valid driver spellings.
-        job.importArgs.push_back(arg.str());
-      } else if (arg == "-fpack-struct" || arg.starts_with("-fpack-struct=")) {
-        // FR-56: the measured cannot-honor set; see the field comment.
-        job.unsupportedAbiFlags.push_back(arg.str());
-      } else if (!arg.starts_with("-") && !language.empty()) {
-        // cc1 places its single input after the `-x <language>` pair; any
-        // earlier bare argument is an option value already consumed above.
-        job.input = arg.str();
-      }
-    }
-
-    llvm::MD5 md5;
-    for (const std::string &arg : emitrust::canonicalizeCc1Args(
-             llvm::ArrayRef<const char *>(cc1.data(), cc1.size()))) {
-      md5.update(arg);
-      md5.update(llvm::StringRef("\0", 1));
-    }
-    llvm::MD5::MD5Result digest = md5.final();
-    llvm::SmallString<32> hex;
-    llvm::MD5::stringifyResult(digest, hex);
-    job.cc1Hash = std::string(hex);
-
-    job.cc1Args.assign(cc1.begin(), cc1.end());
-
-    if (log) {
-      *log << "cc1:";
-      for (const char *arg : cc1)
-        *log << " " << arg;
-      *log << "\ncc1-key: " << job.cc1Hash << "\n";
-    }
-
-    if (emitsObject && language == "c" && !job.input.empty() &&
-        !job.output.empty())
-      jobs.push_back(std::move(job));
+    if (std::optional<CompileJob> job =
+            buildCc1CompileJob(command.getArguments(), log))
+      jobs.push_back(std::move(*job));
   }
   return jobs;
 }
