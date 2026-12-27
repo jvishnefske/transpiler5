@@ -121,6 +121,36 @@ def from_clippy(path, min_clippy):
     return picked, tail
 
 
+def _collect_explore_entry(sig, d, min_demand, picked, tail):
+    head = sig.split(":", 1)[0]
+    occ = d.get("count", 0) + 1  # +1 for the exemplar (report convention)
+    if head in ("CRASH", "HANG", "MISCOMPILE"):
+        picked.append(
+            _candidate(
+                sig,
+                "correctness",
+                head,
+                occ,
+                d.get("detail", ""),
+                d.get("file", ""),
+            )
+        )
+    elif head == "REJECT":
+        cand = _candidate(
+            sig,
+            "demand",
+            "REJECT",
+            occ,
+            sig.split(":", 1)[1] if ":" in sig else sig,
+            d.get("file", ""),
+        )
+        if occ >= min_demand:
+            picked.append(cand)
+        else:
+            tail.append({**cand, "reason": f"1-of-N rarity (<{min_demand})"})
+    # TRANSPILED / PANIC / CRATE-EXIT are informational, not queue items.
+
+
 def from_explore(paths, min_demand):
     """Correctness bugs + demand from one or more explore.py --json dumps."""
     picked, tail = [], []
@@ -130,34 +160,7 @@ def from_explore(paths, min_demand):
         with open(checked_path(path)) as f:
             data = json.load(f)
         for sig, d in data.get("signatures", {}).items():
-            head = sig.split(":", 1)[0]
-            occ = d.get("count", 0) + 1  # +1 for the exemplar (report convention)
-            if head in ("CRASH", "HANG", "MISCOMPILE"):
-                picked.append(
-                    _candidate(
-                        sig,
-                        "correctness",
-                        head,
-                        occ,
-                        d.get("detail", ""),
-                        d.get("file", ""),
-                    )
-                )
-            elif head == "REJECT":
-                cand = _candidate(
-                    sig,
-                    "demand",
-                    "REJECT",
-                    occ,
-                    sig.split(":", 1)[1] if ":" in sig else sig,
-                    d.get("file", ""),
-                )
-                (picked if occ >= min_demand else tail).append(
-                    cand
-                    if occ >= min_demand
-                    else {**cand, "reason": f"1-of-N rarity (<{min_demand})"}
-                )
-            # TRANSPILED / PANIC / CRATE-EXIT are informational, not queue items.
+            _collect_explore_entry(sig, d, min_demand, picked, tail)
     return picked, tail
 
 

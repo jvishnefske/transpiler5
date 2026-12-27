@@ -40,81 +40,141 @@ BX = os.environ.get("BX", str(HC_WORKTREE / "tools" / "emitrust-bx" / "emitrust-
 FK = ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl")
 
 
+_SKIP_REF_KEYS = frozenset(
+    ("loc", "range", "type", "referencedDecl", "referencedMemberDecl")
+)
+
+
+def _record_node_ref(x, acc):
+    k = x.get("kind")
+    if k == "MemberExpr":
+        d = x.get("referencedMemberDecl")
+        if d:
+            acc.add(d)
+    elif k == "DeclRefExpr":
+        d = x.get("referencedDecl") or {}
+        if d.get("kind") in FK:
+            acc.add(d.get("id"))
+    elif k in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
+        acc.add("ctor:" + ((x.get("type") or {}).get("qualType") or ""))
+
+
+def _collect_refs(n, acc):
+    st = [n]
+    while st:
+        x = st.pop()
+        if isinstance(x, list):
+            st.extend(x)
+            continue
+        if not isinstance(x, dict):
+            continue
+        _record_node_ref(x, acc)
+        for kk, v in x.items():
+            if kk not in _SKIP_REF_KEYS and isinstance(v, (list, dict)):
+                st.append(v)
+
+
+def _extract_func_node(n, begins, refs, self_ids, decl2def):
+    b = (n.get("range") or {}).get("begin") or {}
+    b = b.get("offset", (b.get("expansionLoc") or {}).get("offset"))
+    body = [
+        c
+        for c in n.get("inner", [])
+        if isinstance(c, dict) and c.get("kind") == "CompoundStmt"
+    ]
+    if not (body and b in begins and not n.get("isImplicit")):
+        return
+    acc = set()
+    _collect_refs(n.get("inner", []), acc)
+    refs[b] = sorted(a for a in acc if a)
+    ids = [n["id"]] + ([n["previousDecl"]] if n.get("previousDecl") else [])
+    self_ids[b] = ids
+    for i in ids:
+        decl2def[i] = b
+
+
+def _walk_extract(n, begins, refs, self_ids, rec_fields, decl2def, enums):
+    if not isinstance(n, dict):
+        return
+    k = n.get("kind")
+    if k == "EnumDecl" and n.get("name"):
+        enums.add(n["name"])
+    if k == "CXXRecordDecl" and n.get("completeDefinition") and n.get("name"):
+        rec_fields[n["id"]] = [n["name"]] + [
+            (c.get("type") or {}).get("qualType", "")
+            for c in n.get("inner", [])
+            if c.get("kind") == "FieldDecl"
+        ]
+    if k in FK:
+        _extract_func_node(n, begins, refs, self_ids, decl2def)
+    for c in n.get("inner", []) or []:
+        _walk_extract(c, begins, refs, self_ids, rec_fields, decl2def, enums)
+
+
 def extract(ast, begins):
     refs, self_ids, rec_fields, decl2def = {}, {}, {}, {}
     enums = set()
-
-    def collect_refs(n, acc):
-        st = [n]
-        while st:
-            x = st.pop()
-            if isinstance(x, list):
-                st.extend(x)
-                continue
-            if not isinstance(x, dict):
-                continue
-            k = x.get("kind")
-            if k == "MemberExpr":
-                d = x.get("referencedMemberDecl")
-                if d:
-                    acc.add(d)
-            if k == "DeclRefExpr":
-                d = x.get("referencedDecl") or {}
-                if d.get("kind") in FK:
-                    acc.add(d.get("id"))
-            if k == "CXXConstructExpr" or k == "CXXTemporaryObjectExpr":
-                acc.add("ctor:" + ((x.get("type") or {}).get("qualType") or ""))
-            for kk, v in x.items():
-                if kk in (
-                    "loc",
-                    "range",
-                    "type",
-                    "referencedDecl",
-                    "referencedMemberDecl",
-                ):
-                    continue
-                if isinstance(v, (list, dict)):
-                    st.append(v)
-
-    def walk(n):
-        if not isinstance(n, dict):
-            return
-        k = n.get("kind")
-        if k == "EnumDecl" and n.get("name"):
-            enums.add(n["name"])
-        if k == "CXXRecordDecl" and n.get("completeDefinition") and n.get("name"):
-            rec_fields[n["id"]] = [n["name"]] + [
-                (c.get("type") or {}).get("qualType", "")
-                for c in n.get("inner", [])
-                if c.get("kind") == "FieldDecl"
-            ]
-        if k in FK:
-            b = (n.get("range") or {}).get("begin") or {}
-            b = b.get("offset", (b.get("expansionLoc") or {}).get("offset"))
-            body = [
-                c
-                for c in n.get("inner", [])
-                if isinstance(c, dict) and c.get("kind") == "CompoundStmt"
-            ]
-            if body and b in begins and not n.get("isImplicit"):
-                acc = set()
-                collect_refs(n.get("inner", []), acc)
-                refs[b] = sorted(a for a in acc if a)
-                ids = [n["id"]] + ([n["previousDecl"]] if n.get("previousDecl") else [])
-                self_ids[b] = ids
-                for i in ids:
-                    decl2def[i] = b
-        for c in n.get("inner", []) or []:
-            walk(c)
-
     for n in ast.get("inner", []):
-        walk(n)
+        _walk_extract(n, begins, refs, self_ids, rec_fields, decl2def, enums)
     return {
         "refs": refs,
         "self_ids": self_ids,
         "rec_fields": rec_fields,
         "decl2def": decl2def,
         "enums": sorted(enums),
+    }
+
+
+def _parse_bx_stderr(stderr_bytes):
+    diags, notes = [], []
+    for line in stderr_bytes.decode("utf-8", "replace").splitlines():
+        m = census.DIAG_RX.match(line)
+        if m:
+            diags.append(
+                (os.path.realpath(m["path"]), int(m["line"]), int(m["col"]), m["msg"])
+            )
+            continue
+        m = NOTE_RX.match(line)
+        if m:
+            notes.append(
+                (os.path.realpath(m["path"]), int(m["line"]), int(m["col"]), m["msg"])
+            )
+    return diags, notes
+
+
+def _collect_classes(notes):
+    classes = {}
+    for f, ln, c, msg in notes:
+        mm = re.match(r"HC class (\d+|0x[0-9a-f]+) '(\w+)' range (\d+)-(\d+)", msg)
+        if mm:
+            classes[mm[1]] = (mm[2], f, int(mm[3]), int(mm[4]))
+    return classes
+
+
+def _build_func_entry(fn, rp, starts, diags, notes, classes, deps):
+    own = [
+        (ln, msg)
+        for f, ln, c, msg in diags
+        if f == rp and fn["begin"] <= starts[ln - 1] + c - 1 <= fn["end"]
+    ]
+    cls = None
+    for f, ln, c, msg in notes:
+        mm = re.match(r"HC def of class (\S+)", msg)
+        if mm and f == rp and fn["begin"] <= starts[ln - 1] + c - 1 <= fn["end"]:
+            cls = mm[1]
+    crow = []
+    if cls in classes:
+        _, hf, a, z = classes[cls]
+        crow = [(ln, msg) for f, ln, _, msg in diags if f == hf and a <= ln <= z]
+    return {
+        "name": fn["name"],
+        "kind": fn["kind"],
+        "begin": fn["begin"],
+        "class": classes.get(cls, [None])[0],
+        "own": own,
+        "class_rows": crow,
+        "refs": deps["refs"].get(fn["begin"], []),
+        "self_ids": deps["self_ids"].get(fn["begin"], []),
     }
 
 
@@ -150,55 +210,12 @@ def one(job):
     )
     with open(path, "rb") as fh:
         starts = census.line_starts(fh.read())
-    diags, notes = [], []
-    for line in b.stderr.decode("utf-8", "replace").splitlines():
-        m = census.DIAG_RX.match(line)
-        if m:
-            diags.append(
-                (os.path.realpath(m["path"]), int(m["line"]), int(m["col"]), m["msg"])
-            )
-            continue
-        m = NOTE_RX.match(line)
-        if m:
-            notes.append(
-                (os.path.realpath(m["path"]), int(m["line"]), int(m["col"]), m["msg"])
-            )
+    diags, notes = _parse_bx_stderr(b.stderr)
     rp = os.path.realpath(path)
-    classes = {}
-    for f, ln, c, msg in notes:
-        mm = re.match(r"HC class (\d+|0x[0-9a-f]+) '(\w+)' range (\d+)-(\d+)", msg)
-        if mm:
-            classes[mm[1]] = (mm[2], f, int(mm[3]), int(mm[4]))
-    out = []
-    for fn in funcs:
-        own = []
-        for f, ln, c, msg in diags:
-            if f == rp:
-                off = starts[ln - 1] + c - 1
-                if fn["begin"] <= off <= fn["end"]:
-                    own.append((ln, msg))
-        cls = None
-        for f, ln, c, msg in notes:
-            mm = re.match(r"HC def of class (\S+)", msg)
-            if mm and f == rp and fn["begin"] <= starts[ln - 1] + c - 1 <= fn["end"]:
-                cls = mm[1]
-        crow = []
-        if cls in classes:
-            nm, hf, a, z = classes[cls]
-            crow = [(ln, msg) for f, ln, c, msg in diags if f == hf and a <= ln <= z]
-        out.append(
-            {
-                "name": fn["name"],
-                "kind": fn["kind"],
-                "begin": fn["begin"],
-                "class": classes.get(cls, [None])[0],
-                "own": own,
-                "class_rows": crow,
-            }
-        )
-    for f in out:
-        f["refs"] = deps["refs"].get(f["begin"], [])
-        f["self_ids"] = deps["self_ids"].get(f["begin"], [])
+    classes = _collect_classes(notes)
+    out = [
+        _build_func_entry(fn, rp, starts, diags, notes, classes, deps) for fn in funcs
+    ]
     return {
         "mod": mod,
         "rec_fields": deps["rec_fields"],
