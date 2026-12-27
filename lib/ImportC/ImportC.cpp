@@ -451,6 +451,35 @@ bool PointerRegionAnalysis::isFoldableLocal(const clang::VarDecl *var) const {
   return !bodyMutatesOrEscapes(analyzedBody, var);
 }
 
+static bool applyFoldableBinOp(clang::BinaryOperatorKind op, uint64_t lhs,
+                               uint64_t rhs, uint64_t &out) {
+  switch (op) {
+  case clang::BO_Add:
+    out = lhs + rhs;
+    return true;
+  case clang::BO_Sub:
+    if (rhs > lhs)
+      return false;
+    out = lhs - rhs;
+    return true;
+  case clang::BO_Mul:
+    out = lhs * rhs;
+    return true;
+  case clang::BO_Div:
+    if (rhs == 0)
+      return false;
+    out = lhs / rhs;
+    return true;
+  case clang::BO_Rem:
+    if (rhs == 0)
+      return false;
+    out = lhs % rhs;
+    return true;
+  default:
+    return false;
+  }
+}
+
 bool PointerRegionAnalysis::evalFoldableInt(const clang::Expr *expr,
                                             uint64_t &out) const {
   const clang::Expr *e = stripTrivia(expr);
@@ -475,31 +504,7 @@ bool PointerRegionAnalysis::evalFoldableInt(const clang::Expr *expr,
     if (!evalFoldableInt(bin->getLHS(), lhs) ||
         !evalFoldableInt(bin->getRHS(), rhs))
       return false;
-    switch (bin->getOpcode()) {
-    case clang::BO_Add:
-      out = lhs + rhs;
-      return true;
-    case clang::BO_Sub:
-      if (rhs > lhs)
-        return false;
-      out = lhs - rhs;
-      return true;
-    case clang::BO_Mul:
-      out = lhs * rhs;
-      return true;
-    case clang::BO_Div:
-      if (rhs == 0)
-        return false;
-      out = lhs / rhs;
-      return true;
-    case clang::BO_Rem:
-      if (rhs == 0)
-        return false;
-      out = lhs % rhs;
-      return true;
-    default:
-      return false;
-    }
+    return applyFoldableBinOp(bin->getOpcode(), lhs, rhs, out);
   }
   return false;
 }
@@ -530,22 +535,23 @@ PointerRegionAnalysis::findRoot(const clang::VarDecl *decl) {
   return root;
 }
 
-/// Merges the facts of `absorbed` into `target`: bases are deduplicated by
-/// declaration, literal and allocation bases conflict when they differ (a
-/// pointer cannot range over two of them), flag/location pairs keep the
-/// first recorded site, and only the first invalidation is kept. Used both
-/// by the per-function union-find (`unite`) and by the program-wide
-/// aggregation of a global pointer's per-function regions (`planOwners`).
-void mergeRegionFacts(PointerRegion &target, const PointerRegion &absorbed) {
+static void mergeRegionBases(PointerRegion &target,
+                             const PointerRegion &absorbed) {
   for (const PointerBaseBinding &binding : absorbed.bases) {
-    bool known =
-        llvm::any_of(target.bases, [&](const PointerBaseBinding &existing) {
-          return existing.base == binding.base &&
-                 existing.member == binding.member;
-        });
+    bool known = false;
+    for (const PointerBaseBinding &existing : target.bases) {
+      if (existing.base == binding.base && existing.member == binding.member) {
+        known = true;
+        break;
+      }
+    }
     if (!known)
       target.bases.push_back(binding);
   }
+}
+
+static void mergeRegionLiteralAndAlloc(PointerRegion &target,
+                                       const PointerRegion &absorbed) {
   if (absorbed.literalBase) {
     if (!target.literalBase) {
       target.literalBase = absorbed.literalBase;
@@ -569,6 +575,10 @@ void mergeRegionFacts(PointerRegion &target, const PointerRegion &absorbed) {
       target.invalidLoc = absorbed.allocLoc;
     }
   }
+}
+
+static void mergeRegionFlags(PointerRegion &target,
+                             const PointerRegion &absorbed) {
   if (absorbed.hasArithmetic && !target.hasArithmetic) {
     target.hasArithmetic = true;
     target.arithmeticLoc = absorbed.arithmeticLoc;
@@ -594,6 +604,9 @@ void mergeRegionFacts(PointerRegion &target, const PointerRegion &absorbed) {
     target.invalidReason = absorbed.invalidReason;
     target.invalidLoc = absorbed.invalidLoc;
   }
+}
+
+static void checkMergedRegionStraddles(PointerRegion &target) {
   // A union that joins an integer-carrier source with a real address base
   // (or literal/allocation) straddles the two pointer models (CTS-P3); it
   // keeps the historical non-address rejection at the carrier site.
@@ -615,6 +628,19 @@ void mergeRegionFacts(PointerRegion &target, const PointerRegion &absorbed) {
                            "another object into one region";
     target.invalidLoc = target.argvLoc;
   }
+}
+
+/// Merges the facts of `absorbed` into `target`: bases are deduplicated by
+/// declaration, literal and allocation bases conflict when they differ (a
+/// pointer cannot range over two of them), flag/location pairs keep the
+/// first recorded site, and only the first invalidation is kept. Used both
+/// by the per-function union-find (`unite`) and by the program-wide
+/// aggregation of a global pointer's per-function regions (`planOwners`).
+void mergeRegionFacts(PointerRegion &target, const PointerRegion &absorbed) {
+  mergeRegionBases(target, absorbed);
+  mergeRegionLiteralAndAlloc(target, absorbed);
+  mergeRegionFlags(target, absorbed);
+  checkMergedRegionStraddles(target);
 }
 
 void PointerRegionAnalysis::unite(const clang::VarDecl *a,
@@ -872,19 +898,58 @@ void PointerRegionAnalysis::recordAllocBase(const clang::VarDecl *ptr,
   region.allocCount = elementCount;
 }
 
-const clang::VarDecl *
-PointerRegionAnalysis::trackedWritePlaceRoot(const clang::Expr *place) {
-  // Peel the dereference or subscript that designates the written element.
-  const clang::Expr *pointerExpr = nullptr;
+static const clang::Expr *peelWritePlacePointer(const clang::Expr *place) {
   const clang::Expr *e = stripTrivia(place);
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e)) {
     if (unary->getOpcode() == clang::UO_Deref)
-      pointerExpr = unary->getSubExpr();
+      return unary->getSubExpr();
   } else if (const auto *subscript =
                  llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
     if (isPointerType(subscript->getBase()->getType()))
-      pointerExpr = subscript->getBase();
+      return subscript->getBase();
   }
+  return nullptr;
+}
+
+struct TrackedWritePlaceTag {};
+template <> struct PointerRegionAnalysisHelper<TrackedWritePlaceTag> {
+  static const clang::VarDecl *
+  resolveSecondOrderWriteTarget(PointerRegionAnalysis &pra,
+                                const clang::UnaryOperator *unary) {
+    // `**pp` / `(*pp)[i]`: the written region is the one of the
+    // first-order pointer the second-order pointer selects.
+    const clang::VarDecl *pp = pra.asSecondOrderDeref(unary);
+    if (!pp)
+      return nullptr;
+    auto it = pra.secondOrderRegions.find(pp);
+    if (it != pra.secondOrderRegions.end() && it->second.target &&
+        pra.tracks(it->second.target))
+      return it->second.target;
+    return nullptr;
+  }
+
+  static const clang::VarDecl *resolveCursorLeaf(PointerRegionAnalysis &pra,
+                                                 const clang::Expr *cursor) {
+    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(cursor))
+      if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
+        if (pra.tracks(var))
+          return var;
+    // A global data pointer at the root joins the analysis on first sight
+    // (mirroring the arithmetic and rebinding forms), so the write-through
+    // fact reaches the program-wide merge even when the write is the body's
+    // only mention of the global.
+    if (const clang::VarDecl *global = asGlobalDataPointerRef(cursor)) {
+      pra.pointerVars.insert(global);
+      return global;
+    }
+    return nullptr;
+  }
+};
+
+const clang::VarDecl *
+PointerRegionAnalysis::trackedWritePlaceRoot(const clang::Expr *place) {
+  // Peel the dereference or subscript that designates the written element.
+  const clang::Expr *pointerExpr = peelWritePlacePointer(place);
   if (!pointerExpr)
     return nullptr;
   // Walk the pointer expression down to the tracked pointer local it reads
@@ -908,16 +973,8 @@ PointerRegionAnalysis::trackedWritePlaceRoot(const clang::Expr *place) {
       }
       if (unary->getOpcode() != clang::UO_Deref)
         return nullptr;
-      // `**pp` / `(*pp)[i]`: the written region is the one of the
-      // first-order pointer the second-order pointer selects.
-      const clang::VarDecl *pp = asSecondOrderDeref(unary);
-      if (!pp)
-        return nullptr;
-      auto it = secondOrderRegions.find(pp);
-      if (it != secondOrderRegions.end() && it->second.target &&
-          tracks(it->second.target))
-        return it->second.target;
-      return nullptr;
+      return PointerRegionAnalysisHelper<
+          TrackedWritePlaceTag>::resolveSecondOrderWriteTarget(*this, unary);
     }
     if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(cursor)) {
       if (binary->getOpcode() == clang::BO_Add ||
@@ -931,19 +988,8 @@ PointerRegionAnalysis::trackedWritePlaceRoot(const clang::Expr *place) {
     }
     break;
   }
-  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(cursor))
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
-      if (tracks(var))
-        return var;
-  // A global data pointer at the root joins the analysis on first sight
-  // (mirroring the arithmetic and rebinding forms), so the write-through
-  // fact reaches the program-wide merge even when the write is the body's
-  // only mention of the global.
-  if (const clang::VarDecl *global = asGlobalDataPointerRef(cursor)) {
-    pointerVars.insert(global);
-    return global;
-  }
-  return nullptr;
+  return PointerRegionAnalysisHelper<TrackedWritePlaceTag>::resolveCursorLeaf(
+      *this, cursor);
 }
 
 void PointerRegionAnalysis::markInvalid(const clang::VarDecl *ptr,
@@ -1179,82 +1225,459 @@ void PointerRegionAnalysis::poisonRecordPointerFields(
   }
 }
 
+static bool isUnbodiedReallocCall(const clang::Expr *e) {
+  const clang::Expr *callExpr = e;
+  while (const auto *cast = llvm::dyn_cast<clang::CastExpr>(callExpr))
+    callExpr = stripTrivia(cast->getSubExpr());
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(callExpr);
+  const clang::FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
+  return callee && !callee->hasBody() && callee->getIdentifier() &&
+         callee->getName() == "realloc";
+}
+
+struct RecordPointerWriteTag {};
+template <> struct PointerRegionAnalysisHelper<RecordPointerWriteTag> {
+  static constexpr const char *kNonAddressReason =
+      "unsupported: pointer assigned a non-address value";
+
+  static bool isLiftedUntrackedLocal(const PointerRegionAnalysis &pra,
+                                     const clang::VarDecl *ptr) {
+    // FR-64: a recognized constant-fill string local is lifted whole to
+    // `String::repeat`, so its `malloc`/`calloc` binding is not modeled as a
+    // flat heap backing — leave the region untracked entirely (the emitter
+    // routes the local to its `String` binding and never consults this region).
+    if (pra.stringValueLocalQuery && pra.stringValueLocalQuery(ptr))
+      return true;
+    // FR-65: a recognized runtime-sized heap buffer is lifted whole to
+    // `Vec<T>` (`vec![<zero>; n]`), so its `malloc`/`calloc` binding never
+    // reaches `recordAllocBase`'s compile-time-constant size gate — leave the
+    // region untracked (the emitter routes the local to its `Vec` binding).
+    if (pra.vecValueLocalQuery && pra.vecValueLocalQuery(ptr))
+      return true;
+    // FR-94: a recognized FAM-record owned-tail local is lifted whole to an
+    // owned struct with a `Vec<u8>` tail, so its binding never reaches
+    // `recordAllocBase`'s FAM rejection — leave the region untracked (the
+    // emitter routes the local to its owned struct binding).
+    if (pra.famValueLocalQuery && pra.famValueLocalQuery(ptr))
+      return true;
+    // FR-96: a recognized member-read local over a lifted member-held FAM
+    // field (`struct hs_index *hsi = hse->search_index`) re-projects the
+    // member's Option payload at every use — the region model never claims
+    // it (the emitter binds no code for the declaration at all).
+    if (pra.famMemberLocalQuery && pra.famMemberLocalQuery(ptr))
+      return true;
+    return false;
+  }
+
+  static void recordOwnerIndexCall(PointerRegionAnalysis &pra,
+                                   const clang::VarDecl *ptr,
+                                   clang::SourceLocation loc,
+                                   const clang::CallExpr *call,
+                                   const clang::FunctionDecl *callee) {
+    for (unsigned i = 0, n = std::min<unsigned>(callee->getNumParams(),
+                                                call->getNumArgs());
+         i != n; ++i) {
+      const clang::ParmVarDecl *param = callee->getParamDecl(i);
+      if (isPointerType(param->getType()) &&
+          !isFunctionPointer(param->getType()))
+        return pra.recordPointerWrite(ptr, call->getArg(i));
+    }
+    return pra.markInvalid(ptr, loc,
+                           "unsupported: owner-index-returning call has no "
+                           "pointer argument to root the result at");
+  }
+
+  static bool tryRecordDirectCallWrite(PointerRegionAnalysis &pra,
+                                       const clang::VarDecl *ptr,
+                                       clang::SourceLocation loc,
+                                       const clang::Expr *e) {
+    const auto *call = llvm::dyn_cast<clang::CallExpr>(e);
+    const clang::FunctionDecl *callee =
+        call ? call->getDirectCallee() : nullptr;
+    if (!callee)
+      return false;
+    if (pra.carrierReturnQuery && pra.carrierReturnQuery(callee)) {
+      pra.recordCarrierSource(ptr, loc);
+      return true;
+    }
+    // `p = f(...)` on a promoted owner method proven to return an
+    // i64 element index into the same class as its own pointer
+    // parameter(s) (Stage 1, design.md FR-30 follow-on): the call is a
+    // region source exactly like copying from one of the callee's own
+    // pointer parameters. Every data-pointer parameter of such a method
+    // shares one class (planOwners' all-or-nothing per-function rule),
+    // so the FIRST one re-classifies `p`'s region identically to
+    // whichever the callee's own return-site resolution used.
+    if (pra.ownerIndexReturnQuery && pra.ownerIndexReturnQuery(callee)) {
+      recordOwnerIndexCall(pra, ptr, loc, call, callee);
+      return true;
+    }
+    // `p = strchr(s, c)` / `strrchr`: the hosted search IS the FR-104
+    // shape with the plan supplied by the library instead of proven
+    // from a body -- `__emitrust_strchr` already answers an index into
+    // argument 0's own region, or -1. So it is a region source exactly
+    // like copying from that argument, and it is NULLABLE, which is the
+    // whole point: the CTS-P8 flag cell carries the discriminant the
+    // caller's `if (s)` reads.
+    if (!callee->hasBody() && callee->getDeclName().isIdentifier() &&
+        (callee->getName() == "strchr" || callee->getName() == "strrchr") &&
+        call->getNumArgs() == 2) {
+      pra.recordNullable(ptr, loc);
+      pra.recordPointerWrite(ptr, call->getArg(0));
+      return true;
+    }
+    // `p = f(...)` on a free function proven to return an i64 cursor
+    // into the region of ONE of its own slice parameters (FR-104): the
+    // call is a region source exactly like copying from that
+    // parameter, so `p` joins the ROOTED argument's region. A NULLABLE
+    // callee (reachable `return NULL`, the Option-of-cursor lift)
+    // additionally marks the region nullable — the CTS-P8 flag cell
+    // carries the discriminant the caller's null checks read.
+    std::optional<std::pair<unsigned, bool>> plan;
+    if (pra.paramCursorReturnQuery)
+      plan = pra.paramCursorReturnQuery(callee);
+    if (plan) {
+      if (plan->first >= call->getNumArgs()) {
+        pra.markInvalid(ptr, loc, kNonAddressReason);
+        return true;
+      }
+      if (plan->second)
+        pra.recordNullable(ptr, loc);
+      pra.recordPointerWrite(ptr, call->getArg(plan->first));
+      return true;
+    }
+    return false;
+  }
+
+  static void fromLoad(PointerRegionAnalysis &pra, const clang::VarDecl *ptr,
+                       clang::SourceLocation loc,
+                       const clang::ImplicitCastExpr *cast) {
+    // `p = q`: copying a pointer joins the two into one region.
+    if (const clang::VarDecl *source = asLocalVarRef(cast->getSubExpr()))
+      if (pra.tracks(source))
+        return pra.unite(ptr, source);
+    // Copying a global pointer (in either direction) would couple a
+    // local cursor cell to the global's stored cursor; the shape is
+    // outside the CTS-P4 model.
+    if (asGlobalDataPointerRef(cast->getSubExpr()))
+      return pra.markInvalid(ptr, loc,
+                             "unsupported: copying a global pointer variable");
+    // `p = param`: a pointer parameter (slice-classified by this very
+    // use) becomes the region base; the local walks the parameter's
+    // element run through its own cursor.
+    if (const clang::ParmVarDecl *param = asPointerParamRef(cast->getSubExpr()))
+      return pra.addBase(ptr, param, loc);
+    // `p = *s` on a planned string-cursor parameter (CTS 00204): the
+    // parameter is the region base — the local walks the cursor
+    // parameter's byte run exactly like a slice parameter's.
+    const clang::ParmVarDecl *cursorParam =
+        pra.cursorParamQuery ? asPointerPointerParamDeref(cast->getSubExpr())
+                             : nullptr;
+    if (cursorParam && pra.cursorParamQuery(cursorParam))
+      return pra.addBase(ptr, cursorParam, loc);
+    // `p = x->field` on an array-member self-referential pointer field
+    // (Stage 4 of the owner-struct self-reference extension, design.md
+    // FR-30 follow-on, B3 — e.g. `parent = node->parent;`): the field
+    // always decodes to a cursor value inside the SAME owner class `x`
+    // itself roots into (Pass A's own per-field proof, consulted here
+    // through `arrayMemberFieldQuery`), so `p` joins that class exactly
+    // like copying from `x` directly — a parameter arrow base becomes
+    // the region base (mirroring the `p = param` case above), a tracked
+    // local arrow base unions the two regions (mirroring the `p = q`
+    // case above). The actual field decode is deferred entirely to
+    // emission (`emitArrayMemberPointerRead`); this only has to get the
+    // destination's OWN region right. Any other arrow-base shape (a
+    // nested member access, an untracked local, ...) is Stage 4+ scope
+    // and falls through to the non-address rejection below.
+    const auto *arrowMember =
+        pra.arrayMemberFieldQuery
+            ? llvm::dyn_cast<clang::MemberExpr>(stripTrivia(cast->getSubExpr()))
+            : nullptr;
+    const auto *arrowField =
+        arrowMember && arrowMember->isArrow()
+            ? llvm::dyn_cast<clang::FieldDecl>(arrowMember->getMemberDecl())
+            : nullptr;
+    if (arrowField && pra.arrayMemberFieldQuery(arrowField)) {
+      if (const clang::ParmVarDecl *param =
+              asPointerParamRef(arrowMember->getBase()))
+        return pra.addBase(ptr, param, loc);
+      const clang::VarDecl *source =
+          asLoadedLocalVarRef(arrowMember->getBase());
+      if (source && pra.tracks(source))
+        return pra.unite(ptr, source);
+    }
+    pra.markInvalid(ptr, loc, kNonAddressReason);
+  }
+
+  static void fromArrayDecay(PointerRegionAnalysis &pra,
+                             const clang::VarDecl *ptr,
+                             clang::SourceLocation loc,
+                             const clang::ImplicitCastExpr *cast) {
+    // `p = arr`: the decayed array is the region base. `p = "..."`
+    // binds the literal as the region's read-only base, and
+    // `p = __func__` binds the predefined identifier's function-name
+    // literal the same way (C99-29). A decayed row of a
+    // multi-dimensional array (`q = arr[i]`) peels the subscripts to
+    // the same root.
+    const clang::Expr *sub = stripTrivia(cast->getSubExpr());
+    if (const clang::StringLiteral *literal = underlyingStringLiteral(sub))
+      return pra.addLiteralBase(ptr, literal, loc);
+    // `p = (int[]){...}` (C99-13): the decayed block-scope compound
+    // literal is a fresh anonymous local object; its synthesized
+    // backing declaration is the region base, exactly like a decayed
+    // named array.
+    if (const auto *compound =
+            llvm::dyn_cast<clang::CompoundLiteralExpr>(sub)) {
+      if (pra.literalTemps && !compound->isFileScope())
+        return pra.addBase(
+            ptr, pra.literalTemps->getOrCreate(*pra.context, compound), loc);
+      return pra.markInvalid(ptr, loc, kNonAddressReason);
+    }
+    // `p = s->arr` / `p = s.arr` (FR-93): a MEMBER-array decay binds a
+    // member-place backing — a TYPED single-link chain roots the region
+    // at (root, field) with a member-relative cursor, and a BYTE-REGION
+    // chain (FR-91) roots it at the region ROOT itself (field null),
+    // whose flat byte image the absolute byte cursor walks. Placed
+    // BEFORE the subscript peel: a decayed member ROW (`p = s->mat[i]`)
+    // must keep the historical rejection, not silently drop its row
+    // offset. Unclassified member shapes (nested typed chains, global
+    // roots, union arms) fall through to the rejection below unchanged.
+    const auto *decayMember = pra.memberArrayDecayQuery
+                                  ? llvm::dyn_cast<clang::MemberExpr>(sub)
+                                  : nullptr;
+    if (decayMember)
+      if (auto target = pra.memberArrayDecayQuery(decayMember))
+        return pra.addBase(ptr, target->first, loc, target->second);
+    while (const auto *inner = llvm::dyn_cast<clang::ArraySubscriptExpr>(sub))
+      sub = inner->getBase()->IgnoreParenImpCasts();
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
+    const auto *array =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    if (array) {
+      if (pra.tracks(array)) {
+        // A row of the base a tracked pointer walks (`q = p[i]`)
+        // joins the two pointers and moves the cursor.
+        pra.recordArithmetic(array, loc);
+        return pra.unite(ptr, array);
+      }
+      return pra.addBase(ptr, array, loc);
+    }
+    pra.markInvalid(ptr, loc, kNonAddressReason);
+  }
+
+  static void fromImplicitCast(PointerRegionAnalysis &pra,
+                               const clang::VarDecl *ptr,
+                               clang::SourceLocation loc,
+                               const clang::ImplicitCastExpr *cast) {
+    switch (cast->getCastKind()) {
+    case clang::CK_NoOp:
+      return pra.recordPointerWrite(ptr, cast->getSubExpr());
+    case clang::CK_LValueToRValue:
+      return fromLoad(pra, ptr, loc, cast);
+    case clang::CK_ArrayToPointerDecay:
+      return fromArrayDecay(pra, ptr, loc, cast);
+    default:
+      return pra.markInvalid(ptr, loc, kNonAddressReason);
+    }
+  }
+
+  static bool
+  tryRecordSubscriptAddrOf(PointerRegionAnalysis &pra,
+                           const clang::VarDecl *ptr, clang::SourceLocation loc,
+                           const clang::ArraySubscriptExpr *subscript) {
+    // `p = &arr[i]` binds the array; `p = &q[i]` is `p = q + i`; and
+    // `p = &param[i]` binds a slice-classified pointer parameter.
+    // Nested subscripts (`p = &arr[i][j]`) peel to the same root.
+    const clang::Expr *base = subscript->getBase()->IgnoreParenImpCasts();
+    // FR-94: `p = &d->tail[k]` over an ADMITTED FAM tail (heatshrink's
+    // poll-site `uint8_t *buf = &hsd->buffers[ibs]`) binds the member
+    // Vec place as a cursored backing at cursor k — the FR-93 member
+    // convention with a nonzero initial cursor. Gated on the FAM leaf
+    // so constant-extent member arrays keep their pinned frontier.
+    const auto *famMember = llvm::dyn_cast<clang::MemberExpr>(base);
+    if (famMember && pra.famTailMemberQuery &&
+        pra.famTailMemberQuery(famMember) && pra.memberArrayDecayQuery)
+      if (auto target = pra.memberArrayDecayQuery(famMember);
+          target && target->second) {
+        pra.addBase(ptr, target->first, loc, target->second);
+        return true;
+      }
+    while (const auto *inner = llvm::dyn_cast<clang::ArraySubscriptExpr>(base))
+      base = inner->getBase()->IgnoreParenImpCasts();
+    const auto *baseRef = llvm::dyn_cast<clang::DeclRefExpr>(base);
+    const auto *var =
+        baseRef ? llvm::dyn_cast<clang::VarDecl>(baseRef->getDecl()) : nullptr;
+    if (!var)
+      return false;
+    if (pra.tracks(var)) {
+      pra.recordArithmetic(var, loc);
+      pra.unite(ptr, var);
+      return true;
+    }
+    if (llvm::isa<clang::ParmVarDecl>(var) && isPointerType(var->getType())) {
+      pra.addBase(ptr, var, loc);
+      return true;
+    }
+    if (!isPointerType(var->getType())) {
+      pra.addBase(ptr, var, loc);
+      return true;
+    }
+    return false;
+  }
+
+  static void fromAddrOf(PointerRegionAnalysis &pra, const clang::VarDecl *ptr,
+                         clang::SourceLocation loc,
+                         const clang::UnaryOperator *unary) {
+    const clang::Expr *sub = stripTrivia(unary->getSubExpr());
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
+    const auto *target =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    if (target) {
+      // `p = &x`: `x` becomes a (degenerate, for scalars) region base.
+      if (isPointerType(target->getType()))
+        return pra.markInvalid(
+            ptr, loc, "unsupported: taking the address of a pointer variable");
+      return pra.addBase(ptr, target, loc);
+    }
+    if (const auto *memberExpr = llvm::dyn_cast<clang::MemberExpr>(sub)) {
+      // `p = &s.b` / `p = &g.b`: the address of a member of a directly
+      // named local or global struct roots the region at that member
+      // (CTS-P9). Union storage aliases its arms in one slot, so a
+      // member-path base rooted there could not keep the aliased names
+      // coherent; taking the address of a union member stays rejected.
+      MemberAddressTarget memberTarget = classifyMemberAddress(memberExpr);
+      if (memberTarget.touchesUnion)
+        return pra.markInvalid(
+            ptr, loc, "unsupported: taking the address of a union member");
+      if (memberTarget.root)
+        return pra.addBase(ptr, memberTarget.root, loc, memberTarget.field);
+      return pra.markInvalid(ptr, loc, kNonAddressReason);
+    }
+    if (const auto *subscript =
+            llvm::dyn_cast<clang::ArraySubscriptExpr>(sub)) {
+      if (tryRecordSubscriptAddrOf(pra, ptr, loc, subscript))
+        return;
+    }
+    // `p = &(struct S){...}` (C99-13): the address of a block-scope
+    // compound literal binds its synthesized backing declaration as a
+    // (degenerate, for struct/scalar types) local region base.
+    if (const auto *compound = llvm::dyn_cast<clang::CompoundLiteralExpr>(sub))
+      if (pra.literalTemps && !compound->isFileScope())
+        return pra.addBase(
+            ptr, pra.literalTemps->getOrCreate(*pra.context, compound), loc);
+    return pra.markInvalid(ptr, loc, kNonAddressReason);
+  }
+
+  static void fromUnary(PointerRegionAnalysis &pra, const clang::VarDecl *ptr,
+                        clang::SourceLocation loc,
+                        const clang::UnaryOperator *unary) {
+    if (unary->getOpcode() == clang::UO_AddrOf)
+      return fromAddrOf(pra, ptr, loc, unary);
+    if (unary->isIncrementDecrementOp()) {
+      // `p = q++` and friends: cursor arithmetic on the copied pointer.
+      if (const clang::VarDecl *source = asLocalVarRef(unary->getSubExpr()))
+        if (pra.tracks(source)) {
+          pra.recordArithmetic(source, loc);
+          return pra.unite(ptr, source);
+        }
+    }
+    pra.markInvalid(ptr, loc, kNonAddressReason);
+  }
+  static bool tryRecordNullOrAllocWrite(PointerRegionAnalysis &pra,
+                                        const clang::VarDecl *ptr,
+                                        clang::SourceLocation loc,
+                                        const clang::Expr *e) {
+    // A null pointer constant does not invalidate the region: it marks the
+    // region nullable, and the pointer's Option-of-cursor discriminant (an
+    // i1 "non-null" flag cell) records the binding at emission (CTS-P8).
+    if (e->isNullPointerConstant(*pra.context,
+                                 clang::Expr::NPC_NeverValueDependent) !=
+        clang::Expr::NPCK_NotNull) {
+      pra.recordNullable(ptr, loc);
+      return true;
+    }
+    // `(const void *) 0`: only the UNQUALIFIED `void *` cast is a formal
+    // null pointer constant (C11 6.3.2.3p3), but the qualified cast still
+    // yields the null pointer value; clang models both as CK_NullToPointer.
+    if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e))
+      if (cast->getCastKind() == clang::CK_NullToPointer) {
+        pra.recordNullable(ptr, loc);
+        return true;
+      }
+
+    // `g = calloc(n, sizeof(T))` / `g = malloc(bytes)`: a constant-size
+    // allocation binding. A global pointer promotes to a synthesized global
+    // backing array (CTS-P4); a local pointer synthesizes an entry-block
+    // mutable backing array plus a cursor cell (W4.2e Part A).
+    // `recordAllocBase` enforces the flat-buffer predicate and rejects a
+    // straddle with an object/literal/carrier base.
+    if (const clang::CallExpr *alloc = asAllocCall(e)) {
+      pra.recordAllocBase(ptr, alloc, loc);
+      return true;
+    }
+    // `realloc` has no representation in the fixed-backing model: the
+    // synthesized backing array cannot resize (W4.2e Part A). Reject it with
+    // a dedicated located diagnostic rather than the generic straddle below.
+    if (isUnbodiedReallocCall(e)) {
+      pra.markInvalid(ptr, loc,
+                      "unsupported: realloc is not part of the "
+                      "supported allocation model (the fixed backing "
+                      "cannot resize)");
+      return true;
+    }
+    // A non-allocation address source after an allocation binding straddles
+    // the two models: the region already owns a synthesized backing, so it
+    // cannot also decompose against an object, literal, or carrier base
+    // (W4.2e Part A; the reverse order is rejected in `recordAllocBase`).
+    if (pra.regionFor(ptr).allocSite) {
+      pra.markInvalid(ptr, loc,
+                      "unsupported: allocation joined with an object, "
+                      "string-literal, or carrier base into one pointer "
+                      "region");
+      return true;
+    }
+    return false;
+  }
+
+  static bool tryRecordIntegralToPointerWrite(PointerRegionAnalysis &pra,
+                                              const clang::VarDecl *ptr,
+                                              clang::SourceLocation loc,
+                                              const clang::Expr *e) {
+    // Integer-to-pointer traffic (explicit `(void *)v` casts and the
+    // implicit conversions C89-era code relies on): an integer conditional
+    // classifies each arm on its own (a 0 arm is a null pointer constant, so
+    // an all-null-arm conditional just marks the region nullable, the 00144
+    // shape); a POINTER-WIDTH integer source marks the region an integer
+    // carrier (CTS-P3) — the pointer is just an i64 in pointer clothing —
+    // and a narrower source (a truncated address can never round-trip)
+    // keeps the historical non-address rejection below.
+    const auto *cast = llvm::dyn_cast<clang::CastExpr>(e);
+    if (!cast || cast->getCastKind() != clang::CK_IntegralToPointer)
+      return false;
+    const clang::Expr *sub = stripTrivia(cast->getSubExpr());
+    if (llvm::isa<clang::ConditionalOperator>(sub)) {
+      pra.recordPointerWrite(ptr, sub);
+      return true;
+    }
+    if (pra.context->getTypeSize(cast->getSubExpr()->getType()) == 64) {
+      pra.recordCarrierSource(ptr, loc);
+      return true;
+    }
+    pra.markInvalid(ptr, loc, kNonAddressReason);
+    return true;
+  }
+};
+
 void PointerRegionAnalysis::recordPointerWrite(const clang::VarDecl *ptr,
                                                const clang::Expr *rhs) {
-  // FR-64: a recognized constant-fill string local is lifted whole to
-  // `String::repeat`, so its `malloc`/`calloc` binding is not modeled as a
-  // flat heap backing — leave the region untracked entirely (the emitter
-  // routes the local to its `String` binding and never consults this region).
-  if (stringValueLocalQuery && stringValueLocalQuery(ptr))
-    return;
-  // FR-65: a recognized runtime-sized heap buffer is lifted whole to
-  // `Vec<T>` (`vec![<zero>; n]`), so its `malloc`/`calloc` binding never
-  // reaches `recordAllocBase`'s compile-time-constant size gate — leave the
-  // region untracked (the emitter routes the local to its `Vec` binding).
-  if (vecValueLocalQuery && vecValueLocalQuery(ptr))
-    return;
-  // FR-94: a recognized FAM-record owned-tail local is lifted whole to an
-  // owned struct with a `Vec<u8>` tail, so its binding never reaches
-  // `recordAllocBase`'s FAM rejection — leave the region untracked (the
-  // emitter routes the local to its owned struct binding).
-  if (famValueLocalQuery && famValueLocalQuery(ptr))
-    return;
-  // FR-96: a recognized member-read local over a lifted member-held FAM
-  // field (`struct hs_index *hsi = hse->search_index`) re-projects the
-  // member's Option payload at every use — the region model never claims
-  // it (the emitter binds no code for the declaration at all).
-  if (famMemberLocalQuery && famMemberLocalQuery(ptr))
+  using Helper = PointerRegionAnalysisHelper<RecordPointerWriteTag>;
+  if (Helper::isLiftedUntrackedLocal(*this, ptr))
     return;
   const clang::Expr *e = stripTrivia(rhs);
   clang::SourceLocation loc = e->getBeginLoc();
 
-  // A null pointer constant does not invalidate the region: it marks the
-  // region nullable, and the pointer's Option-of-cursor discriminant (an
-  // i1 "non-null" flag cell) records the binding at emission (CTS-P8).
-  if (e->isNullPointerConstant(*context,
-                               clang::Expr::NPC_NeverValueDependent) !=
-      clang::Expr::NPCK_NotNull)
-    return recordNullable(ptr, loc);
-  // `(const void *) 0`: only the UNQUALIFIED `void *` cast is a formal
-  // null pointer constant (C11 6.3.2.3p3), but the qualified cast still
-  // yields the null pointer value; clang models both as CK_NullToPointer.
-  if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e))
-    if (cast->getCastKind() == clang::CK_NullToPointer)
-      return recordNullable(ptr, loc);
-
-  // `g = calloc(n, sizeof(T))` / `g = malloc(bytes)`: a constant-size
-  // allocation binding. A global pointer promotes to a synthesized global
-  // backing array (CTS-P4); a local pointer synthesizes an entry-block
-  // mutable backing array plus a cursor cell (W4.2e Part A).
-  // `recordAllocBase` enforces the flat-buffer predicate and rejects a
-  // straddle with an object/literal/carrier base.
-  if (const clang::CallExpr *alloc = asAllocCall(e))
-    return recordAllocBase(ptr, alloc, loc);
-  // `realloc` has no representation in the fixed-backing model: the
-  // synthesized backing array cannot resize (W4.2e Part A). Reject it with
-  // a dedicated located diagnostic rather than the generic straddle below.
-  {
-    const clang::Expr *callExpr = e;
-    while (const auto *cast = llvm::dyn_cast<clang::CastExpr>(callExpr))
-      callExpr = stripTrivia(cast->getSubExpr());
-    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(callExpr))
-      if (const clang::FunctionDecl *callee = call->getDirectCallee())
-        if (!callee->hasBody() && callee->getIdentifier() &&
-            callee->getName() == "realloc")
-          return markInvalid(ptr, loc,
-                             "unsupported: realloc is not part of the "
-                             "supported allocation model (the fixed backing "
-                             "cannot resize)");
-  }
-  // A non-allocation address source after an allocation binding straddles
-  // the two models: the region already owns a synthesized backing, so it
-  // cannot also decompose against an object, literal, or carrier base
-  // (W4.2e Part A; the reverse order is rejected in `recordAllocBase`).
-  if (regionFor(ptr).allocSite)
-    return markInvalid(ptr, loc,
-                       "unsupported: allocation joined with an object, "
-                       "string-literal, or carrier base into one pointer "
-                       "region");
+  if (Helper::tryRecordNullOrAllocWrite(*this, ptr, loc, e))
+    return;
 
   // A decomposition-transparent pointer cast — a qualification adjustment
   // or a `void *`-mediated cast (the pointee-wildcard rule, CTS-P9) — is
@@ -1275,90 +1698,14 @@ void PointerRegionAnalysis::recordPointerWrite(const clang::VarDecl *ptr,
     return;
   }
 
-  // Integer-to-pointer traffic (explicit `(void *)v` casts and the
-  // implicit conversions C89-era code relies on): an integer conditional
-  // classifies each arm on its own (a 0 arm is a null pointer constant, so
-  // an all-null-arm conditional just marks the region nullable, the 00144
-  // shape); a POINTER-WIDTH integer source marks the region an integer
-  // carrier (CTS-P3) — the pointer is just an i64 in pointer clothing —
-  // and a narrower source (a truncated address can never round-trip)
-  // keeps the historical non-address rejection below.
-  if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e))
-    if (cast->getCastKind() == clang::CK_IntegralToPointer) {
-      const clang::Expr *sub = stripTrivia(cast->getSubExpr());
-      if (llvm::isa<clang::ConditionalOperator>(sub))
-        return recordPointerWrite(ptr, sub);
-      if (context->getTypeSize(cast->getSubExpr()->getType()) == 64)
-        return recordCarrierSource(ptr, loc);
-      return markInvalid(ptr, loc,
-                         "unsupported: pointer assigned a non-address value");
-    }
+  if (Helper::tryRecordIntegralToPointerWrite(*this, ptr, loc, e))
+    return;
 
   // `p = f(...)` on a callee whose pointer return classifies as an
   // integer carrier (CTS-P3) propagates carrier-ness into `p`'s region;
   // any other returned pointer keeps the non-address rejection below.
-  auto recordOwnerIndexCall = [&](const clang::CallExpr *call,
-                                  const clang::FunctionDecl *callee) {
-    for (unsigned i = 0, n = std::min<unsigned>(callee->getNumParams(),
-                                                call->getNumArgs());
-         i != n; ++i) {
-      const clang::ParmVarDecl *param = callee->getParamDecl(i);
-      if (isPointerType(param->getType()) &&
-          !isFunctionPointer(param->getType()))
-        return recordPointerWrite(ptr, call->getArg(i));
-    }
-    return markInvalid(ptr, loc,
-                       "unsupported: owner-index-returning call has no "
-                       "pointer argument to root the result at");
-  };
-  const auto *call = llvm::dyn_cast<clang::CallExpr>(e);
-  if (const clang::FunctionDecl *callee =
-          call ? call->getDirectCallee() : nullptr) {
-    if (carrierReturnQuery && carrierReturnQuery(callee))
-      return recordCarrierSource(ptr, loc);
-    // `p = f(...)` on a promoted owner method proven to return an
-    // i64 element index into the same class as its own pointer
-    // parameter(s) (Stage 1, design.md FR-30 follow-on): the call is a
-    // region source exactly like copying from one of the callee's own
-    // pointer parameters. Every data-pointer parameter of such a method
-    // shares one class (planOwners' all-or-nothing per-function rule),
-    // so the FIRST one re-classifies `p`'s region identically to
-    // whichever the callee's own return-site resolution used.
-    if (ownerIndexReturnQuery && ownerIndexReturnQuery(callee))
-      return recordOwnerIndexCall(call, callee);
-    // `p = strchr(s, c)` / `strrchr`: the hosted search IS the FR-104
-    // shape with the plan supplied by the library instead of proven
-    // from a body -- `__emitrust_strchr` already answers an index into
-    // argument 0's own region, or -1. So it is a region source exactly
-    // like copying from that argument, and it is NULLABLE, which is the
-    // whole point: the CTS-P8 flag cell carries the discriminant the
-    // caller's `if (s)` reads.
-    if (!callee->hasBody() && callee->getDeclName().isIdentifier() &&
-        (callee->getName() == "strchr" || callee->getName() == "strrchr") &&
-        call->getNumArgs() == 2) {
-      recordNullable(ptr, loc);
-      return recordPointerWrite(ptr, call->getArg(0));
-    }
-    // `p = f(...)` on a free function proven to return an i64 cursor
-    // into the region of ONE of its own slice parameters (FR-104): the
-    // call is a region source exactly like copying from that
-    // parameter, so `p` joins the ROOTED argument's region. A NULLABLE
-    // callee (reachable `return NULL`, the Option-of-cursor lift)
-    // additionally marks the region nullable — the CTS-P8 flag cell
-    // carries the discriminant the caller's null checks read.
-    std::optional<std::pair<unsigned, bool>> plan;
-    if (paramCursorReturnQuery)
-      plan = paramCursorReturnQuery(callee);
-    if (plan) {
-      if (plan->first >= call->getNumArgs())
-        return markInvalid(ptr, loc,
-                           "unsupported: pointer assigned a "
-                           "non-address value");
-      if (plan->second)
-        recordNullable(ptr, loc);
-      return recordPointerWrite(ptr, call->getArg(plan->first));
-    }
-  }
+  if (Helper::tryRecordDirectCallWrite(*this, ptr, loc, e))
+    return;
 
   // FR-234 rung 3: `argv[i]` as a pointer source. This reaches
   // `recordPointerWrite` ONLY through the hosted `strto*` endptr join
@@ -1372,221 +1719,11 @@ void PointerRegionAnalysis::recordPointerWrite(const clang::VarDecl *ptr,
   if (argvElementQuery && argvElementQuery(e))
     return recordArgvBase(ptr, loc);
 
-  constexpr const char *nonAddressReason =
-      "unsupported: pointer assigned a non-address value";
-
-  auto fromLoad = [&](const clang::ImplicitCastExpr *cast) {
-    // `p = q`: copying a pointer joins the two into one region.
-    if (const clang::VarDecl *source = asLocalVarRef(cast->getSubExpr()))
-      if (tracks(source))
-        return unite(ptr, source);
-    // Copying a global pointer (in either direction) would couple a
-    // local cursor cell to the global's stored cursor; the shape is
-    // outside the CTS-P4 model.
-    if (asGlobalDataPointerRef(cast->getSubExpr()))
-      return markInvalid(ptr, loc,
-                         "unsupported: copying a global pointer variable");
-    // `p = param`: a pointer parameter (slice-classified by this very
-    // use) becomes the region base; the local walks the parameter's
-    // element run through its own cursor.
-    if (const clang::ParmVarDecl *param = asPointerParamRef(cast->getSubExpr()))
-      return addBase(ptr, param, loc);
-    // `p = *s` on a planned string-cursor parameter (CTS 00204): the
-    // parameter is the region base — the local walks the cursor
-    // parameter's byte run exactly like a slice parameter's.
-    const clang::ParmVarDecl *cursorParam =
-        cursorParamQuery ? asPointerPointerParamDeref(cast->getSubExpr())
-                         : nullptr;
-    if (cursorParam && cursorParamQuery(cursorParam))
-      return addBase(ptr, cursorParam, loc);
-    // `p = x->field` on an array-member self-referential pointer field
-    // (Stage 4 of the owner-struct self-reference extension, design.md
-    // FR-30 follow-on, B3 — e.g. `parent = node->parent;`): the field
-    // always decodes to a cursor value inside the SAME owner class `x`
-    // itself roots into (Pass A's own per-field proof, consulted here
-    // through `arrayMemberFieldQuery`), so `p` joins that class exactly
-    // like copying from `x` directly — a parameter arrow base becomes
-    // the region base (mirroring the `p = param` case above), a tracked
-    // local arrow base unions the two regions (mirroring the `p = q`
-    // case above). The actual field decode is deferred entirely to
-    // emission (`emitArrayMemberPointerRead`); this only has to get the
-    // destination's OWN region right. Any other arrow-base shape (a
-    // nested member access, an untracked local, ...) is Stage 4+ scope
-    // and falls through to the non-address rejection below.
-    const auto *arrowMember =
-        arrayMemberFieldQuery
-            ? llvm::dyn_cast<clang::MemberExpr>(stripTrivia(cast->getSubExpr()))
-            : nullptr;
-    const auto *arrowField =
-        arrowMember && arrowMember->isArrow()
-            ? llvm::dyn_cast<clang::FieldDecl>(arrowMember->getMemberDecl())
-            : nullptr;
-    if (arrowField && arrayMemberFieldQuery(arrowField)) {
-      if (const clang::ParmVarDecl *param =
-              asPointerParamRef(arrowMember->getBase()))
-        return addBase(ptr, param, loc);
-      const clang::VarDecl *source =
-          asLoadedLocalVarRef(arrowMember->getBase());
-      if (source && tracks(source))
-        return unite(ptr, source);
-    }
-    markInvalid(ptr, loc, nonAddressReason);
-  };
-
-  auto fromArrayDecay = [&](const clang::ImplicitCastExpr *cast) {
-    // `p = arr`: the decayed array is the region base. `p = "..."`
-    // binds the literal as the region's read-only base, and
-    // `p = __func__` binds the predefined identifier's function-name
-    // literal the same way (C99-29). A decayed row of a
-    // multi-dimensional array (`q = arr[i]`) peels the subscripts to
-    // the same root.
-    const clang::Expr *sub = stripTrivia(cast->getSubExpr());
-    if (const clang::StringLiteral *literal = underlyingStringLiteral(sub))
-      return addLiteralBase(ptr, literal, loc);
-    // `p = (int[]){...}` (C99-13): the decayed block-scope compound
-    // literal is a fresh anonymous local object; its synthesized
-    // backing declaration is the region base, exactly like a decayed
-    // named array.
-    if (const auto *compound =
-            llvm::dyn_cast<clang::CompoundLiteralExpr>(sub)) {
-      if (literalTemps && !compound->isFileScope())
-        return addBase(ptr, literalTemps->getOrCreate(*context, compound), loc);
-      return markInvalid(ptr, loc, nonAddressReason);
-    }
-    // `p = s->arr` / `p = s.arr` (FR-93): a MEMBER-array decay binds a
-    // member-place backing — a TYPED single-link chain roots the region
-    // at (root, field) with a member-relative cursor, and a BYTE-REGION
-    // chain (FR-91) roots it at the region ROOT itself (field null),
-    // whose flat byte image the absolute byte cursor walks. Placed
-    // BEFORE the subscript peel: a decayed member ROW (`p = s->mat[i]`)
-    // must keep the historical rejection, not silently drop its row
-    // offset. Unclassified member shapes (nested typed chains, global
-    // roots, union arms) fall through to the rejection below unchanged.
-    const auto *decayMember = memberArrayDecayQuery
-                                  ? llvm::dyn_cast<clang::MemberExpr>(sub)
-                                  : nullptr;
-    if (decayMember)
-      if (auto target = memberArrayDecayQuery(decayMember))
-        return addBase(ptr, target->first, loc, target->second);
-    while (const auto *inner = llvm::dyn_cast<clang::ArraySubscriptExpr>(sub))
-      sub = inner->getBase()->IgnoreParenImpCasts();
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
-    const auto *array =
-        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-    if (array) {
-      if (tracks(array)) {
-        // A row of the base a tracked pointer walks (`q = p[i]`)
-        // joins the two pointers and moves the cursor.
-        recordArithmetic(array, loc);
-        return unite(ptr, array);
-      }
-      return addBase(ptr, array, loc);
-    }
-    markInvalid(ptr, loc, nonAddressReason);
-  };
-
-  auto fromImplicitCast = [&](const clang::ImplicitCastExpr *cast) {
-    switch (cast->getCastKind()) {
-    case clang::CK_NoOp:
-      return recordPointerWrite(ptr, cast->getSubExpr());
-    case clang::CK_LValueToRValue:
-      return fromLoad(cast);
-    case clang::CK_ArrayToPointerDecay:
-      return fromArrayDecay(cast);
-    default:
-      return markInvalid(ptr, loc, nonAddressReason);
-    }
-  };
-
-  auto fromAddrOf = [&](const clang::UnaryOperator *unary) {
-    const clang::Expr *sub = stripTrivia(unary->getSubExpr());
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
-    const auto *target =
-        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-    if (target) {
-      // `p = &x`: `x` becomes a (degenerate, for scalars) region base.
-      if (isPointerType(target->getType()))
-        return markInvalid(
-            ptr, loc, "unsupported: taking the address of a pointer variable");
-      return addBase(ptr, target, loc);
-    }
-    if (const auto *memberExpr = llvm::dyn_cast<clang::MemberExpr>(sub)) {
-      // `p = &s.b` / `p = &g.b`: the address of a member of a directly
-      // named local or global struct roots the region at that member
-      // (CTS-P9). Union storage aliases its arms in one slot, so a
-      // member-path base rooted there could not keep the aliased names
-      // coherent; taking the address of a union member stays rejected.
-      MemberAddressTarget memberTarget = classifyMemberAddress(memberExpr);
-      if (memberTarget.touchesUnion)
-        return markInvalid(ptr, loc,
-                           "unsupported: taking the address of a union member");
-      if (memberTarget.root)
-        return addBase(ptr, memberTarget.root, loc, memberTarget.field);
-      return markInvalid(ptr, loc, nonAddressReason);
-    }
-    if (const auto *subscript =
-            llvm::dyn_cast<clang::ArraySubscriptExpr>(sub)) {
-      // `p = &arr[i]` binds the array; `p = &q[i]` is `p = q + i`; and
-      // `p = &param[i]` binds a slice-classified pointer parameter.
-      // Nested subscripts (`p = &arr[i][j]`) peel to the same root.
-      const clang::Expr *base = subscript->getBase()->IgnoreParenImpCasts();
-      // FR-94: `p = &d->tail[k]` over an ADMITTED FAM tail (heatshrink's
-      // poll-site `uint8_t *buf = &hsd->buffers[ibs]`) binds the member
-      // Vec place as a cursored backing at cursor k — the FR-93 member
-      // convention with a nonzero initial cursor. Gated on the FAM leaf
-      // so constant-extent member arrays keep their pinned frontier.
-      const auto *famMember = llvm::dyn_cast<clang::MemberExpr>(base);
-      if (famMember && famTailMemberQuery && famTailMemberQuery(famMember) &&
-          memberArrayDecayQuery)
-        if (auto target = memberArrayDecayQuery(famMember);
-            target && target->second)
-          return addBase(ptr, target->first, loc, target->second);
-      while (const auto *inner =
-                 llvm::dyn_cast<clang::ArraySubscriptExpr>(base))
-        base = inner->getBase()->IgnoreParenImpCasts();
-      const auto *baseRef = llvm::dyn_cast<clang::DeclRefExpr>(base);
-      const auto *var = baseRef
-                            ? llvm::dyn_cast<clang::VarDecl>(baseRef->getDecl())
-                            : nullptr;
-      if (var) {
-        if (tracks(var)) {
-          recordArithmetic(var, loc);
-          return unite(ptr, var);
-        }
-        if (llvm::isa<clang::ParmVarDecl>(var) && isPointerType(var->getType()))
-          return addBase(ptr, var, loc);
-        if (!isPointerType(var->getType()))
-          return addBase(ptr, var, loc);
-      }
-    }
-    // `p = &(struct S){...}` (C99-13): the address of a block-scope
-    // compound literal binds its synthesized backing declaration as a
-    // (degenerate, for struct/scalar types) local region base.
-    if (const auto *compound = llvm::dyn_cast<clang::CompoundLiteralExpr>(sub))
-      if (literalTemps && !compound->isFileScope())
-        return addBase(ptr, literalTemps->getOrCreate(*context, compound), loc);
-    return markInvalid(ptr, loc, nonAddressReason);
-  };
-
-  auto fromUnary = [&](const clang::UnaryOperator *unary) {
-    if (unary->getOpcode() == clang::UO_AddrOf)
-      return fromAddrOf(unary);
-    if (unary->isIncrementDecrementOp()) {
-      // `p = q++` and friends: cursor arithmetic on the copied pointer.
-      if (const clang::VarDecl *source = asLocalVarRef(unary->getSubExpr()))
-        if (tracks(source)) {
-          recordArithmetic(source, loc);
-          return unite(ptr, source);
-        }
-    }
-    markInvalid(ptr, loc, nonAddressReason);
-  };
-
   if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e))
-    return fromImplicitCast(cast);
+    return Helper::fromImplicitCast(*this, ptr, loc, cast);
 
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
-    return fromUnary(unary);
+    return Helper::fromUnary(*this, ptr, loc, unary);
 
   const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(e);
   if (binary && (binary->getOpcode() == clang::BO_Add ||
@@ -1599,7 +1736,7 @@ void PointerRegionAnalysis::recordPointerWrite(const clang::VarDecl *ptr,
     return recordPointerWrite(ptr, pointerSide);
   }
 
-  markInvalid(ptr, loc, nonAddressReason);
+  markInvalid(ptr, loc, Helper::kNonAddressReason);
 }
 
 // FR-234 rung 2: see the declaration in CImporterInternal.h. Argument 1 of
@@ -1623,16 +1760,15 @@ int hostedEndptrCoIndex(const clang::FunctionDecl *callee, unsigned index,
   return -1;
 }
 
-void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
-  if (!stmt)
-    return;
-
-  auto visitVarDecl = [&](const clang::VarDecl *var) {
+struct VisitStmtTag {};
+template <> struct PointerRegionAnalysisHelper<VisitStmtTag> {
+  static void visitVarDecl(PointerRegionAnalysis &pra,
+                           const clang::VarDecl *var) {
     if (var->hasLocalStorage() && !llvm::isa<clang::ParmVarDecl>(var) &&
         isPointerType(var->getType()) && !isFunctionPointer(var->getType())) {
       // An admitted `void *` fn-ptr holder (CTS-F, 00210) imports as
       // an ordinary fn_ptr local; the decomposition never tracks it.
-      if (fnHolderQuery && fnHolderQuery(var))
+      if (pra.fnHolderQuery && pra.fnHolderQuery(var))
         return;
       // A FILE* handle local is an owned stream handle (C99-48), not
       // a decomposed pointer; the emission intercepts every use.
@@ -1641,14 +1777,14 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
       if (isFileHandleLocal(var))
         return;
       if (isSecondOrderPointerType(var->getType())) {
-        secondOrderVars.insert(var);
+        pra.secondOrderVars.insert(var);
         if (const clang::Expr *init = var->getInit())
-          recordSecondOrderWrite(var, init);
+          pra.recordSecondOrderWrite(var, init);
         return;
       }
-      pointerVars.insert(var);
+      pra.pointerVars.insert(var);
       if (const clang::Expr *init = var->getInit())
-        recordPointerWrite(var, init);
+        pra.recordPointerWrite(var, init);
     }
     // A struct local whose initializer list covers data-pointer
     // fields establishes their per-instance member bindings here
@@ -1666,44 +1802,47 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
         init = initCompound->getInitializer();
       const auto *list = llvm::dyn_cast_if_present<clang::InitListExpr>(init);
       if (list && recordOfType(var->getType()))
-        collectStructInitBindings(var, list);
+        pra.collectStructInitBindings(var, list);
     }
-  };
+  }
 
-  auto visitCompoundAssign =
-      [&](const clang::CompoundAssignOperator *compound) {
-        // `p += n` / `p -= n` walk the pointer without rebinding it;
-        // `*p += n` / `p[i] -= n` write through the pointer. A global pointer
-        // (tracked on first mention) walks its stored global cursor.
-        if (!isPointerType(compound->getLHS()->getType())) {
-          if (const clang::VarDecl *var =
-                  trackedWritePlaceRoot(compound->getLHS()))
-            recordWriteThrough(var, compound->getOperatorLoc());
-          return;
-        }
-        if (const clang::VarDecl *var = asLocalVarRef(compound->getLHS())) {
-          if (tracks(var))
-            recordArithmetic(var, compound->getOperatorLoc());
-        } else if (const clang::VarDecl *global =
-                       asGlobalDataPointerRef(compound->getLHS())) {
-          pointerVars.insert(global);
-          recordArithmetic(global, compound->getOperatorLoc());
-        } else if (const clang::FieldDecl *field =
-                       dataPointerFieldOf(compound->getLHS())) {
-          // `s.f += n`: a walked member needs runtime cursor state, which
-          // the degenerate member model does not carry.
-          poisonMemberField(field, compound->getOperatorLoc());
-        }
-      };
+  static void
+  visitCompoundAssign(PointerRegionAnalysis &pra,
+                      const clang::CompoundAssignOperator *compound) {
+    // `p += n` / `p -= n` walk the pointer without rebinding it;
+    // `*p += n` / `p[i] -= n` write through the pointer. A global pointer
+    // (tracked on first mention) walks its stored global cursor.
+    if (!isPointerType(compound->getLHS()->getType())) {
+      if (const clang::VarDecl *var =
+              pra.trackedWritePlaceRoot(compound->getLHS()))
+        pra.recordWriteThrough(var, compound->getOperatorLoc());
+      return;
+    }
+    if (const clang::VarDecl *var = asLocalVarRef(compound->getLHS())) {
+      if (pra.tracks(var))
+        pra.recordArithmetic(var, compound->getOperatorLoc());
+    } else if (const clang::VarDecl *global =
+                   asGlobalDataPointerRef(compound->getLHS())) {
+      pra.pointerVars.insert(global);
+      pra.recordArithmetic(global, compound->getOperatorLoc());
+    } else if (const clang::FieldDecl *field =
+                   dataPointerFieldOf(compound->getLHS())) {
+      // `s.f += n`: a walked member needs runtime cursor state, which
+      // the degenerate member model does not carry.
+      pra.poisonMemberField(field, compound->getOperatorLoc());
+    }
+  }
 
-  auto assignToMember = [&](const clang::BinaryOperator *binary,
-                            const clang::FieldDecl *field) {
+  static void assignToMember(PointerRegionAnalysis &pra,
+                             const clang::BinaryOperator *binary,
+                             const clang::FieldDecl *field) {
     // FR-96: a RECOGNIZED write to a lift-candidate member-held FAM
     // field (the planned alloc form or the null constant) is owned
     // by the Option-member machinery — neither a poison nor a
     // per-instance member fact. Any unrecognized write falls through
     // and poisons, vetoing the lift program-wide.
-    if (famMemberWriteQuery && famMemberWriteQuery(field, binary->getRHS())) {
+    if (pra.famMemberWriteQuery &&
+        pra.famMemberWriteQuery(field, binary->getRHS())) {
       // Owned by the FR-96 Option-member lowering.
       return;
     }
@@ -1721,124 +1860,130 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
     if (baseRef)
       instance = llvm::dyn_cast<clang::VarDecl>(baseRef->getDecl());
     if (instance)
-      recordMemberPointerWrite(instance, field, binary->getRHS());
+      pra.recordMemberPointerWrite(instance, field, binary->getRHS());
     else
-      poisonMemberField(field, binary->getOperatorLoc());
-  };
+      pra.poisonMemberField(field, binary->getOperatorLoc());
+  }
 
-  auto assignToPointer = [&](const clang::BinaryOperator *binary) {
+  static void assignToPointer(PointerRegionAnalysis &pra,
+                              const clang::BinaryOperator *binary) {
     if (const clang::VarDecl *var = asLocalVarRef(binary->getLHS())) {
-      if (tracks(var))
-        recordPointerWrite(var, binary->getRHS());
-      else if (secondOrderVars.contains(var))
-        recordSecondOrderWrite(var, binary->getRHS());
+      if (pra.tracks(var))
+        pra.recordPointerWrite(var, binary->getRHS());
+      else if (pra.secondOrderVars.contains(var))
+        pra.recordSecondOrderWrite(var, binary->getRHS());
     } else if (const clang::VarDecl *global =
                    asGlobalDataPointerRef(binary->getLHS())) {
-      pointerVars.insert(global);
-      recordPointerWrite(global, binary->getRHS());
+      pra.pointerVars.insert(global);
+      pra.recordPointerWrite(global, binary->getRHS());
     } else if (const clang::VarDecl *pp =
-                   asSecondOrderDeref(binary->getLHS())) {
+                   pra.asSecondOrderDeref(binary->getLHS())) {
       // `*pp = rhs` re-points the selected first-order pointer: the
       // write lands on the target's region (CTS-P5). A dereference
       // before any binding has no target to forward to.
-      auto it = secondOrderRegions.find(pp);
-      if (it != secondOrderRegions.end() && it->second.target)
-        recordPointerWrite(it->second.target, binary->getRHS());
+      auto it = pra.secondOrderRegions.find(pp);
+      if (it != pra.secondOrderRegions.end() && it->second.target)
+        pra.recordPointerWrite(it->second.target, binary->getRHS());
       else
-        markSecondOrderInvalid(pp, binary->getOperatorLoc(),
-                               "unsupported: dereference of a "
-                               "pointer-to-pointer variable before it "
-                               "is bound");
+        pra.markSecondOrderInvalid(pp, binary->getOperatorLoc(),
+                                   "unsupported: dereference of a "
+                                   "pointer-to-pointer variable before it "
+                                   "is bound");
     } else if (const clang::ParmVarDecl *cursorParam =
-                   cursorParamQuery
+                   pra.cursorParamQuery
                        ? asPointerPointerParamDeref(binary->getLHS())
                        : nullptr;
-               cursorParam && cursorParamQuery(cursorParam)) {
+               cursorParam && pra.cursorParamQuery(cursorParam)) {
       // `*s = rhs` advances a planned string-cursor parameter (CTS
       // 00204): the parameter joins the analysis as a pointer of the
       // region it also bases, so the right-hand side's facts (its
       // arithmetic, its source pointer) land on that region.
-      pointerVars.insert(cursorParam);
-      recordPointerWrite(cursorParam, binary->getRHS());
+      pra.pointerVars.insert(cursorParam);
+      pra.recordPointerWrite(cursorParam, binary->getRHS());
     } else if (const clang::FieldDecl *field =
                    dataPointerFieldOf(binary->getLHS())) {
-      assignToMember(binary, field);
+      assignToMember(pra, binary, field);
     }
-  };
+  }
 
-  auto visitAssign = [&](const clang::BinaryOperator *binary) {
+  static void visitAssign(PointerRegionAnalysis &pra,
+                          const clang::BinaryOperator *binary) {
     if (binary->getOpcode() != clang::BO_Assign)
       return;
     if (isPointerType(binary->getLHS()->getType())) {
-      assignToPointer(binary);
+      assignToPointer(pra, binary);
     } else if (const clang::VarDecl *var =
-                   trackedWritePlaceRoot(binary->getLHS())) {
+                   pra.trackedWritePlaceRoot(binary->getLHS())) {
       // `*p = v` / `p[i] = v`: a write through the region's pointers.
-      recordWriteThrough(var, binary->getOperatorLoc());
+      pra.recordWriteThrough(var, binary->getOperatorLoc());
     } else if (const clang::RecordDecl *record =
                    recordOfType(binary->getLHS()->getType())) {
       // A whole-struct overwrite replaces any data-pointer members
       // wholesale; no static per-instance binding survives it.
       if (recordHasDataPointerField(record))
-        poisonRecordPointerFields(record, binary->getOperatorLoc());
+        pra.poisonRecordPointerFields(record, binary->getOperatorLoc());
     }
-  };
+  }
 
-  auto visitAddrOf = [&](const clang::UnaryOperator *unary) {
+  static void visitAddrOf(PointerRegionAnalysis &pra,
+                          const clang::UnaryOperator *unary) {
     // `&p` outside a second-order binding (`pp = &p` consumes its
     // operand) would let the pointer escape the decomposition; a global
     // pointer's address escaping is the same shape.
     if (const clang::VarDecl *var = asLocalVarRef(unary->getSubExpr())) {
-      if (tracks(var) && !consumedAddrOf.contains(unary))
-        markInvalid(var, unary->getOperatorLoc(),
-                    "unsupported: taking the address of a pointer variable");
-      else if (secondOrderVars.contains(var))
-        markSecondOrderInvalid(var, unary->getOperatorLoc(),
-                               "unsupported: taking the address of a "
-                               "pointer-to-pointer variable");
+      if (pra.tracks(var) && !pra.consumedAddrOf.contains(unary))
+        pra.markInvalid(
+            var, unary->getOperatorLoc(),
+            "unsupported: taking the address of a pointer variable");
+      else if (pra.secondOrderVars.contains(var))
+        pra.markSecondOrderInvalid(var, unary->getOperatorLoc(),
+                                   "unsupported: taking the address of a "
+                                   "pointer-to-pointer variable");
     } else if (const clang::VarDecl *global =
                    asGlobalDataPointerRef(unary->getSubExpr())) {
-      pointerVars.insert(global);
-      markInvalid(global, unary->getOperatorLoc(),
-                  "unsupported: taking the address of a pointer variable");
+      pra.pointerVars.insert(global);
+      pra.markInvalid(global, unary->getOperatorLoc(),
+                      "unsupported: taking the address of a pointer variable");
     } else if (const clang::FieldDecl *field =
                    dataPointerFieldOf(unary->getSubExpr())) {
       // `&s.f` lets the member escape the static-binding model.
-      poisonMemberField(field, unary->getOperatorLoc());
+      pra.poisonMemberField(field, unary->getOperatorLoc());
     }
-  };
+  }
 
-  auto visitUnary = [&](const clang::UnaryOperator *unary) {
+  static void visitUnary(PointerRegionAnalysis &pra,
+                         const clang::UnaryOperator *unary) {
     if (unary->isIncrementDecrementOp() &&
         isPointerType(unary->getSubExpr()->getType())) {
       if (const clang::VarDecl *var = asLocalVarRef(unary->getSubExpr())) {
-        if (tracks(var))
-          recordArithmetic(var, unary->getOperatorLoc());
+        if (pra.tracks(var))
+          pra.recordArithmetic(var, unary->getOperatorLoc());
       } else if (const clang::VarDecl *global =
                      asGlobalDataPointerRef(unary->getSubExpr())) {
-        pointerVars.insert(global);
-        recordArithmetic(global, unary->getOperatorLoc());
+        pra.pointerVars.insert(global);
+        pra.recordArithmetic(global, unary->getOperatorLoc());
       } else if (const clang::FieldDecl *field =
                      dataPointerFieldOf(unary->getSubExpr())) {
         // `s.f++`: a walked member needs runtime cursor state.
-        poisonMemberField(field, unary->getOperatorLoc());
+        pra.poisonMemberField(field, unary->getOperatorLoc());
       }
     } else if (unary->isIncrementDecrementOp()) {
       // `(*p)++` / `--p[i]`: a write through the region's pointers.
       if (const clang::VarDecl *var =
-              trackedWritePlaceRoot(unary->getSubExpr()))
-        recordWriteThrough(var, unary->getOperatorLoc());
+              pra.trackedWritePlaceRoot(unary->getSubExpr()))
+        pra.recordWriteThrough(var, unary->getOperatorLoc());
     } else if (unary->getOpcode() == clang::UO_AddrOf) {
-      visitAddrOf(unary);
+      visitAddrOf(pra, unary);
     }
-  };
+  }
 
   // The tracked-pointer local `p` of a `&p` call argument (through implicit
   // casts), or null for any other argument shape; `addrOf` receives the
   // address-of expression.
-  auto trackedAddrOfArgument =
-      [&](const clang::Expr *arg,
-          const clang::UnaryOperator *&addrOf) -> const clang::VarDecl * {
+  static const clang::VarDecl *
+  trackedAddrOfArgument(const PointerRegionAnalysis &pra,
+                        const clang::Expr *arg,
+                        const clang::UnaryOperator *&addrOf) {
     const clang::Expr *argument = stripTrivia(arg);
     while (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(argument))
       argument = stripTrivia(cast->getSubExpr());
@@ -1846,32 +1991,38 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
     if (!addrOf || addrOf->getOpcode() != clang::UO_AddrOf)
       return nullptr;
     const clang::VarDecl *pointer = asLocalVarRef(addrOf->getSubExpr());
-    if (!pointer || !tracks(pointer))
+    if (!pointer || !pra.tracks(pointer))
       return nullptr;
     return pointer;
-  };
+  }
 
-  auto visitCall = [&](const clang::CallExpr *call) {
+  static void visitCursorCallArgs(PointerRegionAnalysis &pra,
+                                  const clang::CallExpr *call,
+                                  const clang::FunctionDecl *callee) {
     // A `&p` argument feeding a planned string-cursor parameter (CTS
     // 00204) is consumed by the call lowering — the callee receives the
     // region and an in-out cursor — so it must not invalidate `p`'s
     // region through the generic address-of handler below; the callee's
     // advancement of the cursor is ordinary pointer arithmetic.
-    const clang::FunctionDecl *callee = call->getDirectCallee();
-    if (callee && cursorArgQuery) {
-      for (unsigned index = 0, count = call->getNumArgs(); index < count;
-           ++index) {
-        if (!cursorArgQuery(callee, index))
-          continue;
-        const clang::UnaryOperator *addrOf = nullptr;
-        const clang::VarDecl *pointer =
-            trackedAddrOfArgument(call->getArg(index), addrOf);
-        if (!pointer)
-          continue;
-        consumedAddrOf.insert(addrOf);
-        recordArithmetic(pointer, addrOf->getOperatorLoc());
-      }
+    if (!callee || !pra.cursorArgQuery)
+      return;
+    for (unsigned index = 0, count = call->getNumArgs(); index < count;
+         ++index) {
+      if (!pra.cursorArgQuery(callee, index))
+        continue;
+      const clang::UnaryOperator *addrOf = nullptr;
+      const clang::VarDecl *pointer =
+          trackedAddrOfArgument(pra, call->getArg(index), addrOf);
+      if (!pointer)
+        continue;
+      pra.consumedAddrOf.insert(addrOf);
+      pra.recordArithmetic(pointer, addrOf->getOperatorLoc());
     }
+  }
+
+  static void visitPairedCallArgs(PointerRegionAnalysis &pra,
+                                  const clang::CallExpr *call,
+                                  const clang::FunctionDecl *callee) {
     // A `&e` argument feeding a Shape-P paired out-cursor parameter
     // (C99-43 slice 1b) is likewise consumed, and `e` JOINS the paired
     // co-argument expression's region: the callee hands back a cursor
@@ -1879,22 +2030,27 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
     // followed by arithmetic would. This join is what lets a
     // possibly-uninitialized `e` classify (and `e - base` emit) after
     // the call.
-    if (callee && pairedArgQuery) {
-      for (unsigned index = 0, count = call->getNumArgs(); index < count;
-           ++index) {
-        int coIndex = pairedArgQuery(callee, index);
-        if (coIndex < 0 || static_cast<unsigned>(coIndex) >= call->getNumArgs())
-          continue;
-        const clang::UnaryOperator *addrOf = nullptr;
-        const clang::VarDecl *pointer =
-            trackedAddrOfArgument(call->getArg(index), addrOf);
-        if (!pointer)
-          continue;
-        consumedAddrOf.insert(addrOf);
-        recordPointerWrite(pointer, call->getArg(coIndex));
-        recordArithmetic(pointer, addrOf->getOperatorLoc());
-      }
+    if (!callee || !pra.pairedArgQuery)
+      return;
+    for (unsigned index = 0, count = call->getNumArgs(); index < count;
+         ++index) {
+      int coIndex = pra.pairedArgQuery(callee, index);
+      if (coIndex < 0 || static_cast<unsigned>(coIndex) >= call->getNumArgs())
+        continue;
+      const clang::UnaryOperator *addrOf = nullptr;
+      const clang::VarDecl *pointer =
+          trackedAddrOfArgument(pra, call->getArg(index), addrOf);
+      if (!pointer)
+        continue;
+      pra.consumedAddrOf.insert(addrOf);
+      pra.recordPointerWrite(pointer, call->getArg(coIndex));
+      pra.recordArithmetic(pointer, addrOf->getOperatorLoc());
     }
+  }
+
+  static void visitHostedEndptrArgs(PointerRegionAnalysis &pra,
+                                    const clang::CallExpr *call,
+                                    const clang::FunctionDecl *callee) {
     // FR-234 rung 2: a `&end` argument at a HOSTED `strto*` endptr
     // position is the SAME join, with the pairing supplied by the library
     // instead of proven from a body. C 7.22.1.4p7 stores a pointer into
@@ -1912,13 +2068,18 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
         continue;
       const clang::UnaryOperator *addrOf = nullptr;
       const clang::VarDecl *pointer =
-          trackedAddrOfArgument(call->getArg(index), addrOf);
+          trackedAddrOfArgument(pra, call->getArg(index), addrOf);
       if (!pointer)
         continue;
-      consumedAddrOf.insert(addrOf);
-      recordPointerWrite(pointer, call->getArg(coIndex));
-      recordArithmetic(pointer, addrOf->getOperatorLoc());
+      pra.consumedAddrOf.insert(addrOf);
+      pra.recordPointerWrite(pointer, call->getArg(coIndex));
+      pra.recordArithmetic(pointer, addrOf->getOperatorLoc());
     }
+  }
+
+  static void visitGlobalCursorArgs(PointerRegionAnalysis &pra,
+                                    const clang::CallExpr *call,
+                                    const clang::FunctionDecl *callee) {
     // A `&p` argument feeding a Shape-G single-global-or-NULL out-param
     // cursor (C99-43 C1) is likewise consumed. The callee hands back an
     // Option<i64> offset into its plan's statically-known global, so
@@ -1928,26 +2089,41 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
     // region nullable, giving `p` the CTS-P8 flag cell its `if (p)`
     // tests read. A pure-NULL callee (no global) contributes only the
     // nullable fact.
-    if (callee && globalCursorArgQuery) {
-      for (unsigned index = 0, count = call->getNumArgs(); index < count;
-           ++index) {
-        std::optional<GlobalCursorPlan> plan =
-            globalCursorArgQuery(callee, index);
-        if (!plan)
-          continue;
-        const clang::UnaryOperator *addrOf = nullptr;
-        const clang::VarDecl *pointer =
-            trackedAddrOfArgument(call->getArg(index), addrOf);
-        if (!pointer)
-          continue;
-        consumedAddrOf.insert(addrOf);
-        if (plan->global)
-          addBase(pointer, plan->global, addrOf->getOperatorLoc());
-        if (plan->writesNull)
-          recordNullable(pointer, addrOf->getOperatorLoc());
-      }
+    if (!callee || !pra.globalCursorArgQuery)
+      return;
+    for (unsigned index = 0, count = call->getNumArgs(); index < count;
+         ++index) {
+      std::optional<GlobalCursorPlan> plan =
+          pra.globalCursorArgQuery(callee, index);
+      if (!plan)
+        continue;
+      const clang::UnaryOperator *addrOf = nullptr;
+      const clang::VarDecl *pointer =
+          trackedAddrOfArgument(pra, call->getArg(index), addrOf);
+      if (!pointer)
+        continue;
+      pra.consumedAddrOf.insert(addrOf);
+      if (plan->global)
+        pra.addBase(pointer, plan->global, addrOf->getOperatorLoc());
+      if (plan->writesNull)
+        pra.recordNullable(pointer, addrOf->getOperatorLoc());
     }
-  };
+  }
+
+  static void visitCall(PointerRegionAnalysis &pra,
+                        const clang::CallExpr *call) {
+    const clang::FunctionDecl *callee = call->getDirectCallee();
+    visitCursorCallArgs(pra, call, callee);
+    visitPairedCallArgs(pra, call, callee);
+    visitHostedEndptrArgs(pra, call, callee);
+    visitGlobalCursorArgs(pra, call, callee);
+  }
+};
+
+void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
+  if (!stmt)
+    return;
+  using Helper = PointerRegionAnalysisHelper<VisitStmtTag>;
 
   if (const auto *declStmt = llvm::dyn_cast<clang::DeclStmt>(stmt)) {
     // Function pointers are ordinary Copy values, not decomposed pointers;
@@ -1955,16 +2131,16 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
     // track separately: their targets are cursor cells, not objects.
     for (const clang::Decl *decl : declStmt->decls())
       if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-        visitVarDecl(var);
+        Helper::visitVarDecl(*this, var);
   } else if (const auto *compound =
                  llvm::dyn_cast<clang::CompoundAssignOperator>(stmt)) {
-    visitCompoundAssign(compound);
+    Helper::visitCompoundAssign(*this, compound);
   } else if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
-    visitAssign(binary);
+    Helper::visitAssign(*this, binary);
   } else if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
-    visitUnary(unary);
+    Helper::visitUnary(*this, unary);
   } else if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    visitCall(call);
+    Helper::visitCall(*this, call);
   }
   // Pointer call arguments no longer invalidate the region (Phase 1b):
   // `emitCall` reborrows the region base per target-parameter kind
@@ -1978,17 +2154,12 @@ void PointerRegionAnalysis::visit(const clang::Stmt *stmt) {
 // Owner planning (Phase-4 Pass A)
 //===----------------------------------------------------------------------===//
 
-const clang::VarDecl *CImporter::resolveArgRoot(PointerRegionAnalysis &regions,
-                                                const clang::Expr *expr) const {
-  const clang::Expr *e = stripTrivia(expr);
-  if (e->isNullPointerConstant(astContext(),
-                               clang::Expr::NPC_NeverValueDependent) !=
-      clang::Expr::NPCK_NotNull)
-    return nullptr;
-
+struct ResolveArgRootTag {};
+template <> struct CImporterHelper<ResolveArgRootTag> {
   // A read (or ++/--) of a pointer variable: a parameter is its own root,
   // and a pointer local resolves through its single-base region.
-  auto rootOfVarRef = [&](const clang::VarDecl *var) -> const clang::VarDecl * {
+  static const clang::VarDecl *rootOfVarRef(PointerRegionAnalysis &regions,
+                                            const clang::VarDecl *var) {
     if (!var)
       return nullptr;
     if (llvm::isa<clang::ParmVarDecl>(var))
@@ -2004,14 +2175,16 @@ const clang::VarDecl *CImporter::resolveArgRoot(PointerRegionAnalysis &regions,
         return region->bases.front().base;
     }
     return nullptr;
-  };
+  }
 
-  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+  static const clang::VarDecl *
+  fromImplicitCast(const CImporter &imp, PointerRegionAnalysis &regions,
+                   const clang::ImplicitCastExpr *cast) {
     switch (cast->getCastKind()) {
     case clang::CK_NoOp:
-      return resolveArgRoot(regions, cast->getSubExpr());
+      return imp.resolveArgRoot(regions, cast->getSubExpr());
     case clang::CK_LValueToRValue:
-      return rootOfVarRef(asVarRef(cast->getSubExpr()));
+      return rootOfVarRef(regions, asVarRef(cast->getSubExpr()));
     case clang::CK_ArrayToPointerDecay: {
       const clang::Expr *sub = stripTrivia(cast->getSubExpr());
       const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
@@ -2025,7 +2198,10 @@ const clang::VarDecl *CImporter::resolveArgRoot(PointerRegionAnalysis &regions,
       return nullptr;
     }
   }
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+
+  static const clang::VarDecl *fromUnary(const CImporter &imp,
+                                         PointerRegionAnalysis &regions,
+                                         const clang::UnaryOperator *unary) {
     if (unary->getOpcode() == clang::UO_AddrOf) {
       const clang::Expr *sub = stripTrivia(unary->getSubExpr());
       if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub)) {
@@ -2037,13 +2213,28 @@ const clang::VarDecl *CImporter::resolveArgRoot(PointerRegionAnalysis &regions,
       }
       if (const auto *subscript =
               llvm::dyn_cast<clang::ArraySubscriptExpr>(sub))
-        return resolveArgRoot(regions, subscript->getBase());
+        return imp.resolveArgRoot(regions, subscript->getBase());
       return nullptr;
     }
     if (unary->isIncrementDecrementOp())
-      return rootOfVarRef(asVarRef(unary->getSubExpr()));
+      return rootOfVarRef(regions, asVarRef(unary->getSubExpr()));
     return nullptr;
   }
+};
+
+const clang::VarDecl *CImporter::resolveArgRoot(PointerRegionAnalysis &regions,
+                                                const clang::Expr *expr) const {
+  const clang::Expr *e = stripTrivia(expr);
+  if (e->isNullPointerConstant(astContext(),
+                               clang::Expr::NPC_NeverValueDependent) !=
+      clang::Expr::NPCK_NotNull)
+    return nullptr;
+
+  using Helper = CImporterHelper<ResolveArgRootTag>;
+  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e))
+    return Helper::fromImplicitCast(*this, regions, cast);
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
+    return Helper::fromUnary(*this, regions, unary);
   if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(e)) {
     if (binary->getOpcode() == clang::BO_Add ||
         binary->getOpcode() == clang::BO_Sub) {
@@ -2104,6 +2295,40 @@ void CImporter::mergeMemberPointerFacts(const MemberPointerKey &key,
   target.secondLoc = incoming.loc;
 }
 
+struct GlobalMemberBindingsTag {};
+template <> struct CImporterHelper<GlobalMemberBindingsTag> {
+  static void recordFieldBinding(CImporter &imp, const clang::VarDecl *instance,
+                                 const clang::FieldDecl *field,
+                                 const clang::APValue &fieldValue,
+                                 clang::SourceLocation loc) {
+    MemberPointerFacts incoming;
+    incoming.loc = loc;
+    if (fieldValue.isNullPointer() || !fieldValue.isLValue())
+      return; // Null (or absent): the member stays unbound.
+    clang::APValue::LValueBase lvalueBase = fieldValue.getLValueBase();
+    const auto *baseVar = llvm::dyn_cast_if_present<clang::VarDecl>(
+        lvalueBase.dyn_cast<const clang::ValueDecl *>());
+    const auto *literal = llvm::dyn_cast_if_present<clang::StringLiteral>(
+        lvalueBase.dyn_cast<const clang::Expr *>());
+    bool atStart = fieldValue.getLValueOffset().isZero();
+    clang::QualType pointee =
+        field->getType().getCanonicalType()->getPointeeType();
+    if (baseVar && !baseVar->hasLocalStorage() && atStart &&
+        imp.astContext().hasSameUnqualifiedType(pointee, baseVar->getType())) {
+      incoming.base = baseVar->getCanonicalDecl();
+    } else if (literal && atStart) {
+      incoming.literal = literal;
+    } else {
+      incoming.invalidReason = ("unsupported: pointer struct member '" +
+                                field->getName() + "' initializer")
+                                   .str();
+      incoming.invalidLoc = loc;
+    }
+    imp.mergeMemberPointerFacts({instance->getCanonicalDecl(), field},
+                                incoming);
+  }
+};
+
 void CImporter::collectGlobalMemberBindings(const clang::VarDecl *instance,
                                             const clang::APValue &value,
                                             clang::QualType type,
@@ -2138,32 +2363,57 @@ void CImporter::collectGlobalMemberBindings(const clang::VarDecl *instance,
       collectGlobalMemberBindings(instance, fieldValue, field->getType(), loc);
       continue;
     }
-    MemberPointerFacts incoming;
-    incoming.loc = loc;
-    if (fieldValue.isNullPointer() || !fieldValue.isLValue())
-      continue; // Null (or absent): the member stays unbound.
-    clang::APValue::LValueBase lvalueBase = fieldValue.getLValueBase();
-    const auto *baseVar = llvm::dyn_cast_if_present<clang::VarDecl>(
-        lvalueBase.dyn_cast<const clang::ValueDecl *>());
-    const auto *literal = llvm::dyn_cast_if_present<clang::StringLiteral>(
-        lvalueBase.dyn_cast<const clang::Expr *>());
-    bool atStart = fieldValue.getLValueOffset().isZero();
-    clang::QualType pointee =
-        field->getType().getCanonicalType()->getPointeeType();
-    if (baseVar && !baseVar->hasLocalStorage() && atStart &&
-        astContext().hasSameUnqualifiedType(pointee, baseVar->getType())) {
-      incoming.base = baseVar->getCanonicalDecl();
-    } else if (literal && atStart) {
-      incoming.literal = literal;
-    } else {
-      incoming.invalidReason = ("unsupported: pointer struct member '" +
-                                field->getName() + "' initializer")
-                                   .str();
-      incoming.invalidLoc = loc;
-    }
-    mergeMemberPointerFacts({instance->getCanonicalDecl(), field}, incoming);
+    CImporterHelper<GlobalMemberBindingsTag>::recordFieldBinding(
+        *this, instance, field, fieldValue, loc);
   }
 }
+
+struct ResolveMemberPtrTag {};
+template <> struct CImporterHelper<ResolveMemberPtrTag> {
+  static FailureOr<const clang::VarDecl *>
+  resolveInstance(CImporter &imp, const clang::MemberExpr *member,
+                  Location loc) {
+    // Resolve the struct instance: the directly named base variable of a
+    // dot access, or the single degenerate object behind a decomposed
+    // arrow base (a `&s`-bound pointer, a whole-object pointer global).
+    if (!member->isArrow()) {
+      if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(
+              stripTrivia(member->getBase())))
+        return llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+      return nullptr;
+    }
+    FailureOr<PtrExprValue> pointer = imp.emitPointerRValue(member->getBase());
+    if (failed(pointer))
+      return failure();
+    if (pointer->nonNull)
+      // Mirror `emitPointerPlace`'s null guard: dereferencing null is UB
+      // in C, so the deterministic panic is a legal refinement.
+      imp.builder.create<emitrust::CallOpaqueOp>(
+          loc, TypeRange(), imp.builder.getStringAttr("assert!"),
+          imp.builder.getArrayAttr(
+              {imp.builder.getIndexAttr(0),
+               imp.builder.getStringAttr("null pointer dereference")}),
+          ValueRange{pointer->nonNull});
+    if (pointer->base && !pointer->cursor && !pointer->literalBacking)
+      return pointer->base;
+    return nullptr;
+  }
+
+  static LogicalResult emitInvalidFactsError(CImporter &imp,
+                                             const MemberPointerFacts &facts,
+                                             Location loc) {
+    InFlightDiagnostic diag = emitError(loc) << facts.invalidReason;
+    if (facts.loc.isValid())
+      diag.attachNote(imp.translateLoc(facts.loc)) << "first bound here";
+    if (facts.secondLoc.isValid())
+      diag.attachNote(imp.translateLoc(facts.secondLoc))
+          << "conflicting binding here";
+    else if (facts.invalidLoc.isValid())
+      diag.attachNote(imp.translateLoc(facts.invalidLoc))
+          << "unsupported construct here";
+    return diag;
+  }
+};
 
 FailureOr<const MemberPointerFacts *>
 CImporter::resolveMemberPointerBinding(const clang::MemberExpr *member,
@@ -2181,30 +2431,11 @@ CImporter::resolveMemberPointerBinding(const clang::MemberExpr *member,
         << "first unresolvable use is here";
     return diag;
   }
-  // Resolve the struct instance: the directly named base variable of a
-  // dot access, or the single degenerate object behind a decomposed
-  // arrow base (a `&s`-bound pointer, a whole-object pointer global).
-  const clang::VarDecl *instance = nullptr;
-  if (!member->isArrow()) {
-    if (const auto *ref =
-            llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(member->getBase())))
-      instance = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-  } else {
-    FailureOr<PtrExprValue> pointer = emitPointerRValue(member->getBase());
-    if (failed(pointer))
-      return failure();
-    if (pointer->nonNull)
-      // Mirror `emitPointerPlace`'s null guard: dereferencing null is UB
-      // in C, so the deterministic panic is a legal refinement.
-      builder.create<emitrust::CallOpaqueOp>(
-          loc, TypeRange(), builder.getStringAttr("assert!"),
-          builder.getArrayAttr(
-              {builder.getIndexAttr(0),
-               builder.getStringAttr("null pointer dereference")}),
-          ValueRange{pointer->nonNull});
-    if (pointer->base && !pointer->cursor && !pointer->literalBacking)
-      instance = pointer->base;
-  }
+  FailureOr<const clang::VarDecl *> instanceOrErr =
+      CImporterHelper<ResolveMemberPtrTag>::resolveInstance(*this, member, loc);
+  if (failed(instanceOrErr))
+    return failure();
+  const clang::VarDecl *instance = *instanceOrErr;
   if (!instance)
     return emitError(loc) << "unsupported: pointer struct member '"
                           << field->getName()
@@ -2225,18 +2456,9 @@ CImporter::resolveMemberPointerBinding(const clang::MemberExpr *member,
     return emitError(loc) << "unsupported: pointer struct member '"
                           << field->getName() << "' has no known target object";
   const MemberPointerFacts &facts = it->second;
-  if (!facts.invalidReason.empty()) {
-    InFlightDiagnostic diag = emitError(loc) << facts.invalidReason;
-    if (facts.loc.isValid())
-      diag.attachNote(translateLoc(facts.loc)) << "first bound here";
-    if (facts.secondLoc.isValid())
-      diag.attachNote(translateLoc(facts.secondLoc))
-          << "conflicting binding here";
-    else if (facts.invalidLoc.isValid())
-      diag.attachNote(translateLoc(facts.invalidLoc))
-          << "unsupported construct here";
-    return diag;
-  }
+  if (!facts.invalidReason.empty())
+    return CImporterHelper<ResolveMemberPtrTag>::emitInvalidFactsError(
+        *this, facts, loc);
   if (facts.base && facts.base->hasLocalStorage() &&
       !symbols.contains(facts.base))
     return emitError(loc) << "unsupported: pointer struct member '"
@@ -2635,22 +2857,20 @@ void noteCancelledAddrOf(
 }
 } // namespace
 
-void CImporter::scanWholeProgramStmt(
-    const clang::Stmt *stmt, unsigned tuIndex,
-    llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
-  if (!stmt)
-    return;
+struct WholeProgramScanTag {};
+template <> struct CImporterHelper<WholeProgramScanTag> {
   // Records a write (assignment, increment) or escape (address-of) of an
   // externally visible function-pointer global into `fnPtrGlobalsWritten`.
-  auto markFnPtrWrite = [this](const clang::Expr *expr) {
+  static void markFnPtrWrite(CImporter &imp, const clang::Expr *expr) {
     const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(expr));
     if (!ref)
       return;
     const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
     if (var && var->hasGlobalStorage() && var->isExternallyVisible() &&
         var->getType().getCanonicalType()->isFunctionPointerType())
-      wholeProgram.fnPtrGlobalsWritten.insert(globalVarSymbolName(var));
-  };
+      imp.wholeProgram.fnPtrGlobalsWritten.insert(imp.globalVarSymbolName(var));
+  }
+
   // Records a data-pointer global's binding base (`g = &base…`) into
   // `pointerGlobalBases`, given an assignment's LHS variable and RHS. Every
   // call site here is a BODY-level reassignment (the file-scope initializer
@@ -2659,54 +2879,41 @@ void CImporter::scanWholeProgramStmt(
   // the project has a runtime, not compile-time, cursor, which rules it out
   // of the static cross-TU reconstruction below regardless of how many
   // distinct bases it ends up bound to.
-  auto notePointerGlobalRebind = [this](const clang::VarDecl *var,
-                                        const clang::Expr *rhs) {
+  static void notePointerGlobalRebind(CImporter &imp, const clang::VarDecl *var,
+                                      const clang::Expr *rhs) {
     if (!var || !var->hasGlobalStorage() || !var->isExternallyVisible())
       return;
     clang::QualType type = var->getType().getCanonicalType();
     if (!type->isPointerType() || type->isFunctionPointerType())
       return;
-    std::string symbol = globalVarSymbolName(var);
-    wholeProgram.pointerGlobalHasBodyRebind.insert(symbol);
+    std::string symbol = imp.globalVarSymbolName(var);
+    imp.wholeProgram.pointerGlobalHasBodyRebind.insert(symbol);
     if (const clang::VarDecl *base = addressBoundExternalGlobal(rhs))
-      wholeProgram.pointerGlobalBases[symbol].insert(globalVarSymbolName(base));
-  };
-  // FR-83: note a `&` this node cancels (see `derefCancelledAddrOf`).
-  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
-    if (member->isArrow())
-      noteCancelledAddrOf(member->getBase(), derefCancelledAddrOf);
-  if (const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(stmt))
-    if (deref->getOpcode() == clang::UO_Deref)
-      noteCancelledAddrOf(deref->getSubExpr(), derefCancelledAddrOf);
-  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
-    if (const auto *callee = call->getDirectCallee()) {
-      if (callee->isExternallyVisible() && !isSystemHeaderDecl(callee))
-        recordTu(wholeProgram.calleeToCallerTus[mlirFuncName(callee)], tuIndex);
-    } else {
-      scanWholeProgramStmt(call->getCallee(), tuIndex, derefCancelledAddrOf);
-    }
-    for (const clang::Expr *argument : call->arguments())
-      scanWholeProgramStmt(argument, tuIndex, derefCancelledAddrOf);
-    return;
+      imp.wholeProgram.pointerGlobalBases[symbol].insert(
+          imp.globalVarSymbolName(base));
   }
-  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
+
+  static void scanDeclRef(CImporter &imp, const clang::DeclRefExpr *ref,
+                          unsigned tuIndex) {
     const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl());
-    if (fn && fn->isExternallyVisible() && !isSystemHeaderDecl(fn)) {
-      recordTu(wholeProgram.fnAddressTakenTus[mlirFuncName(fn)], tuIndex);
-      // G1 candidate-completeness fact: when the address-taken function
-      // returns a data pointer, record its canonical return-type spelling
-      // → this TU, so `classifyFnPtrPointerResult` can tell whether its
-      // per-TU candidate set is the whole-program set. Spelling key only
-      // (no `mapType`) keeps this side-effect-free and cross-TU-stable.
-      clang::QualType returnType = fn->getReturnType().getCanonicalType();
-      if (returnType->isPointerType() && !returnType->isFunctionPointerType())
-        recordTu(wholeProgram
-                     .dataPtrReturnFnAddressTakenTus[returnType.getAsString()],
-                 tuIndex);
-    }
-    return;
+    if (!fn || !fn->isExternallyVisible() || imp.isSystemHeaderDecl(fn))
+      return;
+    recordTu(imp.wholeProgram.fnAddressTakenTus[imp.mlirFuncName(fn)], tuIndex);
+    // G1 candidate-completeness fact: when the address-taken function
+    // returns a data pointer, record its canonical return-type spelling
+    // → this TU, so `classifyFnPtrPointerResult` can tell whether its
+    // per-TU candidate set is the whole-program set. Spelling key only
+    // (no `mapType`) keeps this side-effect-free and cross-TU-stable.
+    clang::QualType returnType = fn->getReturnType().getCanonicalType();
+    if (returnType->isPointerType() && !returnType->isFunctionPointerType())
+      recordTu(imp.wholeProgram
+                   .dataPtrReturnFnAddressTakenTus[returnType.getAsString()],
+               tuIndex);
   }
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
+
+  static void
+  scanUnary(CImporter &imp, const clang::UnaryOperator *unary,
+            llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
     if (unary->getOpcode() == clang::UO_AddrOf) {
       // FR-83: a deref-cancelled `&` (recorded by its `->`/`*` parent
       // above) folds away at emission — skip the address-taken mark for
@@ -2715,21 +2922,138 @@ void CImporter::scanWholeProgramStmt(
                                         ? nullptr
                                         : addressBoundExternalGlobal(unary);
       if (taken)
-        wholeProgram.addressTakenGlobals.insert(globalVarSymbolName(taken));
-      markFnPtrWrite(unary->getSubExpr());
+        imp.wholeProgram.addressTakenGlobals.insert(
+            imp.globalVarSymbolName(taken));
+      markFnPtrWrite(imp, unary->getSubExpr());
     }
     if (unary->isIncrementDecrementOp())
-      markFnPtrWrite(unary->getSubExpr());
+      markFnPtrWrite(imp, unary->getSubExpr());
   }
-  const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt);
-  if (binary && binary->isAssignmentOp()) {
-    markFnPtrWrite(binary->getLHS());
+
+  // A data-pointer global's file-scope initializer binding.
+  static void recordPointerGlobalInitializer(CImporter &imp,
+                                             clang::ASTContext &context,
+                                             const clang::VarDecl *var) {
+    // FR-137: `getAnyInitializer` is redecl-chain-wide, so it answers
+    // yes on a bare `extern T *g;` declaration whose OWN `getInit()`
+    // is null. Take the initializer-owning decl out with it (the
+    // ImportCGlobals.cpp `deferExternGlobal` idiom) and hand THAT to
+    // `evaluatePointerGlobalFileScopeBase`, whose `evaluateValue` is
+    // decl-local. The symbol key stays `var`'s: same entity, same
+    // symbol, whichever declaration the walk happened to reach.
+    const clang::VarDecl *initDecl = nullptr;
+    const clang::Expr *init = var->getAnyInitializer(initDecl);
+    if (!init)
+      return;
+    if (const clang::VarDecl *base = addressBoundExternalGlobal(init))
+      imp.wholeProgram.pointerGlobalBases[imp.globalVarSymbolName(var)].insert(
+          imp.globalVarSymbolName(base));
+    if (auto detail = evaluatePointerGlobalFileScopeBase(context, initDecl)) {
+      std::string symbol = imp.globalVarSymbolName(initDecl);
+      imp.wholeProgram.pointerGlobalSoleFileScopeBase[symbol] = detail->first;
+      imp.wholeProgram.pointerGlobalCursorStart[symbol] = detail->second;
+    }
+  }
+
+  static void scanGlobalVar(
+      CImporter &imp, clang::ASTContext &context, const clang::VarDecl *var,
+      unsigned tuIndex,
+      llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
+    // A data-pointer global's file-scope initializer is a binding too
+    // (`int *g = &arr[0];`); the initializer scan below also records the
+    // `&arr` address-taken fact.
+    if (var->hasGlobalStorage() && var->isExternallyVisible()) {
+      clang::QualType type = var->getType().getCanonicalType();
+      if (type->isPointerType() && !type->isFunctionPointerType())
+        recordPointerGlobalInitializer(imp, context, var);
+      // Extern-array composite merge (W3.2 COMMIT B): record this TU's
+      // COMPLETE mapped type for a bounded array definition, so
+      // `deferExternGlobal` can resolve another TU's `extern int a[];`
+      // (whose own type is incomplete and unmappable) against it. Only a
+      // COMPLETE array records here (never overwriting with an
+      // incomplete sighting). This deliberately does NOT call the real
+      // `mapType`: `mapType`'s array case consults
+      // `isByteRegionAggregate`/`isByteRegionRecord`, whose memoized
+      // classification is only sound once THIS TU's own Pass-A
+      // (`collectDeclTypeRecords`/`planFnPtrMembers`) has run -- calling
+      // it speculatively here, before any TU's Pass-A runs, poisons that
+      // cache for the real import that follows (observed: a spurious
+      // 00216.c ledger regression, a `void*` struct member classified
+      // inconsistently). `mapSpeculativeArrayType` instead mirrors only
+      // `mapType`'s plain-scalar builtin cases, touching no cache; any
+      // other element type (records, enums, pointers, byte-region
+      // aggregates, ...) leaves this symbol unrecorded, and
+      // `deferExternGlobal` keeps the historical rejection for it.
+      Type mapped = context.getAsConstantArrayType(type)
+                        ? mapSpeculativeArrayType(imp.builder, context, type)
+                        : Type();
+      if (mapped)
+        imp.wholeProgram
+            .completeArrayGlobalTypes[imp.globalVarSymbolName(var)] = mapped;
+    }
+    if (const clang::Expr *init = var->getInit())
+      imp.scanWholeProgramStmt(init, tuIndex, derefCancelledAddrOf);
+  }
+  static void noteStmtCancelledAddrOf(
+      const clang::Stmt *stmt,
+      llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
+    // FR-83: note a `&` this node cancels (see `derefCancelledAddrOf`).
+    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(stmt))
+      if (member->isArrow())
+        noteCancelledAddrOf(member->getBase(), derefCancelledAddrOf);
+    if (const auto *deref = llvm::dyn_cast<clang::UnaryOperator>(stmt))
+      if (deref->getOpcode() == clang::UO_Deref)
+        noteCancelledAddrOf(deref->getSubExpr(), derefCancelledAddrOf);
+  }
+
+  static void
+  scanCall(CImporter &imp, const clang::CallExpr *call, unsigned tuIndex,
+           llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
+    if (const auto *callee = call->getDirectCallee()) {
+      if (callee->isExternallyVisible() && !imp.isSystemHeaderDecl(callee))
+        recordTu(imp.wholeProgram.calleeToCallerTus[imp.mlirFuncName(callee)],
+                 tuIndex);
+    } else {
+      imp.scanWholeProgramStmt(call->getCallee(), tuIndex,
+                               derefCancelledAddrOf);
+    }
+    for (const clang::Expr *argument : call->arguments())
+      imp.scanWholeProgramStmt(argument, tuIndex, derefCancelledAddrOf);
+  }
+
+  static void scanAssignment(CImporter &imp,
+                             const clang::BinaryOperator *binary) {
+    if (!binary->isAssignmentOp())
+      return;
+    markFnPtrWrite(imp, binary->getLHS());
     const auto *lhsRef =
         llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(binary->getLHS()));
     if (lhsRef)
-      notePointerGlobalRebind(llvm::dyn_cast<clang::VarDecl>(lhsRef->getDecl()),
+      notePointerGlobalRebind(imp,
+                              llvm::dyn_cast<clang::VarDecl>(lhsRef->getDecl()),
                               binary->getRHS());
   }
+};
+
+void CImporter::scanWholeProgramStmt(
+    const clang::Stmt *stmt, unsigned tuIndex,
+    llvm::SmallPtrSetImpl<const clang::Stmt *> &derefCancelledAddrOf) {
+  if (!stmt)
+    return;
+  using Helper = CImporterHelper<WholeProgramScanTag>;
+  Helper::noteStmtCancelledAddrOf(stmt, derefCancelledAddrOf);
+  if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
+    Helper::scanCall(*this, call, tuIndex, derefCancelledAddrOf);
+    return;
+  }
+  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stmt)) {
+    Helper::scanDeclRef(*this, ref, tuIndex);
+    return;
+  }
+  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(stmt))
+    Helper::scanUnary(*this, unary, derefCancelledAddrOf);
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(stmt))
+    Helper::scanAssignment(*this, binary);
   for (const clang::Stmt *child : stmt->children())
     scanWholeProgramStmt(child, tuIndex, derefCancelledAddrOf);
 }
@@ -2767,67 +3091,6 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
   // undefined-target gate in `resolveFunctionPointerDecl` may consult it.
   wholeProgram.prescanRan = true;
 
-  // A data-pointer global's file-scope initializer binding (see the call
-  // site below).
-  auto recordPointerGlobalInitializer = [&](const clang::VarDecl *var) {
-    // FR-137: `getAnyInitializer` is redecl-chain-wide, so it answers
-    // yes on a bare `extern T *g;` declaration whose OWN `getInit()`
-    // is null. Take the initializer-owning decl out with it (the
-    // ImportCGlobals.cpp `deferExternGlobal` idiom) and hand THAT to
-    // `evaluatePointerGlobalFileScopeBase`, whose `evaluateValue` is
-    // decl-local. The symbol key stays `var`'s: same entity, same
-    // symbol, whichever declaration the walk happened to reach.
-    const clang::VarDecl *initDecl = nullptr;
-    const clang::Expr *init = var->getAnyInitializer(initDecl);
-    if (!init)
-      return;
-    if (const clang::VarDecl *base = addressBoundExternalGlobal(init))
-      wholeProgram.pointerGlobalBases[globalVarSymbolName(var)].insert(
-          globalVarSymbolName(base));
-    if (auto detail = evaluatePointerGlobalFileScopeBase(context, initDecl)) {
-      std::string symbol = globalVarSymbolName(initDecl);
-      wholeProgram.pointerGlobalSoleFileScopeBase[symbol] = detail->first;
-      wholeProgram.pointerGlobalCursorStart[symbol] = detail->second;
-    }
-  };
-
-  auto scanGlobalVar = [&](const clang::VarDecl *var) {
-    // A data-pointer global's file-scope initializer is a binding too
-    // (`int *g = &arr[0];`); the initializer scan below also records the
-    // `&arr` address-taken fact.
-    if (var->hasGlobalStorage() && var->isExternallyVisible()) {
-      clang::QualType type = var->getType().getCanonicalType();
-      if (type->isPointerType() && !type->isFunctionPointerType())
-        recordPointerGlobalInitializer(var);
-      // Extern-array composite merge (W3.2 COMMIT B): record this TU's
-      // COMPLETE mapped type for a bounded array definition, so
-      // `deferExternGlobal` can resolve another TU's `extern int a[];`
-      // (whose own type is incomplete and unmappable) against it. Only a
-      // COMPLETE array records here (never overwriting with an
-      // incomplete sighting). This deliberately does NOT call the real
-      // `mapType`: `mapType`'s array case consults
-      // `isByteRegionAggregate`/`isByteRegionRecord`, whose memoized
-      // classification is only sound once THIS TU's own Pass-A
-      // (`collectDeclTypeRecords`/`planFnPtrMembers`) has run -- calling
-      // it speculatively here, before any TU's Pass-A runs, poisons that
-      // cache for the real import that follows (observed: a spurious
-      // 00216.c ledger regression, a `void*` struct member classified
-      // inconsistently). `mapSpeculativeArrayType` instead mirrors only
-      // `mapType`'s plain-scalar builtin cases, touching no cache; any
-      // other element type (records, enums, pointers, byte-region
-      // aggregates, ...) leaves this symbol unrecorded, and
-      // `deferExternGlobal` keeps the historical rejection for it.
-      Type mapped = context.getAsConstantArrayType(type)
-                        ? mapSpeculativeArrayType(builder, context, type)
-                        : Type();
-      if (mapped)
-        wholeProgram.completeArrayGlobalTypes[globalVarSymbolName(var)] =
-            mapped;
-    }
-    if (const clang::Expr *init = var->getInit())
-      scanWholeProgramStmt(init, tuIndex, derefCancelledAddrOf);
-  };
-
   for (const clang::Decl *decl : unit->decls()) {
     if (decl->isImplicit() || isSystemHeaderDecl(decl))
       continue;
@@ -2844,7 +3107,8 @@ void CImporter::collectWholeProgramInfo(clang::ASTContext &context,
       continue;
     }
     if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl))
-      scanGlobalVar(var);
+      CImporterHelper<WholeProgramScanTag>::scanGlobalVar(
+          *this, context, var, tuIndex, derefCancelledAddrOf);
   }
 }
 
@@ -2961,6 +3225,49 @@ CImporter::rejectGlobalPointerArgument(Location loc,
 // Byte puns over i8 regions (CTS-P11)
 //===----------------------------------------------------------------------===//
 
+static std::optional<clang::QualType>
+innermostConstantArrayElement(const clang::ASTContext &ctx,
+                              clang::QualType type) {
+  if (!ctx.getAsConstantArrayType(type))
+    return std::nullopt;
+  clang::QualType element = type;
+  while (const clang::ConstantArrayType *level =
+             ctx.getAsConstantArrayType(element))
+    element = level->getElementType();
+  return element;
+}
+
+struct PointerElementTypeTag {};
+template <> struct CImporterHelper<PointerElementTypeTag> {
+  static std::optional<clang::QualType>
+  fromLoadedVar(const CImporter &imp, const clang::Expr *subExpr) {
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(subExpr));
+    const auto *var =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    if (!var)
+      return std::nullopt;
+    // A tracked pointer local (or slice-classified parameter) resolves
+    // through its decomposition record; a data-pointer global through its
+    // imported model.
+    const clang::VarDecl *base = nullptr;
+    auto localIt = imp.pointerLocals.find(var);
+    if (localIt != imp.pointerLocals.end()) {
+      if (localIt->second.literalBacking)
+        return imp.astContext().CharTy;
+      base = localIt->second.base;
+    } else {
+      auto globalIt = imp.pointerGlobals.find(var->getCanonicalDecl());
+      if (globalIt != imp.pointerGlobals.end())
+        base = globalIt->second.base;
+    }
+    if (!base)
+      return std::nullopt;
+    if (isPointerType(base->getType()))
+      return base->getType().getCanonicalType()->getPointeeType();
+    return innermostConstantArrayElement(imp.astContext(), base->getType());
+  }
+};
+
 std::optional<clang::QualType>
 CImporter::pointerElementTypeFromAST(const clang::Expr *expr) const {
   const clang::Expr *e = stripObjectPointerCasts(astContext(), expr);
@@ -2979,49 +3286,13 @@ CImporter::pointerElementTypeFromAST(const clang::Expr *expr) const {
   if (cast->getCastKind() == clang::CK_ArrayToPointerDecay) {
     // A decayed (local or global) array: the innermost element is the
     // region's unit.
-    clang::QualType arrayType = stripTrivia(cast->getSubExpr())->getType();
-    if (!astContext().getAsConstantArrayType(arrayType))
-      return std::nullopt;
-    clang::QualType element = arrayType;
-    while (const clang::ConstantArrayType *level =
-               astContext().getAsConstantArrayType(element))
-      element = level->getElementType();
-    return element;
+    return innermostConstantArrayElement(
+        astContext(), stripTrivia(cast->getSubExpr())->getType());
   }
   if (cast->getCastKind() != clang::CK_LValueToRValue)
     return std::nullopt;
-  const auto *ref =
-      llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(cast->getSubExpr()));
-  const auto *var =
-      ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-  if (!var)
-    return std::nullopt;
-  // A tracked pointer local (or slice-classified parameter) resolves
-  // through its decomposition record; a data-pointer global through its
-  // imported model.
-  const clang::VarDecl *base = nullptr;
-  auto localIt = pointerLocals.find(var);
-  if (localIt != pointerLocals.end()) {
-    if (localIt->second.literalBacking)
-      return astContext().CharTy;
-    base = localIt->second.base;
-  } else {
-    auto globalIt = pointerGlobals.find(var->getCanonicalDecl());
-    if (globalIt != pointerGlobals.end())
-      base = globalIt->second.base;
-  }
-  if (!base)
-    return std::nullopt;
-  if (isPointerType(base->getType()))
-    return base->getType().getCanonicalType()->getPointeeType();
-  clang::QualType element = base->getType();
-  bool sawArray = false;
-  while (const clang::ConstantArrayType *level =
-             astContext().getAsConstantArrayType(element)) {
-    element = level->getElementType();
-    sawArray = true;
-  }
-  return sawArray ? std::optional<clang::QualType>(element) : std::nullopt;
+  return CImporterHelper<PointerElementTypeTag>::fromLoadedVar(
+      *this, cast->getSubExpr());
 }
 
 CImporter::ByteViewDeref
@@ -3097,9 +3368,58 @@ static std::optional<int64_t> staticCursorValue(Value value) {
   return std::nullopt;
 }
 
+struct WideByteAccessTag {};
+template <> struct CImporterHelper<WideByteAccessTag> {
+  static FailureOr<Value> resolveBasePlace(CImporter &imp,
+                                           const PtrExprValue &pointer,
+                                           Location loc,
+                                           GlobalWriteback *writeback) {
+    if (pointer.literalBacking) {
+      if (writeback) // Defensive; the region analysis rejects literal writes.
+        return emitError(loc)
+               << "unsupported: write through a string-literal region";
+      return pointer.literalBacking;
+    }
+    if (!pointer.base)
+      return emitError(loc)
+             << "unsupported: wide byte access through this pointer";
+    auto it = imp.symbols.find(pointer.base);
+    if (it != imp.symbols.end())
+      return it->second;
+    // A global byte region rides the ordinary staged-copy model: the
+    // whole value is staged, punned, and (for writes) stored back.
+    return imp.stageGlobalCopyAndRecord(loc, pointer.base, writeback);
+  }
+
+  static LogicalResult validateBaseType(CImporter &imp, Value basePlace,
+                                        Location loc, uint64_t &arrayBytes,
+                                        bool &hasStaticSize) {
+    auto lvalueType = llvm::dyn_cast<emitrust::LValueType>(basePlace.getType());
+    if (!lvalueType)
+      return emitError(loc) << "unsupported: wide byte access base";
+    Type byteType = imp.builder.getIntegerType(8);
+    if (auto arrayType =
+            llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType())) {
+      if (arrayType.getElementType() != byteType)
+        return emitError(loc) << "unsupported: wide byte access base";
+      arrayBytes = arrayType.getSize();
+      hasStaticSize = true;
+      return success();
+    }
+    if (auto sliceType =
+            llvm::dyn_cast<emitrust::SliceType>(lvalueType.getValueType())) {
+      if (sliceType.getElementType() != byteType)
+        return emitError(loc) << "unsupported: wide byte access base";
+      return success();
+    }
+    return emitError(loc) << "unsupported: wide byte access base";
+  }
+};
+
 FailureOr<CImporter::WideByteAccess>
 CImporter::resolveWideByteAccess(const ByteViewDeref &view, Location loc,
                                  GlobalWriteback *writeback) {
+  using Helper = CImporterHelper<WideByteAccessTag>;
   // The classification already peeled the reinterpreting casts once: the
   // decomposition itself only peels the qualification and void-wildcard
   // forms.
@@ -3120,49 +3440,16 @@ CImporter::resolveWideByteAccess(const ByteViewDeref &view, Location loc,
     return emitError(loc) << "unsupported: wide byte access value type";
   unsigned byteWidth = valueType.getWidth() / 8;
 
-  Value basePlace;
-  if (pointer->literalBacking) {
-    if (writeback) // Defensive; the region analysis rejects literal writes.
-      return emitError(loc)
-             << "unsupported: write through a string-literal region";
-    basePlace = pointer->literalBacking;
-  } else if (pointer->base) {
-    auto it = symbols.find(pointer->base);
-    if (it != symbols.end()) {
-      basePlace = it->second;
-    } else {
-      // A global byte region rides the ordinary staged-copy model: the
-      // whole value is staged, punned, and (for writes) stored back.
-      FailureOr<Value> staged =
-          stageGlobalCopyAndRecord(loc, pointer->base, writeback);
-      if (failed(staged))
-        return failure();
-      basePlace = *staged;
-    }
-  } else {
-    return emitError(loc)
-           << "unsupported: wide byte access through this pointer";
-  }
+  FailureOr<Value> basePlace =
+      Helper::resolveBasePlace(*this, *pointer, loc, writeback);
+  if (failed(basePlace))
+    return failure();
 
-  auto lvalueType = llvm::dyn_cast<emitrust::LValueType>(basePlace.getType());
-  if (!lvalueType)
-    return emitError(loc) << "unsupported: wide byte access base";
-  Type byteType = builder.getIntegerType(8);
   uint64_t arrayBytes = 0;
   bool hasStaticSize = false;
-  if (auto arrayType =
-          llvm::dyn_cast<emitrust::ArrayType>(lvalueType.getValueType())) {
-    if (arrayType.getElementType() != byteType)
-      return emitError(loc) << "unsupported: wide byte access base";
-    arrayBytes = arrayType.getSize();
-    hasStaticSize = true;
-  } else if (auto sliceType = llvm::dyn_cast<emitrust::SliceType>(
-                 lvalueType.getValueType())) {
-    if (sliceType.getElementType() != byteType)
-      return emitError(loc) << "unsupported: wide byte access base";
-  } else {
-    return emitError(loc) << "unsupported: wide byte access base";
-  }
+  if (failed(Helper::validateBaseType(*this, *basePlace, loc, arrayBytes,
+                                      hasStaticSize)))
+    return failure();
 
   Value cursor = pointer->cursor
                      ? pointer->cursor
@@ -3180,7 +3467,7 @@ CImporter::resolveWideByteAccess(const ByteViewDeref &view, Location loc,
                << pointer->base->getName() << "' (" << arrayBytes << " bytes)";
     }
   }
-  return WideByteAccess{basePlace, cursor, valueType, byteWidth};
+  return WideByteAccess{*basePlace, cursor, valueType, byteWidth};
 }
 
 /// Returns the Rust scalar type name (`u32`, `i64`, `f32`, ...) the
@@ -3342,28 +3629,87 @@ bool CImporter::isOpaqueArmScalarLeaf(const clang::Expr *expr) const {
   }
 }
 
+struct OpaqueArmByteViewTag {};
+template <> struct CImporterHelper<OpaqueArmByteViewTag> {
+  static const clang::MemberExpr *
+  collectArmProjectionChain(const CImporter &imp, const clang::Expr *expr,
+                            llvm::SmallVectorImpl<const clang::Expr *> &chain) {
+    // Collect the projection chain leaf-first down to (and including) the
+    // ARM member; the classifier proved the shapes, so the casts hold.
+    for (const clang::Expr *cur = expr->IgnoreParenImpCasts();;) {
+      if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(cur)) {
+        chain.push_back(member);
+        const auto *field =
+            llvm::cast<clang::FieldDecl>(member->getMemberDecl());
+        if (imp.opaqueUnionArms.contains(field))
+          return member;
+        cur = member->getBase()->IgnoreParenImpCasts();
+        continue;
+      }
+      const auto *subscript = llvm::cast<clang::ArraySubscriptExpr>(cur);
+      chain.push_back(subscript);
+      cur = subscript->getBase()->IgnoreParenImpCasts();
+    }
+  }
+
+  static LogicalResult accumulateByteOffset(
+      CImporter &imp, llvm::ArrayRef<const clang::Expr *> chain,
+      IntegerType cursorType, Location loc, int64_t &constOff, Value &dynOff) {
+    // Accumulate the leaf's byte offset arm-outward: clang's ASTRecordLayout
+    // gives each member's authoritative offset, and a subscript adds its
+    // element-size-scaled index (constant-folded when it evaluates, a
+    // runtime i64 term otherwise) — the byte-region walk's precedent
+    // (`resolveByteRegionRef`).
+    for (const clang::Expr *link : llvm::reverse(chain)) {
+      if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(link)) {
+        const auto *field =
+            llvm::cast<clang::FieldDecl>(member->getMemberDecl());
+        constOff +=
+            static_cast<int64_t>(imp.astContext()
+                                     .getASTRecordLayout(field->getParent())
+                                     .getFieldOffset(field->getFieldIndex()) /
+                                 8);
+        continue;
+      }
+      const auto *subscript = llvm::cast<clang::ArraySubscriptExpr>(link);
+      uint64_t elementSize = imp.astContext()
+                                 .getTypeSizeInChars(subscript->getType())
+                                 .getQuantity();
+      clang::Expr::EvalResult eval;
+      if (subscript->getIdx()->EvaluateAsInt(eval, imp.astContext()) &&
+          !eval.HasSideEffects) {
+        constOff += eval.Val.getInt().getSExtValue() *
+                    static_cast<int64_t>(elementSize);
+        continue;
+      }
+      FailureOr<Value> index =
+          imp.emitSubscriptIndexRValue(subscript->getIdx(), loc); // FR-149
+      if (failed(index))
+        return failure();
+      if (!llvm::isa<IntegerType>((*index).getType()))
+        return emitError(loc) << "unsupported subscript index type";
+      Value index64 = imp.castToIntType(loc, *index, cursorType);
+      if (elementSize != 1) {
+        Value scale = imp.createIntConstant(loc, cursorType,
+                                            static_cast<int64_t>(elementSize));
+        index64 =
+            imp.builder.create<arith::MulIOp>(loc, index64, scale).getResult();
+      }
+      dynOff = dynOff ? imp.builder.create<arith::AddIOp>(loc, dynOff, index64)
+                            .getResult()
+                      : index64;
+    }
+    return success();
+  }
+};
+
 FailureOr<CImporter::WideByteAccess>
 CImporter::resolveOpaqueArmByteView(const clang::Expr *expr, Location loc,
                                     GlobalWriteback *writeback) {
-  // Collect the projection chain leaf-first down to (and including) the
-  // ARM member; the classifier proved the shapes, so the casts hold.
+  using Helper = CImporterHelper<OpaqueArmByteViewTag>;
   llvm::SmallVector<const clang::Expr *, 4> chain;
-  const clang::MemberExpr *armMember = nullptr;
-  for (const clang::Expr *cur = expr->IgnoreParenImpCasts(); !armMember;) {
-    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(cur)) {
-      chain.push_back(member);
-      const auto *field = llvm::cast<clang::FieldDecl>(member->getMemberDecl());
-      if (opaqueUnionArms.contains(field)) {
-        armMember = member;
-        break;
-      }
-      cur = member->getBase()->IgnoreParenImpCasts();
-      continue;
-    }
-    const auto *subscript = llvm::cast<clang::ArraySubscriptExpr>(cur);
-    chain.push_back(subscript);
-    cur = subscript->getBase()->IgnoreParenImpCasts();
-  }
+  const clang::MemberExpr *armMember =
+      Helper::collectArmProjectionChain(*this, expr, chain);
   const auto *armField =
       llvm::cast<clang::FieldDecl>(armMember->getMemberDecl());
   // The union's place resolves through the ordinary member-base machinery
@@ -3388,50 +3734,12 @@ CImporter::resolveOpaqueArmByteView(const clang::Expr *expr, Location loc,
                             loc, emitrust::LValueType::get(blobType),
                             *unionPlace, builder.getStringAttr("opaque"))
                         .getResult();
-  // Accumulate the leaf's byte offset arm-outward: clang's ASTRecordLayout
-  // gives each member's authoritative offset, and a subscript adds its
-  // element-size-scaled index (constant-folded when it evaluates, a
-  // runtime i64 term otherwise) — the byte-region walk's precedent
-  // (`resolveByteRegionRef`).
   int64_t constOff = 0;
   Value dynOff;
   IntegerType cursorType = builder.getIntegerType(64);
-  for (const clang::Expr *link : llvm::reverse(chain)) {
-    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(link)) {
-      const auto *field = llvm::cast<clang::FieldDecl>(member->getMemberDecl());
-      constOff +=
-          static_cast<int64_t>(astContext()
-                                   .getASTRecordLayout(field->getParent())
-                                   .getFieldOffset(field->getFieldIndex()) /
-                               8);
-      continue;
-    }
-    const auto *subscript = llvm::cast<clang::ArraySubscriptExpr>(link);
-    uint64_t elementSize =
-        astContext().getTypeSizeInChars(subscript->getType()).getQuantity();
-    clang::Expr::EvalResult eval;
-    if (subscript->getIdx()->EvaluateAsInt(eval, astContext()) &&
-        !eval.HasSideEffects) {
-      constOff +=
-          eval.Val.getInt().getSExtValue() * static_cast<int64_t>(elementSize);
-      continue;
-    }
-    FailureOr<Value> index =
-        emitSubscriptIndexRValue(subscript->getIdx(), loc); // FR-149
-    if (failed(index))
-      return failure();
-    if (!llvm::isa<IntegerType>((*index).getType()))
-      return emitError(loc) << "unsupported subscript index type";
-    Value index64 = castToIntType(loc, *index, cursorType);
-    if (elementSize != 1) {
-      Value scale =
-          createIntConstant(loc, cursorType, static_cast<int64_t>(elementSize));
-      index64 = builder.create<arith::MulIOp>(loc, index64, scale).getResult();
-    }
-    dynOff =
-        dynOff ? builder.create<arith::AddIOp>(loc, dynOff, index64).getResult()
-               : index64;
-  }
+  if (failed(Helper::accumulateByteOffset(*this, chain, cursorType, loc,
+                                          constOff, dynOff)))
+    return failure();
   FailureOr<Type> leafType = mapType(expr->getType(), loc);
   if (failed(leafType))
     return failure();
@@ -3864,7 +4172,567 @@ CImporter::emitPointerLValueRead(const clang::Expr *glvalue, Location loc,
   return emitPointerVarRead(var, loc);
 }
 
+struct EmitPointerRValueTag {};
+template <> struct CImporterHelper<EmitPointerRValueTag> {
+  static FailureOr<PtrExprValue>
+  castFallback(CImporter &imp, const clang::ImplicitCastExpr *cast,
+               Location loc) {
+    // FR-129: name the ctype locale table before falling back to the
+    // mechanism wording — see ctypeTableAccessorName.
+    if (llvm::StringRef accessor = ctypeTableAccessorName(cast->getSubExpr());
+        !accessor.empty())
+      return emitError(loc)
+             << "unsupported: locale ctype table lookup through '" << accessor
+             << "' (the <ctype.h> classifiers are macros over a locale table)";
+    // FR-217: name the padded string table rather than the cast kind. A
+    // row of an admitted table is an i8-array place, not a pointer VALUE:
+    // the padded lowering gives it no address to compare, test against
+    // NULL, or store into a `const char *`. This rejection is what keeps
+    // `while (t[i])` and `t[i] == t[j]` from silently answering against
+    // padding instead of against pointers.
+    if (const clang::ArraySubscriptExpr *row =
+            imp.stringTableRow(cast->getSubExpr()))
+      return emitError(loc)
+             << "unsupported: row of string table '"
+             << llvm::cast<clang::DeclRefExpr>(
+                    row->getBase()->IgnoreParenImpCasts())
+                    ->getDecl()
+                    ->getName()
+             << "' used as a pointer value (the padded lowering gives its "
+                "rows no address)";
+    return emitError(loc) << "unsupported pointer cast ("
+                          << cast->getCastKindName() << ")";
+  }
+
+  static FailureOr<PtrExprValue>
+  fromLoad(CImporter &imp, const clang::ImplicitCastExpr *cast, Location loc) {
+    bool unmodeled = false;
+    FailureOr<PtrExprValue> read =
+        imp.emitPointerLValueRead(cast->getSubExpr(), loc, unmodeled);
+    if (!unmodeled)
+      return read;
+    return castFallback(imp, cast, loc);
+  }
+
+  static FailureOr<PtrExprValue> fromDecay(CImporter &imp,
+                                           const clang::ImplicitCastExpr *cast,
+                                           IntegerType cursorType,
+                                           Location loc) {
+    // A decayed array is its own base at cursor 0; a decayed string
+    // literal — or `__func__`, whose function-name literal is the same
+    // shape (C99-29) — is its read-only backing array at cursor 0 (the
+    // backing was created at the declaration of the pointer bound to
+    // it); a decayed row of a multi-dimensional array (`arr[i]` in
+    // `arr[i][j]` or `q = arr[i]`) decomposes the subscript into the
+    // base's flat cursor.
+    const clang::Expr *sub = stripTrivia(cast->getSubExpr());
+    if (const clang::StringLiteral *literal = underlyingStringLiteral(sub)) {
+      // The backing is created on demand (C99-28): an anonymous decayed
+      // literal (`*("abc" + i)`, `&"abc"[i]`) is the same read-only
+      // region shape as a literal bound to a pointer variable, whose
+      // declaration created the backing ahead of this walk.
+      FailureOr<Value> backing = imp.getOrCreateLiteralBacking(literal, loc);
+      if (failed(backing))
+        return failure();
+      return PtrExprValue{nullptr, imp.createIntConstant(loc, cursorType, 0),
+                          *backing};
+    }
+    // A decayed block-scope compound literal (C99-13) materializes its
+    // anonymous temp here — the evaluation point, which is where C
+    // starts the object's lifetime — and decomposes to (backing,
+    // cursor 0) like a decayed named array.
+    if (const auto *compound =
+            llvm::dyn_cast<clang::CompoundLiteralExpr>(sub)) {
+      FailureOr<const clang::VarDecl *> backing =
+          imp.materializeCompoundLiteralBase(compound);
+      if (failed(backing))
+        return failure();
+      return PtrExprValue{*backing, imp.createIntConstant(loc, cursorType, 0)};
+    }
+    if (const auto *subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(sub))
+      return imp.emitSubscriptPointer(subscript);
+    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
+    const auto *var =
+        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    if (!var)
+      return castFallback(imp, cast, loc);
+    // A decayed global array is a global region base (CTS-P4/P6); its
+    // element accesses stage the global like any direct element access.
+    // The canonical declaration keys every consumer (pointer-local
+    // bindings, global pointer assignments, and direct dereference
+    // forms), matching the analysis's canonicalized base records.
+    if (!var->hasLocalStorage())
+      var = var->getCanonicalDecl();
+    return PtrExprValue{var, imp.createIntConstant(loc, cursorType, 0)};
+  }
+
+  static FailureOr<PtrExprValue>
+  fromImplicitCast(CImporter &imp, const clang::ImplicitCastExpr *cast,
+                   IntegerType cursorType, Location loc) {
+    switch (cast->getCastKind()) {
+    case clang::CK_NoOp:
+      return imp.emitPointerRValue(cast->getSubExpr());
+    case clang::CK_LValueToRValue:
+      return fromLoad(imp, cast, loc);
+    case clang::CK_ArrayToPointerDecay:
+      return fromDecay(imp, cast, cursorType, loc);
+    default:
+      return castFallback(imp, cast, loc);
+    }
+  }
+
+  // Walks the member chain `baseExpr` down to its root, accumulating the
+  // constant byte `offset`; false when the chain is not a plain `.`-only
+  // member path.
+  static FailureOr<bool>
+  walkByteRegionMemberOffset(CImporter &imp, int64_t &offset,
+                             const clang::Expr *&baseExpr, Location loc) {
+    while (const auto *m = llvm::dyn_cast<clang::MemberExpr>(baseExpr)) {
+      const auto *walkField =
+          llvm::dyn_cast<clang::FieldDecl>(m->getMemberDecl());
+      if (!walkField || m->isArrow())
+        return false;
+      if (failed(imp.checkSpecialArrayMemberAccess(walkField, loc)))
+        return failure();
+      offset +=
+          static_cast<int64_t>(imp.astContext()
+                                   .getASTRecordLayout(walkField->getParent())
+                                   .getFieldOffset(walkField->getFieldIndex()) /
+                               8);
+      baseExpr = m->getBase()->IgnoreParenImpCasts();
+    }
+    return true;
+  }
+
+  static FailureOr<PtrExprValue>
+  fromAddrOfMember(CImporter &imp, const clang::MemberExpr *memberExpr,
+                   IntegerType cursorType, Location loc) {
+    // CTS-BR (00216): `&x.member` inside a byte-region aggregate is
+    // the region base at the member's constant byte offset — union
+    // arms included (every arm is a view of the one region).
+    if (const auto *field =
+            llvm::dyn_cast<clang::FieldDecl>(memberExpr->getMemberDecl());
+        field && imp.isByteRegionRecord(field->getParent())) {
+      int64_t offset = 0;
+      const clang::Expr *baseExpr = memberExpr;
+      FailureOr<bool> supported =
+          walkByteRegionMemberOffset(imp, offset, baseExpr, loc);
+      if (failed(supported))
+        return failure();
+      const auto *rootRef =
+          *supported ? llvm::dyn_cast<clang::DeclRefExpr>(baseExpr) : nullptr;
+      const auto *rootVar =
+          rootRef ? llvm::dyn_cast<clang::VarDecl>(rootRef->getDecl())
+                  : nullptr;
+      if (rootVar && imp.isByteRegionAggregate(rootVar->getType())) {
+        const clang::VarDecl *regionRoot =
+            rootVar->hasLocalStorage() ? rootVar : rootVar->getCanonicalDecl();
+        return PtrExprValue{regionRoot,
+                            imp.createIntConstant(loc, cursorType, offset)};
+      }
+    }
+    // `&s.b` / `&g.b`: the degenerate (cursor-less) member-rooted form
+    // of the struct object (CTS-P9). Union storage has no unaliased
+    // member place to root a region at.
+    MemberAddressTarget target = classifyMemberAddress(memberExpr);
+    if (target.touchesUnion)
+      return emitError(loc)
+             << "unsupported: taking the address of a union member";
+    if (target.root) {
+      const clang::VarDecl *root = target.root;
+      if (!root->hasLocalStorage())
+        root = root->getCanonicalDecl();
+      PtrExprValue value{root, Value()};
+      value.member = target.field;
+      return value;
+    }
+    return emitError(loc) << "unsupported pointer target expression";
+  }
+
+  static FailureOr<PtrExprValue> fromAddrOf(CImporter &imp,
+                                            const clang::UnaryOperator *unary,
+                                            IntegerType cursorType,
+                                            Location loc) {
+    const clang::Expr *sub = stripTrivia(unary->getSubExpr());
+    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub)) {
+      const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+      if (!var)
+        return emitError(loc) << "unsupported pointer target";
+      if (isPointerType(var->getType()))
+        return emitError(loc)
+               << "unsupported: taking the address of a pointer variable";
+      // CTS-BR (00216): the whole-object address of a byte-region
+      // aggregate is the region base at byte cursor 0, sliceable like
+      // a decayed byte array.
+      if (imp.isByteRegionAggregate(var->getType())) {
+        if (!var->hasLocalStorage())
+          var = var->getCanonicalDecl();
+        return PtrExprValue{var, imp.createIntConstant(loc, cursorType, 0)};
+      }
+      // `&x`: the degenerate (cursor-less) form of the scalar or struct
+      // object itself. A global object is a global region base
+      // (CTS-P4), staged at each access.
+      if (!var->hasLocalStorage())
+        var = var->getCanonicalDecl();
+      return PtrExprValue{var, Value()};
+    }
+    if (const auto *subscript =
+            llvm::dyn_cast<clang::ArraySubscriptExpr>(sub)) {
+      // `&arr[i]` (via the decay of `arr`), `&q[i]` (i.e. `q + i`), and
+      // nested `&arr[i][j]` all decompose the subscript base and offset
+      // it by the (row-scaled) index; a literal-backed base keeps its
+      // read-only backing through the decomposition.
+      return imp.emitSubscriptPointer(subscript);
+    }
+    if (const auto *memberExpr = llvm::dyn_cast<clang::MemberExpr>(sub))
+      return fromAddrOfMember(imp, memberExpr, cursorType, loc);
+    // `&(struct S){...}` (C99-13): the degenerate (cursor-less) form of
+    // the literal's freshly materialized anonymous temp.
+    if (const auto *compound =
+            llvm::dyn_cast<clang::CompoundLiteralExpr>(sub)) {
+      FailureOr<const clang::VarDecl *> backing =
+          imp.materializeCompoundLiteralBase(compound);
+      if (failed(backing))
+        return failure();
+      return PtrExprValue{*backing, Value()};
+    }
+    return emitError(loc) << "unsupported pointer target expression";
+  }
+
+  static FailureOr<PtrExprValue>
+  fromGlobalIncDec(CImporter &imp, const clang::VarDecl *var,
+                   const clang::UnaryOperator *unary, IntegerType cursorType,
+                   Location loc) {
+    // `g++` on a pointer-typed global walks its stored i64 cursor
+    // global (CTS-P4).
+    auto globalIt = var ? imp.pointerGlobals.find(var->getCanonicalDecl())
+                        : imp.pointerGlobals.end();
+    if (globalIt == imp.pointerGlobals.end())
+      return emitError(loc) << "unsupported: ++/-- on this pointer expression";
+    const PointerGlobalInfo &info = globalIt->second;
+    if (info.cursorSymbol.empty())
+      return emitError(loc) << "unsupported: arithmetic on the address "
+                               "of a scalar object";
+    Value current =
+        imp.builder
+            .create<emitrust::GlobalLoadOp>(loc, cursorType,
+                                            imp.globalSymbol(info.cursorSymbol))
+            .getResult();
+    Value one = imp.createIntConstant(loc, cursorType, 1);
+    Value next =
+        unary->isIncrementOp()
+            ? imp.builder.create<arith::AddIOp>(loc, current, one).getResult()
+            : imp.builder.create<arith::SubIOp>(loc, current, one).getResult();
+    imp.builder.create<emitrust::GlobalStoreOp>(
+        loc, next, imp.globalSymbol(info.cursorSymbol));
+    return PtrExprValue{info.base, unary->isPostfix() ? current : next};
+  }
+
+  static FailureOr<PtrExprValue> fromIncDec(CImporter &imp,
+                                            const clang::UnaryOperator *unary,
+                                            IntegerType cursorType,
+                                            Location loc) {
+    // `p++` / `--p` in pointer-value position: update the cursor cell and
+    // yield the pre-value (postfix) or post-value (prefix) per C. Both
+    // pointer locals and slice parameters carry cursor cells. Walking a
+    // pointer to a whole row would need a row-scaled step (CTS-P scope).
+    if (pointsToArray(unary->getSubExpr()->getType()))
+      return emitError(loc)
+             << "unsupported: arithmetic on a pointer to an array";
+    const clang::VarDecl *var = asVarRef(unary->getSubExpr());
+    if (!var)
+      var = asGlobalDataPointerRef(unary->getSubExpr());
+    // `(*s)++` on a planned cursor parameter (C99-43 slice 1) advances
+    // the parameter's cursor cell exactly like `*s = *s + 1`: the
+    // parameter's own pointer-local binding carries the cell.
+    if (!var)
+      if (const clang::ParmVarDecl *cursorParam =
+              asPointerPointerParamDeref(unary->getSubExpr());
+          cursorParam && imp.cursorParams.contains(cursorParam))
+        var = cursorParam;
+    auto it = var ? imp.pointerLocals.find(var) : imp.pointerLocals.end();
+    if (it == imp.pointerLocals.end())
+      return fromGlobalIncDec(imp, var, unary, cursorType, loc);
+    const PointerLocalInfo &info = it->second;
+    if (!info.cursorCell) // Defensive; rejected at the declaration.
+      return emitError(loc)
+             << "unsupported: arithmetic on the address of a scalar object";
+    Value current = imp.loadPlace(loc, info.cursorCell);
+    Value one = imp.createIntConstant(loc, cursorType, 1);
+    Value next =
+        unary->isIncrementOp()
+            ? imp.builder.create<arith::AddIOp>(loc, current, one).getResult()
+            : imp.builder.create<arith::SubIOp>(loc, current, one).getResult();
+    imp.builder.create<memref::StoreOp>(loc, next, info.cursorCell);
+    Value nonNull;
+    if (info.nonNullCell)
+      nonNull = imp.loadPlace(loc, info.nonNullCell);
+    Value baseIndex;
+    if (info.baseIndexCell)
+      baseIndex = imp.loadPlace(loc, info.baseIndexCell);
+    PtrExprValue result{
+        info.base,           unary->isPostfix() ? current : next,
+        info.literalBacking, nonNull,
+        baseIndex,           info.multiBases};
+    // FR-93: a member-array-backed pointer walks inside its member.
+    result.member = info.member;
+    result.backing = info.backing;
+    return result;
+  }
+
+  static FailureOr<PtrExprValue>
+  fromBinaryAddSub(CImporter &imp, const clang::BinaryOperator *binary,
+                   IntegerType cursorType, Location loc) {
+    clang::BinaryOperatorKind opcode = binary->getOpcode();
+    // `p + n` / `p - n` / `n + p`: cursor arithmetic. The operands are
+    // emitted in source order (C leaves the order unspecified). Walking
+    // a pointer to a whole row would need a row-scaled step (CTS-P
+    // scope).
+    bool lhsIsPointer = isPointerType(binary->getLHS()->getType());
+    const clang::Expr *pointerSide =
+        lhsIsPointer ? binary->getLHS() : binary->getRHS();
+    if (pointsToArray(pointerSide->getType()))
+      return emitError(loc)
+             << "unsupported: arithmetic on a pointer to an array";
+    FailureOr<PtrExprValue> pointer;
+    FailureOr<Value> amount;
+    if (lhsIsPointer) {
+      pointer = imp.emitPointerRValue(binary->getLHS());
+      if (failed(pointer))
+        return failure();
+      amount = imp.emitRValue(binary->getRHS());
+    } else {
+      amount = imp.emitRValue(binary->getLHS());
+      if (failed(amount))
+        return failure();
+      pointer = imp.emitPointerRValue(binary->getRHS());
+      if (failed(pointer))
+        return failure();
+    }
+    if (failed(amount))
+      return failure();
+    if (!llvm::isa<IntegerType>((*amount).getType()))
+      return emitError(loc) << "unsupported pointer offset type";
+    if (!pointer->cursor)
+      return emitError(loc)
+             << "unsupported: arithmetic on the address of a scalar object";
+    Value offset = imp.castToIntType(loc, *amount, cursorType);
+    Value cursor =
+        opcode == clang::BO_Add
+            ? imp.builder.create<arith::AddIOp>(loc, pointer->cursor, offset)
+                  .getResult()
+            : imp.builder.create<arith::SubIOp>(loc, pointer->cursor, offset)
+                  .getResult();
+    PtrExprValue result{pointer->base,           cursor,
+                        pointer->literalBacking, pointer->nonNull,
+                        pointer->baseIndex,      pointer->multiBases};
+    // FR-93: a member-array-backed pointer walks inside its member.
+    result.member = pointer->member;
+    result.backing = pointer->backing;
+    return result;
+  }
+
+  static FailureOr<PtrExprValue>
+  fromOwnerIndexCall(CImporter &imp, const clang::CallExpr *call,
+                     const clang::FunctionDecl *callee,
+                     const clang::FunctionDecl *canonical, Location loc) {
+    const clang::VarDecl *ownerBase = imp.methodPlans.lookup(canonical);
+    // FR-195: never look a callee up under a name a DIFFERENT C
+    // spelling owns -- a collision loser reaching here must miss (and
+    // take the located rejection below), not land on the survivor.
+    std::string collision = imp.collisionSymbolFor(callee);
+    func::FuncOp target = imp.functions.lookup(
+        collision.empty() ? imp.mlirFuncName(callee) : collision);
+    if (!ownerBase || !target) // Defensive; every plan pairs the two.
+      return emitError(loc)
+             << "unsupported: call to unimported owner-index method";
+    const clang::VarDecl *argBase = nullptr;
+    FailureOr<Value> result =
+        imp.emitMethodCallSite(call, target, ownerBase, loc, &argBase);
+    if (failed(result))
+      return failure();
+    if (!argBase) // Defensive; planOwners requires >=1 pointer param.
+      return emitError(loc)
+             << "unsupported: owner-index-returning call has no pointer "
+                "argument to root the result at";
+    return PtrExprValue{argBase, *result};
+  }
+
+  static FailureOr<PtrExprValue>
+  fromParamCursorCall(CImporter &imp, const clang::CallExpr *call,
+                      CImporter::ParamCursorReturnPlan plan,
+                      IntegerType cursorType, Location loc) {
+    CImporter::ParamCursorCallCapture saved = imp.paramCursorCallCapture;
+    imp.paramCursorCallCapture = CImporter::ParamCursorCallCapture();
+    imp.paramCursorCallCapture.call = call;
+    imp.paramCursorCallCapture.argIndex = plan.paramIndex;
+    FailureOr<Value> result = imp.emitCall(call);
+    CImporter::ParamCursorCallCapture captured = imp.paramCursorCallCapture;
+    imp.paramCursorCallCapture = saved;
+    if (failed(result))
+      return failure();
+    // The re-slice needs a caller-local single-object region behind
+    // the rooted argument (a string-literal backing, a staged global
+    // copy, or a member window has no whole-region place the
+    // returned cursor could re-index).
+    if (!captured.base || !captured.cursor)
+      return emitError(loc)
+             << "unsupported: returned pointer value (the rooted "
+                "region argument is not a caller-local region)";
+    if (plan.nullable) {
+      // Option-of-cursor (FR-99's op set with an i64 payload): the
+      // result lands in a temp place, the discriminant is `is_some`
+      // (the CTS-P8 flag), and the payload reads `unwrap_or(0)` —
+      // dead while the flag is false, so the 0 is unobservable in a
+      // defined program (dereferencing NULL is UB).
+      Value temp = imp.createVariablePlace(loc, Type(imp.optionCursorType()));
+      imp.builder.create<emitrust::AssignOp>(loc, temp, *result);
+      Value flag = imp.builder
+                       .create<emitrust::MethodCallOp>(
+                           loc, TypeRange{imp.builder.getI1Type()}, temp,
+                           imp.builder.getStringAttr("is_some"), ValueRange{})
+                       .getResult(0);
+      Value zero = imp.createIntConstant(loc, cursorType, 0);
+      Value payload =
+          imp.builder
+              .create<emitrust::MethodCallOp>(
+                  loc, TypeRange{cursorType}, temp,
+                  imp.builder.getStringAttr("unwrap_or"), ValueRange{zero})
+              .getResult(0);
+      Value cursor =
+          imp.builder.create<arith::AddIOp>(loc, captured.cursor, payload)
+              .getResult();
+      PtrExprValue value{captured.base, cursor};
+      value.nonNull = flag;
+      return value;
+    }
+    Value cursor =
+        imp.builder.create<arith::AddIOp>(loc, captured.cursor, *result)
+            .getResult();
+    return PtrExprValue{captured.base, cursor};
+  }
+
+  static FailureOr<PtrExprValue>
+  fromStrchrCall(CImporter &imp, const clang::CallExpr *search, bool reverse,
+                 IntegerType cursorType, Location loc) {
+    PtrExprValue region;
+    FailureOr<Value> index = imp.emitStrchrIndex(search, reverse, region);
+    if (failed(index))
+      return failure();
+    if (!region.cursor)
+      return emitError(loc)
+             << "unsupported: strchr over a region with no cursor";
+    Value minusOne = imp.createIntConstant(loc, cursorType, -1);
+    Value zero = imp.createIntConstant(loc, cursorType, 0);
+    Value found = imp.builder
+                      .create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne,
+                                             *index, minusOne)
+                      .getResult();
+    Value payload =
+        imp.builder.create<arith::SelectOp>(loc, found, *index, zero)
+            .getResult();
+    PtrExprValue value = region;
+    value.cursor =
+        imp.builder.create<arith::AddIOp>(loc, region.cursor, payload)
+            .getResult();
+    value.nonNull = found;
+    return value;
+  }
+
+  static FailureOr<PtrExprValue> fromCall(CImporter &imp,
+                                          const clang::CallExpr *call,
+                                          IntegerType cursorType, Location loc,
+                                          bool &handled) {
+    // `strchr(s, c)` as a POINTER VALUE. The hosted helper already returns
+    // index-or-(-1) into argument 0's region, so the decomposition is the
+    // FR-104 nullable one: same region, cursor advanced by the index, and
+    // the CTS-P8 non-null flag is `index != -1`. The dead payload is
+    // clamped to 0 exactly as the Option-of-cursor arm's `unwrap_or(0)`
+    // does -- unobservable in a defined program, because dereferencing the
+    // null a failed search returns is UB.
+    bool reverse = false;
+    if (const clang::CallExpr *search = imp.asHostedStrchrCall(call, reverse)) {
+      handled = true;
+      return fromStrchrCall(imp, search, reverse, cursorType, loc);
+    }
+    if (const clang::FunctionDecl *callee = call->getDirectCallee()) {
+      const clang::FunctionDecl *canonical = callee->getCanonicalDecl();
+      if (imp.ownerIndexReturns.contains(canonical)) {
+        handled = true;
+        return fromOwnerIndexCall(imp, call, callee, canonical, loc);
+      }
+      // `f(...)` on a free function proven to return an i64 cursor into
+      // the region of ONE of its own slice parameters (FR-104): the call
+      // IS the pointer's (base, cursor) decomposition. Slice-parameter
+      // coordinates are RELATIVE (emitBorrowArgument reslices the
+      // argument's region AT its cursor), so the pointer's cursor is
+      // argument-cursor-at-call + the returned relative cursor, and its
+      // base is the rooted argument's own region. The capture channel is
+      // filled by `emitCall`'s single argument-materialization pass, so
+      // the argument is evaluated exactly once.
+      if (auto planIt = imp.paramCursorReturns.find(canonical);
+          planIt != imp.paramCursorReturns.end()) {
+        handled = true;
+        return fromParamCursorCall(imp, call, planIt->second, cursorType, loc);
+      }
+    }
+    return PtrExprValue{};
+  }
+  static FailureOr<PtrExprValue>
+  tryFromCStyleCast(CImporter &imp, const clang::CStyleCastExpr *cstyle,
+                    Location loc, bool &handled) {
+    // CTS-BR (00216): `(u8 *)&x` / `(u8 *)p` over a byte-region aggregate
+    // is the region base itself — a byte view of a padding-free all-u8
+    // object is the object. A byte view of any OTHER aggregate would
+    // expose object representation the typed model never materializes;
+    // that cast is the located rejection authored by the byte-region
+    // contract.
+    clang::QualType destType = cstyle->getType().getCanonicalType();
+    clang::QualType srcType =
+        cstyle->getSubExpr()->getType().getCanonicalType();
+    if (!destType->isPointerType() ||
+        !imp.isU8ScalarType(destType->getPointeeType()) ||
+        !srcType->isPointerType())
+      return PtrExprValue{};
+    clang::QualType pointee = srcType->getPointeeType();
+    if (imp.isByteRegionAggregate(pointee)) {
+      handled = true;
+      return imp.emitPointerRValue(cstyle->getSubExpr());
+    }
+    if (pointee.getCanonicalType()->getAsRecordDecl()) {
+      handled = true;
+      return emitError(loc) << "unsupported: byte view of an aggregate "
+                               "with non-byte members";
+    }
+    return PtrExprValue{};
+  }
+
+  static FailureOr<PtrExprValue>
+  tryFromValueAssign(CImporter &imp, const clang::BinaryOperator *binary,
+                     Location loc, bool &handled) {
+    // `p = <pointer expr>` in VALUE position -- `while ((s = strchr(s, c)))`
+    // and `for (...; s = strchr(s, c); ...)`. C's value of an assignment is
+    // the value stored, so this performs the ordinary rebind through the one
+    // function responsible for pointer stores and then decomposes the
+    // pointer local itself. Order matters and is the whole content of the
+    // arm: store first, read back second, so the condition sees the NEW
+    // cursor and the new CTS-P8 non-null flag rather than the old ones.
+    if (binary->getOpcode() != clang::BO_Assign ||
+        isFunctionPointer(binary->getLHS()->getType()))
+      return PtrExprValue{};
+    const clang::VarDecl *var = asVarRef(binary->getLHS());
+    if (!var ||
+        (!imp.pointerLocals.contains(var) && !imp.pointerRegions.tracks(var)))
+      return PtrExprValue{};
+    handled = true;
+    if (failed(imp.storePointerAssign(loc, var, binary->getRHS())))
+      return failure();
+    return imp.emitPointerLocalRead(loc, var);
+  }
+};
+
 FailureOr<PtrExprValue> CImporter::emitPointerRValue(const clang::Expr *expr) {
+  using Helper = CImporterHelper<EmitPointerRValueTag>;
   const clang::Expr *e = stripTrivia(expr);
   Location loc = translateLoc(e->getBeginLoc());
   IntegerType cursorType = builder.getIntegerType(64);
@@ -3898,517 +4766,42 @@ FailureOr<PtrExprValue> CImporter::emitPointerRValue(const clang::Expr *expr) {
       return read;
   }
 
-  auto castFallback =
-      [&](const clang::ImplicitCastExpr *cast) -> FailureOr<PtrExprValue> {
-    // FR-129: name the ctype locale table before falling back to the
-    // mechanism wording — see ctypeTableAccessorName.
-    if (llvm::StringRef accessor = ctypeTableAccessorName(cast->getSubExpr());
-        !accessor.empty())
-      return emitError(loc)
-             << "unsupported: locale ctype table lookup through '" << accessor
-             << "' (the <ctype.h> classifiers are macros over a locale table)";
-    // FR-217: name the padded string table rather than the cast kind. A
-    // row of an admitted table is an i8-array place, not a pointer VALUE:
-    // the padded lowering gives it no address to compare, test against
-    // NULL, or store into a `const char *`. This rejection is what keeps
-    // `while (t[i])` and `t[i] == t[j]` from silently answering against
-    // padding instead of against pointers.
-    if (const clang::ArraySubscriptExpr *row =
-            stringTableRow(cast->getSubExpr()))
-      return emitError(loc)
-             << "unsupported: row of string table '"
-             << llvm::cast<clang::DeclRefExpr>(
-                    row->getBase()->IgnoreParenImpCasts())
-                    ->getDecl()
-                    ->getName()
-             << "' used as a pointer value (the padded lowering gives its "
-                "rows no address)";
-    return emitError(loc) << "unsupported pointer cast ("
-                          << cast->getCastKindName() << ")";
-  };
-  auto fromLoad =
-      [&](const clang::ImplicitCastExpr *cast) -> FailureOr<PtrExprValue> {
-    bool unmodeled = false;
-    FailureOr<PtrExprValue> read =
-        emitPointerLValueRead(cast->getSubExpr(), loc, unmodeled);
-    if (!unmodeled)
-      return read;
-    return castFallback(cast);
-  };
-  auto fromDecay =
-      [&](const clang::ImplicitCastExpr *cast) -> FailureOr<PtrExprValue> {
-    // A decayed array is its own base at cursor 0; a decayed string
-    // literal — or `__func__`, whose function-name literal is the same
-    // shape (C99-29) — is its read-only backing array at cursor 0 (the
-    // backing was created at the declaration of the pointer bound to
-    // it); a decayed row of a multi-dimensional array (`arr[i]` in
-    // `arr[i][j]` or `q = arr[i]`) decomposes the subscript into the
-    // base's flat cursor.
-    const clang::Expr *sub = stripTrivia(cast->getSubExpr());
-    if (const clang::StringLiteral *literal = underlyingStringLiteral(sub)) {
-      // The backing is created on demand (C99-28): an anonymous decayed
-      // literal (`*("abc" + i)`, `&"abc"[i]`) is the same read-only
-      // region shape as a literal bound to a pointer variable, whose
-      // declaration created the backing ahead of this walk.
-      FailureOr<Value> backing = getOrCreateLiteralBacking(literal, loc);
-      if (failed(backing))
-        return failure();
-      return PtrExprValue{nullptr, createIntConstant(loc, cursorType, 0),
-                          *backing};
-    }
-    // A decayed block-scope compound literal (C99-13) materializes its
-    // anonymous temp here — the evaluation point, which is where C
-    // starts the object's lifetime — and decomposes to (backing,
-    // cursor 0) like a decayed named array.
-    if (const auto *compound =
-            llvm::dyn_cast<clang::CompoundLiteralExpr>(sub)) {
-      FailureOr<const clang::VarDecl *> backing =
-          materializeCompoundLiteralBase(compound);
-      if (failed(backing))
-        return failure();
-      return PtrExprValue{*backing, createIntConstant(loc, cursorType, 0)};
-    }
-    if (const auto *subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(sub))
-      return emitSubscriptPointer(subscript);
-    const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub);
-    const auto *var =
-        ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
-    if (!var)
-      return castFallback(cast);
-    // A decayed global array is a global region base (CTS-P4/P6); its
-    // element accesses stage the global like any direct element access.
-    // The canonical declaration keys every consumer (pointer-local
-    // bindings, global pointer assignments, and direct dereference
-    // forms), matching the analysis's canonicalized base records.
-    if (!var->hasLocalStorage())
-      var = var->getCanonicalDecl();
-    return PtrExprValue{var, createIntConstant(loc, cursorType, 0)};
-  };
-  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
-    switch (cast->getCastKind()) {
-    case clang::CK_NoOp:
-      return emitPointerRValue(cast->getSubExpr());
-    case clang::CK_LValueToRValue:
-      return fromLoad(cast);
-    case clang::CK_ArrayToPointerDecay:
-      return fromDecay(cast);
-    default:
-      return castFallback(cast);
-    }
-  }
+  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(e))
+    return Helper::fromImplicitCast(*this, cast, cursorType, loc);
 
-  // CTS-BR (00216): `(u8 *)&x` / `(u8 *)p` over a byte-region aggregate
-  // is the region base itself — a byte view of a padding-free all-u8
-  // object is the object. A byte view of any OTHER aggregate would
-  // expose object representation the typed model never materializes;
-  // that cast is the located rejection authored by the byte-region
-  // contract.
   if (const auto *cstyle = llvm::dyn_cast<clang::CStyleCastExpr>(e)) {
-    clang::QualType destType = cstyle->getType().getCanonicalType();
-    clang::QualType srcType =
-        cstyle->getSubExpr()->getType().getCanonicalType();
-    if (destType->isPointerType() &&
-        isU8ScalarType(destType->getPointeeType()) &&
-        srcType->isPointerType()) {
-      clang::QualType pointee = srcType->getPointeeType();
-      if (isByteRegionAggregate(pointee))
-        return emitPointerRValue(cstyle->getSubExpr());
-      if (pointee.getCanonicalType()->getAsRecordDecl())
-        return emitError(loc) << "unsupported: byte view of an aggregate "
-                                 "with non-byte members";
-    }
+    bool handled = false;
+    FailureOr<PtrExprValue> result =
+        Helper::tryFromCStyleCast(*this, cstyle, loc, handled);
+    if (handled)
+      return result;
   }
 
-  // Walks the member chain `baseExpr` down to its root, accumulating the
-  // constant byte `offset`; false when the chain is not a plain `.`-only
-  // member path.
-  auto walkByteRegionMemberOffset =
-      [&](int64_t &offset, const clang::Expr *&baseExpr) -> FailureOr<bool> {
-    while (const auto *m = llvm::dyn_cast<clang::MemberExpr>(baseExpr)) {
-      const auto *walkField =
-          llvm::dyn_cast<clang::FieldDecl>(m->getMemberDecl());
-      if (!walkField || m->isArrow())
-        return false;
-      if (failed(checkSpecialArrayMemberAccess(walkField, loc)))
-        return failure();
-      offset +=
-          static_cast<int64_t>(astContext()
-                                   .getASTRecordLayout(walkField->getParent())
-                                   .getFieldOffset(walkField->getFieldIndex()) /
-                               8);
-      baseExpr = m->getBase()->IgnoreParenImpCasts();
-    }
-    return true;
-  };
-  auto fromAddrOf =
-      [&](const clang::UnaryOperator *unary) -> FailureOr<PtrExprValue> {
-    const clang::Expr *sub = stripTrivia(unary->getSubExpr());
-    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(sub)) {
-      const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
-      if (!var)
-        return emitError(loc) << "unsupported pointer target";
-      if (isPointerType(var->getType()))
-        return emitError(loc)
-               << "unsupported: taking the address of a pointer variable";
-      // CTS-BR (00216): the whole-object address of a byte-region
-      // aggregate is the region base at byte cursor 0, sliceable like
-      // a decayed byte array.
-      if (isByteRegionAggregate(var->getType())) {
-        if (!var->hasLocalStorage())
-          var = var->getCanonicalDecl();
-        return PtrExprValue{var, createIntConstant(loc, cursorType, 0)};
-      }
-      // `&x`: the degenerate (cursor-less) form of the scalar or struct
-      // object itself. A global object is a global region base
-      // (CTS-P4), staged at each access.
-      if (!var->hasLocalStorage())
-        var = var->getCanonicalDecl();
-      return PtrExprValue{var, Value()};
-    }
-    if (const auto *subscript =
-            llvm::dyn_cast<clang::ArraySubscriptExpr>(sub)) {
-      // `&arr[i]` (via the decay of `arr`), `&q[i]` (i.e. `q + i`), and
-      // nested `&arr[i][j]` all decompose the subscript base and offset
-      // it by the (row-scaled) index; a literal-backed base keeps its
-      // read-only backing through the decomposition.
-      return emitSubscriptPointer(subscript);
-    }
-    if (const auto *memberExpr = llvm::dyn_cast<clang::MemberExpr>(sub)) {
-      // CTS-BR (00216): `&x.member` inside a byte-region aggregate is
-      // the region base at the member's constant byte offset — union
-      // arms included (every arm is a view of the one region).
-      if (const auto *field =
-              llvm::dyn_cast<clang::FieldDecl>(memberExpr->getMemberDecl());
-          field && isByteRegionRecord(field->getParent())) {
-        int64_t offset = 0;
-        const clang::Expr *baseExpr = memberExpr;
-        FailureOr<bool> supported =
-            walkByteRegionMemberOffset(offset, baseExpr);
-        if (failed(supported))
-          return failure();
-        const auto *rootRef =
-            *supported ? llvm::dyn_cast<clang::DeclRefExpr>(baseExpr) : nullptr;
-        const auto *rootVar =
-            rootRef ? llvm::dyn_cast<clang::VarDecl>(rootRef->getDecl())
-                    : nullptr;
-        if (rootVar && isByteRegionAggregate(rootVar->getType())) {
-          const clang::VarDecl *regionRoot = rootVar->hasLocalStorage()
-                                                 ? rootVar
-                                                 : rootVar->getCanonicalDecl();
-          return PtrExprValue{regionRoot,
-                              createIntConstant(loc, cursorType, offset)};
-        }
-      }
-      // `&s.b` / `&g.b`: the degenerate (cursor-less) member-rooted form
-      // of the struct object (CTS-P9). Union storage has no unaliased
-      // member place to root a region at.
-      MemberAddressTarget target = classifyMemberAddress(memberExpr);
-      if (target.touchesUnion)
-        return emitError(loc)
-               << "unsupported: taking the address of a union member";
-      if (target.root) {
-        const clang::VarDecl *root = target.root;
-        if (!root->hasLocalStorage())
-          root = root->getCanonicalDecl();
-        PtrExprValue value{root, Value()};
-        value.member = target.field;
-        return value;
-      }
-    }
-    // `&(struct S){...}` (C99-13): the degenerate (cursor-less) form of
-    // the literal's freshly materialized anonymous temp.
-    if (const auto *compound =
-            llvm::dyn_cast<clang::CompoundLiteralExpr>(sub)) {
-      FailureOr<const clang::VarDecl *> backing =
-          materializeCompoundLiteralBase(compound);
-      if (failed(backing))
-        return failure();
-      return PtrExprValue{*backing, Value()};
-    }
-    return emitError(loc) << "unsupported pointer target expression";
-  };
-  auto fromIncDec =
-      [&](const clang::UnaryOperator *unary) -> FailureOr<PtrExprValue> {
-    // `p++` / `--p` in pointer-value position: update the cursor cell and
-    // yield the pre-value (postfix) or post-value (prefix) per C. Both
-    // pointer locals and slice parameters carry cursor cells. Walking a
-    // pointer to a whole row would need a row-scaled step (CTS-P scope).
-    if (pointsToArray(unary->getSubExpr()->getType()))
-      return emitError(loc)
-             << "unsupported: arithmetic on a pointer to an array";
-    const clang::VarDecl *var = asVarRef(unary->getSubExpr());
-    if (!var)
-      var = asGlobalDataPointerRef(unary->getSubExpr());
-    // `(*s)++` on a planned cursor parameter (C99-43 slice 1) advances
-    // the parameter's cursor cell exactly like `*s = *s + 1`: the
-    // parameter's own pointer-local binding carries the cell.
-    if (!var)
-      if (const clang::ParmVarDecl *cursorParam =
-              asPointerPointerParamDeref(unary->getSubExpr());
-          cursorParam && cursorParams.contains(cursorParam))
-        var = cursorParam;
-    auto it = var ? pointerLocals.find(var) : pointerLocals.end();
-    if (it == pointerLocals.end()) {
-      // `g++` on a pointer-typed global walks its stored i64 cursor
-      // global (CTS-P4).
-      auto globalIt = var ? pointerGlobals.find(var->getCanonicalDecl())
-                          : pointerGlobals.end();
-      if (globalIt == pointerGlobals.end())
-        return emitError(loc)
-               << "unsupported: ++/-- on this pointer expression";
-      const PointerGlobalInfo &info = globalIt->second;
-      if (info.cursorSymbol.empty())
-        return emitError(loc) << "unsupported: arithmetic on the address "
-                                 "of a scalar object";
-      Value current = builder
-                          .create<emitrust::GlobalLoadOp>(
-                              loc, cursorType, globalSymbol(info.cursorSymbol))
-                          .getResult();
-      Value one = createIntConstant(loc, cursorType, 1);
-      Value next =
-          unary->isIncrementOp()
-              ? builder.create<arith::AddIOp>(loc, current, one).getResult()
-              : builder.create<arith::SubIOp>(loc, current, one).getResult();
-      builder.create<emitrust::GlobalStoreOp>(loc, next,
-                                              globalSymbol(info.cursorSymbol));
-      return PtrExprValue{info.base, unary->isPostfix() ? current : next};
-    }
-    const PointerLocalInfo &info = it->second;
-    if (!info.cursorCell) // Defensive; rejected at the declaration.
-      return emitError(loc)
-             << "unsupported: arithmetic on the address of a scalar object";
-    Value current = loadPlace(loc, info.cursorCell);
-    Value one = createIntConstant(loc, cursorType, 1);
-    Value next =
-        unary->isIncrementOp()
-            ? builder.create<arith::AddIOp>(loc, current, one).getResult()
-            : builder.create<arith::SubIOp>(loc, current, one).getResult();
-    builder.create<memref::StoreOp>(loc, next, info.cursorCell);
-    Value nonNull;
-    if (info.nonNullCell)
-      nonNull = loadPlace(loc, info.nonNullCell);
-    Value baseIndex;
-    if (info.baseIndexCell)
-      baseIndex = loadPlace(loc, info.baseIndexCell);
-    PtrExprValue result{
-        info.base,           unary->isPostfix() ? current : next,
-        info.literalBacking, nonNull,
-        baseIndex,           info.multiBases};
-    // FR-93: a member-array-backed pointer walks inside its member.
-    result.member = info.member;
-    result.backing = info.backing;
-    return result;
-  };
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e)) {
     if (unary->getOpcode() == clang::UO_AddrOf)
-      return fromAddrOf(unary);
+      return Helper::fromAddrOf(*this, unary, cursorType, loc);
     if (unary->isIncrementDecrementOp())
-      return fromIncDec(unary);
+      return Helper::fromIncDec(*this, unary, cursorType, loc);
     return emitError(loc) << "unsupported pointer expression";
   }
 
-  const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(e);
-  if (binary && (binary->getOpcode() == clang::BO_Add ||
-                 binary->getOpcode() == clang::BO_Sub)) {
-    clang::BinaryOperatorKind opcode = binary->getOpcode();
-    // `p + n` / `p - n` / `n + p`: cursor arithmetic. The operands are
-    // emitted in source order (C leaves the order unspecified). Walking
-    // a pointer to a whole row would need a row-scaled step (CTS-P
-    // scope).
-    bool lhsIsPointer = isPointerType(binary->getLHS()->getType());
-    const clang::Expr *pointerSide =
-        lhsIsPointer ? binary->getLHS() : binary->getRHS();
-    if (pointsToArray(pointerSide->getType()))
-      return emitError(loc)
-             << "unsupported: arithmetic on a pointer to an array";
-    FailureOr<PtrExprValue> pointer;
-    FailureOr<Value> amount;
-    if (lhsIsPointer) {
-      pointer = emitPointerRValue(binary->getLHS());
-      if (failed(pointer))
-        return failure();
-      amount = emitRValue(binary->getRHS());
-    } else {
-      amount = emitRValue(binary->getLHS());
-      if (failed(amount))
-        return failure();
-      pointer = emitPointerRValue(binary->getRHS());
-      if (failed(pointer))
-        return failure();
-    }
-    if (failed(amount))
-      return failure();
-    if (!llvm::isa<IntegerType>((*amount).getType()))
-      return emitError(loc) << "unsupported pointer offset type";
-    if (!pointer->cursor)
-      return emitError(loc)
-             << "unsupported: arithmetic on the address of a scalar object";
-    Value offset = castToIntType(loc, *amount, cursorType);
-    Value cursor =
-        opcode == clang::BO_Add
-            ? builder.create<arith::AddIOp>(loc, pointer->cursor, offset)
-                  .getResult()
-            : builder.create<arith::SubIOp>(loc, pointer->cursor, offset)
-                  .getResult();
-    PtrExprValue result{pointer->base,           cursor,
-                        pointer->literalBacking, pointer->nonNull,
-                        pointer->baseIndex,      pointer->multiBases};
-    // FR-93: a member-array-backed pointer walks inside its member.
-    result.member = pointer->member;
-    result.backing = pointer->backing;
-    return result;
+  if (const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+    if (binary->getOpcode() == clang::BO_Add ||
+        binary->getOpcode() == clang::BO_Sub)
+      return Helper::fromBinaryAddSub(*this, binary, cursorType, loc);
+    bool handled = false;
+    FailureOr<PtrExprValue> result =
+        Helper::tryFromValueAssign(*this, binary, loc, handled);
+    if (handled)
+      return result;
   }
-
-  // `f(...)` on a promoted owner method proven to return an i64 element
-  // index into the same class as its own pointer parameter(s) (Stage 1,
-  // design.md FR-30 follow-on): the call IS the pointer's (base, cursor)
-  // decomposition — its i64 result is the cursor, and its base is whichever
-  // region the SAME argument `recordPointerWrite` chose (mirrored here via
-  // `emitMethodCallSite`'s single argument-materialization pass, so the
-  // argument is evaluated exactly once).
-  // `p = <pointer expr>` in VALUE position -- `while ((s = strchr(s, c)))`
-  // and `for (...; s = strchr(s, c); ...)`. C's value of an assignment is
-  // the value stored, so this performs the ordinary rebind through the one
-  // function responsible for pointer stores and then decomposes the
-  // pointer local itself. Order matters and is the whole content of the
-  // arm: store first, read back second, so the condition sees the NEW
-  // cursor and the new CTS-P8 non-null flag rather than the old ones.
-  if (const auto *assign = llvm::dyn_cast<clang::BinaryOperator>(e);
-      assign && assign->getOpcode() == clang::BO_Assign &&
-      !isFunctionPointer(assign->getLHS()->getType())) {
-    const clang::VarDecl *var = asVarRef(assign->getLHS());
-    if (var && (pointerLocals.contains(var) || pointerRegions.tracks(var))) {
-      if (failed(storePointerAssign(loc, var, assign->getRHS())))
-        return failure();
-      return emitPointerLocalRead(loc, var);
-    }
-  }
-
-  auto fromOwnerIndexCall =
-      [&](const clang::CallExpr *call, const clang::FunctionDecl *callee,
-          const clang::FunctionDecl *canonical) -> FailureOr<PtrExprValue> {
-    const clang::VarDecl *ownerBase = methodPlans.lookup(canonical);
-    // FR-195: never look a callee up under a name a DIFFERENT C
-    // spelling owns -- a collision loser reaching here must miss (and
-    // take the located rejection below), not land on the survivor.
-    std::string collision = collisionSymbolFor(callee);
-    func::FuncOp target =
-        functions.lookup(collision.empty() ? mlirFuncName(callee) : collision);
-    if (!ownerBase || !target) // Defensive; every plan pairs the two.
-      return emitError(loc)
-             << "unsupported: call to unimported owner-index method";
-    const clang::VarDecl *argBase = nullptr;
-    FailureOr<Value> result =
-        emitMethodCallSite(call, target, ownerBase, loc, &argBase);
-    if (failed(result))
-      return failure();
-    if (!argBase) // Defensive; planOwners requires >=1 pointer param.
-      return emitError(loc)
-             << "unsupported: owner-index-returning call has no pointer "
-                "argument to root the result at";
-    return PtrExprValue{argBase, *result};
-  };
-
-  auto fromParamCursorCall =
-      [&](const clang::CallExpr *call,
-          ParamCursorReturnPlan plan) -> FailureOr<PtrExprValue> {
-    ParamCursorCallCapture saved = paramCursorCallCapture;
-    paramCursorCallCapture = ParamCursorCallCapture();
-    paramCursorCallCapture.call = call;
-    paramCursorCallCapture.argIndex = plan.paramIndex;
-    FailureOr<Value> result = emitCall(call);
-    ParamCursorCallCapture captured = paramCursorCallCapture;
-    paramCursorCallCapture = saved;
-    if (failed(result))
-      return failure();
-    // The re-slice needs a caller-local single-object region behind
-    // the rooted argument (a string-literal backing, a staged global
-    // copy, or a member window has no whole-region place the
-    // returned cursor could re-index).
-    if (!captured.base || !captured.cursor)
-      return emitError(loc)
-             << "unsupported: returned pointer value (the rooted "
-                "region argument is not a caller-local region)";
-    if (plan.nullable) {
-      // Option-of-cursor (FR-99's op set with an i64 payload): the
-      // result lands in a temp place, the discriminant is `is_some`
-      // (the CTS-P8 flag), and the payload reads `unwrap_or(0)` —
-      // dead while the flag is false, so the 0 is unobservable in a
-      // defined program (dereferencing NULL is UB).
-      Value temp = createVariablePlace(loc, Type(optionCursorType()));
-      builder.create<emitrust::AssignOp>(loc, temp, *result);
-      Value flag = builder
-                       .create<emitrust::MethodCallOp>(
-                           loc, TypeRange{builder.getI1Type()}, temp,
-                           builder.getStringAttr("is_some"), ValueRange{})
-                       .getResult(0);
-      Value zero = createIntConstant(loc, cursorType, 0);
-      Value payload =
-          builder
-              .create<emitrust::MethodCallOp>(
-                  loc, TypeRange{cursorType}, temp,
-                  builder.getStringAttr("unwrap_or"), ValueRange{zero})
-              .getResult(0);
-      Value cursor =
-          builder.create<arith::AddIOp>(loc, captured.cursor, payload)
-              .getResult();
-      PtrExprValue value{captured.base, cursor};
-      value.nonNull = flag;
-      return value;
-    }
-    Value cursor = builder.create<arith::AddIOp>(loc, captured.cursor, *result)
-                       .getResult();
-    return PtrExprValue{captured.base, cursor};
-  };
 
   if (const auto *call = llvm::dyn_cast<clang::CallExpr>(e)) {
-    // `strchr(s, c)` as a POINTER VALUE. The hosted helper already returns
-    // index-or-(-1) into argument 0's region, so the decomposition is the
-    // FR-104 nullable one: same region, cursor advanced by the index, and
-    // the CTS-P8 non-null flag is `index != -1`. The dead payload is
-    // clamped to 0 exactly as the Option-of-cursor arm's `unwrap_or(0)`
-    // does -- unobservable in a defined program, because dereferencing the
-    // null a failed search returns is UB.
-    bool reverse = false;
-    if (const clang::CallExpr *search = asHostedStrchrCall(call, reverse)) {
-      PtrExprValue region;
-      FailureOr<Value> index = emitStrchrIndex(search, reverse, region);
-      if (failed(index))
-        return failure();
-      if (!region.cursor)
-        return emitError(loc)
-               << "unsupported: strchr over a region with no cursor";
-      Value minusOne = createIntConstant(loc, cursorType, -1);
-      Value zero = createIntConstant(loc, cursorType, 0);
-      Value found = builder
-                        .create<arith::CmpIOp>(loc, arith::CmpIPredicate::ne,
-                                               *index, minusOne)
-                        .getResult();
-      Value payload =
-          builder.create<arith::SelectOp>(loc, found, *index, zero).getResult();
-      PtrExprValue value = region;
-      value.cursor = builder.create<arith::AddIOp>(loc, region.cursor, payload)
-                         .getResult();
-      value.nonNull = found;
-      return value;
-    }
-    if (const clang::FunctionDecl *callee = call->getDirectCallee()) {
-      const clang::FunctionDecl *canonical = callee->getCanonicalDecl();
-      if (ownerIndexReturns.contains(canonical))
-        return fromOwnerIndexCall(call, callee, canonical);
-      // `f(...)` on a free function proven to return an i64 cursor into
-      // the region of ONE of its own slice parameters (FR-104): the call
-      // IS the pointer's (base, cursor) decomposition. Slice-parameter
-      // coordinates are RELATIVE (emitBorrowArgument reslices the
-      // argument's region AT its cursor), so the pointer's cursor is
-      // argument-cursor-at-call + the returned relative cursor, and its
-      // base is the rooted argument's own region. The capture channel is
-      // filled by `emitCall`'s single argument-materialization pass, so
-      // the argument is evaluated exactly once.
-      if (auto planIt = paramCursorReturns.find(canonical);
-          planIt != paramCursorReturns.end())
-        return fromParamCursorCall(call, planIt->second);
-    }
+    bool handled = false;
+    FailureOr<PtrExprValue> result =
+        Helper::fromCall(*this, call, cursorType, loc, handled);
+    if (handled)
+      return result;
   }
 
   return emitError(loc) << "unsupported pointer expression: "
@@ -4480,10 +4873,160 @@ static uint64_t flatElementCount(Type type) {
   return count;
 }
 
+struct EmitPointerPlaceTag {};
+template <> struct CImporterHelper<EmitPointerPlaceTag> {
+  static FailureOr<Value> emitBackingPlace(CImporter &imp, Location loc,
+                                           const PtrExprValue &pointer,
+                                           Type pointeeType) {
+    if (auto collection =
+            pointer.backing.getDefiningOp<emitrust::CollectionOp>()) {
+      // W4.2e Part B (FR-39): a node-pool handle projects the shared pool at
+      // the handle's index through the high-level `collection_at`, which
+      // emitrust-lower-containers turns back into the pool subscript.
+      if (!pointer.cursor) // Defensive; pool handles always carry cursors.
+        return emitError(loc) << "unsupported heap-allocation pointer shape";
+      return imp.builder
+          .create<emitrust::CollectionAtOp>(
+              loc, emitrust::LValueType::get(pointeeType), pointer.backing,
+              pointer.cursor)
+          .getResult();
+    }
+    // A local heap-allocation cursor subscripts the pointer's synthesized
+    // MUTABLE backing array (a flat [CAP x T], W4.2e Part A) at the loaded
+    // cursor. Unlike a string literal, writes ARE allowed: the place feeds
+    // both reads (`sum += stack[--top]`) and writes (`stack[top++] = v`).
+    if (!pointer.cursor) // Defensive; backing pointers always carry cursors.
+      return emitError(loc) << "unsupported heap-allocation pointer shape";
+    auto lvalueType =
+        llvm::cast<emitrust::LValueType>(pointer.backing.getType());
+    auto arrayType = llvm::cast<emitrust::ArrayType>(lvalueType.getValueType());
+    return imp.builder
+        .create<emitrust::SubscriptOp>(
+            loc, emitrust::LValueType::get(arrayType.getElementType()),
+            pointer.backing, pointer.cursor)
+        .getResult();
+  }
+
+  static LogicalResult stageMultiBaseElement(CImporter &imp, Location loc,
+                                             const PointerBaseKey &base,
+                                             Value cursor, Type pointeeType,
+                                             Value staged) {
+    // A local base resolves to its own (member-projected)
+    // element place; a global-member base (CTS-P9) stages the
+    // global's whole value afresh and projects the member — the
+    // read-side half of the staged-copy model (the write flush
+    // dispatches the store-back, see `flushGlobalWriteback`).
+    FailureOr<Value> element;
+    if (base.var->hasLocalStorage()) {
+      element =
+          imp.materializeLocalElementPlace(loc, base, cursor, pointeeType);
+    } else {
+      FailureOr<std::pair<Value, std::string>> stagedGlobal =
+          imp.stageGlobalCopy(loc, base.var);
+      if (failed(stagedGlobal))
+        return failure();
+      Value place = stagedGlobal->first;
+      if (base.member) {
+        FailureOr<Value> memberPlace =
+            imp.projectMemberPlace(loc, place, base.member);
+        if (failed(memberPlace))
+          return failure();
+        place = *memberPlace;
+      }
+      element = imp.refineElementPlace(loc, place, cursor, pointeeType);
+    }
+    if (failed(element))
+      return failure();
+    return imp.storeToPlace(loc, staged, imp.loadPlace(loc, *element));
+  }
+
+  static FailureOr<Value> emitMultiBasePlace(CImporter &imp, Location loc,
+                                             const PtrExprValue &pointer,
+                                             Type pointeeType,
+                                             GlobalWriteback *writeback) {
+    // Multi-base pointer (CTS-P7): no single place exists, so the deref
+    // dispatches on the enum-of-bases discriminant — a match over the
+    // closed set of bases — and stages the active base's element in a
+    // local cell (only the active base is ever touched, so an inactive
+    // base's bounds are never consulted). A write context records a
+    // writeback that dispatches the staged value back into the active
+    // base after the mutation, mirroring the staged-global model.
+    if (!llvm::isa<IntegerType, FloatType>(pointeeType))
+      return emitError(loc)
+             << "unsupported: dereference of a pointer bound to multiple "
+                "objects with a non-scalar element type";
+    Value staged = isUnsignedInt(pointeeType)
+                       ? imp.createVariablePlace(loc, pointeeType)
+                       : imp.createEntryAlloca(loc, pointeeType);
+    if (failed(imp.emitMultiBaseDispatch(
+            loc, pointer.multiBases, pointer.baseIndex,
+            [&](const PointerBaseKey &base) -> LogicalResult {
+              return stageMultiBaseElement(imp, loc, base, pointer.cursor,
+                                           pointeeType, staged);
+            })))
+      return failure();
+    if (writeback) {
+      writeback->place = staged;
+      writeback->multiBases = pointer.multiBases;
+      writeback->multiBaseIndex = pointer.baseIndex;
+      writeback->multiCursor = pointer.cursor;
+      writeback->multiPointeeType = pointeeType;
+    }
+    return staged;
+  }
+
+  static FailureOr<Value> projectMemberRunBase(CImporter &imp, Location loc,
+                                               const PtrExprValue &pointer,
+                                               Value basePlace) {
+    // FR-98 Arm B: a struct-pointer PARAMETER root whose place is an
+    // ELEMENT RUN of its struct — a slice-classified parameter (`data =
+    // hse->buffer` when `hse` also escapes to a call; the deref'd struct
+    // slice) or a promoted owner-region parameter (FR-30; the receiver's
+    // data array). The member projection first subscripts the run at the
+    // ROOT'S OWN cursor — the identical load the direct `hse->member` path
+    // emits. MANDATORY gate: a MOVED root (`hse++`, `hse = q`, `&hse`)
+    // would silently retarget every later use of the local through the
+    // moved cursor — a miscompile, not a rejection — and the region model
+    // records no arithmetic fact for parameters, so the gate re-checks the
+    // root's mutation at the AST level (`mutatesVar`, the planFamLift
+    // stability gate).
+    Type runElement;
+    if (auto lvalueType =
+            llvm::dyn_cast<emitrust::LValueType>(basePlace.getType())) {
+      if (auto sliceType =
+              llvm::dyn_cast<emitrust::SliceType>(lvalueType.getValueType()))
+        runElement = sliceType.getElementType();
+      else if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
+                   lvalueType.getValueType()))
+        runElement = arrayType.getElementType();
+    }
+    if (runElement && llvm::isa<emitrust::StructType>(runElement)) {
+      if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(
+              pointer.base->getDeclContext());
+          !fn || mutatesVar(fn->getBody(), pointer.base))
+        return emitError(loc)
+               << "unsupported: member-array binding rooted at a "
+                  "struct-pointer parameter that is itself "
+                  "modified";
+      auto rootInfo = imp.pointerLocals.find(pointer.base);
+      if (rootInfo == imp.pointerLocals.end() || !rootInfo->second.cursorCell)
+        return emitError(loc) << "unsupported member access base";
+      Value rootCursor = imp.loadPlace(loc, rootInfo->second.cursorCell);
+      FailureOr<Value> element =
+          imp.refineElementPlace(loc, basePlace, rootCursor, runElement);
+      if (failed(element))
+        return failure();
+      basePlace = *element;
+    }
+    return imp.projectPointerMemberBase(loc, basePlace, pointer.member);
+  }
+};
+
 FailureOr<Value> CImporter::emitPointerPlace(Location loc,
                                              const PtrExprValue &pointer,
                                              Type pointeeType,
                                              GlobalWriteback *writeback) {
+  using Helper = CImporterHelper<EmitPointerPlaceTag>;
   // FR-234 rung 3: an argv-rooted pointer designates a byte of a runtime
   // argv argument. The read is representable (`argv[i][cursor]`) but is
   // outside the admitted rung-3 grammar -- forms 1 and 2 only -- and it
@@ -4510,35 +5053,8 @@ FailureOr<Value> CImporter::emitPointerPlace(Location loc,
             {builder.getIndexAttr(0),
              builder.getStringAttr("null pointer dereference")}),
         ValueRange{pointer.nonNull});
-  if (pointer.backing) {
-    if (auto collection =
-            pointer.backing.getDefiningOp<emitrust::CollectionOp>()) {
-      // W4.2e Part B (FR-39): a node-pool handle projects the shared pool at
-      // the handle's index through the high-level `collection_at`, which
-      // emitrust-lower-containers turns back into the pool subscript.
-      if (!pointer.cursor) // Defensive; pool handles always carry cursors.
-        return emitError(loc) << "unsupported heap-allocation pointer shape";
-      return builder
-          .create<emitrust::CollectionAtOp>(
-              loc, emitrust::LValueType::get(pointeeType), pointer.backing,
-              pointer.cursor)
-          .getResult();
-    }
-    // A local heap-allocation cursor subscripts the pointer's synthesized
-    // MUTABLE backing array (a flat [CAP x T], W4.2e Part A) at the loaded
-    // cursor. Unlike a string literal, writes ARE allowed: the place feeds
-    // both reads (`sum += stack[--top]`) and writes (`stack[top++] = v`).
-    if (!pointer.cursor) // Defensive; backing pointers always carry cursors.
-      return emitError(loc) << "unsupported heap-allocation pointer shape";
-    auto lvalueType =
-        llvm::cast<emitrust::LValueType>(pointer.backing.getType());
-    auto arrayType = llvm::cast<emitrust::ArrayType>(lvalueType.getValueType());
-    return builder
-        .create<emitrust::SubscriptOp>(
-            loc, emitrust::LValueType::get(arrayType.getElementType()),
-            pointer.backing, pointer.cursor)
-        .getResult();
-  }
+  if (pointer.backing)
+    return Helper::emitBackingPlace(*this, loc, pointer, pointeeType);
   if (pointer.literalBacking) {
     // A string-literal cursor subscripts the literal's read-only backing
     // byte array (a flat [N x i8], so no level peeling arises). Writes
@@ -4555,63 +5071,9 @@ FailureOr<Value> CImporter::emitPointerPlace(Location loc,
             pointer.literalBacking, pointer.cursor)
         .getResult();
   }
-  if (pointer.baseIndex) {
-    // Multi-base pointer (CTS-P7): no single place exists, so the deref
-    // dispatches on the enum-of-bases discriminant — a match over the
-    // closed set of bases — and stages the active base's element in a
-    // local cell (only the active base is ever touched, so an inactive
-    // base's bounds are never consulted). A write context records a
-    // writeback that dispatches the staged value back into the active
-    // base after the mutation, mirroring the staged-global model.
-    if (!llvm::isa<IntegerType, FloatType>(pointeeType))
-      return emitError(loc)
-             << "unsupported: dereference of a pointer bound to multiple "
-                "objects with a non-scalar element type";
-    Value staged = isUnsignedInt(pointeeType)
-                       ? createVariablePlace(loc, pointeeType)
-                       : createEntryAlloca(loc, pointeeType);
-    if (failed(emitMultiBaseDispatch(
-            loc, pointer.multiBases, pointer.baseIndex,
-            [&](const PointerBaseKey &base) -> LogicalResult {
-              // A local base resolves to its own (member-projected)
-              // element place; a global-member base (CTS-P9) stages the
-              // global's whole value afresh and projects the member — the
-              // read-side half of the staged-copy model (the write flush
-              // dispatches the store-back, see `flushGlobalWriteback`).
-              FailureOr<Value> element;
-              if (base.var->hasLocalStorage()) {
-                element = materializeLocalElementPlace(
-                    loc, base, pointer.cursor, pointeeType);
-              } else {
-                FailureOr<std::pair<Value, std::string>> stagedGlobal =
-                    stageGlobalCopy(loc, base.var);
-                if (failed(stagedGlobal))
-                  return failure();
-                Value place = stagedGlobal->first;
-                if (base.member) {
-                  FailureOr<Value> memberPlace =
-                      projectMemberPlace(loc, place, base.member);
-                  if (failed(memberPlace))
-                    return failure();
-                  place = *memberPlace;
-                }
-                element =
-                    refineElementPlace(loc, place, pointer.cursor, pointeeType);
-              }
-              if (failed(element))
-                return failure();
-              return storeToPlace(loc, staged, loadPlace(loc, *element));
-            })))
-      return failure();
-    if (writeback) {
-      writeback->place = staged;
-      writeback->multiBases = pointer.multiBases;
-      writeback->multiBaseIndex = pointer.baseIndex;
-      writeback->multiCursor = pointer.cursor;
-      writeback->multiPointeeType = pointeeType;
-    }
-    return staged;
-  }
+  if (pointer.baseIndex)
+    return Helper::emitMultiBasePlace(*this, loc, pointer, pointeeType,
+                                      writeback);
   // FR-98 Arm A: a FAM-tail pointer local rooted at a recognized
   // MEMBER-READ local (`index = hsi->index` after `hsi = hse->search_index`,
   // FR-96): the root binds no place of its own (`symbols` has no entry), so
@@ -4656,48 +5118,8 @@ FailureOr<Value> CImporter::emitPointerPlace(Location loc,
   // member place; a reference-held struct-pointer parameter root derefs
   // freshly per use (projectPointerMemberBase).
   if (pointer.member) {
-    // FR-98 Arm B: a struct-pointer PARAMETER root whose place is an
-    // ELEMENT RUN of its struct — a slice-classified parameter (`data =
-    // hse->buffer` when `hse` also escapes to a call; the deref'd struct
-    // slice) or a promoted owner-region parameter (FR-30; the receiver's
-    // data array). The member projection first subscripts the run at the
-    // ROOT'S OWN cursor — the identical load the direct `hse->member` path
-    // emits. MANDATORY gate: a MOVED root (`hse++`, `hse = q`, `&hse`)
-    // would silently retarget every later use of the local through the
-    // moved cursor — a miscompile, not a rejection — and the region model
-    // records no arithmetic fact for parameters, so the gate re-checks the
-    // root's mutation at the AST level (`mutatesVar`, the planFamLift
-    // stability gate).
-    Type runElement;
-    if (auto lvalueType =
-            llvm::dyn_cast<emitrust::LValueType>(basePlace.getType())) {
-      if (auto sliceType =
-              llvm::dyn_cast<emitrust::SliceType>(lvalueType.getValueType()))
-        runElement = sliceType.getElementType();
-      else if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(
-                   lvalueType.getValueType()))
-        runElement = arrayType.getElementType();
-    }
-    if (runElement && llvm::isa<emitrust::StructType>(runElement)) {
-      if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(
-              pointer.base->getDeclContext());
-          !fn || mutatesVar(fn->getBody(), pointer.base))
-        return emitError(loc)
-               << "unsupported: member-array binding rooted at a "
-                  "struct-pointer parameter that is itself "
-                  "modified";
-      auto rootInfo = pointerLocals.find(pointer.base);
-      if (rootInfo == pointerLocals.end() || !rootInfo->second.cursorCell)
-        return emitError(loc) << "unsupported member access base";
-      Value rootCursor = loadPlace(loc, rootInfo->second.cursorCell);
-      FailureOr<Value> element =
-          refineElementPlace(loc, basePlace, rootCursor, runElement);
-      if (failed(element))
-        return failure();
-      basePlace = *element;
-    }
     FailureOr<Value> memberPlace =
-        projectPointerMemberBase(loc, basePlace, pointer.member);
+        Helper::projectMemberRunBase(*this, loc, pointer, basePlace);
     if (failed(memberPlace))
       return failure();
     basePlace = *memberPlace;
@@ -4805,6 +5227,36 @@ bool CImporter::planByteViewScalar(clang::QualType type, Location loc,
   return true;
 }
 
+struct ByteViewPlanTag {};
+template <> struct CImporterHelper<ByteViewPlanTag> {
+  static bool lookupAbiLayout(CImporter &imp, clang::QualType canonical,
+                              Location loc, IntegerAttr &sizeAttr,
+                              ArrayAttr &offsetsAttr) {
+    // The layout numbers are READ, never inferred: `emitrust.abi_layout` is
+    // clang's own ASTRecordLayout, and its presence is also the FR-182
+    // verdict that the emitted field list corresponds one-to-one with the C
+    // members -- which is precisely what keeps the offsets index-aligned
+    // with the walk below.
+    FailureOr<Type> mappedRecord = imp.mapType(canonical, loc);
+    if (failed(mappedRecord))
+      return false;
+    auto structType = llvm::dyn_cast<emitrust::StructType>(*mappedRecord);
+    if (!structType)
+      return false;
+    auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
+        SymbolTable::lookupSymbolIn(imp.module, structType.getName()));
+    if (!structDef)
+      return false;
+    auto layout =
+        structDef->getAttrOfType<DictionaryAttr>(emitrust::kAbiLayoutAttrName);
+    if (!layout)
+      return false;
+    sizeAttr = llvm::dyn_cast_or_null<IntegerAttr>(layout.get("size"));
+    offsetsAttr = llvm::dyn_cast_or_null<ArrayAttr>(layout.get("offsets"));
+    return sizeAttr && offsetsAttr;
+  }
+};
+
 FailureOr<bool> CImporter::planByteView(clang::QualType objectType,
                                         Location loc, ByteViewPlan &plan) {
   clang::ASTContext &context = astContext();
@@ -4834,28 +5286,10 @@ FailureOr<bool> CImporter::planByteView(clang::QualType objectType,
       !llvm::cast<clang::CXXRecordDecl>(definition)->isCLike())
     return false;
 
-  // The layout numbers are READ, never inferred: `emitrust.abi_layout` is
-  // clang's own ASTRecordLayout, and its presence is also the FR-182
-  // verdict that the emitted field list corresponds one-to-one with the C
-  // members -- which is precisely what keeps the offsets index-aligned
-  // with the walk below.
-  FailureOr<Type> mappedRecord = mapType(canonical, loc);
-  if (failed(mappedRecord))
-    return false;
-  auto structType = llvm::dyn_cast<emitrust::StructType>(*mappedRecord);
-  if (!structType)
-    return false;
-  auto structDef = llvm::dyn_cast_or_null<emitrust::StructDefOp>(
-      SymbolTable::lookupSymbolIn(module, structType.getName()));
-  if (!structDef)
-    return false;
-  auto layout =
-      structDef->getAttrOfType<DictionaryAttr>(emitrust::kAbiLayoutAttrName);
-  if (!layout)
-    return false;
-  auto sizeAttr = llvm::dyn_cast_or_null<IntegerAttr>(layout.get("size"));
-  auto offsetsAttr = llvm::dyn_cast_or_null<ArrayAttr>(layout.get("offsets"));
-  if (!sizeAttr || !offsetsAttr)
+  IntegerAttr sizeAttr;
+  ArrayAttr offsetsAttr;
+  if (!CImporterHelper<ByteViewPlanTag>::lookupAbiLayout(*this, canonical, loc,
+                                                         sizeAttr, offsetsAttr))
     return false;
 
   SmallVector<const clang::FieldDecl *, 4> fields(definition->fields());
@@ -4950,14 +5384,11 @@ CImporter::flushByteViewWritebacks(Location loc,
   return success();
 }
 
-FailureOr<bool> CImporter::tryEmitObjectRepresentationMemcpy(
-    const clang::CallExpr *call, llvm::StringRef name, const CharRegionArg &dst,
-    Location loc) {
-  clang::ASTContext &context = astContext();
+static const clang::VarDecl *peelMemcpySourceVar(const clang::Expr *arg) {
   // memcpy's `const void *` parameter wraps the argument in an implicit
   // pointer bitcast (and a const-qualification no-op), exactly as
   // `emitCharRegionArg` peels for the region channel.
-  const clang::Expr *source = stripTrivia(call->getArg(1));
+  const clang::Expr *source = stripTrivia(arg);
   while (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(source)) {
     if ((cast->getCastKind() != clang::CK_BitCast &&
          cast->getCastKind() != clang::CK_NoOp) ||
@@ -4967,12 +5398,88 @@ FailureOr<bool> CImporter::tryEmitObjectRepresentationMemcpy(
   }
   const auto *addrOf = llvm::dyn_cast<clang::UnaryOperator>(source);
   if (!addrOf || addrOf->getOpcode() != clang::UO_AddrOf)
-    return false;
+    return nullptr;
   const auto *ref =
       llvm::dyn_cast<clang::DeclRefExpr>(stripTrivia(addrOf->getSubExpr()));
-  if (!ref)
-    return false;
-  const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+  return ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+}
+
+struct ObjectRepMemcpyTag {};
+template <> struct CImporterHelper<ObjectRepMemcpyTag> {
+  static bool resolveDestination(const CImporter &imp, const CharRegionArg &dst,
+                                 Value &basePlace, Value &cursor,
+                                 const clang::VarDecl *&dstRoot) {
+    // Resolve the DESTINATION as a place plus a byte cursor. Only a plain
+    // named byte array (top-level or a member array) is addressed here;
+    // every other region shape — a literal backing, a heap backing, an
+    // unwrapped nullable slice, a multi-base cursor — declines and keeps
+    // the caller's existing rejection.
+    if (dst.isMember()) {
+      basePlace = dst.memberPlace;
+      cursor = dst.memberCursor;
+      dstRoot = dst.memberRoot;
+      return true;
+    }
+    const PtrExprValue &pointer = dst.pointer;
+    if (pointer.literalBacking || pointer.backing || pointer.slicePlace ||
+        pointer.member || pointer.baseIndex || pointer.nonNull ||
+        !pointer.multiBases.empty() || !pointer.base || !pointer.cursor)
+      return false;
+    auto dstIt = imp.symbols.find(pointer.base);
+    if (dstIt == imp.symbols.end())
+      return false;
+    basePlace = dstIt->second;
+    cursor = pointer.cursor;
+    dstRoot = pointer.base;
+    return true;
+  }
+
+  static LogicalResult scatterComponents(CImporter &imp,
+                                         const CImporter::ByteViewPlan &plan,
+                                         Value objectPlace, Value basePlace,
+                                         Value cursor, IntegerType destElement,
+                                         Location loc) {
+    // Scatter the object representation straight into the destination: one
+    // `T::to_ne_bytes` per scalar component, written at the component's C
+    // byte offset past the destination cursor, in C declaration order. No
+    // intermediate image is materialized and nothing here depends on
+    // rustc's layout of the source struct.
+    IntegerType cursorType = imp.builder.getIntegerType(64);
+    for (const CImporter::ByteViewComponent &component : plan.components) {
+      Value valuePlace = objectPlace;
+      if (component.field) {
+        FailureOr<Value> member =
+            imp.projectMemberPlace(loc, objectPlace, component.field);
+        if (failed(member))
+          return failure();
+        valuePlace = *member;
+      }
+      Value value = imp.loadPlace(loc, valuePlace);
+      Value componentCursor =
+          component.offset == 0
+              ? cursor
+              : imp.builder
+                    .create<arith::AddIOp>(
+                        loc, cursor,
+                        imp.createIntConstant(loc, cursorType,
+                                              component.offset))
+                    .getResult();
+      CImporter::WideByteAccess access{basePlace, componentCursor,
+                                       component.valueType, component.width,
+                                       destElement};
+      if (failed(imp.emitWideByteStore(access, value, loc)))
+        return failure();
+    }
+    return success();
+  }
+};
+
+FailureOr<bool> CImporter::tryEmitObjectRepresentationMemcpy(
+    const clang::CallExpr *call, llvm::StringRef name, const CharRegionArg &dst,
+    Location loc) {
+  using Helper = CImporterHelper<ObjectRepMemcpyTag>;
+  clang::ASTContext &context = astContext();
+  const clang::VarDecl *var = peelMemcpySourceVar(call->getArg(1));
   if (!var)
     return false;
 
@@ -5005,31 +5512,11 @@ FailureOr<bool> CImporter::tryEmitObjectRepresentationMemcpy(
   if (!llvm::isa<emitrust::LValueType>(objectPlace.getType()))
     return false;
 
-  // Resolve the DESTINATION as a place plus a byte cursor. Only a plain
-  // named byte array (top-level or a member array) is addressed here;
-  // every other region shape — a literal backing, a heap backing, an
-  // unwrapped nullable slice, a multi-base cursor — declines and keeps
-  // the caller's existing rejection.
   Value basePlace;
   Value cursor;
   const clang::VarDecl *dstRoot = nullptr;
-  if (dst.isMember()) {
-    basePlace = dst.memberPlace;
-    cursor = dst.memberCursor;
-    dstRoot = dst.memberRoot;
-  } else {
-    const PtrExprValue &pointer = dst.pointer;
-    if (pointer.literalBacking || pointer.backing || pointer.slicePlace ||
-        pointer.member || pointer.baseIndex || pointer.nonNull ||
-        !pointer.multiBases.empty() || !pointer.base || !pointer.cursor)
-      return false;
-    auto dstIt = symbols.find(pointer.base);
-    if (dstIt == symbols.end())
-      return false;
-    basePlace = dstIt->second;
-    cursor = pointer.cursor;
-    dstRoot = pointer.base;
-  }
+  if (!Helper::resolveDestination(*this, dst, basePlace, cursor, dstRoot))
+    return false;
   // Source and destination naming ONE object: the scatter reads each
   // component of the object while writing bytes over it, so an overlap
   // would make the result depend on the emission order. C's memcpy is
@@ -5065,35 +5552,9 @@ FailureOr<bool> CImporter::tryEmitObjectRepresentationMemcpy(
              << "' (" << destArray.getSize() << " bytes)";
   }
 
-  // Scatter the object representation straight into the destination: one
-  // `T::to_ne_bytes` per scalar component, written at the component's C
-  // byte offset past the destination cursor, in C declaration order. No
-  // intermediate image is materialized and nothing here depends on
-  // rustc's layout of the source struct.
-  IntegerType cursorType = builder.getIntegerType(64);
-  for (const ByteViewComponent &component : plan.components) {
-    Value valuePlace = objectPlace;
-    if (component.field) {
-      FailureOr<Value> member =
-          projectMemberPlace(loc, objectPlace, component.field);
-      if (failed(member))
-        return failure();
-      valuePlace = *member;
-    }
-    Value value = loadPlace(loc, valuePlace);
-    Value componentCursor =
-        component.offset == 0
-            ? cursor
-            : builder
-                  .create<arith::AddIOp>(
-                      loc, cursor,
-                      createIntConstant(loc, cursorType, component.offset))
-                  .getResult();
-    WideByteAccess access{basePlace, componentCursor, component.valueType,
-                          component.width, destElement};
-    if (failed(emitWideByteStore(access, value, loc)))
-      return failure();
-  }
+  if (failed(Helper::scatterComponents(*this, plan, objectPlace, basePlace,
+                                       cursor, destElement, loc)))
+    return failure();
   return true;
 }
 
@@ -5114,7 +5575,126 @@ bool CImporter::isZeroLengthArrayType(clang::QualType type) const {
   return array && array->getSize().isZero();
 }
 
+struct ByteRegionRecordTag {};
+template <> struct CImporterHelper<ByteRegionRecordTag> {
+  // Whether every scalar leaf of `type` is `unsigned char` (through
+  // constant arrays and nested byte-region records).
+  static bool isU8OnlyType(CImporter &imp, clang::QualType type) {
+    clang::QualType canonical = type.getCanonicalType();
+    if (imp.isU8ScalarType(canonical))
+      return true;
+    if (const clang::ConstantArrayType *array =
+            imp.astContext().getAsConstantArrayType(canonical))
+      return isU8OnlyType(imp, array->getElementType());
+    if (const auto *nested = canonical->getAsRecordDecl())
+      return imp.isByteRegionRecord(nested);
+    return false;
+  }
+
+  static bool isPlainDataCXXRecord(const clang::RecordDecl *definition) {
+    // W2.2: a C++ class with base classes, virtual methods, or ANY
+    // user-declared method (mutating, const, static, a constructor, ...)
+    // carries semantics — a vtable pointer, base subobjects, or genuine
+    // methods living on the `emitrust.impl` surface — this walk's plain
+    // `.fields()` scan never accounts for. A zero-OWN-field such class
+    // (e.g. `class Risky { int attempt(int x) {...} };`, or a polymorphic
+    // `class Base2 { virtual int f(); }`) would otherwise vacuously pass
+    // the all-fields-are-u8 walk below and get misclassified as a byte
+    // region, letting a value declaration or pointer parameter of its
+    // type (this function's own value-typed caller in `mapType`, or
+    // `mapParamType`'s pointer byte-region short-circuit) skip
+    // `importRecord` entirely — and so skip both the class's method
+    // import and its destructor/virtual/operator rejections. Never
+    // byte-region classify such a class; it always takes the normal
+    // `importRecord` path, where those rejections and imports are pinned
+    // to fire. A plain data-only class/struct (only compiler-synthesized
+    // special members, `isImplicit()`) is unaffected and keeps the
+    // existing byte-region classification.
+    const auto *cxxRecord = llvm::dyn_cast<clang::CXXRecordDecl>(definition);
+    if (!cxxRecord)
+      return true;
+    if (cxxRecord->getNumBases() > 0 || cxxRecord->isPolymorphic())
+      return false;
+    for (const clang::CXXMethodDecl *method : cxxRecord->methods())
+      if (!method->isImplicit())
+        return false;
+    return true;
+  }
+
+  static bool isByteRegionUnion(CImporter &imp,
+                                const clang::RecordDecl *definition,
+                                uint64_t recordSize) {
+    clang::ASTContext &context = imp.astContext();
+    bool anyU8Arm = false;
+    for (const clang::FieldDecl *arm : definition->fields()) {
+      if (arm->isBitField())
+        return false;
+      clang::QualType armType = arm->getType();
+      if (hasVolatileQualifier(context, armType))
+        return false;
+      if (armType->isIncompleteArrayType())
+        return false;
+      if (isU8OnlyType(imp, armType)) {
+        anyU8Arm = true;
+        continue;
+      }
+      // A non-u8 arm is tolerated TYPE-level only as a constant array
+      // of arithmetic scalars whose total size equals the union's (the
+      // in6_addr `unsigned short u6_addr16[8]` over `u8 u6_addr8[16]`
+      // shape); accesses through it stay out of the contract. A
+      // non-array arm (a scalar-pun union) keeps the typed one-slot
+      // model.
+      const clang::ConstantArrayType *array =
+          context.getAsConstantArrayType(armType);
+      if (array &&
+          array->getElementType().getCanonicalType()->isArithmeticType() &&
+          static_cast<uint64_t>(
+              context.getTypeSizeInChars(armType).getQuantity()) == recordSize)
+        continue;
+      return false;
+    }
+    return anyU8Arm;
+  }
+
+  static bool isByteRegionStruct(CImporter &imp,
+                                 const clang::RecordDecl *definition) {
+    clang::ASTContext &context = imp.astContext();
+    for (const clang::FieldDecl *field : definition->fields()) {
+      if (field->isBitField())
+        return false;
+      clang::QualType fieldType = field->getType();
+      if (hasVolatileQualifier(context, fieldType))
+        return false;
+      // A trailing flexible array member contributes zero bytes to
+      // sizeof; its element must itself be byte-region material so a
+      // static tail image can fold.
+      if (fieldType->isIncompleteArrayType()) {
+        const clang::ArrayType *fam = context.getAsArrayType(fieldType);
+        if (!fam || !isU8OnlyType(imp, fam->getElementType()))
+          return false;
+        continue;
+      }
+      // A GNU zero-length array contributes zero bytes regardless of its
+      // element type (it has no leaves).
+      if (imp.isZeroLengthArrayType(fieldType))
+        continue;
+      // An empty struct member contributes zero bytes.
+      if (const auto *nested =
+              fieldType.getCanonicalType()->getAsRecordDecl()) {
+        const clang::RecordDecl *nestedDefinition = nested->getDefinition();
+        if (nestedDefinition && !nestedDefinition->isUnion() &&
+            nestedDefinition->field_empty())
+          continue;
+      }
+      if (!isU8OnlyType(imp, fieldType))
+        return false;
+    }
+    return true;
+  }
+};
+
 bool CImporter::isByteRegionRecord(const clang::RecordDecl *record) {
+  using Helper = CImporterHelper<ByteRegionRecordTag>;
   if (!record)
     return false;
   const clang::RecordDecl *definition = record->getDefinition();
@@ -5134,50 +5714,9 @@ bool CImporter::isByteRegionRecord(const clang::RecordDecl *record) {
   // Seed false first: C records cannot recurse by value, but the guard
   // keeps a malformed AST from looping.
   byteRegionRecords[definition] = false;
+  if (definition->isInvalidDecl() || !Helper::isPlainDataCXXRecord(definition))
+    return false;
   clang::ASTContext &context = astContext();
-
-  // Whether every scalar leaf of `type` is `unsigned char` (through
-  // constant arrays and nested byte-region records).
-  auto isU8Only = [this, &context](auto &&self, clang::QualType type) -> bool {
-    clang::QualType canonical = type.getCanonicalType();
-    if (isU8ScalarType(canonical))
-      return true;
-    if (const clang::ConstantArrayType *array =
-            context.getAsConstantArrayType(canonical))
-      return self(self, array->getElementType());
-    if (const auto *nested = canonical->getAsRecordDecl())
-      return isByteRegionRecord(nested);
-    return false;
-  };
-
-  if (definition->isInvalidDecl())
-    return false;
-  // W2.2: a C++ class with base classes, virtual methods, or ANY
-  // user-declared method (mutating, const, static, a constructor, ...)
-  // carries semantics — a vtable pointer, base subobjects, or genuine
-  // methods living on the `emitrust.impl` surface — this walk's plain
-  // `.fields()` scan never accounts for. A zero-OWN-field such class
-  // (e.g. `class Risky { int attempt(int x) {...} };`, or a polymorphic
-  // `class Base2 { virtual int f(); }`) would otherwise vacuously pass
-  // the all-fields-are-u8 walk below and get misclassified as a byte
-  // region, letting a value declaration or pointer parameter of its
-  // type (this function's own value-typed caller in `mapType`, or
-  // `mapParamType`'s pointer byte-region short-circuit) skip
-  // `importRecord` entirely — and so skip both the class's method
-  // import and its destructor/virtual/operator rejections. Never
-  // byte-region classify such a class; it always takes the normal
-  // `importRecord` path, where those rejections and imports are pinned
-  // to fire. A plain data-only class/struct (only compiler-synthesized
-  // special members, `isImplicit()`) is unaffected and keeps the
-  // existing byte-region classification.
-  if (const auto *cxxRecord =
-          llvm::dyn_cast<clang::CXXRecordDecl>(definition)) {
-    if (cxxRecord->getNumBases() > 0 || cxxRecord->isPolymorphic())
-      return false;
-    for (const clang::CXXMethodDecl *method : cxxRecord->methods())
-      if (!method->isImplicit())
-        return false;
-  }
   uint64_t recordSize =
       context.getTypeSizeInChars(context.getRecordType(definition))
           .getQuantity();
@@ -5186,69 +5725,11 @@ bool CImporter::isByteRegionRecord(const clang::RecordDecl *record) {
   // it still contributes zero bytes (the parent's field walk below).
   if (recordSize == 0)
     return false;
-  if (definition->isUnion()) {
-    bool anyU8Arm = false;
-    for (const clang::FieldDecl *arm : definition->fields()) {
-      if (arm->isBitField())
-        return false;
-      clang::QualType armType = arm->getType();
-      if (hasVolatileQualifier(context, armType))
-        return false;
-      if (armType->isIncompleteArrayType())
-        return false;
-      if (isU8Only(isU8Only, armType)) {
-        anyU8Arm = true;
-        continue;
-      }
-      // A non-u8 arm is tolerated TYPE-level only as a constant array
-      // of arithmetic scalars whose total size equals the union's (the
-      // in6_addr `unsigned short u6_addr16[8]` over `u8 u6_addr8[16]`
-      // shape); accesses through it stay out of the contract. A
-      // non-array arm (a scalar-pun union) keeps the typed one-slot
-      // model.
-      const clang::ConstantArrayType *array =
-          context.getAsConstantArrayType(armType);
-      if (array &&
-          array->getElementType().getCanonicalType()->isArithmeticType() &&
-          static_cast<uint64_t>(
-              context.getTypeSizeInChars(armType).getQuantity()) == recordSize)
-        continue;
-      return false;
-    }
-    byteRegionRecords[definition] = anyU8Arm;
-    return anyU8Arm;
-  }
-  for (const clang::FieldDecl *field : definition->fields()) {
-    if (field->isBitField())
-      return false;
-    clang::QualType fieldType = field->getType();
-    if (hasVolatileQualifier(context, fieldType))
-      return false;
-    // A trailing flexible array member contributes zero bytes to
-    // sizeof; its element must itself be byte-region material so a
-    // static tail image can fold.
-    if (fieldType->isIncompleteArrayType()) {
-      const clang::ArrayType *fam = context.getAsArrayType(fieldType);
-      if (!fam || !isU8Only(isU8Only, fam->getElementType()))
-        return false;
-      continue;
-    }
-    // A GNU zero-length array contributes zero bytes regardless of its
-    // element type (it has no leaves).
-    if (isZeroLengthArrayType(fieldType))
-      continue;
-    // An empty struct member contributes zero bytes.
-    if (const auto *nested = fieldType.getCanonicalType()->getAsRecordDecl()) {
-      const clang::RecordDecl *nestedDefinition = nested->getDefinition();
-      if (nestedDefinition && !nestedDefinition->isUnion() &&
-          nestedDefinition->field_empty())
-        continue;
-    }
-    if (!isU8Only(isU8Only, fieldType))
-      return false;
-  }
-  byteRegionRecords[definition] = true;
-  return true;
+  bool result = definition->isUnion()
+                    ? Helper::isByteRegionUnion(*this, definition, recordSize)
+                    : Helper::isByteRegionStruct(*this, definition);
+  byteRegionRecords[definition] = result;
+  return result;
 }
 
 bool CImporter::isByteRegionAggregate(clang::QualType type) {
@@ -5475,9 +5956,7 @@ CImporter::checkSpecialArrayMemberAccess(const clang::FieldDecl *field,
   return success();
 }
 
-FailureOr<CImporter::ByteRegionRef>
-CImporter::resolveByteRegionRef(const clang::Expr *expr,
-                                GlobalWriteback *writeback) {
+static const clang::Expr *stripByteRegionRefExpr(const clang::Expr *expr) {
   const clang::Expr *e = expr->IgnoreParens();
   while (true) {
     if (const auto *cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
@@ -5495,86 +5974,116 @@ CImporter::resolveByteRegionRef(const clang::Expr *expr,
     }
     break;
   }
-  Location loc = translateLoc(e->getBeginLoc());
-  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+  return e;
+}
+
+struct ByteRegionRefTag {};
+template <> struct CImporterHelper<ByteRegionRefTag> {
+  static FailureOr<CImporter::ByteRegionRef>
+  fromDeclRef(CImporter &imp, const clang::DeclRefExpr *ref, Location loc,
+              GlobalWriteback *writeback) {
     const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
     if (!var)
       return emitError(loc) << "unsupported byte-region base";
-    if (auto it = symbols.find(var); it != symbols.end())
-      return ByteRegionRef{it->second, 0, Value()};
-    if (lookupGlobal(var)) {
-      FailureOr<Value> staged = stageGlobalCopyAndRecord(loc, var, writeback);
+    if (auto it = imp.symbols.find(var); it != imp.symbols.end())
+      return CImporter::ByteRegionRef{it->second, 0, Value()};
+    if (imp.lookupGlobal(var)) {
+      FailureOr<Value> staged =
+          imp.stageGlobalCopyAndRecord(loc, var, writeback);
       if (failed(staged))
         return failure();
-      return ByteRegionRef{*staged, 0, Value()};
+      return CImporter::ByteRegionRef{*staged, 0, Value()};
     }
     return emitError(loc) << "unsupported byte-region base '" << var->getName()
                           << "'";
   }
-  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e)) {
+
+  static FailureOr<CImporter::ByteRegionRef>
+  fromMember(CImporter &imp, const clang::MemberExpr *member, Location loc,
+             GlobalWriteback *writeback) {
     const auto *field =
         llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
     if (!field)
       return emitError(loc) << "unsupported member access";
-    if (failed(checkSpecialArrayMemberAccess(field, loc)))
+    if (failed(imp.checkSpecialArrayMemberAccess(field, loc)))
       return failure();
-    if (!isByteRegionRecord(field->getParent())) {
+    if (!imp.isByteRegionRecord(field->getParent())) {
       // A byte-region record embedded in a TYPED aggregate: the member
       // itself is the region root (its mapped field type is already the
       // byte array).
-      FailureOr<Value> place = emitLValue(member, writeback);
+      FailureOr<Value> place = imp.emitLValue(member, writeback);
       if (failed(place))
         return failure();
-      return ByteRegionRef{*place, 0, Value()};
+      return CImporter::ByteRegionRef{*place, 0, Value()};
     }
-    FailureOr<ByteRegionRef> base =
+    FailureOr<CImporter::ByteRegionRef> base =
         member->isArrow()
-            ? resolveByteRegionPointer(member->getBase(), writeback)
-            : resolveByteRegionRef(member->getBase(), writeback);
+            ? imp.resolveByteRegionPointer(member->getBase(), writeback)
+            : imp.resolveByteRegionRef(member->getBase(), writeback);
     if (failed(base))
       return failure();
     base->constOff +=
-        static_cast<int64_t>(astContext()
+        static_cast<int64_t>(imp.astContext()
                                  .getASTRecordLayout(field->getParent())
                                  .getFieldOffset(field->getFieldIndex()) /
                              8);
     return base;
   }
-  if (const auto *subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+
+  static FailureOr<CImporter::ByteRegionRef>
+  fromSubscript(CImporter &imp, const clang::ArraySubscriptExpr *subscript,
+                Location loc, GlobalWriteback *writeback) {
     const clang::Expr *baseExpr = subscript->getBase()->IgnoreParenImpCasts();
-    FailureOr<ByteRegionRef> base =
+    FailureOr<CImporter::ByteRegionRef> base =
         baseExpr->getType().getCanonicalType()->isArrayType()
-            ? resolveByteRegionRef(baseExpr, writeback)
-            : resolveByteRegionPointer(subscript->getBase(), writeback);
+            ? imp.resolveByteRegionRef(baseExpr, writeback)
+            : imp.resolveByteRegionPointer(subscript->getBase(), writeback);
     if (failed(base))
       return failure();
     uint64_t elementSize =
-        astContext().getTypeSizeInChars(subscript->getType()).getQuantity();
+        imp.astContext().getTypeSizeInChars(subscript->getType()).getQuantity();
     clang::Expr::EvalResult eval;
-    if (subscript->getIdx()->EvaluateAsInt(eval, astContext()) &&
+    if (subscript->getIdx()->EvaluateAsInt(eval, imp.astContext()) &&
         !eval.HasSideEffects) {
       base->constOff +=
           eval.Val.getInt().getSExtValue() * static_cast<int64_t>(elementSize);
       return base;
     }
     FailureOr<Value> index =
-        emitSubscriptIndexRValue(subscript->getIdx(), loc); // FR-149
+        imp.emitSubscriptIndexRValue(subscript->getIdx(), loc); // FR-149
     if (failed(index))
       return failure();
     if (!llvm::isa<IntegerType>((*index).getType()))
       return emitError(loc) << "unsupported subscript index type";
-    Value index64 = castToIntType(loc, *index, builder.getIntegerType(64));
+    Value index64 =
+        imp.castToIntType(loc, *index, imp.builder.getIntegerType(64));
     if (elementSize != 1) {
-      Value scale = createIntConstant(loc, builder.getIntegerType(64),
-                                      static_cast<int64_t>(elementSize));
-      index64 = builder.create<arith::MulIOp>(loc, index64, scale).getResult();
+      Value scale = imp.createIntConstant(loc, imp.builder.getIntegerType(64),
+                                          static_cast<int64_t>(elementSize));
+      index64 =
+          imp.builder.create<arith::MulIOp>(loc, index64, scale).getResult();
     }
     base->dynOff =
-        base->dynOff ? builder.create<arith::AddIOp>(loc, base->dynOff, index64)
-                           .getResult()
-                     : index64;
+        base->dynOff
+            ? imp.builder.create<arith::AddIOp>(loc, base->dynOff, index64)
+                  .getResult()
+            : index64;
     return base;
   }
+};
+
+FailureOr<CImporter::ByteRegionRef>
+CImporter::resolveByteRegionRef(const clang::Expr *expr,
+                                GlobalWriteback *writeback) {
+  using Helper = CImporterHelper<ByteRegionRefTag>;
+  const clang::Expr *e = stripByteRegionRefExpr(expr);
+  Location loc = translateLoc(e->getBeginLoc());
+  if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e))
+    return Helper::fromDeclRef(*this, ref, loc, writeback);
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e))
+    return Helper::fromMember(*this, member, loc, writeback);
+  if (const auto *subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(e))
+    return Helper::fromSubscript(*this, subscript, loc, writeback);
   if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(e))
     if (unary->getOpcode() == clang::UO_Deref)
       return resolveByteRegionPointer(unary->getSubExpr(), writeback);
@@ -5669,10 +6178,7 @@ LogicalResult CImporter::emitByteRegionCopy(Location loc,
   return success();
 }
 
-LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
-                                            clang::QualType type,
-                                            const clang::Expr *init) {
-  clang::ASTContext &context = astContext();
+static const clang::Expr *stripByteRegionInitExpr(const clang::Expr *init) {
   const clang::Expr *e = init->IgnoreParens();
   while (true) {
     if (const auto *cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
@@ -5690,46 +6196,49 @@ LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
     }
     break;
   }
-  Location loc = translateLoc(e->getBeginLoc());
-  // A hole keeps the region's default zero value (C99 zero fill).
-  if (llvm::isa<clang::ImplicitValueInitExpr>(e) ||
-      llvm::isa<clang::NoInitExpr>(e))
-    return success();
-  if (const auto *compound = llvm::dyn_cast<clang::CompoundLiteralExpr>(e))
-    return emitByteRegionInit(place, offset, type, compound->getInitializer());
-  clang::QualType canonical = type.getCanonicalType();
-  Type ui8 = IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
-  // The `unsigned char` scalar leaf: constants fold to ui8 stores,
-  // runtime values flow through their AST conversion casts.
-  if (isU8ScalarType(canonical)) {
-    Value index = createIntConstant(loc, builder.getIntegerType(64), offset);
-    Value leaf = builder
+  return e;
+}
+
+struct ByteRegionInitTag {};
+template <> struct CImporterHelper<ByteRegionInitTag> {
+  static LogicalResult emitU8LeafInit(CImporter &imp, Value place,
+                                      int64_t offset, const clang::Expr *e,
+                                      Type ui8, Location loc) {
+    // The `unsigned char` scalar leaf: constants fold to ui8 stores,
+    // runtime values flow through their AST conversion casts.
+    Value index =
+        imp.createIntConstant(loc, imp.builder.getIntegerType(64), offset);
+    Value leaf = imp.builder
                      .create<emitrust::SubscriptOp>(
                          loc, emitrust::LValueType::get(ui8), place, index)
                      .getResult();
     clang::Expr::EvalResult eval;
-    if (e->EvaluateAsInt(eval, context) && !eval.HasSideEffects) {
+    if (e->EvaluateAsInt(eval, imp.astContext()) && !eval.HasSideEffects) {
       uint64_t byte = eval.Val.getInt().getZExtValue() & 0xff;
-      Value constant = builder
+      Value constant = imp.builder
                            .create<emitrust::ConstantOp>(
                                loc, ui8, IntegerAttr::get(ui8, byte))
                            .getResult();
-      builder.create<emitrust::AssignOp>(loc, leaf, constant);
+      imp.builder.create<emitrust::AssignOp>(loc, leaf, constant);
       return success();
     }
-    FailureOr<Value> value = emitRValue(e);
+    FailureOr<Value> value = imp.emitRValue(e);
     if (failed(value))
       return failure();
     Value byte = *value;
     if (byte.getType() != ui8)
-      byte = builder.create<emitrust::CastOp>(loc, ui8, byte).getResult();
-    builder.create<emitrust::AssignOp>(loc, leaf, byte);
+      byte = imp.builder.create<emitrust::CastOp>(loc, ui8, byte).getResult();
+    imp.builder.create<emitrust::AssignOp>(loc, leaf, byte);
     return success();
   }
-  // A string-literal member initializer contributes its bytes; the rest of
-  // the array member keeps the zero fill.
-  auto emitStringBytes = [&](const clang::StringLiteral *literal,
-                             uint64_t arraySize) -> LogicalResult {
+
+  static LogicalResult emitStringBytes(CImporter &imp, Value place,
+                                       int64_t offset,
+                                       const clang::StringLiteral *literal,
+                                       uint64_t arraySize, Type ui8,
+                                       Location loc) {
+    // A string-literal member initializer contributes its bytes; the rest of
+    // the array member keeps the zero fill.
     if (!literal->isOrdinary())
       return emitError(loc)
              << "unsupported: non-ordinary string literal initializer";
@@ -5741,34 +6250,37 @@ LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
                                  "literal initializer";
       if (byte == 0)
         continue; // Embedded NULs keep the zero fill.
-      Value index = createIntConstant(loc, builder.getIntegerType(64),
-                                      offset + static_cast<int64_t>(i));
-      Value leaf = builder
+      Value index = imp.createIntConstant(loc, imp.builder.getIntegerType(64),
+                                          offset + static_cast<int64_t>(i));
+      Value leaf = imp.builder
                        .create<emitrust::SubscriptOp>(
                            loc, emitrust::LValueType::get(ui8), place, index)
                        .getResult();
-      Value constant = builder
+      Value constant = imp.builder
                            .create<emitrust::ConstantOp>(
                                loc, ui8, IntegerAttr::get(ui8, byte))
                            .getResult();
-      builder.create<emitrust::AssignOp>(loc, leaf, constant);
+      imp.builder.create<emitrust::AssignOp>(loc, leaf, constant);
     }
     return success();
-  };
-  auto emitArrayInitList = [&](const clang::InitListExpr *list,
-                               const clang::ConstantArrayType *array,
-                               uint64_t elementSize,
-                               uint64_t arraySize) -> LogicalResult {
+  }
+
+  static LogicalResult emitArrayInitList(CImporter &imp, Value place,
+                                         int64_t offset, clang::QualType type,
+                                         const clang::InitListExpr *list,
+                                         const clang::ConstantArrayType *array,
+                                         uint64_t elementSize,
+                                         uint64_t arraySize) {
     if (const clang::InitListExpr *semantic = list->getSemanticForm())
       list = semantic;
     // `{"hello"}`: braces around a string literal initializer.
     if (list->getNumInits() == 1)
       if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
               list->getInit(0)->IgnoreParens()))
-        return emitByteRegionInit(place, offset, type, literal);
+        return imp.emitByteRegionInit(place, offset, type, literal);
     uint64_t count = std::min<uint64_t>(list->getNumInits(), arraySize);
     for (uint64_t i = 0; i != count; ++i)
-      if (failed(emitByteRegionInit(
+      if (failed(imp.emitByteRegionInit(
               place, offset + static_cast<int64_t>(i * elementSize),
               array->getElementType(), list->getInit(i))))
         return failure();
@@ -5776,15 +6288,18 @@ LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
         list->hasArrayFiller() ? list->getArrayFiller() : nullptr;
     if (filler && !llvm::isa<clang::ImplicitValueInitExpr>(filler))
       for (uint64_t i = count; i < arraySize; ++i)
-        if (failed(emitByteRegionInit(
+        if (failed(imp.emitByteRegionInit(
                 place, offset + static_cast<int64_t>(i * elementSize),
                 array->getElementType(), filler)))
           return failure();
     return success();
-  };
-  auto emitRecordInitList =
-      [&](const clang::RecordDecl *record,
-          const clang::InitListExpr *list) -> LogicalResult {
+  }
+
+  static LogicalResult emitRecordInitList(CImporter &imp, Value place,
+                                          int64_t offset,
+                                          const clang::RecordDecl *record,
+                                          const clang::InitListExpr *list,
+                                          Location loc) {
     if (const clang::InitListExpr *semantic = list->getSemanticForm())
       list = semantic;
     const clang::RecordDecl *definition = record->getDefinition();
@@ -5797,11 +6312,11 @@ LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
       const clang::FieldDecl *active = list->getInitializedFieldInUnion();
       if (!active || list->getNumInits() == 0)
         return success();
-      return emitByteRegionInit(place, offset, active->getType(),
-                                list->getInit(0));
+      return imp.emitByteRegionInit(place, offset, active->getType(),
+                                    list->getInit(0));
     }
     const clang::ASTRecordLayout &layout =
-        context.getASTRecordLayout(definition);
+        imp.astContext().getASTRecordLayout(definition);
     unsigned index = 0;
     for (const clang::FieldDecl *field : definition->fields()) {
       if (index >= list->getNumInits())
@@ -5812,11 +6327,11 @@ LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
         continue;
       // A LOCAL flexible-array tail has no storage behind sizeof.
       if (field->getType()->isIncompleteArrayType())
-        return emitError(translateLoc(element->getBeginLoc()))
+        return emitError(imp.translateLoc(element->getBeginLoc()))
                << "unsupported: flexible array member access";
-      if (isZeroLengthArrayType(field->getType()))
+      if (imp.isZeroLengthArrayType(field->getType()))
         continue;
-      if (failed(emitByteRegionInit(
+      if (failed(imp.emitByteRegionInit(
               place,
               offset + static_cast<int64_t>(
                            layout.getFieldOffset(field->getFieldIndex()) / 8),
@@ -5824,21 +6339,43 @@ LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
         return failure();
     }
     return success();
-  };
+  }
+};
+
+LogicalResult CImporter::emitByteRegionInit(Value place, int64_t offset,
+                                            clang::QualType type,
+                                            const clang::Expr *init) {
+  using Helper = CImporterHelper<ByteRegionInitTag>;
+  clang::ASTContext &context = astContext();
+  const clang::Expr *e = stripByteRegionInitExpr(init);
+  Location loc = translateLoc(e->getBeginLoc());
+  // A hole keeps the region's default zero value (C99 zero fill).
+  if (llvm::isa<clang::ImplicitValueInitExpr>(e) ||
+      llvm::isa<clang::NoInitExpr>(e))
+    return success();
+  if (const auto *compound = llvm::dyn_cast<clang::CompoundLiteralExpr>(e))
+    return emitByteRegionInit(place, offset, type, compound->getInitializer());
+  clang::QualType canonical = type.getCanonicalType();
+  Type ui8 = IntegerType::get(builder.getContext(), 8, IntegerType::Unsigned);
+  if (isU8ScalarType(canonical))
+    return Helper::emitU8LeafInit(*this, place, offset, e, ui8, loc);
   if (const clang::ConstantArrayType *array =
           context.getAsConstantArrayType(canonical)) {
     uint64_t elementSize =
         context.getTypeSizeInChars(array->getElementType()).getQuantity();
     uint64_t arraySize = array->getSize().getZExtValue();
     if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(e))
-      return emitStringBytes(literal, arraySize);
+      return Helper::emitStringBytes(*this, place, offset, literal, arraySize,
+                                     ui8, loc);
     if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(e))
-      return emitArrayInitList(list, array, elementSize, arraySize);
+      return Helper::emitArrayInitList(*this, place, offset, type, list, array,
+                                       elementSize, arraySize);
     // Fall through: a whole-array value copies its source region.
   }
   if (const auto *record = canonical->getAsRecordDecl()) {
     if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(e))
-      return emitRecordInitList(record, list);
+      return Helper::emitRecordInitList(*this, place, offset, record, list,
+                                        loc);
     // Fall through: a whole-record value copies its source region.
   }
   if (canonical->isRecordType() || canonical->isArrayType()) {
@@ -5976,27 +6513,45 @@ LogicalResult CImporter::createByteRegionGlobal(const clang::VarDecl *key,
   return success();
 }
 
-LogicalResult CImporter::serializeAPValueBytes(const clang::APValue &value,
-                                               clang::QualType type,
-                                               uint64_t offset,
-                                               SmallVectorImpl<uint8_t> &image,
-                                               Location loc) {
-  clang::ASTContext &context = astContext();
-  clang::QualType canonical = type.getCanonicalType();
-  if (value.isAbsent() || value.isIndeterminate())
-    return success(); // Zero fill.
-  if (value.isInt()) {
-    uint64_t width = context.getTypeSizeInChars(canonical).getQuantity();
-    uint64_t raw = value.getInt().extOrTrunc(64).getZExtValue();
-    for (uint64_t i = 0; i != width; ++i) {
-      if (offset + i >= image.size())
-        return emitError(loc)
-               << "unsupported: global initializer exceeds the byte image";
-      image[offset + i] = (raw >> (8 * i)) & 0xff;
-    }
-    return success();
+static LogicalResult writeIntBytesToImage(uint64_t raw, uint64_t width,
+                                          uint64_t offset,
+                                          SmallVectorImpl<uint8_t> &image,
+                                          Location loc) {
+  for (uint64_t i = 0; i != width; ++i) {
+    if (offset + i >= image.size())
+      return emitError(loc)
+             << "unsupported: global initializer exceeds the byte image";
+    image[offset + i] = (raw >> (8 * i)) & 0xff;
   }
-  if (value.isArray()) {
+  return success();
+}
+
+static LogicalResult
+serializeStringLiteralToImage(const clang::StringLiteral *literal,
+                              uint64_t offset, SmallVectorImpl<uint8_t> &image,
+                              Location loc) {
+  if (!literal->isOrdinary())
+    return emitError(loc)
+           << "unsupported: non-ordinary string literal initializer";
+  for (unsigned i = 0, n = literal->getLength(); i != n; ++i) {
+    uint32_t byte = literal->getCodeUnit(i);
+    if (byte > 127)
+      return emitError(loc)
+             << "unsupported: non-ASCII byte in string literal initializer";
+    if (offset + i >= image.size())
+      break; // The unsized-array literal drops the excess NUL.
+    image[offset + i] = byte & 0xff;
+  }
+  return success();
+}
+
+struct SerializeBytesTag {};
+template <> struct CImporterHelper<SerializeBytesTag> {
+  static LogicalResult
+  serializeAPArray(CImporter &imp, const clang::APValue &value,
+                   clang::QualType canonical, uint64_t offset,
+                   SmallVectorImpl<uint8_t> &image, Location loc) {
+    clang::ASTContext &context = imp.astContext();
     const clang::ArrayType *array = context.getAsArrayType(canonical);
     if (!array)
       return emitError(loc)
@@ -6005,25 +6560,24 @@ LogicalResult CImporter::serializeAPValueBytes(const clang::APValue &value,
     uint64_t elementSize = context.getTypeSizeInChars(element).getQuantity();
     unsigned initialized = value.getArrayInitializedElts();
     for (unsigned i = 0; i != initialized; ++i)
-      if (failed(serializeAPValueBytes(value.getArrayInitializedElt(i), element,
-                                       offset + i * elementSize, image, loc)))
+      if (failed(imp.serializeAPValueBytes(value.getArrayInitializedElt(i),
+                                           element, offset + i * elementSize,
+                                           image, loc)))
         return failure();
     unsigned fillEnd =
         value.hasArrayFiller() ? value.getArraySize() : initialized;
     for (unsigned i = initialized; i != fillEnd; ++i)
-      if (failed(serializeAPValueBytes(value.getArrayFiller(), element,
-                                       offset + i * elementSize, image, loc)))
+      if (failed(imp.serializeAPValueBytes(value.getArrayFiller(), element,
+                                           offset + i * elementSize, image,
+                                           loc)))
         return failure();
     return success();
   }
-  if (value.isUnion()) {
-    const clang::FieldDecl *active = value.getUnionField();
-    if (!active)
-      return success(); // Zero fill.
-    return serializeAPValueBytes(value.getUnionValue(), active->getType(),
-                                 offset, image, loc);
-  }
-  if (value.isStruct()) {
+
+  static LogicalResult
+  serializeAPStruct(CImporter &imp, const clang::APValue &value,
+                    clang::QualType canonical, uint64_t offset,
+                    SmallVectorImpl<uint8_t> &image, Location loc) {
     const auto *record = canonical->getAsRecordDecl();
     const clang::RecordDecl *definition =
         record ? record->getDefinition() : nullptr;
@@ -6031,7 +6585,7 @@ LogicalResult CImporter::serializeAPValueBytes(const clang::APValue &value,
       return emitError(loc)
              << "unsupported: global initializer does not match its type";
     const clang::ASTRecordLayout &layout =
-        context.getASTRecordLayout(definition);
+        imp.astContext().getASTRecordLayout(definition);
     unsigned index = 0;
     for (const clang::FieldDecl *field : definition->fields()) {
       if (index >= value.getStructNumFields())
@@ -6039,12 +6593,107 @@ LogicalResult CImporter::serializeAPValueBytes(const clang::APValue &value,
       const clang::APValue &fieldValue = value.getStructField(index);
       uint64_t fieldOffset = layout.getFieldOffset(index) / 8;
       ++index;
-      if (failed(serializeAPValueBytes(fieldValue, field->getType(),
-                                       offset + fieldOffset, image, loc)))
+      if (failed(imp.serializeAPValueBytes(fieldValue, field->getType(),
+                                           offset + fieldOffset, image, loc)))
         return failure();
     }
     return success();
   }
+
+  static LogicalResult
+  serializeInitListArray(CImporter &imp, const clang::InitListExpr *list,
+                         const clang::ConstantArrayType *array,
+                         clang::QualType canonical, uint64_t offset,
+                         SmallVectorImpl<uint8_t> &image, Location loc) {
+    clang::QualType element = array->getElementType();
+    uint64_t elementSize =
+        imp.astContext().getTypeSizeInChars(element).getQuantity();
+    uint64_t arraySize = array->getSize().getZExtValue();
+    if (list->getNumInits() == 1)
+      if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
+              list->getInit(0)->IgnoreParens()))
+        return imp.serializeInitExprBytes(literal, canonical, offset, image,
+                                          loc);
+    uint64_t count = std::min<uint64_t>(list->getNumInits(), arraySize);
+    for (uint64_t i = 0; i != count; ++i)
+      if (failed(imp.serializeInitExprBytes(
+              list->getInit(i), element, offset + i * elementSize, image, loc)))
+        return failure();
+    const clang::Expr *filler =
+        list->hasArrayFiller() ? list->getArrayFiller() : nullptr;
+    uint64_t fillEnd =
+        filler && !llvm::isa<clang::ImplicitValueInitExpr>(filler) ? arraySize
+                                                                   : count;
+    for (uint64_t i = count; i < fillEnd; ++i)
+      if (failed(imp.serializeInitExprBytes(
+              filler, element, offset + i * elementSize, image, loc)))
+        return failure();
+    return success();
+  }
+
+  static LogicalResult
+  serializeInitListRecord(CImporter &imp, const clang::InitListExpr *list,
+                          clang::QualType canonical, uint64_t offset,
+                          SmallVectorImpl<uint8_t> &image, Location loc) {
+    const auto *record = canonical->getAsRecordDecl();
+    const clang::RecordDecl *definition =
+        record ? record->getDefinition() : nullptr;
+    if (!definition)
+      return emitError(loc) << "unsupported: non-constant global initializer";
+    if (definition->isUnion()) {
+      const clang::FieldDecl *active = list->getInitializedFieldInUnion();
+      if (!active || list->getNumInits() == 0)
+        return success();
+      return imp.serializeInitExprBytes(list->getInit(0), active->getType(),
+                                        offset, image, loc);
+    }
+    const clang::ASTRecordLayout &layout =
+        imp.astContext().getASTRecordLayout(definition);
+    unsigned index = 0;
+    for (const clang::FieldDecl *field : definition->fields()) {
+      if (index >= list->getNumInits())
+        break;
+      const clang::Expr *element = list->getInit(index++);
+      if (!element)
+        continue;
+      if (failed(imp.serializeInitExprBytes(
+              element, field->getType(),
+              offset + layout.getFieldOffset(field->getFieldIndex()) / 8, image,
+              loc)))
+        return failure();
+    }
+    return success();
+  }
+};
+
+LogicalResult CImporter::serializeAPValueBytes(const clang::APValue &value,
+                                               clang::QualType type,
+                                               uint64_t offset,
+                                               SmallVectorImpl<uint8_t> &image,
+                                               Location loc) {
+  using Helper = CImporterHelper<SerializeBytesTag>;
+  clang::ASTContext &context = astContext();
+  clang::QualType canonical = type.getCanonicalType();
+  if (value.isAbsent() || value.isIndeterminate())
+    return success(); // Zero fill.
+  if (value.isInt()) {
+    uint64_t width = context.getTypeSizeInChars(canonical).getQuantity();
+    uint64_t raw = value.getInt().extOrTrunc(64).getZExtValue();
+    return writeIntBytesToImage(raw, width, offset, image, loc);
+  }
+  if (value.isArray())
+    return Helper::serializeAPArray(*this, value, canonical, offset, image,
+                                    loc);
+  if (value.isUnion()) {
+    const clang::FieldDecl *active = value.getUnionField();
+    if (!active)
+      return success(); // Zero fill.
+    return serializeAPValueBytes(value.getUnionValue(), active->getType(),
+                                 offset, image, loc);
+  }
+  if (value.isStruct())
+    return Helper::serializeAPStruct(*this, value, canonical, offset, image,
+                                     loc);
   return emitError(loc)
          << "unsupported: non-byte constant in a byte-region initializer";
 }
@@ -6054,22 +6703,9 @@ LogicalResult CImporter::serializeInitExprBytes(const clang::Expr *init,
                                                 uint64_t offset,
                                                 SmallVectorImpl<uint8_t> &image,
                                                 Location loc) {
+  using Helper = CImporterHelper<SerializeBytesTag>;
   clang::ASTContext &context = astContext();
-  const clang::Expr *e = init->IgnoreParens();
-  while (true) {
-    if (const auto *cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
-      e = cleanups->getSubExpr()->IgnoreParens();
-      continue;
-    }
-    if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e)) {
-      if (cast->getCastKind() == clang::CK_NoOp ||
-          cast->getCastKind() == clang::CK_LValueToRValue) {
-        e = cast->getSubExpr()->IgnoreParens();
-        continue;
-      }
-    }
-    break;
-  }
+  const clang::Expr *e = stripByteRegionRefExpr(init);
   if (llvm::isa<clang::ImplicitValueInitExpr>(e) ||
       llvm::isa<clang::NoInitExpr>(e))
     return success(); // Zero fill.
@@ -6083,29 +6719,10 @@ LogicalResult CImporter::serializeInitExprBytes(const clang::Expr *init,
       return emitError(loc) << "unsupported: non-constant global initializer";
     uint64_t width = context.getTypeSizeInChars(canonical).getQuantity();
     uint64_t raw = eval.Val.getInt().extOrTrunc(64).getZExtValue();
-    for (uint64_t i = 0; i != width; ++i) {
-      if (offset + i >= image.size())
-        return emitError(loc)
-               << "unsupported: global initializer exceeds the byte image";
-      image[offset + i] = (raw >> (8 * i)) & 0xff;
-    }
-    return success();
+    return writeIntBytesToImage(raw, width, offset, image, loc);
   }
-  if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(e)) {
-    if (!literal->isOrdinary())
-      return emitError(loc)
-             << "unsupported: non-ordinary string literal initializer";
-    for (unsigned i = 0, n = literal->getLength(); i != n; ++i) {
-      uint32_t byte = literal->getCodeUnit(i);
-      if (byte > 127)
-        return emitError(loc)
-               << "unsupported: non-ASCII byte in string literal initializer";
-      if (offset + i >= image.size())
-        break; // The unsized-array literal drops the excess NUL.
-      image[offset + i] = byte & 0xff;
-    }
-    return success();
-  }
+  if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(e))
+    return serializeStringLiteralToImage(literal, offset, image, loc);
   const auto *list = llvm::dyn_cast<clang::InitListExpr>(e);
   if (!list)
     return emitError(loc) << "unsupported: non-constant global initializer";
@@ -6118,57 +6735,11 @@ LogicalResult CImporter::serializeInitExprBytes(const clang::Expr *init,
             context.getAsConstantArrayType(list->getType()))
       canonical = clang::QualType(deduced, 0);
   if (const clang::ConstantArrayType *array =
-          context.getAsConstantArrayType(canonical)) {
-    clang::QualType element = array->getElementType();
-    uint64_t elementSize = context.getTypeSizeInChars(element).getQuantity();
-    uint64_t arraySize = array->getSize().getZExtValue();
-    if (list->getNumInits() == 1)
-      if (const auto *literal = llvm::dyn_cast<clang::StringLiteral>(
-              list->getInit(0)->IgnoreParens()))
-        return serializeInitExprBytes(literal, canonical, offset, image, loc);
-    uint64_t count = std::min<uint64_t>(list->getNumInits(), arraySize);
-    for (uint64_t i = 0; i != count; ++i)
-      if (failed(serializeInitExprBytes(list->getInit(i), element,
-                                        offset + i * elementSize, image, loc)))
-        return failure();
-    const clang::Expr *filler =
-        list->hasArrayFiller() ? list->getArrayFiller() : nullptr;
-    uint64_t fillEnd =
-        filler && !llvm::isa<clang::ImplicitValueInitExpr>(filler) ? arraySize
-                                                                   : count;
-    for (uint64_t i = count; i < fillEnd; ++i)
-      if (failed(serializeInitExprBytes(filler, element,
-                                        offset + i * elementSize, image, loc)))
-        return failure();
-    return success();
-  }
-  const auto *record = canonical->getAsRecordDecl();
-  const clang::RecordDecl *definition =
-      record ? record->getDefinition() : nullptr;
-  if (!definition)
-    return emitError(loc) << "unsupported: non-constant global initializer";
-  if (definition->isUnion()) {
-    const clang::FieldDecl *active = list->getInitializedFieldInUnion();
-    if (!active || list->getNumInits() == 0)
-      return success();
-    return serializeInitExprBytes(list->getInit(0), active->getType(), offset,
-                                  image, loc);
-  }
-  const clang::ASTRecordLayout &layout = context.getASTRecordLayout(definition);
-  unsigned index = 0;
-  for (const clang::FieldDecl *field : definition->fields()) {
-    if (index >= list->getNumInits())
-      break;
-    const clang::Expr *element = list->getInit(index++);
-    if (!element)
-      continue;
-    if (failed(serializeInitExprBytes(
-            element, field->getType(),
-            offset + layout.getFieldOffset(field->getFieldIndex()) / 8, image,
-            loc)))
-      return failure();
-  }
-  return success();
+          context.getAsConstantArrayType(canonical))
+    return Helper::serializeInitListArray(*this, list, array, canonical, offset,
+                                          image, loc);
+  return Helper::serializeInitListRecord(*this, list, canonical, offset, image,
+                                         loc);
 }
 
 FailureOr<Value> CImporter::projectMemberPlace(Location loc, Value basePlace,
@@ -6199,6 +6770,63 @@ FailureOr<Value> CImporter::projectMemberPlace(Location loc, Value basePlace,
       .getResult();
 }
 
+static std::optional<int64_t> foldCursorConstant(Value value,
+                                                 unsigned depth = 0);
+
+static std::optional<std::pair<int64_t, int64_t>>
+foldCursorPair(Value lhs, Value rhs, unsigned depth) {
+  std::optional<int64_t> l = foldCursorConstant(lhs, depth + 1);
+  std::optional<int64_t> r = foldCursorConstant(rhs, depth + 1);
+  if (!l || !r)
+    return std::nullopt;
+  return std::make_pair(*l, *r);
+}
+
+static memref::StoreOp findReachingSingleCellStore(memref::LoadOp load) {
+  Value memref = load.getMemRef();
+  if (!memref.getDefiningOp<memref::AllocaOp>())
+    return nullptr;
+  // The cell must be a plain scalar slot: any user that is not a load or
+  // a store could write it behind our back.
+  memref::StoreOp single;
+  unsigned storeCount = 0;
+  for (Operation *user : memref.getUsers()) {
+    if (llvm::isa<memref::LoadOp>(user))
+      continue;
+    auto store = llvm::dyn_cast<memref::StoreOp>(user);
+    if (!store)
+      return nullptr;
+    single = store;
+    ++storeCount;
+  }
+  // The LAST store to the cell that sits in the load's own block ahead of
+  // it is the value the load observes, whatever any predecessor wrote --
+  // which is what lets a straight-line `p--; *p` fold even though the
+  // cursor cell is written twice. Without such a store the value comes
+  // from a predecessor edge, and only a cell written exactly once in the
+  // whole function is knowable (a store that does not dominate the load
+  // would leave the load reading an undefined cell).
+  for (Operation *op = load->getPrevNode(); op; op = op->getPrevNode())
+    if (auto store = llvm::dyn_cast<memref::StoreOp>(op);
+        store && store.getMemRef() == memref)
+      return store;
+  return storeCount == 1 ? single : nullptr;
+}
+
+static std::optional<int64_t> foldExtUICursor(arith::ExtUIOp ext,
+                                              unsigned depth) {
+  // A zero extension is never negative; mask the folded source to its
+  // own width rather than propagating a sign the cast erases.
+  std::optional<int64_t> source = foldCursorConstant(ext.getIn(), depth + 1);
+  if (!source)
+    return std::nullopt;
+  unsigned width = ext.getIn().getType().getIntOrFloatBitWidth();
+  if (width >= 64)
+    return std::nullopt;
+  return static_cast<int64_t>(static_cast<uint64_t>(*source) &
+                              ((uint64_t(1) << width) - 1));
+}
+
 /// Folds `value` to the compile-time integer it evaluates to, or nullopt
 /// when it is not provably constant. The shapes handled are exactly the
 /// ones the importer's OWN cursor arithmetic builds (`emitSubscriptPointer`
@@ -6212,8 +6840,7 @@ FailureOr<Value> CImporter::projectMemberPlace(Location loc, Value basePlace,
 /// truncation, a loop-carried cell, a runtime value — folds to nullopt,
 /// so every consumer must treat "unknown" as "cannot prove", never as
 /// "zero".
-static std::optional<int64_t> foldCursorConstant(Value value,
-                                                 unsigned depth = 0) {
+static std::optional<int64_t> foldCursorConstant(Value value, unsigned depth) {
   if (!value || depth > 16)
     return std::nullopt;
   Operation *def = value.getDefiningOp();
@@ -6224,79 +6851,29 @@ static std::optional<int64_t> foldCursorConstant(Value value,
       return intAttr.getValue().getSExtValue();
     return std::nullopt;
   }
-  auto binary = [&](Value lhs,
-                    Value rhs) -> std::optional<std::pair<int64_t, int64_t>> {
-    std::optional<int64_t> l = foldCursorConstant(lhs, depth + 1);
-    std::optional<int64_t> r = foldCursorConstant(rhs, depth + 1);
-    if (!l || !r)
-      return std::nullopt;
-    return std::make_pair(*l, *r);
-  };
   if (auto add = llvm::dyn_cast<arith::AddIOp>(def)) {
-    if (auto pair = binary(add.getLhs(), add.getRhs()))
+    if (auto pair = foldCursorPair(add.getLhs(), add.getRhs(), depth))
       return pair->first + pair->second;
     return std::nullopt;
   }
   if (auto sub = llvm::dyn_cast<arith::SubIOp>(def)) {
-    if (auto pair = binary(sub.getLhs(), sub.getRhs()))
+    if (auto pair = foldCursorPair(sub.getLhs(), sub.getRhs(), depth))
       return pair->first - pair->second;
     return std::nullopt;
   }
   if (auto mul = llvm::dyn_cast<arith::MulIOp>(def)) {
-    if (auto pair = binary(mul.getLhs(), mul.getRhs()))
+    if (auto pair = foldCursorPair(mul.getLhs(), mul.getRhs(), depth))
       return pair->first * pair->second;
     return std::nullopt;
   }
   if (auto ext = llvm::dyn_cast<arith::ExtSIOp>(def))
     return foldCursorConstant(ext.getIn(), depth + 1);
-  if (auto ext = llvm::dyn_cast<arith::ExtUIOp>(def)) {
-    // A zero extension is never negative; mask the folded source to its
-    // own width rather than propagating a sign the cast erases.
-    std::optional<int64_t> source = foldCursorConstant(ext.getIn(), depth + 1);
-    if (!source)
-      return std::nullopt;
-    unsigned width = ext.getIn().getType().getIntOrFloatBitWidth();
-    if (width >= 64)
-      return std::nullopt;
-    return static_cast<int64_t>(static_cast<uint64_t>(*source) &
-                                ((uint64_t(1) << width) - 1));
-  }
+  if (auto ext = llvm::dyn_cast<arith::ExtUIOp>(def))
+    return foldExtUICursor(ext, depth);
   if (auto load = llvm::dyn_cast<memref::LoadOp>(def)) {
-    Value memref = load.getMemRef();
-    if (!memref.getDefiningOp<memref::AllocaOp>())
+    memref::StoreOp reaching = findReachingSingleCellStore(load);
+    if (!reaching)
       return std::nullopt;
-    // The cell must be a plain scalar slot: any user that is not a load or
-    // a store could write it behind our back.
-    memref::StoreOp single;
-    unsigned storeCount = 0;
-    for (Operation *user : memref.getUsers()) {
-      if (llvm::isa<memref::LoadOp>(user))
-        continue;
-      auto store = llvm::dyn_cast<memref::StoreOp>(user);
-      if (!store)
-        return std::nullopt;
-      single = store;
-      ++storeCount;
-    }
-    // The LAST store to the cell that sits in the load's own block ahead of
-    // it is the value the load observes, whatever any predecessor wrote --
-    // which is what lets a straight-line `p--; *p` fold even though the
-    // cursor cell is written twice. Without such a store the value comes
-    // from a predecessor edge, and only a cell written exactly once in the
-    // whole function is knowable (a store that does not dominate the load
-    // would leave the load reading an undefined cell).
-    memref::StoreOp reaching;
-    for (Operation *op = load->getPrevNode(); op; op = op->getPrevNode())
-      if (auto store = llvm::dyn_cast<memref::StoreOp>(op);
-          store && store.getMemRef() == memref) {
-        reaching = store;
-        break;
-      }
-    if (!reaching) {
-      if (storeCount != 1)
-        return std::nullopt;
-      reaching = single;
-    }
     return foldCursorConstant(reaching.getValueToStore(), depth + 1);
   }
   return std::nullopt;
@@ -6496,8 +7073,261 @@ CImporter::emitPointerDifference(const clang::BinaryOperator *op) {
   return builder.create<arith::SubIOp>(loc, left, right).getResult();
 }
 
+struct EmitLValueTag {};
+template <> struct CImporterHelper<EmitLValueTag> {
+  static bool isStdUniquePtrMoveOrForward(CImporter &imp,
+                                          const clang::Expr *e) {
+    // W2.21: `*std::move(p)`. `std::move` yields an XVALUE CallExpr, which
+    // has no place, so it reaches here and would report the AST node class
+    // ("unsupported assignable expression: CallExpr") instead of the
+    // ownership-transfer boundary. Mirrors the `emitCall` interception.
+    const auto *stdCall = llvm::dyn_cast<clang::CallExpr>(e);
+    const clang::FunctionDecl *stdCallee =
+        stdCall ? stdCall->getDirectCallee() : nullptr;
+    if (!stdCallee || !stdCallee->isInStdNamespace() ||
+        !stdCallee->getDeclName().isIdentifier() ||
+        (stdCallee->getName() != "move" && stdCallee->getName() != "forward"))
+      return false;
+    for (const clang::Expr *arg : stdCall->arguments())
+      if (imp.isStdUniquePtrRecordType(arg->getType()))
+        return true;
+    return false;
+  }
+
+  static LogicalResult checkRejectedUniquePtrLValue(CImporter &imp,
+                                                    const clang::Expr *e,
+                                                    Location loc) {
+    // W2.21: the place of a std::unique_ptr TEMPORARY (`*std::make_unique<T>
+    // (a)`). Same reason as the rvalue screen in `emitRValue`: no binding
+    // exists to own the Box, so there is no drop point for it.
+    if (const auto *bindTemp = llvm::dyn_cast<clang::CXXBindTemporaryExpr>(e))
+      if (imp.isStdUniquePtrRecordType(bindTemp->getType()))
+        return emitError(loc)
+               << "unsupported: std::make_unique is only recognized as the "
+                  "initializer of a local std::unique_ptr variable";
+    if (isStdUniquePtrMoveOrForward(imp, e))
+      return emitError(loc)
+             << "unsupported: a moved-from std::unique_ptr is null and "
+                "testable, but Rust cannot read a moved-from binding";
+    return success();
+  }
+
+  static FailureOr<Value> emitStlBoxDerefLValue(CImporter &imp,
+                                                const clang::Expr *boxBase,
+                                                Location loc) {
+    FailureOr<Value> receiver = imp.emitLValue(boxBase);
+    if (failed(receiver))
+      return failure();
+    auto lvalueType =
+        llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
+    auto boxType =
+        lvalueType
+            ? llvm::dyn_cast<emitrust::OpaqueType>(lvalueType.getValueType())
+            : emitrust::OpaqueType();
+    if (!boxType || !imp.isStlBoxOpaque(boxType))
+      return emitError(loc)
+             << "unsupported: operator* receiver is not a recognized STL "
+                "type";
+    return imp.emitStlBoxDerefPlace(*receiver, boxType, imp.stlBoxWriteContext,
+                                    loc);
+  }
+
+  static FailureOr<Value> emitStdSubscriptPlace(
+      CImporter &imp, const clang::CXXOperatorCallExpr *opCall, Location loc) {
+    if (opCall->getNumArgs() != 2)
+      return emitError(loc) << "unsupported: operator[] requires exactly "
+                               "one index argument";
+    // W2.12: a `std::string_view` receiver is a decomposed local (shared
+    // literal backing + cursor/len cells) with NO place of its own, so
+    // it is intercepted before the receiver place emission below; its
+    // byte place is the backing subscripted at cursor + i.
+    if (const auto *svRef = llvm::dyn_cast<clang::DeclRefExpr>(
+            opCall->getArg(0)->IgnoreParenImpCasts()))
+      if (const auto *svVar = llvm::dyn_cast<clang::VarDecl>(svRef->getDecl()))
+        if (imp.stringViewLocals.contains(svVar))
+          return imp.emitStringViewIndexPlace(svVar, opCall->getArg(1), loc);
+    FailureOr<Value> receiver =
+        imp.emitLValue(opCall->getArg(0)->IgnoreParenImpCasts());
+    if (failed(receiver))
+      return failure();
+    auto lvalueType =
+        llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
+    // W2.7: a `std::array<T, N>` receiver is an `!emitrust.array<NxT>`
+    // place — build the identical `emitrust.subscript` place a C
+    // `a[i]` builds (read AND write positions, like any C array).
+    if (auto arrayType = lvalueType ? llvm::dyn_cast<emitrust::ArrayType>(
+                                          lvalueType.getValueType())
+                                    : emitrust::ArrayType()) {
+      FailureOr<Value> index =
+          imp.emitSubscriptIndexRValue(opCall->getArg(1), loc); // FR-149
+      if (failed(index))
+        return failure();
+      if (!llvm::isa<IntegerType>((*index).getType()))
+        return emitError(loc)
+               << "unsupported: operator[] index must be an integer";
+      return imp.builder
+          .create<emitrust::SubscriptOp>(
+              loc, emitrust::LValueType::get(arrayType.getElementType()),
+              *receiver, *index)
+          .getResult();
+    }
+    auto opaqueType =
+        lvalueType
+            ? llvm::dyn_cast<emitrust::OpaqueType>(lvalueType.getValueType())
+            : emitrust::OpaqueType();
+    // W2.20: a `std::map` receiver takes the DEFAULT-INSERTING entry
+    // place (`*m.entry(k).or_default()`), never `emitrust.subscript`.
+    // This is the SAME place the read, the write, the compound and the
+    // missing-key read all use, because in C++ all four MUTATE.
+    if (opaqueType && imp.isStlMapOpaque(opaqueType))
+      return imp.emitStlMapEntryPlace(*receiver, opaqueType, opCall->getArg(1),
+                                      loc);
+    if (!opaqueType || !imp.isStlOpaqueType(opaqueType) ||
+        !opaqueType.getValue().starts_with("Vec<")) {
+      // W2.20: this fall-through used to hardcode "std::string" for
+      // every non-Vec receiver, which becomes actively misleading now
+      // that a map or set can reach it. A genuine std::string keeps the
+      // historical wording, which names the real reason.
+      if (opaqueType && opaqueType.getValue() == "String")
+        return emitError(loc)
+               << "unsupported: std::string::operator[] is not a "
+                  "recognized STL method (bytes indexing is not supported "
+                  "this wave)";
+      if (opaqueType && imp.isStlOpaqueType(opaqueType))
+        return emitError(loc)
+               << "unsupported: " << imp.stlOpaqueDisplayName(opaqueType)
+               << "::operator[] is not a recognized STL method";
+      return emitError(loc) << "unsupported: operator[] receiver is not a "
+                               "recognized STL type";
+    }
+    return imp.emitStlVectorIndexPlace(*receiver, opaqueType, opCall->getArg(1),
+                                       loc, "operator[]");
+  }
+
+  static FailureOr<Value>
+  tryEmitStdPlaceMemberCall(CImporter &imp,
+                            const clang::CXXMemberCallExpr *memberCall,
+                            Location loc, bool &handled) {
+    const clang::CXXMethodDecl *method = memberCall->getMethodDecl();
+    // W2.6 widened the W2.3 `at()`-only case: `front()`/`back()` also
+    // return `T&` in real C++, so a scalar value read of either reaches
+    // here through the same `CK_LValueToRValue` route as `at()`.
+    llvm::StringRef stlPlaceMethod =
+        method && method->getParent()->isInStdNamespace() &&
+                method->getDeclName().isIdentifier()
+            ? method->getName()
+            : llvm::StringRef();
+    if (stlPlaceMethod != "at" && stlPlaceMethod != "front" &&
+        stlPlaceMethod != "back")
+      return Value();
+    handled = true;
+    bool isAt = stlPlaceMethod == "at";
+    if (memberCall->getNumArgs() != (isAt ? 1u : 0u))
+      return emitError(loc) << "unsupported: " << stlPlaceMethod
+                            << (isAt ? " requires exactly one argument"
+                                     : " takes no arguments");
+    FailureOr<Value> receiver = imp.emitLValue(
+        memberCall->getImplicitObjectArgument()->IgnoreParenImpCasts());
+    if (failed(receiver))
+      return failure();
+    auto lvalueType =
+        llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
+    auto opaqueType =
+        lvalueType
+            ? llvm::dyn_cast<emitrust::OpaqueType>(lvalueType.getValueType())
+            : emitrust::OpaqueType();
+    // W2.20: `m.at(k)` over a recognized std::map is the READ-ONLY
+    // `*std::ops::Index::index(&m, &k)` place. Rust's panic on a
+    // missing key refines C++'s std::out_of_range throw exactly the way
+    // W2.6 argued for vector front()/back() on an empty vector.
+    if (opaqueType && isAt && imp.isStlMapOpaque(opaqueType))
+      return imp.emitStlMapIndexPlace(*receiver, opaqueType,
+                                      memberCall->getArg(0), loc);
+    bool isVecReceiver = opaqueType && imp.isStlOpaqueType(opaqueType) &&
+                         opaqueType.getValue().starts_with("Vec<");
+    // W2.20: the historical wording named std::vector for EVERY
+    // receiver; a map/set/string/optional receiver now names itself.
+    if (!isVecReceiver && opaqueType && imp.isStlOpaqueType(opaqueType))
+      return emitError(loc)
+             << "unsupported: " << imp.stlOpaqueDisplayName(opaqueType)
+             << "::" << stlPlaceMethod << " is not a recognized STL method";
+    if (!isVecReceiver)
+      return emitError(loc)
+             << "unsupported: member call receiver is not a recognized "
+                "std::vector";
+    if (isAt)
+      return imp.emitStlVectorIndexPlace(*receiver, opaqueType,
+                                         memberCall->getArg(0), loc, "at");
+    return imp.emitStlVectorEndPlace(*receiver, opaqueType,
+                                     /*isFront=*/stlPlaceMethod == "front",
+                                     loc);
+  }
+
+  static FailureOr<Value>
+  tryEmitCxxOperatorLValue(CImporter &imp,
+                           const clang::CXXOperatorCallExpr *opCall,
+                           Location loc, bool &handled) {
+    // W2.21: `*p` over a recognized `std::unique_ptr` is a genuine C++ place
+    // (`operator*` returns `T&`), so a scalar value read (`int a = *n;`)
+    // wraps it in a `CK_LValueToRValue` cast whose `emitCast` case calls
+    // `emitLValue` here, and `*n += 1` reaches here as the compound
+    // assignment's LHS. The payload place is the `Deref` borrow refined by an
+    // `emitrust.deref`; the three WRITE positions set `stlBoxWriteContext` so
+    // the borrow is `DerefMut` instead (two live `&mut` borrows of one Box in
+    // one expression is rustc E0499, so reads must stay shared).
+    if (opCall->getOperator() == clang::OO_Star)
+      if (const clang::Expr *boxBase = imp.matchStlBoxDerefBase(opCall)) {
+        handled = true;
+        return emitStlBoxDerefLValue(imp, boxBase, loc);
+      }
+    // W2.3: `v[i]` / `v.at(i)` over a recognized `std::vector<T>` receiver
+    // both return `T&` in real C++ — a genuine place — so a plain scalar VALUE
+    // read (`int x = v[i];`) wraps the call in an implicit `CK_LValueToRValue`
+    // cast whose `emitCast` case calls `emitLValue` on the call expression
+    // itself, reaching here (rather than `emitCall`, which only sees the
+    // no-load statement-discard shape). Both spellings pin the identical
+    // bracket-indexing place.
+    if (opCall->getOperator() == clang::OO_Subscript) {
+      const auto *opMethod = llvm::dyn_cast_or_null<clang::CXXMethodDecl>(
+          opCall->getDirectCallee());
+      if (opMethod && opMethod->getParent()->isInStdNamespace()) {
+        handled = true;
+        return emitStdSubscriptPlace(imp, opCall, loc);
+      }
+    }
+    return Value();
+  }
+
+  static FailureOr<Value> emitUnsupportedLValueFallback(CImporter &imp,
+                                                        const clang::Expr *e,
+                                                        Location loc) {
+    // A `__func__`-family identifier is modeled only in the string-literal
+    // positions (C99-29); an element access or other place use of the name
+    // array keeps a located rejection naming the identifier.
+    if (const auto *predefined = llvm::dyn_cast<clang::PredefinedExpr>(e))
+      return emitError(loc)
+             << "unsupported use of '" << predefined->getIdentKindName()
+             << "' outside a string literal position";
+    // W2.22: a `std::cout`/`std::cerr` `<<` chain has no place — the whole
+    // construct lowers to print macros in statement position. Reaching here
+    // means the chain's ostream result feeds something that needs an lvalue
+    // (`(std::cout << 1).good()`, an inner link of a chain whose base is NOT
+    // cout/cerr); name the real cause instead of the generic node class.
+    if (const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(e)) {
+      llvm::StringRef stream;
+      llvm::SmallVector<const clang::CXXOperatorCallExpr *> links;
+      if (imp.matchOstreamChain(opCall, stream, links))
+        return emitError(loc) << "unsupported: the result of a std::ostream << "
+                                 "chain must be unused";
+    }
+    return emitError(loc) << "unsupported assignable expression: "
+                          << e->getStmtClassName();
+  }
+};
+
 FailureOr<Value> CImporter::emitLValue(const clang::Expr *expr,
                                        GlobalWriteback *writeback) {
+  using Helper = CImporterHelper<EmitLValueTag>;
   const clang::Expr *e = expr->IgnoreParens();
   Location loc = translateLoc(e->getBeginLoc());
 
@@ -6512,29 +7342,8 @@ FailureOr<Value> CImporter::emitLValue(const clang::Expr *expr,
   // in ExprWithCleanups (C99-13); nothing to emit for the "cleanup".
   if (const auto *cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(e))
     return emitLValue(cleanups->getSubExpr(), writeback);
-  // W2.21: the place of a std::unique_ptr TEMPORARY (`*std::make_unique<T>
-  // (a)`). Same reason as the rvalue screen in `emitRValue`: no binding
-  // exists to own the Box, so there is no drop point for it.
-  if (const auto *bindTemp = llvm::dyn_cast<clang::CXXBindTemporaryExpr>(e))
-    if (isStdUniquePtrRecordType(bindTemp->getType()))
-      return emitError(loc)
-             << "unsupported: std::make_unique is only recognized as the "
-                "initializer of a local std::unique_ptr variable";
-  // W2.21: `*std::move(p)`. `std::move` yields an XVALUE CallExpr, which
-  // has no place, so it reaches here and would report the AST node class
-  // ("unsupported assignable expression: CallExpr") instead of the
-  // ownership-transfer boundary. Mirrors the `emitCall` interception.
-  const auto *stdCall = llvm::dyn_cast<clang::CallExpr>(e);
-  const clang::FunctionDecl *stdCallee =
-      stdCall ? stdCall->getDirectCallee() : nullptr;
-  if (stdCallee && stdCallee->isInStdNamespace() &&
-      stdCallee->getDeclName().isIdentifier() &&
-      (stdCallee->getName() == "move" || stdCallee->getName() == "forward"))
-    for (const clang::Expr *arg : stdCall->arguments())
-      if (isStdUniquePtrRecordType(arg->getType()))
-        return emitError(loc)
-               << "unsupported: a moved-from std::unique_ptr is null and "
-                  "testable, but Rust cannot read a moved-from binding";
+  if (failed(Helper::checkRejectedUniquePtrLValue(*this, e, loc)))
+    return failure();
   if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e))
     return emitDeclRefLValue(ref, loc, writeback);
   if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e))
@@ -6556,180 +7365,22 @@ FailureOr<Value> CImporter::emitLValue(const clang::Expr *expr,
   // inside a sibling method, and the equivalent explicit `this->m();`)
   // reaches here, because clang spells the implicit object argument of both
   // as a bare `CXXThisExpr` and `emitCXXMemberCall` needs the receiver's
-  // PLACE to borrow. W2.2 landed `this` only as an rvalue
-  // (`emitRValue`'s own `CXXThisExpr` case) and as a `->` member-access
-  // base, so this case was missing and every such call rejected as
-  // "unsupported assignable expression: CXXThisExpr" — the rank-1 blocker
-  // on the FR-46 C++ demand corpus, since it stops any class whose methods
-  // call each other. Sits immediately after the `UO_Deref` branch above
-  // deliberately: `(*this).m()` already worked through that branch, and
-  // this one builds the very same `emitrust.deref` place, so the two
-  // spellings stay indistinguishable downstream.
+  // PLACE to borrow.
   if (llvm::isa<clang::CXXThisExpr>(e))
     return emitCxxThisPlace(loc);
-  // W2.21: `*p` over a recognized `std::unique_ptr` is a genuine C++ place
-  // (`operator*` returns `T&`), so a scalar value read (`int a = *n;`)
-  // wraps it in a `CK_LValueToRValue` cast whose `emitCast` case calls
-  // `emitLValue` here, and `*n += 1` reaches here as the compound
-  // assignment's LHS. The payload place is the `Deref` borrow refined by an
-  // `emitrust.deref`; the three WRITE positions set `stlBoxWriteContext` so
-  // the borrow is `DerefMut` instead (two live `&mut` borrows of one Box in
-  // one expression is rustc E0499, so reads must stay shared).
-  if (const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(e);
-      opCall && opCall->getOperator() == clang::OO_Star)
-    if (const clang::Expr *boxBase = matchStlBoxDerefBase(e)) {
-      FailureOr<Value> receiver = emitLValue(boxBase);
-      if (failed(receiver))
-        return failure();
-      auto lvalueType =
-          llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
-      auto boxType =
-          lvalueType
-              ? llvm::dyn_cast<emitrust::OpaqueType>(lvalueType.getValueType())
-              : emitrust::OpaqueType();
-      if (!boxType || !isStlBoxOpaque(boxType))
-        return emitError(loc)
-               << "unsupported: operator* receiver is not a recognized STL "
-                  "type";
-      return emitStlBoxDerefPlace(*receiver, boxType, stlBoxWriteContext, loc);
-    }
-  // W2.3: `v[i]` / `v.at(i)` over a recognized `std::vector<T>` receiver
-  // both return `T&` in real C++ — a genuine place — so a plain scalar VALUE
-  // read (`int x = v[i];`) wraps the call in an implicit `CK_LValueToRValue`
-  // cast whose `emitCast` case calls `emitLValue` on the call expression
-  // itself, reaching here (rather than `emitCall`, which only sees the
-  // no-load statement-discard shape). Both spellings pin the identical
-  // bracket-indexing place.
-  auto emitStdSubscriptPlace =
-      [&](const clang::CXXOperatorCallExpr *opCall) -> FailureOr<Value> {
-    if (opCall->getNumArgs() != 2)
-      return emitError(loc) << "unsupported: operator[] requires exactly "
-                               "one index argument";
-    // W2.12: a `std::string_view` receiver is a decomposed local (shared
-    // literal backing + cursor/len cells) with NO place of its own, so
-    // it is intercepted before the receiver place emission below; its
-    // byte place is the backing subscripted at cursor + i.
-    if (const auto *svRef = llvm::dyn_cast<clang::DeclRefExpr>(
-            opCall->getArg(0)->IgnoreParenImpCasts()))
-      if (const auto *svVar = llvm::dyn_cast<clang::VarDecl>(svRef->getDecl()))
-        if (stringViewLocals.contains(svVar))
-          return emitStringViewIndexPlace(svVar, opCall->getArg(1), loc);
-    FailureOr<Value> receiver =
-        emitLValue(opCall->getArg(0)->IgnoreParenImpCasts());
-    if (failed(receiver))
-      return failure();
-    auto lvalueType =
-        llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
-    // W2.7: a `std::array<T, N>` receiver is an `!emitrust.array<NxT>`
-    // place — build the identical `emitrust.subscript` place a C
-    // `a[i]` builds (read AND write positions, like any C array).
-    if (auto arrayType = lvalueType ? llvm::dyn_cast<emitrust::ArrayType>(
-                                          lvalueType.getValueType())
-                                    : emitrust::ArrayType()) {
-      FailureOr<Value> index =
-          emitSubscriptIndexRValue(opCall->getArg(1), loc); // FR-149
-      if (failed(index))
-        return failure();
-      if (!llvm::isa<IntegerType>((*index).getType()))
-        return emitError(loc)
-               << "unsupported: operator[] index must be an integer";
-      return builder
-          .create<emitrust::SubscriptOp>(
-              loc, emitrust::LValueType::get(arrayType.getElementType()),
-              *receiver, *index)
-          .getResult();
-    }
-    auto opaqueType =
-        lvalueType
-            ? llvm::dyn_cast<emitrust::OpaqueType>(lvalueType.getValueType())
-            : emitrust::OpaqueType();
-    // W2.20: a `std::map` receiver takes the DEFAULT-INSERTING entry
-    // place (`*m.entry(k).or_default()`), never `emitrust.subscript`.
-    // This is the SAME place the read, the write, the compound and the
-    // missing-key read all use, because in C++ all four MUTATE.
-    if (opaqueType && isStlMapOpaque(opaqueType))
-      return emitStlMapEntryPlace(*receiver, opaqueType, opCall->getArg(1),
-                                  loc);
-    if (!opaqueType || !isStlOpaqueType(opaqueType) ||
-        !opaqueType.getValue().starts_with("Vec<")) {
-      // W2.20: this fall-through used to hardcode "std::string" for
-      // every non-Vec receiver, which becomes actively misleading now
-      // that a map or set can reach it. A genuine std::string keeps the
-      // historical wording, which names the real reason.
-      if (opaqueType && opaqueType.getValue() == "String")
-        return emitError(loc)
-               << "unsupported: std::string::operator[] is not a "
-                  "recognized STL method (bytes indexing is not supported "
-                  "this wave)";
-      if (opaqueType && isStlOpaqueType(opaqueType))
-        return emitError(loc)
-               << "unsupported: " << stlOpaqueDisplayName(opaqueType)
-               << "::operator[] is not a recognized STL method";
-      return emitError(loc) << "unsupported: operator[] receiver is not a "
-                               "recognized STL type";
-    }
-    return emitStlVectorIndexPlace(*receiver, opaqueType, opCall->getArg(1),
-                                   loc, "operator[]");
-  };
-  if (const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(e);
-      opCall && opCall->getOperator() == clang::OO_Subscript) {
-    const auto *opMethod =
-        llvm::dyn_cast_or_null<clang::CXXMethodDecl>(opCall->getDirectCallee());
-    if (opMethod && opMethod->getParent()->isInStdNamespace())
-      return emitStdSubscriptPlace(opCall);
+  if (const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(e)) {
+    bool handled = false;
+    FailureOr<Value> result =
+        Helper::tryEmitCxxOperatorLValue(*this, opCall, loc, handled);
+    if (handled)
+      return result;
   }
   if (const auto *memberCall = llvm::dyn_cast<clang::CXXMemberCallExpr>(e)) {
-    const clang::CXXMethodDecl *method = memberCall->getMethodDecl();
-    // W2.6 widened the W2.3 `at()`-only case: `front()`/`back()` also
-    // return `T&` in real C++, so a scalar value read of either reaches
-    // here through the same `CK_LValueToRValue` route as `at()`.
-    llvm::StringRef stlPlaceMethod =
-        method && method->getParent()->isInStdNamespace() &&
-                method->getDeclName().isIdentifier()
-            ? method->getName()
-            : llvm::StringRef();
-    if (stlPlaceMethod == "at" || stlPlaceMethod == "front" ||
-        stlPlaceMethod == "back") {
-      bool isAt = stlPlaceMethod == "at";
-      if (memberCall->getNumArgs() != (isAt ? 1u : 0u))
-        return emitError(loc) << "unsupported: " << stlPlaceMethod
-                              << (isAt ? " requires exactly one argument"
-                                       : " takes no arguments");
-      FailureOr<Value> receiver = emitLValue(
-          memberCall->getImplicitObjectArgument()->IgnoreParenImpCasts());
-      if (failed(receiver))
-        return failure();
-      auto lvalueType =
-          llvm::dyn_cast<emitrust::LValueType>((*receiver).getType());
-      auto opaqueType =
-          lvalueType
-              ? llvm::dyn_cast<emitrust::OpaqueType>(lvalueType.getValueType())
-              : emitrust::OpaqueType();
-      // W2.20: `m.at(k)` over a recognized std::map is the READ-ONLY
-      // `*std::ops::Index::index(&m, &k)` place. Rust's panic on a
-      // missing key refines C++'s std::out_of_range throw exactly the way
-      // W2.6 argued for vector front()/back() on an empty vector.
-      if (opaqueType && isAt && isStlMapOpaque(opaqueType))
-        return emitStlMapIndexPlace(*receiver, opaqueType,
-                                    memberCall->getArg(0), loc);
-      bool isVecReceiver = opaqueType && isStlOpaqueType(opaqueType) &&
-                           opaqueType.getValue().starts_with("Vec<");
-      // W2.20: the historical wording named std::vector for EVERY
-      // receiver; a map/set/string/optional receiver now names itself.
-      if (!isVecReceiver && opaqueType && isStlOpaqueType(opaqueType))
-        return emitError(loc)
-               << "unsupported: " << stlOpaqueDisplayName(opaqueType)
-               << "::" << stlPlaceMethod << " is not a recognized STL method";
-      if (!isVecReceiver)
-        return emitError(loc)
-               << "unsupported: member call receiver is not a recognized "
-                  "std::vector";
-      if (isAt)
-        return emitStlVectorIndexPlace(*receiver, opaqueType,
-                                       memberCall->getArg(0), loc, "at");
-      return emitStlVectorEndPlace(*receiver, opaqueType,
-                                   /*isFront=*/stlPlaceMethod == "front", loc);
-    }
+    bool handled = false;
+    FailureOr<Value> result =
+        Helper::tryEmitStdPlaceMemberCall(*this, memberCall, loc, handled);
+    if (handled)
+      return result;
   }
   // A compound literal is an lvalue in C99 (C99-13): its place is the
   // freshly materialized anonymous temp, so `(struct S){...}.a`,
@@ -6737,28 +7388,7 @@ FailureOr<Value> CImporter::emitLValue(const clang::Expr *expr,
   // named local.
   if (const auto *literal = llvm::dyn_cast<clang::CompoundLiteralExpr>(e))
     return emitCompoundLiteralPlace(literal);
-
-  // A `__func__`-family identifier is modeled only in the string-literal
-  // positions (C99-29); an element access or other place use of the name
-  // array keeps a located rejection naming the identifier.
-  if (const auto *predefined = llvm::dyn_cast<clang::PredefinedExpr>(e))
-    return emitError(loc) << "unsupported use of '"
-                          << predefined->getIdentKindName()
-                          << "' outside a string literal position";
-  // W2.22: a `std::cout`/`std::cerr` `<<` chain has no place — the whole
-  // construct lowers to print macros in statement position. Reaching here
-  // means the chain's ostream result feeds something that needs an lvalue
-  // (`(std::cout << 1).good()`, an inner link of a chain whose base is NOT
-  // cout/cerr); name the real cause instead of the generic node class.
-  if (const auto *opCall = llvm::dyn_cast<clang::CXXOperatorCallExpr>(e)) {
-    llvm::StringRef stream;
-    llvm::SmallVector<const clang::CXXOperatorCallExpr *> links;
-    if (matchOstreamChain(opCall, stream, links))
-      return emitError(loc) << "unsupported: the result of a std::ostream << "
-                               "chain must be unused";
-  }
-  return emitError(loc) << "unsupported assignable expression: "
-                        << e->getStmtClassName();
+  return Helper::emitUnsupportedLValueFallback(*this, e, loc);
 }
 
 FailureOr<Value> CImporter::emitCxxThisPlace(Location loc) {
@@ -6789,12 +7419,41 @@ FailureOr<Value> CImporter::emitCxxThisPlace(Location loc) {
       .getResult();
 }
 
-FailureOr<Value> CImporter::emitDeclRefLValue(const clang::DeclRefExpr *ref,
-                                              Location loc,
-                                              GlobalWriteback *writeback) {
-  auto it = symbols.find(ref->getDecl());
-  if (it == symbols.end()) {
-    if (lookupGlobal(ref->getDecl())) {
+struct EmitDeclRefLValueTag {};
+template <> struct CImporterHelper<EmitDeclRefLValueTag> {
+  static FailureOr<Value>
+  emitFnPtrAliasPlace(CImporter &imp, const clang::VarDecl *aliasVar,
+                      const clang::FunctionDecl *aliasTarget, Location loc) {
+    if (aliasTarget->isVariadic())
+      return emitError(loc) << "unsupported: variadic function pointer type";
+    FailureOr<Type> mapped = imp.mapType(aliasVar->getType(), loc);
+    if (failed(mapped))
+      return failure();
+    auto fnPtrType = llvm::dyn_cast<emitrust::FnPtrType>(*mapped);
+    if (!fnPtrType)
+      return emitError(loc) << "unsupported function pointer type";
+    FailureOr<std::string> name =
+        imp.resolveFunctionPointerDecl(aliasTarget, fnPtrType, loc);
+    if (failed(name))
+      return failure();
+    Value place = imp.builder
+                      .create<emitrust::VariableOp>(
+                          loc, emitrust::LValueType::get(fnPtrType))
+                      .getResult();
+    auto some = emitrust::OpaqueAttr::get(
+        imp.builder.getContext(), (llvm::Twine("Some(") + *name + ")").str());
+    Value constant =
+        imp.builder.create<emitrust::ConstantOp>(loc, fnPtrType, some)
+            .getResult();
+    imp.builder.create<emitrust::AssignOp>(loc, place, constant);
+    return place;
+  }
+
+  static FailureOr<Value> emitUnboundDeclRef(CImporter &imp,
+                                             const clang::DeclRefExpr *ref,
+                                             Location loc,
+                                             GlobalWriteback *writeback) {
+    if (imp.lookupGlobal(ref->getDecl())) {
       // Stage the global's whole value in a local copy. Refined element
       // and field accesses read and write the copy; a write context
       // passes `writeback` and stores the copy back afterwards
@@ -6802,7 +7461,7 @@ FailureOr<Value> CImporter::emitDeclRefLValue(const clang::DeclRefExpr *ref,
       // function called from the same statement's index or right-hand
       // side that writes the same global is preserved by the pre-store
       // refresh in `commitGlobalWriteback`.
-      return stageGlobalCopyAndRecord(
+      return imp.stageGlobalCopyAndRecord(
           loc, llvm::cast<clang::VarDecl>(ref->getDecl()), writeback);
     }
     // A devirtualized global function pointer (CTS-S, 00189) has no
@@ -6812,46 +7471,32 @@ FailureOr<Value> CImporter::emitDeclRefLValue(const clang::DeclRefExpr *ref,
     // at all and keeps the type-level rejection at the use site.
     const auto *aliasVar = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
     const clang::FunctionDecl *aliasTarget =
-        aliasVar ? fnPtrAliases.lookup(aliasVar->getCanonicalDecl()) : nullptr;
-    if (aliasTarget) {
-      if (aliasTarget->isVariadic())
-        return emitError(loc) << "unsupported: variadic function pointer type";
-      FailureOr<Type> mapped = mapType(aliasVar->getType(), loc);
-      if (failed(mapped))
-        return failure();
-      auto fnPtrType = llvm::dyn_cast<emitrust::FnPtrType>(*mapped);
-      if (!fnPtrType)
-        return emitError(loc) << "unsupported function pointer type";
-      FailureOr<std::string> name =
-          resolveFunctionPointerDecl(aliasTarget, fnPtrType, loc);
-      if (failed(name))
-        return failure();
-      Value place = builder
-                        .create<emitrust::VariableOp>(
-                            loc, emitrust::LValueType::get(fnPtrType))
-                        .getResult();
-      auto some = emitrust::OpaqueAttr::get(
-          builder.getContext(), (llvm::Twine("Some(") + *name + ")").str());
-      Value constant =
-          builder.create<emitrust::ConstantOp>(loc, fnPtrType, some)
-              .getResult();
-      builder.create<emitrust::AssignOp>(loc, place, constant);
-      return place;
-    }
+        aliasVar ? imp.fnPtrAliases.lookup(aliasVar->getCanonicalDecl())
+                 : nullptr;
+    if (aliasTarget)
+      return emitFnPtrAliasPlace(imp, aliasVar, aliasTarget, loc);
     // Decomposed pointer locals have no place of their own; every
     // supported use is routed through the pointer paths before this one.
-    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()))
-      if (pointerRegions.tracks(var))
-        return emitError(loc) << "unsupported use of pointer variable '"
-                              << var->getName() << "'";
+    if (aliasVar && imp.pointerRegions.tracks(aliasVar))
+      return emitError(loc) << "unsupported use of pointer variable '"
+                            << aliasVar->getName() << "'";
     // A named declaration skipped at import time because it lives in a
     // system header (stdin, errno-style globals, ...) gets the dedicated
     // use-site rejection; every other miss keeps the generic message.
     if (const auto *named = llvm::dyn_cast<clang::NamedDecl>(ref->getDecl()))
-      if (named->getDeclName().isIdentifier() && isSystemHeaderDecl(named))
-        return rejectSystemHeaderUse(loc, "reference to", named->getName());
+      if (named->getDeclName().isIdentifier() && imp.isSystemHeaderDecl(named))
+        return imp.rejectSystemHeaderUse(loc, "reference to", named->getName());
     return emitError(loc) << "unsupported: reference to an unknown variable";
   }
+};
+
+FailureOr<Value> CImporter::emitDeclRefLValue(const clang::DeclRefExpr *ref,
+                                              Location loc,
+                                              GlobalWriteback *writeback) {
+  auto it = symbols.find(ref->getDecl());
+  if (it == symbols.end())
+    return CImporterHelper<EmitDeclRefLValueTag>::emitUnboundDeclRef(
+        *this, ref, loc, writeback);
   Value place = it->second;
   // FR-48: a C++ reference parameter's symbol IS the borrow, so the place
   // its name denotes is the REFERENT, reached by the same fresh-per-use
@@ -7148,9 +7793,144 @@ CImporter::singleObjectLocalPointerBase(const clang::Expr *pointerExpr) {
   return info.base;
 }
 
+static const clang::CallExpr *peelMaterializedCallExpr(const clang::Expr *e) {
+  // `f().m`: clang wraps the struct-returning call's result
+  // in a MaterializeTemporaryExpr; peel it to the call.
+  const clang::Expr *base = stripTrivia(e);
+  if (const auto *materialize =
+          llvm::dyn_cast<clang::MaterializeTemporaryExpr>(base))
+    base = stripTrivia(materialize->getSubExpr());
+  return llvm::dyn_cast<clang::CallExpr>(base);
+}
+
+struct MemberBasePlaceTag {};
+template <> struct CImporterHelper<MemberBasePlaceTag> {
+  static FailureOr<Value>
+  emitDerivedToBasePlace(CImporter &imp, const clang::MemberExpr *member,
+                         const clang::Expr *inner,
+                         llvm::ArrayRef<clang::QualType> hops, Location loc,
+                         GlobalWriteback *writeback) {
+    // Two receiver spellings are in subset: the implicit/explicit `this`
+    // of a derived method (arrow, because the cast produced a pointer),
+    // and a derived OBJECT place (`d.x`, non-arrow). An upcast reached
+    // through a real pointer variable (`p->x` for `Derived *p`) is NOT
+    // peeled: it keeps the pre-existing pointer-path rejection rather
+    // than silently borrowing the pointer's own place as a struct.
+    FailureOr<Value> place = failure();
+    if (llvm::isa<clang::CXXThisExpr>(inner))
+      place = imp.emitCxxThisPlace(loc);
+    else if (!member->isArrow())
+      place = imp.emitLValue(inner, writeback);
+    else if (isDataPointer(inner->getType()))
+      // FR-120: `p->x` for an inherited `x` — resolve the pointer to
+      // its (upcast-reconciled) pointee place, then project the
+      // explicit hops below. This replaces the W2.18 "inherited member
+      // through a pointer to a derived class" rejection for data
+      // pointers; the wording survives for the residual non-pointer
+      // arrow bases (e.g. a Box pointee, which stays rejected).
+      place = imp.emitStructPointerPlace(inner, loc, writeback);
+    else
+      return emitError(loc)
+             << "unsupported: inherited member through a pointer to a "
+                "derived class";
+    if (failed(place))
+      return failure();
+    return imp.projectBaseHops(*place, hops, loc);
+  }
+
+  static FailureOr<Value> emitErasedGlobalBase(CImporter &imp,
+                                               const clang::CallExpr *call,
+                                               const clang::VarDecl *erasedBase,
+                                               Location loc,
+                                               GlobalWriteback *writeback) {
+    // `f()->m` through an erased single-global-base pointer return
+    // (CTS-S, 00089): the call is retained for its side effects (it
+    // yields no value), and the access routes to the base global
+    // through the ordinary staged-copy + writeback machinery — no
+    // runtime pointer state exists in the caller.
+    FailureOr<Value> effects = imp.emitCall(call);
+    if (failed(effects))
+      return failure();
+    if (!imp.lookupGlobal(erasedBase))
+      return emitError(loc)
+             << "unsupported: global '" << erasedBase->getName()
+             << "' backing an erased pointer return was not imported";
+    return imp.stageGlobalCopyAndRecord(loc, erasedBase, writeback);
+  }
+
+  static FailureOr<Value> emitDecomposedArrowBase(CImporter &imp,
+                                                  const clang::Expr *baseExpr,
+                                                  Location loc,
+                                                  GlobalWriteback *writeback) {
+    // `p->f` through a decomposed pointer: resolve the pointer to its
+    // place (the base object itself, or an element of the base array)
+    // and refine it with the member access below.
+    FailureOr<PtrExprValue> pointer = imp.emitPointerRValue(baseExpr);
+    if (failed(pointer))
+      return failure();
+    clang::QualType pointeeQual =
+        baseExpr->getType().getCanonicalType()->getPointeeType();
+    FailureOr<Type> pointeeType = imp.mapType(pointeeQual, loc);
+    if (failed(pointeeType))
+      return failure();
+    FailureOr<Value> place =
+        imp.emitPointerPlace(loc, *pointer, *pointeeType, writeback);
+    if (failed(place))
+      return failure();
+    // FR-120: an UPCAST binding leaves the resolved place at the
+    // DERIVED struct while the member lives on the base; project the
+    // unique `base` hop chain so the member op below lands on the right
+    // subobject. Without this the member op VERIFIES (no field-existence
+    // check) and the miss surfaces only as rustc E0609 — or, under a
+    // shadowed field, as a silently wrong subobject.
+    if (pointer->base)
+      return imp.reconcileUpcastPlace(*place, pointer->base->getType(),
+                                      pointeeQual, loc);
+    return place;
+  }
+
+  static FailureOr<Value>
+  emitRefArrowBase(CImporter &imp, const clang::Expr *baseExpr, Location loc) {
+    FailureOr<Value> base = imp.emitRValue(baseExpr);
+    if (failed(base))
+      return failure();
+    Type pointee;
+    if (auto mutRef = llvm::dyn_cast<emitrust::MutRefType>((*base).getType()))
+      pointee = mutRef.getPointee();
+    else if (auto sharedRef =
+                 llvm::dyn_cast<emitrust::RefType>((*base).getType()))
+      pointee = sharedRef.getPointee();
+    else
+      return emitError(loc)
+             << "unsupported: '->' base is not a supported pointer";
+    return imp.builder
+        .create<emitrust::DerefOp>(loc, emitrust::LValueType::get(pointee),
+                                   *base)
+        .getResult();
+  }
+
+  static FailureOr<Value> emitMaterializedCallBase(CImporter &imp,
+                                                   const clang::CallExpr *call,
+                                                   Location loc) {
+    // A member access on a struct-returning call's result (CTS 00204).
+    // The call value has no place of its own, so it materializes into a
+    // temporary variable whose member is then read like any other place.
+    FailureOr<Value> value = imp.emitCall(call);
+    if (failed(value))
+      return failure();
+    if (!*value || !llvm::isa<emitrust::StructType>((*value).getType()))
+      return emitError(loc)
+             << "unsupported: member access on a non-struct call result";
+    Value temp = imp.createVariablePlace(loc, (*value).getType());
+    imp.builder.create<emitrust::AssignOp>(loc, temp, *value);
+    return temp;
+  }
+};
+
 FailureOr<Value> CImporter::emitMemberBasePlace(const clang::MemberExpr *member,
                                                 Location loc,
                                                 GlobalWriteback *writeback) {
+  using Helper = CImporterHelper<MemberBasePlaceTag>;
   // W2.18: an INHERITED field access (`x` / `this->x` inside a derived
   // method, `d.x` on a derived object) reaches here with clang's implicit
   // derived-to-base conversion wrapped around the member's base
@@ -7164,34 +7944,9 @@ FailureOr<Value> CImporter::emitMemberBasePlace(const clang::MemberExpr *member,
   {
     llvm::SmallVector<clang::QualType, 2> hops;
     const clang::Expr *inner = peelDerivedToBaseCasts(member->getBase(), hops);
-    if (!hops.empty()) {
-      // Two receiver spellings are in subset: the implicit/explicit `this`
-      // of a derived method (arrow, because the cast produced a pointer),
-      // and a derived OBJECT place (`d.x`, non-arrow). An upcast reached
-      // through a real pointer variable (`p->x` for `Derived *p`) is NOT
-      // peeled: it keeps the pre-existing pointer-path rejection rather
-      // than silently borrowing the pointer's own place as a struct.
-      FailureOr<Value> place = failure();
-      if (llvm::isa<clang::CXXThisExpr>(inner))
-        place = emitCxxThisPlace(loc);
-      else if (!member->isArrow())
-        place = emitLValue(inner, writeback);
-      else if (isDataPointer(inner->getType()))
-        // FR-120: `p->x` for an inherited `x` — resolve the pointer to
-        // its (upcast-reconciled) pointee place, then project the
-        // explicit hops below. This replaces the W2.18 "inherited member
-        // through a pointer to a derived class" rejection for data
-        // pointers; the wording survives for the residual non-pointer
-        // arrow bases (e.g. a Box pointee, which stays rejected).
-        place = emitStructPointerPlace(inner, loc, writeback);
-      else
-        return emitError(loc)
-               << "unsupported: inherited member through a pointer to a "
-                  "derived class";
-      if (failed(place))
-        return failure();
-      return projectBaseHops(*place, hops, loc);
-    }
+    if (!hops.empty())
+      return Helper::emitDerivedToBasePlace(*this, member, inner, hops, loc,
+                                            writeback);
   }
   // FR-96: `->` through a LIFTED member-held FAM field — directly
   // (`hse->search_index->size`) or through a recognized member-read local
@@ -7202,30 +7957,15 @@ FailureOr<Value> CImporter::emitMemberBasePlace(const clang::MemberExpr *member,
       return emitFamOptionMemberProjection(
           inner, llvm::cast<clang::FieldDecl>(inner->getMemberDecl()), loc,
           writeback);
-  Value basePlace;
+  FailureOr<Value> basePlaceOrErr = failure();
   const clang::CallExpr *erasedCall = nullptr;
   const clang::VarDecl *erasedBase =
       member->isArrow()
           ? erasedGlobalReturnCallBase(member->getBase(), &erasedCall)
           : nullptr;
   if (erasedBase) {
-    // `f()->m` through an erased single-global-base pointer return
-    // (CTS-S, 00089): the call is retained for its side effects (it
-    // yields no value), and the access routes to the base global
-    // through the ordinary staged-copy + writeback machinery — no
-    // runtime pointer state exists in the caller.
-    FailureOr<Value> effects = emitCall(erasedCall);
-    if (failed(effects))
-      return failure();
-    if (!lookupGlobal(erasedBase))
-      return emitError(loc)
-             << "unsupported: global '" << erasedBase->getName()
-             << "' backing an erased pointer return was not imported";
-    FailureOr<Value> staged =
-        stageGlobalCopyAndRecord(loc, erasedBase, writeback);
-    if (failed(staged))
-      return failure();
-    basePlace = *staged;
+    basePlaceOrErr = Helper::emitErasedGlobalBase(*this, erasedCall, erasedBase,
+                                                  loc, writeback);
   } else if (member->isArrow() && isDecomposedPointerExpr(member->getBase()) &&
              // W2.21: `p->field` over a recognized std::unique_ptr. The `->`
              // operator call's own TYPE is `T *`, so
@@ -7235,130 +7975,26 @@ FailureOr<Value> CImporter::emitMemberBasePlace(const clang::MemberExpr *member,
              // generic arrow branch below emits the Deref/DerefMut borrow
              // and refines it into the payload struct place.
              !matchStlBoxDerefBase(member->getBase())) {
-    // `p->f` through a decomposed pointer: resolve the pointer to its
-    // place (the base object itself, or an element of the base array)
-    // and refine it with the member access below.
-    FailureOr<PtrExprValue> pointer = emitPointerRValue(member->getBase());
-    if (failed(pointer))
-      return failure();
-    FailureOr<Type> pointeeType = mapType(
-        member->getBase()->getType().getCanonicalType()->getPointeeType(), loc);
-    if (failed(pointeeType))
-      return failure();
-    FailureOr<Value> place =
-        emitPointerPlace(loc, *pointer, *pointeeType, writeback);
-    if (failed(place))
-      return failure();
-    // FR-120: an UPCAST binding leaves the resolved place at the
-    // DERIVED struct while the member lives on the base; project the
-    // unique `base` hop chain so the member op below lands on the right
-    // subobject. Without this the member op VERIFIES (no field-existence
-    // check) and the miss surfaces only as rustc E0609 — or, under a
-    // shadowed field, as a silently wrong subobject.
-    if (pointer->base) {
-      place = reconcileUpcastPlace(
-          *place, pointer->base->getType(),
-          member->getBase()->getType().getCanonicalType()->getPointeeType(),
-          loc);
-      if (failed(place))
-        return failure();
-    }
-    basePlace = *place;
+    basePlaceOrErr = Helper::emitDecomposedArrowBase(*this, member->getBase(),
+                                                     loc, writeback);
   } else if (member->isArrow()) {
-    FailureOr<Value> base = emitRValue(member->getBase());
-    if (failed(base))
-      return failure();
-    Type pointee;
-    if (auto mutRef = llvm::dyn_cast<emitrust::MutRefType>((*base).getType()))
-      pointee = mutRef.getPointee();
-    else if (auto sharedRef =
-                 llvm::dyn_cast<emitrust::RefType>((*base).getType()))
-      pointee = sharedRef.getPointee();
-    else
-      return emitError(loc)
-             << "unsupported: '->' base is not a supported pointer";
-    basePlace = builder
-                    .create<emitrust::DerefOp>(
-                        loc, emitrust::LValueType::get(pointee), *base)
-                    .getResult();
-  } else if (!member->isArrow() &&
-             matchStlBoxDerefBase(member->getBase()) != nullptr) {
-    // FR-189: `(*p).field` over a recognized std::unique_ptr. It MUST be
-    // intercepted ahead of the `f().m` branch below, because `*p` is a
-    // `CXXOperatorCallExpr` and therefore a `CallExpr`: that branch
-    // claimed it, LOADED the whole payload out of the Deref borrow and
-    // staged it into a fresh temporary. Reads of a non-`Copy` payload
-    // then failed as rustc E0507 (a user destructor is enough), and
-    // WRITES landed on the temporary and were silently discarded --
-    // measured native `id=6 tag=2` against emitted `id=0 tag=0`, on a
-    // crate that built clean.
-    //
-    // `p->field` was never affected because the arrow branch above hands
-    // the borrow itself back. Routing the non-arrow spelling through
-    // `emitLValue` converges the two on ONE payload place: the borrow
-    // (shared, or `DerefMut` under `stlBoxWriteContext`) refined by an
-    // `emitrust.deref`, with the member projection applied to it rather
-    // than to a copy.
-    FailureOr<Value> base = emitLValue(member->getBase(), writeback);
-    if (failed(base))
-      return failure();
-    basePlace = *base;
-  } else if (!member->isArrow() &&
+    basePlaceOrErr = Helper::emitRefArrowBase(*this, member->getBase(), loc);
+  } else if (matchStlBoxDerefBase(member->getBase()) != nullptr ||
              matchStlElementPlaceCall(member->getBase()) != nullptr) {
-    // FR-196: `v[i].f`, `v.at(i).f`, `v.front().f`, `v.back().f` -- a
-    // member projected out of an STL ELEMENT place. Like FR-189's
-    // `(*p).field` one branch up, it MUST be intercepted ahead of the
-    // `f().m` branch below, because `v[i]` is a `CXXOperatorCallExpr` and
-    // `v.at(i)` a `CXXMemberCallExpr`: that branch claimed all of them,
-    // LOADED the whole element into a fresh temporary and projected the
-    // member out of the COPY.
-    //
-    // For a READ that is merely wasteful (and rustc E0507 once the
-    // element is not `Copy`). For a WRITE it was worse than FR-189's:
-    // there the store at least landed somewhere, on the copy; here the
-    // copy is never read back, so dead-store elimination deletes BOTH the
-    // staging load and the store and the assignment statement vanishes
-    // outright -- `v[0].x = 99` emitted as a bare `let _v6: P;`. Measured
-    // native `99`, emitted `1`, on a crate that built clean.
-    //
-    // `emitLValue` has resolved these element places since W2.3/W2.6 --
-    // which is why `v[i] = q` and a mutating range-for were always
-    // correct -- so routing the base there converges the whole-element
-    // and member-projection spellings on ONE place, exactly as FR-189
-    // converged `p->field` and `(*p).field`. Receivers `emitLValue`
-    // cannot resolve keep their located rejections there; nothing
-    // silently drops.
-    FailureOr<Value> base = emitLValue(member->getBase(), writeback);
-    if (failed(base))
-      return failure();
-    basePlace = *base;
-  } else if (const clang::CallExpr *call = [&]() {
-               // `f().m`: clang wraps the struct-returning call's result
-               // in a MaterializeTemporaryExpr; peel it to the call.
-               const clang::Expr *base = stripTrivia(member->getBase());
-               if (const auto *materialize =
-                       llvm::dyn_cast<clang::MaterializeTemporaryExpr>(base))
-                 base = stripTrivia(materialize->getSubExpr());
-               return llvm::dyn_cast<clang::CallExpr>(base);
-             }()) {
-    // A member access on a struct-returning call's result (CTS 00204).
-    // The call value has no place of its own, so it materializes into a
-    // temporary variable whose member is then read like any other place.
-    FailureOr<Value> value = emitCall(call);
-    if (failed(value))
-      return failure();
-    if (!*value || !llvm::isa<emitrust::StructType>((*value).getType()))
-      return emitError(loc)
-             << "unsupported: member access on a non-struct call result";
-    Value temp = createVariablePlace(loc, (*value).getType());
-    builder.create<emitrust::AssignOp>(loc, temp, *value);
-    basePlace = temp;
+    // FR-189 (`(*p).field` over std::unique_ptr) and FR-196 (`v[i].f`,
+    // `v.at(i).f`, `v.front().f`, `v.back().f`): MUST be intercepted ahead of
+    // the `f().m` branch below, because `*p` / `v[i]` / `v.at(i)` are
+    // `CallExpr`s and would otherwise stage into a temporary copy.
+    basePlaceOrErr = emitLValue(member->getBase(), writeback);
+  } else if (const clang::CallExpr *call =
+                 peelMaterializedCallExpr(member->getBase())) {
+    basePlaceOrErr = Helper::emitMaterializedCallBase(*this, call, loc);
   } else {
-    FailureOr<Value> base = emitLValue(member->getBase(), writeback);
-    if (failed(base))
-      return failure();
-    basePlace = *base;
+    basePlaceOrErr = emitLValue(member->getBase(), writeback);
   }
+  if (failed(basePlaceOrErr))
+    return failure();
+  Value basePlace = *basePlaceOrErr;
   auto baseType = llvm::dyn_cast<emitrust::LValueType>(basePlace.getType());
   if (!baseType || !llvm::isa<emitrust::StructType>(baseType.getValueType()))
     return emitError(loc) << "unsupported member access base";
@@ -7595,26 +8231,25 @@ FailureOr<Value> CImporter::emitBitFieldAssign(const clang::MemberExpr *member,
   return staged;
 }
 
-FailureOr<Value>
-CImporter::emitSubscriptLValue(const clang::ArraySubscriptExpr *subscript,
-                               Location loc, GlobalWriteback *writeback) {
-  // CTS-BR (00216): a subscript rooted in a byte-region aggregate is a
-  // subscript of the region base at the accumulated byte offset.
-  if (exprRootsInByteRegion(subscript))
-    return emitByteRegionLeafLValue(subscript, loc, writeback);
-  const clang::Expr *base = subscript->getBase()->IgnoreParenImpCasts();
-  // FR-65: a subscript whose base roots in a lifted `Vec<T>` local routes to
-  // the shared STL vector index place — `emitrust.subscript(vecPlace, idx) :
-  // lvalue<T>`. One interception covers BOTH read (`x = a[i]` loads the place)
-  // and write (`a[i] = x` assigns it); the place machinery is shared and `mut`
-  // is inferred automatically. `planVecLift` proved the buffer is used only
-  // through such subscripts and `free`, so the pointer-decompose branch below
-  // never sees it.
-  const auto *vecRef = llvm::dyn_cast<clang::DeclRefExpr>(base);
-  const auto *vecRoot =
-      vecRef ? llvm::dyn_cast<clang::VarDecl>(vecRef->getDecl()) : nullptr;
-  if (vecRoot && vecValueLocals.contains(vecRoot)) {
-    Value vecPlace = symbols.lookup(vecRoot);
+struct SubscriptLValueTag {};
+template <> struct CImporterHelper<SubscriptLValueTag> {
+  static FailureOr<Value>
+  tryEmitVecLocalSubscript(CImporter &imp, const clang::Expr *base,
+                           const clang::ArraySubscriptExpr *subscript,
+                           Location loc, bool &handled) {
+    // FR-65: a subscript whose base roots in a lifted `Vec<T>` local routes to
+    // the shared STL vector index place — `emitrust.subscript(vecPlace, idx) :
+    // lvalue<T>`. One interception covers BOTH read (`x = a[i]` loads the
+    // place) and write (`a[i] = x` assigns it); the place machinery is shared
+    // and `mut` is inferred automatically. `planVecLift` proved the buffer is
+    // used only through such subscripts and `free`, so the pointer-decompose
+    // branch below never sees it.
+    const auto *vecRef = llvm::dyn_cast<clang::DeclRefExpr>(base);
+    const auto *vecRoot =
+        vecRef ? llvm::dyn_cast<clang::VarDecl>(vecRef->getDecl()) : nullptr;
+    if (!vecRoot || !imp.vecValueLocals.contains(vecRoot))
+      return Value();
+    Value vecPlace = imp.symbols.lookup(vecRoot);
     auto vecLvalueType =
         vecPlace ? llvm::dyn_cast<emitrust::LValueType>(vecPlace.getType())
                  : emitrust::LValueType();
@@ -7622,34 +8257,60 @@ CImporter::emitSubscriptLValue(const clang::ArraySubscriptExpr *subscript,
         vecLvalueType
             ? llvm::dyn_cast<emitrust::OpaqueType>(vecLvalueType.getValueType())
             : emitrust::OpaqueType();
-    if (vecType)
-      return emitStlVectorIndexPlace(vecPlace, vecType, subscript->getIdx(),
-                                     loc, "vector index");
+    if (!vecType)
+      return Value();
+    handled = true;
+    return imp.emitStlVectorIndexPlace(vecPlace, vecType, subscript->getIdx(),
+                                       loc, "vector index");
   }
-  // FR-217: `t[i][j]` over a padded string table. The inner `t[i]` has C
-  // POINTER type but is an i8-array lvalue in the padded lowering, so the
-  // second subscript is an ordinary array subscript, not a pointer walk.
-  if (!base->getType().getCanonicalType()->isArrayType() &&
-      !stringTableRow(base)) {
+
+  static FailureOr<Value>
+  emitPointerSubscript(CImporter &imp,
+                       const clang::ArraySubscriptExpr *subscript, Location loc,
+                       GlobalWriteback *writeback) {
     // Subscript through a pointer: decompose it into (base, cursor) and
     // subscript the base object at cursor+index. A subscripted pointer
     // parameter classifies as a slice and decomposes like a local; the
     // rejection below is a defensive guard for scalar-reference
     // parameters, which classification keeps out of subscript contexts.
-    if (!isDecomposedPointerExpr(subscript->getBase()))
+    if (!imp.isDecomposedPointerExpr(subscript->getBase()))
       return emitError(loc) << "unsupported: subscript on a pointer "
                                "parameter";
     // `emitSubscriptPointer` folds the (row-scaled) index into the flat
     // cursor; a degenerate base (the address of a scalar) admits only
     // the constant-zero subscript and resolves to the object itself.
-    FailureOr<PtrExprValue> pointer = emitSubscriptPointer(subscript);
+    FailureOr<PtrExprValue> pointer = imp.emitSubscriptPointer(subscript);
     if (failed(pointer))
       return failure();
-    FailureOr<Type> pointeeType = mapType(subscript->getType(), loc);
+    FailureOr<Type> pointeeType = imp.mapType(subscript->getType(), loc);
     if (failed(pointeeType))
       return failure();
-    return emitPointerPlace(loc, *pointer, *pointeeType, writeback);
+    return imp.emitPointerPlace(loc, *pointer, *pointeeType, writeback);
   }
+};
+
+FailureOr<Value>
+CImporter::emitSubscriptLValue(const clang::ArraySubscriptExpr *subscript,
+                               Location loc, GlobalWriteback *writeback) {
+  using Helper = CImporterHelper<SubscriptLValueTag>;
+  // CTS-BR (00216): a subscript rooted in a byte-region aggregate is a
+  // subscript of the region base at the accumulated byte offset.
+  if (exprRootsInByteRegion(subscript))
+    return emitByteRegionLeafLValue(subscript, loc, writeback);
+  const clang::Expr *base = subscript->getBase()->IgnoreParenImpCasts();
+  {
+    bool handled = false;
+    FailureOr<Value> vecPlace =
+        Helper::tryEmitVecLocalSubscript(*this, base, subscript, loc, handled);
+    if (handled)
+      return vecPlace;
+  }
+  // FR-217: `t[i][j]` over a padded string table. The inner `t[i]` has C
+  // POINTER type but is an i8-array lvalue in the padded lowering, so the
+  // second subscript is an ordinary array subscript, not a pointer walk.
+  if (!base->getType().getCanonicalType()->isArrayType() &&
+      !stringTableRow(base))
+    return Helper::emitPointerSubscript(*this, subscript, loc, writeback);
   // A subscript directly on a string literal (`"abc"[i]`, C99-28) reads
   // through the literal's read-only backing array — the same cached const
   // backing a `char *` binding to the literal uses (CTS-P1), so a bound
@@ -7837,124 +8498,87 @@ Location CImporter::firstSymbolUseLoc(llvm::StringRef symbol,
   return fallback;
 }
 
-LogicalResult CImporter::finalizeProject() {
-  // FR-52/FR-70: whether an unresolved external may become a requirement on
-  // the ENVIRONMENT is one whole-project policy decision, consumed by both
-  // the global loop here and the function loop below, so it is computed
-  // once, first.
-  bool trait = externalRequirementsAllowed();
-  // Every deferred `extern` global that was referenced must have a real
-  // definition in some translation unit; the Rust program otherwise reads
-  // an undefined symbol. Unreferenced extern declarations were skipped at
-  // import (referenced-only policy), so a pending entry without a
-  // definition is rejected at its first use site (falling back to the
-  // declaration when no IR use survives).
-  for (const auto &entry : pendingExternGlobals) {
-    if (SymbolTable::lookupSymbolIn(module, entry.getKey()))
-      continue;
-    // FR-57a defer mode: the missing definition is a link-time obligation,
-    // not an import-time error. Materialize a declaration-only global (no
-    // initializer — there is no storage to model here) with the recorded
-    // value type, marked for the FR-58 link step; the Rust emitter refuses
-    // a module still carrying the marker.
-    if (deferExternals) {
-      // FR-168: but only for a symbol the module still REFERENCES. The
-      // pending entry is a side effect of importing the body that read the
-      // global, and `rollbackTo` does not undo it (`RecoveryCheckpoint`
-      // tracks only the anchor and the erased external clones), so a body
-      // rejected AFTER its read was imported leaves the registration
-      // behind with no IR use left. Materializing an obligation for that
-      // orphan makes the FR-58 link demand a definition NOTHING in the
-      // whole program asks for — measured over 501 systemd shards, 67 of
-      // the 281 obligation symbols were such orphans and the 62 that
-      // hard-errored at link were exactly them.
-      //
-      // The query is sound at this point because it runs on the
-      // pre-lowering `func` IR, where every reference to a global is a
-      // real `FlatSymbolRefAttr` symbol use (`emitrust.global_load` /
-      // `global_store` / `global_addr` / `global_place`) — the same basis
-      // `firstSymbolUseLoc` and `containUndefinedExternGlobal` already
-      // rely on. The one opaque-text initializer the importer builds is a
-      // fn-ptr `Some(<name>)`, which names a FUNCTION, never a global. A
-      // `nullopt` result means the walk hit an op it could not analyze;
-      // that stays conservative and keeps the obligation.
-      //
-      // Deliberately globals only: after `ConvertToEmitRust` a call is
-      // `emitrust.call_opaque "name"`, a STRING and not a symbol use, so
-      // "unreferenced" cannot be decided soundly for a FUNCTION
-      // obligation. Those keep the hard rejection (see the func loop
-      // below and test/Driver/link-merge-errors.c).
-      std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
-          StringAttr::get(module.getContext(), entry.getKey()),
-          module.getOperation());
-      if (uses && uses->empty())
+struct FinalizeProjectTag {};
+template <> struct CImporterHelper<FinalizeProjectTag> {
+  static LogicalResult finalizePendingExternGlobals(CImporter &imp,
+                                                    bool trait) {
+    // Every deferred `extern` global that was referenced must have a real
+    // definition in some translation unit; the Rust program otherwise reads
+    // an undefined symbol. Unreferenced extern declarations were skipped at
+    // import (referenced-only policy), so a pending entry without a
+    // definition is rejected at its first use site (falling back to the
+    // declaration when no IR use survives).
+    for (const auto &entry : imp.pendingExternGlobals) {
+      if (SymbolTable::lookupSymbolIn(imp.module, entry.getKey()))
         continue;
-      OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
-      auto declOp = moduleBuilder.create<emitrust::GlobalOp>(
-          entry.getValue().loc, moduleBuilder.getStringAttr(entry.getKey()),
-          TypeAttr::get(entry.getValue().type), /*init=*/Attribute(),
-          /*is_const=*/UnitAttr());
-      declOp->setAttr(emitrust::kExternDeclAttrName,
-                      moduleBuilder.getUnitAttr());
-      continue;
+      // FR-57a defer mode: the missing definition is a link-time obligation,
+      // not an import-time error. Materialize a declaration-only global (no
+      // initializer — there is no storage to model here) with the recorded
+      // value type, marked for the FR-58 link step; the Rust emitter refuses
+      // a module still carrying the marker.
+      if (imp.deferExternals) {
+        // FR-168: but only for a symbol the module still REFERENCES. The
+        // pending entry is a side effect of importing the body that read the
+        // global, and `rollbackTo` does not undo it (`RecoveryCheckpoint`
+        // tracks only the anchor and the erased external clones), so a body
+        // rejected AFTER its read was imported leaves the registration
+        // behind with no IR use left.
+        std::optional<SymbolTable::UseRange> uses = SymbolTable::getSymbolUses(
+            StringAttr::get(imp.module.getContext(), entry.getKey()),
+            imp.module.getOperation());
+        if (uses && uses->empty())
+          continue;
+        OpBuilder moduleBuilder = OpBuilder::atBlockEnd(imp.module.getBody());
+        auto declOp = moduleBuilder.create<emitrust::GlobalOp>(
+            entry.getValue().loc, moduleBuilder.getStringAttr(entry.getKey()),
+            TypeAttr::get(entry.getValue().type), /*init=*/Attribute(),
+            /*is_const=*/UnitAttr());
+        declOp->setAttr(emitrust::kExternDeclAttrName,
+                        moduleBuilder.getUnitAttr());
+        continue;
+      }
+      // FR-70/FR-79/FR-81: under a trait policy, a qualifying global is a
+      // REQUIREMENT on the Externals trait.
+      if (trait && imp.isExternalRequirementGlobalShape(
+                       entry.getKey(), entry.getValue().type,
+                       entry.getValue().isConst)) {
+        OpBuilder moduleBuilder = OpBuilder::atBlockEnd(imp.module.getBody());
+        auto reqOp = moduleBuilder.create<emitrust::GlobalOp>(
+            entry.getValue().loc, moduleBuilder.getStringAttr(entry.getKey()),
+            TypeAttr::get(entry.getValue().type), /*init=*/Attribute(),
+            /*is_const=*/entry.getValue().isConst ? moduleBuilder.getUnitAttr()
+                                                  : UnitAttr());
+        reqOp->setAttr(emitrust::kExternalRequirementAttrName,
+                       moduleBuilder.getUnitAttr());
+        continue;
+      }
+      // FR-103: under recovery the missing definition costs the items that
+      // still reference the symbol, never the crate — the referencing
+      // functions are stubbed (and a use-less pending entry is forgiven
+      // outright).
+      if (imp.recoverFromRejections &&
+          succeeded(imp.containUndefinedExternGlobal(entry.getKey())))
+        continue;
+      return emitError(
+                 imp.firstSymbolUseLoc(entry.getKey(), entry.getValue().loc))
+             << "unsupported: extern global variable '" << entry.getKey()
+             << "' is referenced but not defined in any translation unit";
     }
-    // FR-70: under a trait policy, a scalar global whose every access is a
-    // direct whole-value load or store is not an error but a REQUIREMENT —
-    // storage the environment owns, read and written through a getter/
-    // setter pair on the Externals trait. FR-79 extends the admission to
-    // CONST STRUCT globals, getter-only; FR-81 to NON-const structs,
-    // whose whole-value pair is exact for the single-threaded programs
-    // the importer accepts (address-taken structs stay out — a mutable
-    // requirement address would need `&'static mut`). Recorded exactly
-    // like the FR-57a
-    // branch above but with the FR-52 requirement marker;
-    // `emitrust-lower-external-requirements` does the rewriting, and the
-    // Rust emitter refuses a module still carrying the marker (a
-    // declaration-only global would otherwise silently render DEFAULTED
-    // storage the C program never had). The C const fact is carried onto
-    // the op: a const-marked global structurally refuses stores (the
-    // dialect verifier), which is what makes getter-only an enforced
-    // contract rather than an accident of the observed uses.
-    if (trait &&
-        isExternalRequirementGlobalShape(entry.getKey(), entry.getValue().type,
-                                         entry.getValue().isConst)) {
-      OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
-      auto reqOp = moduleBuilder.create<emitrust::GlobalOp>(
-          entry.getValue().loc, moduleBuilder.getStringAttr(entry.getKey()),
-          TypeAttr::get(entry.getValue().type), /*init=*/Attribute(),
-          /*is_const=*/entry.getValue().isConst ? moduleBuilder.getUnitAttr()
-                                                : UnitAttr());
-      reqOp->setAttr(emitrust::kExternalRequirementAttrName,
-                     moduleBuilder.getUnitAttr());
-      continue;
-    }
-    // FR-103: under recovery the missing definition costs the items that
-    // still reference the symbol, never the crate — the referencing
-    // functions are stubbed (and a use-less pending entry is forgiven
-    // outright). This arm runs strictly AFTER the defer and requirement
-    // arms above, so those routes are untouched; when containment cannot
-    // promise a well-formed crate (a surviving use outside a defined
-    // function), it declines and the hard rejection below stands.
-    if (recoverFromRejections &&
-        succeeded(containUndefinedExternGlobal(entry.getKey())))
-      continue;
-    return emitError(firstSymbolUseLoc(entry.getKey(), entry.getValue().loc))
-           << "unsupported: extern global variable '" << entry.getKey()
-           << "' is referenced but not defined in any translation unit";
+    return success();
   }
 
-  // FR-80 backstop: an `emitrust.global_addr` was emitted optimistically —
-  // the importing TU saw an extern const struct with no definition SO FAR —
-  // but only a global the loop above just MARKED as a requirement gives it
-  // a meaning (the lowering rewrites it to the &'static getter). A
-  // definition in a later TU (or any other survivor) has no address model,
-  // so it keeps the historical located rejection, at the address-taking
-  // site the op's location preserves.
-  {
+  static LogicalResult checkStrayGlobalAddrs(CImporter &imp) {
+    // FR-80 backstop: an `emitrust.global_addr` was emitted optimistically —
+    // the importing TU saw an extern const struct with no definition SO FAR —
+    // but only a global the loop above just MARKED as a requirement gives it
+    // a meaning (the lowering rewrites it to the &'static getter). A
+    // definition in a later TU (or any other survivor) has no address model,
+    // so it keeps the historical located rejection, at the address-taking
+    // site the op's location preserves.
     emitrust::GlobalAddrOp stray;
-    module.walk([&](emitrust::GlobalAddrOp addrOp) {
+    imp.module.walk([&](emitrust::GlobalAddrOp addrOp) {
       Operation *target =
-          SymbolTable::lookupSymbolIn(module, addrOp.getGlobalAttr());
+          SymbolTable::lookupSymbolIn(imp.module, addrOp.getGlobalAttr());
       if (target && target->hasAttr(emitrust::kExternalRequirementAttrName))
         return WalkResult::advance();
       stray = addrOp;
@@ -7963,66 +8587,79 @@ LogicalResult CImporter::finalizeProject() {
     if (stray)
       return emitError(stray.getLoc())
              << "unsupported: taking the address of a global variable";
+    return success();
   }
 
-  // No referenced non-variadic external function may remain body-less: the
-  // Rust emitter cannot emit a body-less function. (Variadic prototypes such
-  // as printf were never added to the module.) An external func whose symbol
-  // ended up with no uses (e.g. a prototype referenced only in an
-  // unevaluated context) demands no definition and is erased instead.
-  //
-  // FR-52: under a trait policy the survivors are not an error but the
-  // project's REQUIREMENTS on its environment, and are marked as such for
-  // `emitrust-lower-external-requirements` instead. Only the shapes the trait
-  // can faithfully express qualify — see `isExternalRequirementShape`.
-  for (func::FuncOp func :
-       llvm::make_early_inc_range(module.getOps<func::FuncOp>())) {
-    if (!func.isExternal())
-      continue;
-    // FR-77: an address-taken function is spelled out as the OPAQUE text
-    // `Some(<name>)`, which is not a SymbolUse, so it must be checked
-    // BEFORE the erase-unused branch below — to that branch an
-    // initializer-only reference looks unreferenced, and erasing the
-    // prototype would ship a crate whose `Some(<name>)` dangles (rustc
-    // E0425, whole crate lost). In defer mode the name is a link
-    // obligation like any other referenced external (the FR-58 link step
-    // resolves or reports it); otherwise it is refused, located at the
-    // recorded address-taking site. The use-site gate in
-    // `resolveFunctionPointerDecl` normally fires first — this is the
-    // finalize-time backstop completing the same contract.
-    auto fnPtrTarget = fnPointerTargetSymbols.find(func.getSymName());
-    if (fnPtrTarget != fnPointerTargetSymbols.end()) {
-      if (deferExternals) {
-        func->setAttr(emitrust::kExternDeclAttrName, builder.getUnitAttr());
+  static LogicalResult finalizeExternalFunctions(CImporter &imp, bool trait) {
+    // No referenced non-variadic external function may remain body-less: the
+    // Rust emitter cannot emit a body-less function. (Variadic prototypes such
+    // as printf were never added to the module.) An external func whose symbol
+    // ended up with no uses (e.g. a prototype referenced only in an
+    // unevaluated context) demands no definition and is erased instead.
+    //
+    // FR-52: under a trait policy the survivors are not an error but the
+    // project's REQUIREMENTS on its environment, and are marked as such for
+    // `emitrust-lower-external-requirements` instead. Only the shapes the trait
+    // can faithfully express qualify — see `isExternalRequirementShape`.
+    for (func::FuncOp func :
+         llvm::make_early_inc_range(imp.module.getOps<func::FuncOp>())) {
+      if (!func.isExternal())
+        continue;
+      // FR-77: an address-taken function is spelled out as the OPAQUE text
+      // `Some(<name>)`, which is not a SymbolUse, so it must be checked
+      // BEFORE the erase-unused branch below — to that branch an
+      // initializer-only reference looks unreferenced, and erasing the
+      // prototype would ship a crate whose `Some(<name>)` dangles (rustc
+      // E0425, whole crate lost).
+      auto fnPtrTarget = imp.fnPointerTargetSymbols.find(func.getSymName());
+      if (fnPtrTarget != imp.fnPointerTargetSymbols.end()) {
+        if (imp.deferExternals) {
+          func->setAttr(emitrust::kExternDeclAttrName,
+                        imp.builder.getUnitAttr());
+          continue;
+        }
+        return emitError(fnPtrTarget->second)
+               << "unsupported: taking the address of undefined function '"
+               << func.getSymName() << "'";
+      }
+      if (SymbolTable::symbolKnownUseEmpty(func.getOperation(),
+                                           imp.module.getOperation())) {
+        func.erase();
         continue;
       }
-      return emitError(fnPtrTarget->second)
-             << "unsupported: taking the address of undefined function '"
-             << func.getSymName() << "'";
+      // FR-57a defer mode takes precedence over both the FR-52 trait path
+      // and the rejection: the declaration is a per-TU shard's requirement
+      // on its sibling TUs, marked for the FR-58 link step.
+      if (imp.deferExternals) {
+        func->setAttr(emitrust::kExternDeclAttrName, imp.builder.getUnitAttr());
+        continue;
+      }
+      if (trait && imp.isExternalRequirementShape(func)) {
+        func->setAttr(emitrust::kExternalRequirementAttrName,
+                      imp.builder.getUnitAttr());
+        continue;
+      }
+      return emitError(imp.firstSymbolUseLoc(func.getSymName(), func.getLoc()))
+             << "unsupported: function '" << func.getSymName()
+             << "' is referenced but not defined in any translation unit";
     }
-    if (SymbolTable::symbolKnownUseEmpty(func.getOperation(),
-                                         module.getOperation())) {
-      func.erase();
-      continue;
-    }
-    // FR-57a defer mode takes precedence over both the FR-52 trait path
-    // and the rejection: the declaration is a per-TU shard's requirement
-    // on its sibling TUs, marked for the FR-58 link step. (The
-    // erase-unused branch above still applies: an unreferenced
-    // declaration demands nothing from anyone.)
-    if (deferExternals) {
-      func->setAttr(emitrust::kExternDeclAttrName, builder.getUnitAttr());
-      continue;
-    }
-    if (trait && isExternalRequirementShape(func)) {
-      func->setAttr(emitrust::kExternalRequirementAttrName,
-                    builder.getUnitAttr());
-      continue;
-    }
-    return emitError(firstSymbolUseLoc(func.getSymName(), func.getLoc()))
-           << "unsupported: function '" << func.getSymName()
-           << "' is referenced but not defined in any translation unit";
+    return success();
   }
+};
+
+LogicalResult CImporter::finalizeProject() {
+  using Helper = CImporterHelper<FinalizeProjectTag>;
+  // FR-52/FR-70: whether an unresolved external may become a requirement on
+  // the ENVIRONMENT is one whole-project policy decision, consumed by both
+  // the global loop here and the function loop below, so it is computed
+  // once, first.
+  bool trait = externalRequirementsAllowed();
+  if (failed(Helper::finalizePendingExternGlobals(*this, trait)))
+    return failure();
+  if (failed(Helper::checkStrayGlobalAddrs(*this)))
+    return failure();
+  if (failed(Helper::finalizeExternalFunctions(*this, trait)))
+    return failure();
   // FR-228: last, once every translation unit is in the module -- the stdout
   // runtime's two decisions (which print macros are used, and whether the
   // program has a `c_main` to flush from) are whole-program facts that a
@@ -8150,6 +8787,27 @@ bool CImporter::classifyTimeTraitEligible() {
   return !definesMain;
 }
 
+static bool classifyExternalReqGlobalType(ModuleOp module, Type type,
+                                          bool isConst, bool &constStruct,
+                                          bool &constByteRegion) {
+  if (llvm::isa<IntegerType, FloatType>(type))
+    return true;
+  if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(type)) {
+    if (!isConst || !arrayType.getElementType().isUnsignedInteger(8))
+      return false;
+    constByteRegion = true;
+    return true;
+  }
+  auto structType = llvm::dyn_cast<emitrust::StructType>(type);
+  if (!structType)
+    return false;
+  if (!llvm::isa_and_nonnull<emitrust::StructDefOp>(
+          SymbolTable::lookupSymbolIn(module, structType.getName())))
+    return false;
+  constStruct = isConst;
+  return true;
+}
+
 bool CImporter::isExternalRequirementGlobalShape(llvm::StringRef symbol,
                                                  Type type, bool isConst) {
   // Only a type the trait can faithfully pass BY VALUE qualifies: the
@@ -8178,21 +8836,9 @@ bool CImporter::isExternalRequirementGlobalShape(llvm::StringRef symbol,
   // storage needs PLACES, which no associated trait item yields.
   bool constStruct = false;
   bool constByteRegion = false;
-  if (!llvm::isa<IntegerType, FloatType>(type)) {
-    if (auto arrayType = llvm::dyn_cast<emitrust::ArrayType>(type)) {
-      if (!isConst || !arrayType.getElementType().isUnsignedInteger(8))
-        return false;
-      constByteRegion = true;
-    } else {
-      auto structType = llvm::dyn_cast<emitrust::StructType>(type);
-      if (!structType)
-        return false;
-      if (!llvm::isa_and_nonnull<emitrust::StructDefOp>(
-              SymbolTable::lookupSymbolIn(module, structType.getName())))
-        return false;
-      constStruct = isConst;
-    }
-  }
+  if (!classifyExternalReqGlobalType(module, type, isConst, constStruct,
+                                     constByteRegion))
+    return false;
   // Address-takenness is an AST fact, not an IR one: `&g` on an undefined
   // extern can leave NO surviving symbol use at all (the pointer plan
   // swallows the body it flowed into), so an IR-use scan alone would wrongly
