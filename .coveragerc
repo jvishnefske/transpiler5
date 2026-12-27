@@ -1,0 +1,5 @@
+# pytest-cov's configuration (CI job "Coverage", .github/workflows/ci.yml).
+# File names in coverage-python.xml are relative to the repository root, so
+# the SonarCloud scan, which runs in another checkout, finds the files.
+[run]
+relative_files = True
