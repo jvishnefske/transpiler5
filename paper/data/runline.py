@@ -69,6 +69,55 @@ def _run_lines(text):
         yield pending
 
 
+def _find_emitrust_cc_stage(text):
+    for line in _run_lines(text):
+        for stage in line.split("|"):
+            toks_probe = stage.split()
+            if any(t.endswith("emitrust-cc") or t == "emitrust-cc" for t in toks_probe):
+                return stage
+    return None
+
+
+def _lex_emitrust_cc_args(cmd):
+    cmd = re.sub(r"\d?>&?\S*", " ", cmd)
+    try:
+        toks = shlex.split(cmd)
+    except ValueError as exc:
+        return None, "unlexable RUN line: %s" % exc
+    try:
+        i = next(
+            k
+            for k, t in enumerate(toks)
+            if t == "emitrust-cc" or t.endswith("/emitrust-cc")
+        )
+    except StopIteration:
+        return None, "emitrust-cc token not found after lexing"
+    return toks[i + 1 :], ""
+
+
+def _resolve_input_token(t, test_path, s_dir):
+    """-> (resolved_path_or_None, error_or_empty)."""
+    if t == "%s":
+        return str(test_path), ""
+    if t.startswith("%S/"):
+        p = Path(s_dir) / t[len("%S/") :]
+        if p.suffix not in SRC_SUFFIXES:
+            return None, ""  # e.g. a .rs consumer handed to rustc, not us
+        if not p.exists():
+            return None, "RUN line names a missing file: %s" % p
+        return str(p), ""
+    if t.startswith("%"):
+        return None, "unresolvable lit substitution in input position: %s" % t
+    if t.endswith(SRC_SUFFIXES):
+        p = Path(t)
+        if not p.is_absolute():
+            p = Path(s_dir) / t
+        if not p.exists():
+            return None, "RUN line names a missing file: %s" % p
+        return str(p), ""
+    return None, ""
+
+
 def parse_inputs(test_path, s_dir):
     """-> (inputs, error).
 
@@ -78,35 +127,12 @@ def parse_inputs(test_path, s_dir):
     None).
     """
     test_path = Path(test_path)
-    text = test_path.read_text(errors="replace")
-    cmd = None
-    for line in _run_lines(text):
-        # stop at the first pipeline stage that is emitrust-cc
-        for stage in line.split("|"):
-            toks_probe = stage.split()
-            if any(t.endswith("emitrust-cc") or t == "emitrust-cc" for t in toks_probe):
-                cmd = stage
-                break
-        if cmd:
-            break
+    cmd = _find_emitrust_cc_stage(test_path.read_text(errors="replace"))
     if cmd is None:
         return None, "no emitrust-cc RUN line"
-    # cut off shell redirections
-    cmd = re.sub(r"\d?>&?\S*", " ", cmd)
-    try:
-        toks = shlex.split(cmd)
-    except ValueError as exc:
-        return None, "unlexable RUN line: %s" % exc
-    # drop everything up to and including the emitrust-cc token
-    try:
-        i = next(
-            k
-            for k, t in enumerate(toks)
-            if t == "emitrust-cc" or t.endswith("/emitrust-cc")
-        )
-    except StopIteration:
-        return None, "emitrust-cc token not found after lexing"
-    toks = toks[i + 1 :]
+    toks, err = _lex_emitrust_cc_args(cmd)
+    if toks is None:
+        return None, err
 
     inputs, k = [], 0
     while k < len(toks):
@@ -114,29 +140,14 @@ def parse_inputs(test_path, s_dir):
         if t in VALUE_FLAGS:
             k += 2
             continue
-        if t.startswith("-"):
-            k += 1
-            continue
-        if t == "%s":
-            inputs.append(str(test_path))
-        elif t.startswith("%S/"):
-            p = Path(s_dir) / t[len("%S/") :]
-            if p.suffix not in SRC_SUFFIXES:
-                k += 1
-                continue  # e.g. a .rs consumer handed to rustc, not us
-            if not p.exists():
-                return None, "RUN line names a missing file: %s" % p
-            inputs.append(str(p))
-        elif t.startswith("%"):
-            return None, "unresolvable lit substitution in input position: %s" % t
-        elif t.endswith(SRC_SUFFIXES):
-            p = Path(t)
-            if not p.is_absolute():
-                p = Path(s_dir) / t
-            if not p.exists():
-                return None, "RUN line names a missing file: %s" % p
-            inputs.append(str(p))
         k += 1
+        if t.startswith("-"):
+            continue
+        resolved, err = _resolve_input_token(t, test_path, s_dir)
+        if err:
+            return None, err
+        if resolved is not None:
+            inputs.append(resolved)
     if not inputs:
         return None, "no source inputs found on the emitrust-cc RUN line"
     return inputs, ""

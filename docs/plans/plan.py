@@ -199,20 +199,8 @@ def cmd_stats(items, _args):
     return 0
 
 
-def check_manifest(items):
-    """Manifest-mode structural checks (FR-242). Inert (returns []) until
-    docs/plans/ledger.manifest exists; strictly STRONGER than the whole-file
-    anchor check once it does: every anchor must resolve inside its OWN
-    entry file (or the explicit anchor_file for items that share a parent
-    entry), so a clobbered neighbouring file can no longer satisfy it."""
-    members = manifest_members(REPO)
-    if members is None:
-        return []
-    errs = []
-
-    # Manifest hygiene: members exist, no duplicates, design.md is #1,
-    # and every entry/chapter .md on disk is listed (no orphans).
-    seen = set()
+def _check_manifest_hygiene(members):
+    errs, seen = [], set()
     for m in members:
         if m in seen:
             errs.append(f"manifest: duplicate member {m}")
@@ -229,31 +217,28 @@ def check_manifest(items):
             rel = f"{rel_dir}/{p.name}"
             if rel not in seen:
                 errs.append(f"manifest: orphan file not listed: {rel}")
+    return errs
 
-    # Per-entry files: the first line must be the box line of the id the
-    # filename claims (duplicate staged entries carry a --N suffix), and no
-    # entry box line may appear in a NON-entry member (containment).
-    for m in members:
-        try:
-            text = (REPO / m).read_text()
-        except OSError:
-            continue  # already reported as missing
-        if m.startswith(ENTRIES_REL + "/"):
-            stem = Path(m).stem
-            if stem.startswith("_"):
-                continue  # interstitial prose, not an entry
-            want = re.sub(r"--\d+$", "", stem)
-            first = text.split("\n", 1)[0]
-            if not re.match(rf"^- \[[ x]\] {re.escape(want)}\b", first):
-                errs.append(f"{m}: first line is not the {want} box: {first!r}")
-        else:
-            for line in text.split("\n"):
-                if ENTRY_ID_RE.match(line):
-                    errs.append(
-                        f"{m}: entry box line outside {ENTRIES_REL}/: {line[:60]!r}"
-                    )
 
-    # Per-file anchor resolution.
+def _check_member_containment(m, text):
+    if m.startswith(ENTRIES_REL + "/"):
+        stem = Path(m).stem
+        if stem.startswith("_"):
+            return []  # interstitial prose, not an entry
+        want = re.sub(r"--\d+$", "", stem)
+        first = text.split("\n", 1)[0]
+        if not re.match(rf"^- \[[ x]\] {re.escape(want)}\b", first):
+            return [f"{m}: first line is not the {want} box: {first!r}"]
+        return []
+    return [
+        f"{m}: entry box line outside {ENTRIES_REL}/: {line[:60]!r}"
+        for line in text.split("\n")
+        if ENTRY_ID_RE.match(line)
+    ]
+
+
+def _check_manifest_anchors(items):
+    errs = []
     for it in items:
         anchor = it.get("anchor")
         if not anchor:
@@ -267,70 +252,89 @@ def check_manifest(items):
     return errs
 
 
+def check_manifest(items):
+    """Manifest-mode structural checks (FR-242). Inert (returns []) until
+    docs/plans/ledger.manifest exists; strictly STRONGER than the whole-file
+    anchor check once it does: every anchor must resolve inside its OWN
+    entry file (or the explicit anchor_file for items that share a parent
+    entry), so a clobbered neighbouring file can no longer satisfy it."""
+    members = manifest_members(REPO)
+    if members is None:
+        return []
+    errs = _check_manifest_hygiene(members)
+    for m in members:
+        try:
+            text = (REPO / m).read_text()
+        except OSError:
+            continue  # already reported as missing
+        errs.extend(_check_member_containment(m, text))
+    errs.extend(_check_manifest_anchors(items))
+    return errs
+
+
 def cmd_join(_items, _args):
     sys.stdout.write(ledger_text(REPO))
     return 0
 
 
-def cmd_check(items, _args):
-    errs, warns = [], []
-    idx = by_id(items)
+def _check_single_item(it, idx, ranks, errs, warns):
+    if it["status"] not in ALL_STATUSES:
+        errs.append(f"{it['id']}: bad status {it['status']!r}")
+    for dep in it.get("blocked_by", ()):
+        if dep not in idx:
+            errs.append(f"{it['id']}: blocked_by unknown id {dep!r}")
+    if it["status"] not in OPEN_STATUSES:
+        return
+    r = it.get("rank")
+    if r is None:
+        errs.append(f"{it['id']}: open item with no rank")
+    elif r in ranks:
+        warns.append(f"rank {r} shared by {ranks[r]} and {it['id']}")
+    else:
+        ranks[r] = it["id"]
+
+
+def _check_items_fields(items, idx):
+    errs, warns, ranks = [], [], {}
     if len(idx) != len(items):
         seen, dupes = set(), set()
         for it in items:
             (dupes if it["id"] in seen else seen).add(it["id"])
         errs.append(f"duplicate ids: {sorted(dupes)}")
-
-    ranks = {}
     for it in items:
-        if it["status"] not in ALL_STATUSES:
-            errs.append(f"{it['id']}: bad status {it['status']!r}")
-        for dep in it.get("blocked_by", ()):
-            if dep not in idx:
-                errs.append(f"{it['id']}: blocked_by unknown id {dep!r}")
-        if it["status"] in OPEN_STATUSES:
-            r = it.get("rank")
-            if r is None:
-                errs.append(f"{it['id']}: open item with no rank")
-            elif r in ranks:
-                warns.append(f"rank {r} shared by {ranks[r]} and {it['id']}")
-            else:
-                ranks[r] = it["id"]
+        _check_single_item(it, idx, ranks, errs, warns)
+    return errs, warns
 
-    # Cycle detection over blocked_by.
-    WHITE, GRAY, BLACK = 0, 1, 2
-    color = {i: WHITE for i in idx}
 
-    def visit(node, stack):
-        color[node] = GRAY
-        for dep in idx[node].get("blocked_by", ()):
-            if dep not in idx:
-                continue
-            if color[dep] == GRAY:
-                errs.append(f"dependency cycle: {' -> '.join(stack + [dep])}")
-            elif color[dep] == WHITE:
-                visit(dep, stack + [dep])
-        color[node] = BLACK
+def _visit_dep_cycle(node, stack, idx, color, errs):
+    color[node] = 1
+    for dep in idx[node].get("blocked_by", ()):
+        if dep not in idx:
+            continue
+        if color[dep] == 1:
+            errs.append(f"dependency cycle: {' -> '.join(stack + [dep])}")
+        elif color[dep] == 0:
+            _visit_dep_cycle(dep, stack + [dep], idx, color, errs)
+    color[node] = 2
 
+
+def _check_dep_cycles(idx):
+    errs = []
+    color = {i: 0 for i in idx}
     for node in idx:
-        if color[node] == WHITE:
-            visit(node, [node])
+        if color[node] == 0:
+            _visit_dep_cycle(node, [node], idx, color, errs)
+    return errs
 
-    design = ledger_text(REPO)
 
-    # Every anchor must exist in the ledger. This is the tripwire that
-    # catches an entry deleted from the ledger by a careless range edit.
+def _check_ledger_sync(items, design):
+    errs = []
     for it in items:
         anchor = it.get("anchor")
         if not anchor:
             errs.append(f"{it['id']}: no anchor")
         elif anchor not in design:
             errs.append(f"{it['id']}: anchor not found in the ledger: {anchor!r}")
-
-    errs += check_manifest(items)
-
-    # Sync, both directions, over FR-* ids (waves share prose entries so
-    # only their parent is box-checked; FR boxes map 1:1).
     open_boxes = set(re.findall(r"^- \[ \] (FR-\d+)\b", design, re.M))
     done_boxes = set(re.findall(r"^- \[x\] (FR-\d+)\b", design, re.M))
     indexed_open = {
@@ -354,6 +358,16 @@ def cmd_check(items, _args):
         errs.append(f"backlog.toml says {fr} is open but design.md's box is checked")
     for fr in sorted(indexed_landed - done_boxes):
         errs.append(f"backlog.toml says {fr} landed but design.md has no checked box")
+    return errs
+
+
+def cmd_check(items, _args):
+    idx = by_id(items)
+    errs, warns = _check_items_fields(items, idx)
+    errs.extend(_check_dep_cycles(idx))
+    design = ledger_text(REPO)
+    errs.extend(_check_ledger_sync(items, design))
+    errs.extend(check_manifest(items))
 
     for w in warns:
         print(f"warning: {w}", file=sys.stderr)

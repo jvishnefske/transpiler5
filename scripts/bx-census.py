@@ -99,39 +99,49 @@ def display_path(path):
     return os.path.relpath(path, REPO)
 
 
+def _add_corpus_file(by_real, path, src):
+    by_real.setdefault(os.path.realpath(path), []).append(src)
+
+
+def _collect_candidates(cand, lts, by_real, notes):
+    if not os.path.isfile(cand):
+        return
+    with open(cand) as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            p = os.path.join(lts, line)
+            if os.path.isfile(p):
+                _add_corpus_file(by_real, p, "CppStdSuite/candidates")
+            else:
+                notes.append("candidate missing on disk: %s" % line)
+
+
 def collect_corpus(repo):
     """[(abs path, [sources])], notes."""
     notes = []
     by_real = collections.OrderedDict()
-
-    def add(p, src):
-        r = os.path.realpath(p)
-        by_real.setdefault(r, []).append(src)
-
     lts = llvm_test_suite_root()
     ss = os.path.join(lts, "SingleSource")
     for root, dirs, files in os.walk(ss):
         dirs.sort()
         for f in sorted(files):
             if f.endswith((".cpp", ".cc")):
-                add(os.path.join(root, f), "llvm-test-suite/SingleSource")
+                _add_corpus_file(
+                    by_real, os.path.join(root, f), "llvm-test-suite/SingleSource"
+                )
     inp = os.path.join(repo, "test", "Cpp17Suite", "Inputs")
     if os.path.isdir(inp):
         for f in sorted(os.listdir(inp)):
             if f.endswith(".cpp"):
-                add(os.path.join(inp, f), "Cpp17Suite/Inputs")
-    cand = os.path.join(repo, "test", "CppStdSuite", "candidates.txt")
-    if os.path.isfile(cand):
-        with open(cand) as fh:
-            for line in fh:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                p = os.path.join(lts, line)
-                if os.path.isfile(p):
-                    add(p, "CppStdSuite/candidates")
-                else:
-                    notes.append("candidate missing on disk: %s" % line)
+                _add_corpus_file(by_real, os.path.join(inp, f), "Cpp17Suite/Inputs")
+    _collect_candidates(
+        os.path.join(repo, "test", "CppStdSuite", "candidates.txt"),
+        lts,
+        by_real,
+        notes,
+    )
     return list(by_real.items()), notes
 
 
@@ -1079,6 +1089,33 @@ class FileTracker:
             stack.extend(reversed(kids))
 
 
+_CALLEE_SKIP_KEYS = frozenset(
+    ("type", "referencedDecl", "foundReferencedDecl", "range", "loc")
+)
+_QUAL_CONTAINER_KINDS = frozenset(
+    (
+        "NamespaceDecl",
+        "CXXRecordDecl",
+        "ClassTemplateSpecializationDecl",
+        "ClassTemplatePartialSpecializationDecl",
+    )
+)
+
+
+def _record_callee_node(x, out):
+    k = x.get("kind")
+    if k == "DeclRefExpr":
+        rd = x.get("referencedDecl") or {}
+        if rd.get("kind") in FUNC_KINDS and rd.get("name"):
+            out.add(rd["name"])
+    elif k == "MemberExpr" and x.get("name"):
+        out.add(x["name"])
+    elif k in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
+        cd = x.get("ctorDecl") or {}
+        if cd.get("name"):
+            out.add(cd["name"])
+
+
 def callee_names(body):
     out = set()
     stack = [body]
@@ -1089,94 +1126,74 @@ def callee_names(body):
             continue
         if not isinstance(x, dict):
             continue
-        k = x.get("kind")
-        if k == "DeclRefExpr":
-            rd = x.get("referencedDecl") or {}
-            if rd.get("kind") in FUNC_KINDS and rd.get("name"):
-                out.add(rd["name"])
-        elif k == "MemberExpr" and x.get("name"):
-            out.add(x["name"])
-        elif k in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
-            cd = x.get("ctorDecl") or {}
-            if cd.get("name"):
-                out.add(cd["name"])
+        _record_callee_node(x, out)
         for kk, v in x.items():
-            if kk in ("type", "referencedDecl", "foundReferencedDecl", "range", "loc"):
-                continue
-            if isinstance(v, (list, dict)):
+            if kk not in _CALLEE_SKIP_KEYS and isinstance(v, (list, dict)):
                 stack.append(v)
     return out
+
+
+def _record_main_func(n, b, e, ancestors, qual, funcs):
+    body = [
+        c
+        for c in n.get("inner", [])
+        if isinstance(c, dict) and c.get("kind") == "CompoundStmt"
+    ]
+    if not body or b is None or e is None:
+        return
+    key = (b, e)
+    if key in funcs:  # template instantiations share the pattern's range
+        return
+    name = n.get("name") or "<anon>"
+    funcs[key] = {
+        "name": "::".join(qual + [name]),
+        "short": name,
+        "kind": n.get("kind"),
+        "begin": b,
+        "end": e,
+        "containers": [(a[0], a[1]) for a in ancestors],  # (kind, begin offset)
+        "callees": sorted(callee_names(body[-1])),
+    }
+
+
+def _visit_main_file_node(n, ancestors, qual, funcs):
+    if n.get("isImplicit"):
+        return
+    k = n.get("kind")
+    rg = n.get("range") or {}
+    b, e = _off(rg.get("begin")), _off(rg.get("end"))
+    if k in FUNC_KINDS:
+        _record_main_func(n, b, e, ancestors, qual, funcs)
+        return
+    if k not in CONTAINER_KINDS:
+        return
+    nq = qual + [n["name"]] if n.get("name") and k in _QUAL_CONTAINER_KINDS else qual
+    na = ancestors + [(k, b)]
+    for c in n.get("inner", []) or []:
+        if isinstance(c, dict):
+            _visit_main_file_node(c, na, nq, funcs)
 
 
 def main_file_functions(ast, path):
     """Function definitions in the main file: dicts with range offsets and container ancestry."""
     real = os.path.realpath(path)
     rcache = {}
-
-    def is_main(f):
-        if f is None:
-            return False
-        r = rcache.get(f)
-        if r is None:
-            r = rcache[f] = os.path.realpath(f)
-        return r == real
-
     trk = FileTracker()
     funcs = {}
-
-    def visit(n, ancestors, qual):
-        k = n.get("kind")
-        if n.get("isImplicit"):
-            return
-        rg = n.get("range") or {}
-        b, e = _off(rg.get("begin")), _off(rg.get("end"))
-        if k in FUNC_KINDS:
-            body = [
-                c
-                for c in n.get("inner", [])
-                if isinstance(c, dict) and c.get("kind") == "CompoundStmt"
-            ]
-            if not body or b is None or e is None:
-                return
-            key = (b, e)
-            if key in funcs:  # template instantiations share the pattern's range
-                return
-            name = n.get("name") or "<anon>"
-            funcs[key] = {
-                "name": "::".join(qual + [name]),
-                "short": name,
-                "kind": k,
-                "begin": b,
-                "end": e,
-                "containers": [(a[0], a[1]) for a in ancestors],  # (kind, begin offset)
-                "callees": sorted(callee_names(body[-1])),
-            }
-            return
-        if k in CONTAINER_KINDS:
-            nq = (
-                qual + [n["name"]]
-                if n.get("name")
-                and k
-                in (
-                    "NamespaceDecl",
-                    "CXXRecordDecl",
-                    "ClassTemplateSpecializationDecl",
-                    "ClassTemplatePartialSpecializationDecl",
-                )
-                else qual
-            )
-            na = ancestors + [(k, b)]
-            for c in n.get("inner", []) or []:
-                if isinstance(c, dict):
-                    visit(c, na, nq)
-
     for n in ast.get("inner", []):
         trk.loc(n.get("loc"))
-        main = is_main(trk.cur)
+        f = trk.cur
+        if f is None:
+            is_main = False
+        else:
+            r = rcache.get(f)
+            if r is None:
+                r = rcache[f] = os.path.realpath(f)
+            is_main = r == real
         rest = {k: v for k, v in n.items() if k != "loc"}
         trk.walk(rest)
-        if main:
-            visit(n, [], [])
+        if is_main:
+            _visit_main_file_node(n, [], [], funcs)
     return sorted(funcs.values(), key=lambda f: f["begin"])
 
 
@@ -1193,10 +1210,7 @@ def line_starts(data):
     return st
 
 
-def analyze(job):
-    path, bx, clang, timeout = job
-    rec = {"path": path, "status": None}
-    t0 = time.time()
+def _dump_clang_funcs(path, clang, timeout, rec):
     try:
         p = subprocess.run(
             [clang, "-std=c++23", "-fsyntax-only", "-Xclang", "-ast-dump=json", path],
@@ -1207,7 +1221,7 @@ def analyze(job):
     except subprocess.TimeoutExpired:
         rec["status"] = "TIMEOUT"
         rec["detail"] = "clang ast dump > %ss" % timeout
-        return rec
+        return None
     if p.returncode != 0:
         rec["status"] = "NOT_A_PROGRAM"
         errs = [
@@ -1216,36 +1230,27 @@ def analyze(job):
             if ": error: " in line
         ]
         rec["detail"] = errs[0] if errs else "clang exit %d" % p.returncode
-        return rec
+        return None
     try:
         ast = json.loads(p.stdout)
         del p
         funcs = main_file_functions(ast, path)
         del ast
+        return funcs
     except Exception as ex:  # noqa: BLE001 -- census must keep going, and say so
         rec["status"] = "CENSUS_ERROR"
         rec["detail"] = "AST walk: %r" % ex
-        return rec
-    try:
-        # BX_EXTRA_ARGS (e.g. "--normalize", set by bx-frontier --bx-arg) is inherited
-        # by pool workers like CPLUS_INCLUDE_PATH; empty means the plain subset.
-        extra = os.environ.get("BX_EXTRA_ARGS", "").split()
-        b = subprocess.run(
-            [sys.executable, bx, "--emit=kernel"] + extra + [path],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        rec["status"] = "TIMEOUT"
-        rec["detail"] = "emitrust-bx > %ss" % timeout
-        return rec
+        return None
+
+
+def _parse_analyze_diags(path, stderr_bytes):
     with open(path, "rb") as fh:
         starts = line_starts(fh.read())
+    real_path = os.path.realpath(path)
     diags, unparsed = [], []
-    for line in b.stderr.decode("utf-8", "replace").splitlines():
+    for line in stderr_bytes.decode("utf-8", "replace").splitlines():
         m = DIAG_RX.match(line)
-        if m and os.path.realpath(m.group("path")) == os.path.realpath(path):
+        if m and os.path.realpath(m.group("path")) == real_path:
             ln, col = int(m.group("line")), int(m.group("col"))
             off = starts[ln - 1] + col - 1 if 0 < ln <= len(starts) else None
             tag, sub, matched = classify(m.group("msg"))
@@ -1262,16 +1267,10 @@ def analyze(job):
             )
         elif line.strip():
             unparsed.append(line)
-    if b.returncode == 0:
-        rec["status"] = "IN_SUBSET"
-    elif diags:
-        rec["status"] = "BLOCKED"
-    else:
-        rec["status"] = "BX_CRASH"
-        rec["detail"] = "\n".join(unparsed[-5:])
-    if unparsed and diags:
-        rec["unparsed_stderr"] = unparsed[:5]
-    # attribute diagnostics to functions
+    return diags, unparsed
+
+
+def _attribute_diags_to_funcs(funcs, diags):
     for f in funcs:
         f["diags"] = []
     for i, d in enumerate(diags):
@@ -1280,14 +1279,13 @@ def analyze(job):
             continue
         inner = None
         for fi, f in enumerate(funcs):
-            if f["begin"] <= d["off"] <= f["end"]:
-                if inner is None or f["begin"] >= funcs[inner]["begin"]:
-                    inner = fi
+            if f["begin"] <= d["off"] <= f["end"] and (
+                inner is None or f["begin"] >= funcs[inner]["begin"]
+            ):
+                inner = fi
         if inner is not None:
             funcs[inner]["diags"].append(i)
             d["func"] = funcs[inner]["name"]
-    # container rejections (bx rejects a class/namespace/template as ONE item
-    # at its begin location and never looks inside): every member inherits it.
     by_off = collections.defaultdict(list)
     for i, d in enumerate(diags):
         by_off[d["off"]].append(i)
@@ -1300,6 +1298,40 @@ def analyze(job):
                 if diags[i]["func"] is None
             }
         )
+
+
+def analyze(job):
+    path, bx, clang, timeout = job
+    rec = {"path": path, "status": None}
+    t0 = time.time()
+    funcs = _dump_clang_funcs(path, clang, timeout, rec)
+    if funcs is None:
+        return rec
+    try:
+        # BX_EXTRA_ARGS (e.g. "--normalize", set by bx-frontier --bx-arg) is inherited
+        # by pool workers like CPLUS_INCLUDE_PATH; empty means the plain subset.
+        extra = os.environ.get("BX_EXTRA_ARGS", "").split()
+        b = subprocess.run(
+            [sys.executable, bx, "--emit=kernel"] + extra + [path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        rec["status"] = "TIMEOUT"
+        rec["detail"] = "emitrust-bx > %ss" % timeout
+        return rec
+    diags, unparsed = _parse_analyze_diags(path, b.stderr)
+    if b.returncode == 0:
+        rec["status"] = "IN_SUBSET"
+    elif diags:
+        rec["status"] = "BLOCKED"
+    else:
+        rec["status"] = "BX_CRASH"
+        rec["detail"] = "\n".join(unparsed[-5:])
+    if unparsed and diags:
+        rec["unparsed_stderr"] = unparsed[:5]
+    _attribute_diags_to_funcs(funcs, diags)
     rec["diags"] = diags
     rec["functions"] = [
         {
@@ -1319,26 +1351,29 @@ def analyze(job):
 # --------------------------------------------------------------------- analysis
 
 
+def _greedy_best_key(remaining):
+    gain = collections.Counter()
+    frac = collections.defaultdict(float)
+    for s in remaining.values():
+        if len(s) == 1:
+            gain[next(iter(s))] += 1
+        for k in s:
+            frac[k] += 1.0 / len(s)
+    best = max(frac, key=lambda k: (gain[k], frac[k], k))
+    return best, frac[best]
+
+
 def greedy_cover(sets, steps, prog_of=None):
     """sets: {item: frozenset(keys)} (empty = already clean). Greedy: pick the key that
     unblocks the most items given every key already chosen; tie-break / zero-gain
     fallback on fractional weight sum(1/|remaining|)."""
-    chosen = set()
     remaining = {i: set(s) for i, s in sets.items() if s}
     rows = []
     cum = sum(1 for s in sets.values() if not s)
     for _ in range(steps):
         if not remaining:
             break
-        gain = collections.Counter()
-        frac = collections.defaultdict(float)
-        for i, s in remaining.items():
-            if len(s) == 1:
-                gain[next(iter(s))] += 1
-            for k in s:
-                frac[k] += 1.0 / len(s)
-        best = max(frac, key=lambda k: (gain[k], frac[k], k))
-        chosen.add(best)
+        best, weight = _greedy_best_key(remaining)
         unblocked = [i for i, s in remaining.items() if s <= {best}]
         for i in list(remaining):
             remaining[i].discard(best)
@@ -1348,7 +1383,7 @@ def greedy_cover(sets, steps, prog_of=None):
         row = {
             "key": best,
             "marginal": len(unblocked),
-            "frac_weight": round(frac[best], 2),
+            "frac_weight": round(weight, 2),
             "cumulative": cum,
         }
         if prog_of is not None:
@@ -1357,46 +1392,43 @@ def greedy_cover(sets, steps, prog_of=None):
     return rows
 
 
-def build(records, corpus_sources, args):
-    prog_tags, prog_subs = {}, {}
-    func_tags, func_subs = {}, {}
-    tag_events, sub_events = collections.Counter(), collections.Counter()
-    other_events = collections.Counter()
-    func_short = {}
-    for r in records:
-        if r["status"] not in ("IN_SUBSET", "BLOCKED"):
-            continue
-        P = display_path(r["path"])
-        ds = r.get("diags", [])
-        prog_tags[P] = frozenset(d["tag"] for d in ds)
-        prog_subs[P] = frozenset(
-            d["tag"] + (" [" + d["sub"] + "]" if d["sub"] else "") for d in ds
+def _fmt_sub(d):
+    return d["tag"] + (" [" + d["sub"] + "]" if d["sub"] else "")
+
+
+def _collect_record_stats(
+    r,
+    prog_tags,
+    prog_subs,
+    func_tags,
+    func_subs,
+    tag_events,
+    sub_events,
+    other_events,
+    func_short,
+):
+    P = display_path(r["path"])
+    ds = r.get("diags", [])
+    prog_tags[P] = frozenset(d["tag"] for d in ds)
+    prog_subs[P] = frozenset(_fmt_sub(d) for d in ds)
+    for d in ds:
+        tag_events[d["tag"]] += 1
+        sub_events[_fmt_sub(d)] += 1
+        if not d["matched"]:
+            other_events[d["reason"]] += 1
+    for fi, f in enumerate(r.get("functions", [])):
+        F = "%s::%s#%d" % (P, f["name"], fi)  # overloads share a name
+        idx = f["diags"] + f["container_diags"]
+        func_tags[F] = frozenset(ds[i]["tag"] for i in idx)
+        func_subs[F] = frozenset(_fmt_sub(ds[i]) for i in idx)
+        hidden = any(ds[i]["tag"] in OPAQUE for i in f["container_diags"]) or (
+            f["kind"] != "FunctionDecl"
+            and any(ds[i]["tag"] in WHOLE_MEMBER for i in f["diags"])
         )
-        for d in ds:
-            tag_events[d["tag"]] += 1
-            sub_events[d["tag"] + (" [" + d["sub"] + "]" if d["sub"] else "")] += 1
-            if not d["matched"]:
-                other_events[d["reason"]] += 1
-        for fi, f in enumerate(r.get("functions", [])):
-            F = "%s::%s#%d" % (P, f["name"], fi)  # overloads share a name
-            idx = f["diags"] + f["container_diags"]
-            func_tags[F] = frozenset(ds[i]["tag"] for i in idx)
-            func_subs[F] = frozenset(
-                ds[i]["tag"] + (" [" + ds[i]["sub"] + "]" if ds[i]["sub"] else "")
-                for i in idx
-            )
-            # HIDDEN: bx rejected an enclosing item whole and never inspected this body --
-            # either an enclosing class/namespace/template, or this function is itself a
-            # top-level non-FunctionDecl item (out-of-line method/ctor/dtor), which bx's
-            # run() rejects as one ResidualItem without descending.
-            # Since FR-257 bx inspects members of a named struct and out-of-line member
-            # bodies, so only an OPAQUE container tag or a whole-item member tag hides.
-            hidden = any(ds[i]["tag"] in OPAQUE for i in f["container_diags"]) or (
-                f["kind"] != "FunctionDecl"
-                and any(ds[i]["tag"] in WHOLE_MEMBER for i in f["diags"])
-            )
-            func_short[F] = (P, f["short"], f["callees"], hidden, bool(f["diags"]))
-    # transitive cleanliness over an APPROXIMATE, name-based, same-file call graph
+        func_short[F] = (P, f["short"], f["callees"], hidden, bool(f["diags"]))
+
+
+def _transitive_clean(func_tags, func_short):
     clean = {F for F, s in func_tags.items() if not s}
     by_name = collections.defaultdict(set)
     for F, (P, short, _, _, _) in func_short.items():
@@ -1407,12 +1439,32 @@ def build(records, corpus_sources, args):
         changed = False
         for F in list(trans):
             P, _, callees, _, _ = func_short[F]
-            for c in callees:
-                tgt = by_name.get((P, c), set())
-                if tgt and not tgt <= trans:
-                    trans.discard(F)
-                    changed = True
-                    break
+            if any((tgt := by_name.get((P, c))) and not tgt <= trans for c in callees):
+                trans.discard(F)
+                changed = True
+    return trans
+
+
+def build(records, corpus_sources, args):
+    prog_tags, prog_subs = {}, {}
+    func_tags, func_subs = {}, {}
+    tag_events, sub_events = collections.Counter(), collections.Counter()
+    other_events = collections.Counter()
+    func_short = {}
+    for r in records:
+        if r["status"] in ("IN_SUBSET", "BLOCKED"):
+            _collect_record_stats(
+                r,
+                prog_tags,
+                prog_subs,
+                func_tags,
+                func_subs,
+                tag_events,
+                sub_events,
+                other_events,
+                func_short,
+            )
+    trans = _transitive_clean(func_tags, func_short)
     return {
         "prog_tags": prog_tags,
         "prog_subs": prog_subs,
@@ -1439,22 +1491,7 @@ def table_counts(prog_sets, func_sets, events):
     return rows
 
 
-def render(records, corpus, notes, built, args):
-    out = []
-    w = out.append
-    w(
-        "emitrust-bx census (bx = %s; bx args = %s)"
-        % (args.bx, args.bx_extra_args or "none: the plain subset")
-    )
-    w("=" * 78)
-    w(LOWER_BOUND_BANNER)
-    w(
-        "*OPAQUE marks a tag whose construct bx rejects whole WITHOUT inspecting its contents;"
-        " its yield is the most optimistic in any table.\n"
-    )
-    for n in notes:
-        w("NOTE: " + n)
-    # corpus by source
+def _render_corpus_section(w, records, corpus):
     st_by_src = collections.defaultdict(collections.Counter)
     srcmap = {p: s for p, s in corpus}
     for r in records:
@@ -1479,16 +1516,56 @@ def render(records, corpus, notes, built, args):
             "%-34s %6d " % (s, sum(c.values()))
             + " ".join("%13d" % c[x] for x in statuses)
         )
-    bad = [r for r in records if r["status"] in ("TIMEOUT", "BX_CRASH", "CENSUS_ERROR")]
-    for r in bad:
+    for r in records:
+        if r["status"] in ("TIMEOUT", "BX_CRASH", "CENSUS_ERROR"):
+            w(
+                "  %s %s: %s"
+                % (
+                    r["status"],
+                    display_path(r["path"]),
+                    (r.get("detail") or "")[:160],
+                )
+            )
+
+
+def _render_fcover(w, title, sets, cover_steps, pof):
+    base = sum(1 for x in sets.values() if not x)
+    w(
+        "\n%s. Baseline clean: %d/%d. 'progs' = distinct PROGRAMS the newly-clean functions"
+        " come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)"
+        % (title, base, len(sets))
+    )
+    w("%4s %8s %5s %7s %6s  %s" % ("step", "marginal", "progs", "fracW", "cum", "key"))
+    for i, r in enumerate(greedy_cover(sets, cover_steps, pof), 1):
         w(
-            "  %s %s: %s"
+            "%4d %8d %5d %7.2f %6d  %s"
             % (
-                r["status"],
-                display_path(r["path"]),
-                (r.get("detail") or "")[:160],
+                i,
+                r["marginal"],
+                r["programs"],
+                r["frac_weight"],
+                r["cumulative"],
+                mark(r["key"]),
             )
         )
+
+
+def render(records, corpus, notes, built, args):
+    out = []
+    w = out.append
+    w(
+        "emitrust-bx census (bx = %s; bx args = %s)"
+        % (args.bx, args.bx_extra_args or "none: the plain subset")
+    )
+    w("=" * 78)
+    w(LOWER_BOUND_BANNER)
+    w(
+        "*OPAQUE marks a tag whose construct bx rejects whole WITHOUT inspecting its contents;"
+        " its yield is the most optimistic in any table.\n"
+    )
+    for n in notes:
+        w("NOTE: " + n)
+    _render_corpus_section(w, records, corpus)
 
     pt, ft = built["prog_tags"], built["func_tags"]
     nprog = len(pt)
@@ -1570,41 +1647,29 @@ def render(records, corpus, notes, built, args):
     observed = {F: s for F, s in ft.items() if not fs[F][3]}
     observed_sub = {F: s for F, s in built["func_subs"].items() if not fs[F][3]}
 
-    def fcover(title, sets):
-        base = sum(1 for x in sets.values() if not x)
-        w(
-            "\n%s. Baseline clean: %d/%d. 'progs' = distinct PROGRAMS the newly-clean functions"
-            " come from (a big marginal from 1-3 programs is one file's fan-out, not breadth)"
-            % (title, base, len(sets))
-        )
-        w(
-            "%4s %8s %5s %7s %6s  %s"
-            % ("step", "marginal", "progs", "fracW", "cum", "key")
-        )
-        for i, r in enumerate(greedy_cover(sets, args.cover_steps, pof), 1):
-            w(
-                "%4d %8d %5d %7.2f %6d  %s"
-                % (
-                    i,
-                    r["marginal"],
-                    r["programs"],
-                    r["frac_weight"],
-                    r["cumulative"],
-                    mark(r["key"]),
-                )
-            )
-
-    fcover("(c2) GREEDY SET COVER over ALL FUNCTIONS (tag granularity)", ft)
-    fcover(
+    _render_fcover(
+        w,
+        "(c2) GREEDY SET COVER over ALL FUNCTIONS (tag granularity)",
+        ft,
+        args.cover_steps,
+        pof,
+    )
+    _render_fcover(
+        w,
         "(c3) GREEDY SET COVER over OBSERVED FUNCTIONS only (tag granularity) -- functions NOT"
         " inside a rejected class/namespace/template, i.e. bodies emitrust-bx actually"
         " inspected. Hidden functions' sets are just the container tag, so THIS is the honest"
         " function ranking",
         observed,
+        args.cover_steps,
+        pof,
     )
-    fcover(
+    _render_fcover(
+        w,
         "(c3b) GREEDY SET COVER over OBSERVED FUNCTIONS (fine granularity: tag [sub-tag])",
         observed_sub,
+        args.cover_steps,
+        pof,
     )
     w("\n(c4) GREEDY SET COVER over PROGRAMS (fine granularity)")
     w("%4s %8s %7s %6s  %s" % ("step", "marginal", "fracW", "cum", "tag [sub]"))
@@ -1638,6 +1703,62 @@ def render(records, corpus, notes, built, args):
     for k, c in sc.most_common(40):
         w("  %5d  %s" % (c, k))
     return "\n".join(out) + "\n"
+
+
+def _load_or_run_census(args, from_json, out_dir):
+    if from_json:
+        with open(from_json) as fh:
+            data = json.load(fh)
+        args.bx_extra_args = data.get("bx_extra_args", "")
+        records, corpus, notes = (
+            data["records"],
+            [tuple(x) for x in data["corpus"]],
+            data["notes"],
+        )
+        for r in (
+            records
+        ):  # re-classify so the RULES table can be refined without a re-sweep
+            for d in r.get("diags", []):
+                d["tag"], d["sub"], d["matched"] = classify(d["reason"])
+        return records, corpus, notes
+    if args.files:
+        corpus = [(os.path.realpath(f), ["explicit"]) for f in args.files]
+        notes = []
+    else:
+        corpus, notes = collect_corpus(REPO)
+    if args.limit:
+        corpus = corpus[: args.limit]
+    jobs = [(p, args.bx, args.clang, args.timeout) for p, _ in corpus]
+    records = []
+    t0 = time.time()
+    with multiprocessing.Pool(args.j, maxtasksperchild=1) as pool:
+        for i, rec in enumerate(pool.imap_unordered(analyze, jobs), 1):
+            records.append(rec)
+            sys.stderr.write(
+                "[%d/%d %.0fs] %s %s\n"
+                % (
+                    i,
+                    len(jobs),
+                    time.time() - t0,
+                    rec["status"],
+                    display_path(rec["path"]),
+                )
+            )
+    records.sort(key=lambda r: r["path"])
+    with open(os.path.join(out_dir, "census.json"), "w") as fh:
+        json.dump(
+            {
+                "bx": args.bx,
+                "bx_extra_args": args.bx_extra_args,
+                "caveat": LOWER_BOUND_BANNER,
+                "corpus": corpus,
+                "notes": notes,
+                "records": records,
+            },
+            fh,
+            indent=1,
+        )
+    return records, corpus, notes
 
 
 def main(argv=None):
@@ -1688,58 +1809,7 @@ def main(argv=None):
     # FR-286: which rules the numbers are for must travel with them (a run's
     # output directory name is the only other record, and was all there was)
     args.bx_extra_args = os.environ.get("BX_EXTRA_ARGS", "").strip()
-    if from_json:
-        with open(from_json) as fh:
-            data = json.load(fh)
-        args.bx_extra_args = data.get("bx_extra_args", "")
-        records, corpus, notes = (
-            data["records"],
-            [tuple(x) for x in data["corpus"]],
-            data["notes"],
-        )
-        for r in (
-            records
-        ):  # re-classify so the RULES table can be refined without a re-sweep
-            for d in r.get("diags", []):
-                d["tag"], d["sub"], d["matched"] = classify(d["reason"])
-    else:
-        if args.files:
-            corpus = [(os.path.realpath(f), ["explicit"]) for f in args.files]
-            notes = []
-        else:
-            corpus, notes = collect_corpus(REPO)
-        if args.limit:
-            corpus = corpus[: args.limit]
-        jobs = [(p, args.bx, args.clang, args.timeout) for p, _ in corpus]
-        records = []
-        t0 = time.time()
-        with multiprocessing.Pool(args.j, maxtasksperchild=1) as pool:
-            for i, rec in enumerate(pool.imap_unordered(analyze, jobs), 1):
-                records.append(rec)
-                sys.stderr.write(
-                    "[%d/%d %.0fs] %s %s\n"
-                    % (
-                        i,
-                        len(jobs),
-                        time.time() - t0,
-                        rec["status"],
-                        display_path(rec["path"]),
-                    )
-                )
-        records.sort(key=lambda r: r["path"])
-        with open(os.path.join(out_dir, "census.json"), "w") as fh:
-            json.dump(
-                {
-                    "bx": args.bx,
-                    "bx_extra_args": args.bx_extra_args,
-                    "caveat": LOWER_BOUND_BANNER,
-                    "corpus": corpus,
-                    "notes": notes,
-                    "records": records,
-                },
-                fh,
-                indent=1,
-            )
+    records, corpus, notes = _load_or_run_census(args, from_json, out_dir)
     B = build(records, corpus, args)
     text = render(records, corpus, notes, B, args)
     with open(os.path.join(out_dir, "summary.txt"), "w") as fh:

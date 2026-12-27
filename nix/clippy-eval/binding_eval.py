@@ -193,6 +193,31 @@ def percentile_and_max(hist):
     return p95, items[-1][0], mean
 
 
+def _accumulate_crate_report(cfile, rep, tot, hist, sites, deep):
+    for k in COUNTERS:
+        tot[k] += rep[k]
+    for d, n in rep["depth_hist"].items():
+        hist[d] = hist.get(d, 0) + n
+    for s in rep["sites"]:
+        s = dict(s)
+        s["crate"] = cfile
+        s["file"] = os.path.basename(s["file"])
+        sites.append(s)
+    for s in rep["deep_sites"]:
+        s = dict(s)
+        s["crate"] = cfile
+        s["file"] = os.path.basename(s["file"])
+        deep.append(s)
+    return {
+        "file": cfile,
+        "statements": rep["statements"],
+        "free_temps": rep["free_temps"],
+        "single_use_next_stmt": rep["single_use_next_stmt"],
+        "generated_lets": rep["generated_lets"],
+        "depth_max": rep["depth_max"],
+    }
+
+
 def measure(corpus, file_list=None, per_file=None, sites_cap=400):
     binary = ensure_probe()
     if file_list is not None:
@@ -218,28 +243,7 @@ def measure(corpus, file_list=None, per_file=None, sites_cap=400):
                 continue
             measured += 1
             parse_errors += rep["parse_errors"]
-            for k in COUNTERS:
-                tot[k] += rep[k]
-            for d, n in rep["depth_hist"].items():
-                hist[d] = hist.get(d, 0) + n
-            for s in rep["sites"]:
-                s = dict(s)
-                s["crate"] = cfile
-                s["file"] = os.path.basename(s["file"])
-                sites.append(s)
-            for s in rep["deep_sites"]:
-                s = dict(s)
-                s["crate"] = cfile
-                s["file"] = os.path.basename(s["file"])
-                deep.append(s)
-            entry = {
-                "file": cfile,
-                "statements": rep["statements"],
-                "free_temps": rep["free_temps"],
-                "single_use_next_stmt": rep["single_use_next_stmt"],
-                "generated_lets": rep["generated_lets"],
-                "depth_max": rep["depth_max"],
-            }
+            entry = _accumulate_crate_report(cfile, rep, tot, hist, sites, deep)
             per_crate.append(entry)
             if per_file is not None:
                 per_file[cfile] = entry
@@ -389,6 +393,112 @@ def print_report(report, doc, top, sites_n):
             print(f"  {os.path.basename(s['crate'])}:{s['line']}  {s['text']}")
 
 
+def _load_population(args, baseline):
+    file_list = epoch_mod.read_path_list(args.file_list) if args.file_list else None
+    doc = None
+    if file_list is None and ce.is_pinned(baseline):
+        try:
+            doc, file_list = ce.pinned_population(baseline)
+        except ce.PinError as e:
+            print(f"PIN CHECK FAILED for {args.baseline}:")
+            print(f"  {e}")
+            return None, None, None, 2
+    corpus = args.corpus or (doc["corpus_root"] if doc else "test/EndToEnd")
+    excl_path = os.path.join(HERE, "binding-exclude.txt")
+    if file_list is not None and os.path.exists(excl_path):
+        drop = set(epoch_mod.read_path_list(excl_path))
+        excluded = sorted(f for f in file_list if f in drop)
+        if excluded:
+            file_list = [f for f in file_list if f not in drop]
+            print(
+                f"binding-only exclusions: {len(excluded)} "
+                f"(machine-generated bound tests; see binding-exclude.txt)"
+            )
+            for f in excluded:
+                print(f"  excluded  {f}")
+    return corpus, doc, file_list, 0
+
+
+def _write_baseline(args, baseline, baseline_path, report, doc, paired):
+    if doc is not None and (paired or baseline is None):
+        fresh = _updated_baseline(baseline, report, doc)
+    elif ce.is_pinned(baseline):
+        print(
+            "REFUSING TO --update a pinned baseline from a partial "
+            "population: measure the whole epoch (drop --file-list)."
+        )
+        return 2
+    else:
+        fresh = report
+    with open(baseline_path, "w") as f:
+        json.dump(fresh, f, indent=2)
+        f.write("\n")
+    print(f"baseline written: {args.baseline}")
+    return 0
+
+
+def _check_ratchet(args, baseline, report, paired):
+    if not ce.is_pinned(baseline):
+        print(
+            f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
+            "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
+            "evidence it measured the same population and the delta would "
+            "be attributable to nothing (FR-144)."
+        )
+        return 2
+    if not paired:
+        print(
+            "measurement only: the file list is not the pinned population, "
+            "so this is NOT a paired comparison and the ratchet was not "
+            "evaluated."
+        )
+        return 0
+    if report["crates_skipped"] or (
+        report["crates_measured"] != baseline["crates_measured"]
+    ):
+        print(
+            f"POPULATION CHANGED: {baseline['crates_measured']} crates "
+            f"measured at baseline, {report['crates_measured']} now "
+            f"({report['crates_skipped']} skipped). Every pinned file was "
+            "measurable when the epoch was frozen, so a file that stopped "
+            "producing a crate is an emitter regression AND makes the "
+            "totals incomparable. Refusing to ratchet."
+        )
+        return 2
+    print()
+    fired = False
+    for label, key, fmt in (
+        ("A  free temps    ", "free_temps", "{}"),
+        ("B  depth p95     ", "depth_p95", "{}"),
+    ):
+        prev, cur = baseline[key], report[key]
+        delta = cur - prev
+        print(f"ratchet {label}: {fmt.format(prev)} -> {fmt.format(cur)} ({delta:+g})")
+        if delta > 0:
+            fired = True
+    if fired:
+        print(
+            "RATCHET FIRED: binding-hygiene debt rose on at least one axis. "
+            "The axes are Pareto -- an improvement on the other one does "
+            "NOT pay for this. Fix, or --update deliberately."
+        )
+        return 1
+    print(
+        "(NOTE: `statements` includes FR-228's per-crate stdout runtime, so "
+        "the ratio below\n moved without an emitter change -- compare the "
+        "ABSOLUTE axes above, not this.)"
+    )
+    print(
+        f"(free/100 stmts {baseline['free_per_100_stmts']:.4f} -> "
+        f"{report['free_per_100_stmts']:.4f}; statements "
+        f"{baseline['statements']} -> {report['statements']}; "
+        f"depth max {baseline['depth_max']} -> {report['depth_max']}"
+        " -- all reported only, not ratchet inputs)"
+    )
+    print("both axes at or below baseline.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -433,39 +543,10 @@ def main():
         with open(baseline_path) as f:
             baseline = json.load(f)
 
-    file_list = None
-    if args.file_list:
-        file_list = epoch_mod.read_path_list(args.file_list)
-
-    doc = None
-    if file_list is None and ce.is_pinned(baseline):
-        try:
-            doc, file_list = ce.pinned_population(baseline)
-        except ce.PinError as e:
-            print(f"PIN CHECK FAILED for {args.baseline}:")
-            print(f"  {e}")
-            return 2
-    corpus = args.corpus or (doc["corpus_root"] if doc else "test/EndToEnd")
+    corpus, doc, file_list, rc = _load_population(args, baseline)
+    if rc:
+        return rc
     paired = doc is not None
-
-    # BINDING-ONLY exclusions: measurable files that belong in the clippy
-    # epoch but are machine-generated stress inputs pinning a compiler bound,
-    # not specimens of emitted style. At epoch-7 two such files were 64% of the
-    # statements. See nix/clippy-eval/binding-exclude.txt for the rationale and
-    # the bar for adding one.
-    excl_path = os.path.join(HERE, "binding-exclude.txt")
-    excluded = []
-    if file_list is not None and os.path.exists(excl_path):
-        drop = set(epoch_mod.read_path_list(excl_path))
-        excluded = sorted(f for f in file_list if f in drop)
-        if excluded:
-            file_list = [f for f in file_list if f not in drop]
-            print(
-                f"binding-only exclusions: {len(excluded)} "
-                f"(machine-generated bound tests; see binding-exclude.txt)"
-            )
-            for f in excluded:
-                print(f"  excluded  {f}")
 
     report = measure(corpus, file_list=file_list, sites_cap=args.sites_cap)
     print_report(report, doc, args.top, args.sites)
@@ -477,112 +558,9 @@ def main():
         print(f"\nreport written: {args.json}")
 
     if args.update or baseline is None:
-        if doc is not None and (paired or baseline is None):
-            fresh = _updated_baseline(baseline, report, doc)
-        elif ce.is_pinned(baseline):
-            print(
-                "REFUSING TO --update a pinned baseline from a partial "
-                "population: measure the whole epoch (drop --file-list)."
-            )
-            return 2
-        else:
-            fresh = report
-        with open(baseline_path, "w") as f:
-            json.dump(fresh, f, indent=2)
-            f.write("\n")
-        print(f"baseline written: {args.baseline}")
-        return 0
+        return _write_baseline(args, baseline, baseline_path, report, doc, paired)
 
-    if not ce.is_pinned(baseline):
-        print(
-            f"REFUSING TO RATCHET against {args.baseline}: the baseline is "
-            "UNPINNED -- it records no epoch_id/corpus_hash, so there is no "
-            "evidence it measured the same population and the delta would "
-            "be attributable to nothing (FR-144)."
-        )
-        return 2
-    if not paired:
-        print(
-            "measurement only: the file list is not the pinned population, "
-            "so this is NOT a paired comparison and the ratchet was not "
-            "evaluated."
-        )
-        return 0
-    if report["crates_skipped"] or (
-        report["crates_measured"] != baseline["crates_measured"]
-    ):
-        print(
-            f"POPULATION CHANGED: {baseline['crates_measured']} crates "
-            f"measured at baseline, {report['crates_measured']} now "
-            f"({report['crates_skipped']} skipped). Every pinned file was "
-            "measurable when the epoch was frozen, so a file that stopped "
-            "producing a crate is an emitter regression AND makes the "
-            "totals incomparable. Refusing to ratchet."
-        )
-        return 2
-
-    # PARETO. Neither axis may rise; there is no trade between them and no
-    # sum of them.
-    print()
-    fired = False
-    # depth_max is REPORTED but deliberately NOT ratcheted. It is a
-    # single-statement statistic (one statement carries the whole value), so as
-    # a gate input it is a tripwire that any unrelated edit to that one
-    # statement flips. Worse, it is currently not measuring the thing axis B
-    # exists to prevent: the measured depth outliers are compound-assignment
-    # expansion and bitfield masking, not cramming. p95 guards cramming across
-    # the population and is stable within a pinned epoch. Keep max visible --
-    # a jump in it is worth a look -- but do not let it fire the gate.
-    # Axis A ratchets the ABSOLUTE count, not the per-100-statements ratio.
-    # Measured the hard way: the FR-132 late-init narrowing merged 30
-    # `let x; x = v;` pairs into `let x = v;`, which left free_temps at
-    # exactly 1934 and dropped statements 16373 -> 16343 -- so the RATIO rose
-    # (11.8121 -> 11.8338) and the ratchet fired on a change that improved the
-    # code and did not touch binding hygiene at all. Removing a good statement
-    # must never look like debt. The population is frozen by the epoch (268
-    # files, pinned bytes), so the absolute count is directly comparable
-    # within an epoch -- which is exactly why clippy_eval ratchets
-    # total_warnings rather than warnings-per-statement. The ratio stays
-    # REPORTED, because it is the number that carries meaning ACROSS epochs
-    # where the populations differ.
-    for label, key, fmt in (
-        ("A  free temps    ", "free_temps", "{}"),
-        ("B  depth p95     ", "depth_p95", "{}"),
-    ):
-        prev, cur = baseline[key], report[key]
-        delta = cur - prev
-        print(f"ratchet {label}: {fmt.format(prev)} -> {fmt.format(cur)} ({delta:+g})")
-        if delta > 0:
-            fired = True
-    if fired:
-        print(
-            "RATCHET FIRED: binding-hygiene debt rose on at least one axis. "
-            "The axes are Pareto -- an improvement on the other one does "
-            "NOT pay for this. Fix, or --update deliberately."
-        )
-        return 1
-    # FR-228 inflated the DENOMINATOR, and a reader must not mistake that for
-    # progress. Its stdout runtime is ~44 counted statements emitted into
-    # EVERY crate, so `statements` jumped 19695 -> 32481 and this ratio fell
-    # 11.71 -> 7.10 with no emitter change behind it. CLAUDE.md warns that a
-    # per-100-statements ratio is gameable by REMOVING good statements; this
-    # is the mirror image, gameable by ADDING neutral ones. Both ratchet axes
-    # are absolute and were unaffected. Excluding runtime items from the count
-    # needs a change to the syn-based probe and is not done.
-    print(
-        "(NOTE: `statements` includes FR-228's per-crate stdout runtime, so "
-        "the ratio below\n moved without an emitter change -- compare the "
-        "ABSOLUTE axes above, not this.)"
-    )
-    print(
-        f"(free/100 stmts {baseline['free_per_100_stmts']:.4f} -> "
-        f"{report['free_per_100_stmts']:.4f}; statements "
-        f"{baseline['statements']} -> {report['statements']}; "
-        f"depth max {baseline['depth_max']} -> {report['depth_max']}"
-        " -- all reported only, not ratchet inputs)"
-    )
-    print("both axes at or below baseline.")
-    return 0
+    return _check_ratchet(args, baseline, report, paired)
 
 
 if __name__ == "__main__":

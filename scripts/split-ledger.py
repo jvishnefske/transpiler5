@@ -87,19 +87,7 @@ def segment(lines):
     return segs
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--repo", type=Path, default=REPO)
-    ap.add_argument("--write", action="store_true", help="apply (default: dry run)")
-    ap.add_argument(
-        "--expect",
-        default=None,
-        help="comma-separated k=v inventory assertions, e.g. "
-        "fr_lines=247,fr_ids=244,w2=28,t=1,headings=44,chapters=11,interstitials=1,preamble_lines=213",
-    )
-    args = ap.parse_args()
-    repo = args.repo
-
+def _load_and_validate_lines(repo):
     raw = (repo / DESIGN_MD).read_bytes()
     original_sha = hashlib.sha256(raw).hexdigest()
     try:
@@ -111,7 +99,6 @@ def main():
     if not text.endswith("\n"):
         die("design.md does not end with a newline")
     lines = text[:-1].split("\n")  # drop the final newline; re-added per file
-
     # No delimiter-lookalike may sit inside a code fence, or joining would
     # still be lossless but per-entry semantics would silently differ from
     # the monolith's (a fenced "- [x] FR-…" would become a file boundary).
@@ -123,16 +110,41 @@ def main():
             die(f"line {n}: delimiter-lookalike inside a code fence: {line[:60]!r}")
     if fenced:
         die("unbalanced code fence")
+    return original_sha, lines
 
-    segs = segment(lines)
 
-    # Walk the segments, assigning each to exactly one output file, in order.
+def _emit_segment(relpath, seg_lines, by_path, outputs, sink_box):
+    if relpath in by_path:
+        if sink_box[0] != relpath:
+            die(
+                f"{relpath} would receive non-contiguous segments "
+                f"(last sink was {sink_box[0]}); the ordered-partition invariant breaks"
+            )
+        by_path[relpath].extend(seg_lines)
+    else:
+        by_path[relpath] = list(seg_lines)
+        outputs.append(relpath)
+    sink_box[0] = relpath
+
+
+def _record_entry_id(eid, inventory, fr_ids, entry_names):
+    if eid.startswith("FR-"):
+        inventory["fr_lines"] += 1
+        fr_ids.add(eid)
+    elif eid.startswith("W2."):
+        inventory["w2"] += 1
+    else:
+        inventory["t"] += 1
+    n_prev = entry_names.get(eid, 0) + 1
+    entry_names[eid] = n_prev
+    fname = eid if n_prev == 1 else f"{eid}--{n_prev}"
+    return f"{plan.ENTRIES_REL}/{fname}.md"
+
+
+def _assign_segments(segs):
     head_count = {}  # exact heading text -> occurrences seen
-    chapter_key = {}  # (text, occurrence) -> chapter filename
-    for t, occ, name in CHAPTERS:
-        chapter_key[(t, occ)] = name
-    outputs = []  # ordered (relpath, [lines])  -- the manifest, in order
-    by_path = {}
+    chapter_key = {(t, occ): name for t, occ, name in CHAPTERS}
+    outputs, by_path = [], {}
     inventory = {
         "fr_lines": 0,
         "w2": 0,
@@ -142,22 +154,8 @@ def main():
         "interstitials": 0,
     }
     fr_ids, entry_names = set(), {}
-    sink = DESIGN_MD  # the preamble, until the first entry box
+    sink_box = [DESIGN_MD]
     in_preamble, current_chapter = True, None
-
-    def emit(relpath, seg_lines):
-        nonlocal sink
-        if relpath in by_path:
-            if sink != relpath:
-                die(
-                    f"{relpath} would receive non-contiguous segments "
-                    f"(last sink was {sink}); the ordered-partition invariant breaks"
-                )
-            by_path[relpath].extend(seg_lines)
-        else:
-            by_path[relpath] = list(seg_lines)
-            outputs.append(relpath)
-        sink = relpath
 
     for _start, seg_lines in segs:
         first = seg_lines[0]
@@ -168,89 +166,71 @@ def main():
             if chap is not None:
                 in_preamble, current_chapter = False, chap
                 inventory["chapters"] += 1
-                emit(f"{plan.CHAPTERS_REL}/{chap}.md", seg_lines)
+                _emit_segment(
+                    f"{plan.CHAPTERS_REL}/{chap}.md",
+                    seg_lines,
+                    by_path,
+                    outputs,
+                    sink_box,
+                )
                 continue
         m = plan.ENTRY_ID_RE.match(first)
         if m:
             in_preamble = False
-            eid = m.group(1)
-            if eid.startswith("FR-"):
-                inventory["fr_lines"] += 1
-                fr_ids.add(eid)
-            elif eid.startswith("W2."):
-                inventory["w2"] += 1
-            else:
-                inventory["t"] += 1
-            n_prev = entry_names.get(eid, 0) + 1
-            entry_names[eid] = n_prev
-            fname = eid if n_prev == 1 else f"{eid}--{n_prev}"
-            emit(f"{plan.ENTRIES_REL}/{fname}.md", seg_lines)
+            relpath = _record_entry_id(m.group(1), inventory, fr_ids, entry_names)
         elif in_preamble:
-            emit(DESIGN_MD, seg_lines)
+            relpath = DESIGN_MD
         elif current_chapter is not None:
-            emit(f"{plan.CHAPTERS_REL}/{current_chapter}.md", seg_lines)
+            relpath = f"{plan.CHAPTERS_REL}/{current_chapter}.md"
         else:
             inventory["interstitials"] += 1
-            emit(f"{plan.ENTRIES_REL}/_{slug(first.lstrip('# '))}.md", seg_lines)
+            relpath = f"{plan.ENTRIES_REL}/_{slug(first.lstrip('# '))}.md"
+        _emit_segment(relpath, seg_lines, by_path, outputs, sink_box)
 
     inventory["fr_ids"] = len(fr_ids)
     inventory["preamble_lines"] = len(by_path.get(DESIGN_MD, []))
-    if inventory["fr_lines"] == 0:
-        die("input has no FR entries -- refusing (already-split design.md?)")
+    return outputs, by_path, inventory
 
-    print("inventory:", " ".join(f"{k}={inventory[k]}" for k in sorted(inventory)))
-    print(f"members: {len(outputs)} files")
-    if args.expect:
-        bad = []
-        for kv in args.expect.split(","):
-            k, v = kv.split("=")
-            if inventory.get(k.strip()) != int(v):
-                bad.append(f"{k}: expected {v}, measured {inventory.get(k.strip())}")
-        if bad:
-            die("inventory mismatch:\n  " + "\n  ".join(bad))
 
-    # Lossless-partition proof, on the in-memory result before touching disk.
-    joined = "".join(
-        "\n".join(ls) + "\n" for _, ls in ((p, by_path[p]) for p in outputs)
-    )
-    joined_sha = hashlib.sha256(joined.encode()).hexdigest()
-    if joined_sha != original_sha:
-        die(
-            f"lossless proof FAILED: joined sha {joined_sha} != original {original_sha}"
-        )
-    print(f"lossless proof: sha256(join) == sha256(design.md) == {original_sha}")
+def _verify_expect(expect_spec, inventory):
+    if not expect_spec:
+        return
+    bad = []
+    for kv in expect_spec.split(","):
+        k, v = kv.split("=")
+        if inventory.get(k.strip()) != int(v):
+            bad.append(f"{k}: expected {v}, measured {inventory.get(k.strip())}")
+    if bad:
+        die("inventory mismatch:\n  " + "\n  ".join(bad))
 
-    # Every backlog anchor must resolve inside its assigned file; items whose
-    # id has no own entry file need an explicit anchor_file in backlog.toml.
+
+def _verify_anchors(repo, outputs, by_path):
     items = plan.load(repo)
     suggestions, anchor_errs = [], []
+    joined_cache = {p: "\n".join(by_path[p]) + "\n" for p in outputs}
     for it in items:
         anchor = it.get("anchor", "")
         own = f"{plan.ENTRIES_REL}/{it['id']}.md"
-        if own in by_path and anchor in "\n".join(by_path[own]) + "\n":
+        if own in joined_cache and anchor in joined_cache[own]:
             if it.get("anchor_file"):
                 suggestions.append(
                     f"{it['id']}: anchor_file is redundant, own entry resolves"
                 )
             continue
-        hits = [p for p in outputs if anchor in "\n".join(by_path[p]) + "\n"]
+        hits = [p for p in outputs if anchor in joined_cache[p]]
         if not hits:
             anchor_errs.append(
                 f"{it['id']}: anchor resolves in NO single member: {anchor!r}"
             )
-        elif it.get("anchor_file") in hits:
-            pass
-        else:
+        elif it.get("anchor_file") not in hits:
             suggestions.append(f'{it["id"]}: needs anchor_file = "{hits[0]}"')
     if anchor_errs:
         die("anchor resolution:\n  " + "\n  ".join(anchor_errs))
     for s in suggestions:
         print("backlog:", s)
 
-    if not args.write:
-        print("dry run only; re-run with --write to apply")
-        return 0
 
+def _write_outputs(repo, outputs, by_path, original_sha):
     entries_dir = repo / plan.ENTRIES_REL
     chapters_dir = repo / plan.CHAPTERS_REL
     entries_dir.mkdir(parents=True, exist_ok=True)
@@ -270,7 +250,6 @@ def main():
         "# Regenerated by scripts/split-ledger.py -- edit entries, not this order.",
     ] + list(outputs)
     (repo / plan.MANIFEST_REL).write_text("\n".join(manifest) + "\n")
-
     # Re-verify from disk through plan.py's OWN reader.
     disk_sha = hashlib.sha256(plan.ledger_text(repo).encode()).hexdigest()
     if disk_sha != original_sha:
@@ -278,6 +257,49 @@ def main():
     print(
         f"wrote {len(outputs)} members + manifest; disk join verified against {original_sha}"
     )
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--repo", type=Path, default=REPO)
+    ap.add_argument("--write", action="store_true", help="apply (default: dry run)")
+    ap.add_argument(
+        "--expect",
+        default=None,
+        help="comma-separated k=v inventory assertions, e.g. "
+        "fr_lines=247,fr_ids=244,w2=28,t=1,headings=44,chapters=11,interstitials=1,preamble_lines=213",
+    )
+    args = ap.parse_args()
+    repo = args.repo
+
+    original_sha, lines = _load_and_validate_lines(repo)
+    segs = segment(lines)
+    outputs, by_path, inventory = _assign_segments(segs)
+    if inventory["fr_lines"] == 0:
+        die("input has no FR entries -- refusing (already-split design.md?)")
+
+    print("inventory:", " ".join(f"{k}={inventory[k]}" for k in sorted(inventory)))
+    print(f"members: {len(outputs)} files")
+    _verify_expect(args.expect, inventory)
+
+    # Lossless-partition proof, on the in-memory result before touching disk.
+    joined = "".join("\n".join(by_path[p]) + "\n" for p in outputs)
+    joined_sha = hashlib.sha256(joined.encode()).hexdigest()
+    if joined_sha != original_sha:
+        die(
+            f"lossless proof FAILED: joined sha {joined_sha} != original {original_sha}"
+        )
+    print(f"lossless proof: sha256(join) == sha256(design.md) == {original_sha}")
+
+    # Every backlog anchor must resolve inside its assigned file; items whose
+    # id has no own entry file need an explicit anchor_file in backlog.toml.
+    _verify_anchors(repo, outputs, by_path)
+
+    if not args.write:
+        print("dry run only; re-run with --write to apply")
+        return 0
+
+    _write_outputs(repo, outputs, by_path, original_sha)
     return 0
 
 

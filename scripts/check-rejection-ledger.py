@@ -157,6 +157,42 @@ def _decode(body):
     return "".join(out)
 
 
+def _skip_comment(text, index, size):
+    """If a // or /* */ comment starts at index, return the index past it, else None."""
+    if text[index] != "/" or index + 1 >= size:
+        return None
+    nxt = text[index + 1]
+    if nxt == "/":
+        end = text.find("\n", index)
+        return size if end < 0 else end
+    if nxt == "*":
+        end = text.find("*/", index + 2)
+        return size if end < 0 else end + 2
+    return None
+
+
+def _scan_quoted(text, index, size, quote):
+    """Scan past a quoted literal starting at index; return (body_slice, next_index)."""
+    start = index + 1
+    index = start
+    while index < size and text[index] != quote:
+        index += 2 if text[index] == "\\" else 1
+    return text[start:index], index + 1
+
+
+def _consume_string_literal(text, index, size, pending, literals):
+    body, index = _scan_quoted(text, index, size, '"')
+    decoded = _decode(body)
+    probe = index
+    while probe < size and text[probe] in " \t\r\n":
+        probe += 1
+    merged = decoded if pending is None else pending + decoded
+    if probe < size and text[probe] == '"':
+        return index, merged
+    literals.append(merged)
+    return index, None
+
+
 def merged_string_literals(text):
     """Every string literal in `text`, comments stripped and runs of
     adjacent literals concatenated as the compiler concatenates them."""
@@ -165,39 +201,18 @@ def merged_string_literals(text):
     index = 0
     size = len(text)
     while index < size:
+        after_comment = _skip_comment(text, index, size)
+        if after_comment is not None:
+            index = after_comment
+            continue
         char = text[index]
-        if char == "/" and index + 1 < size and text[index + 1] == "/":
-            end = text.find("\n", index)
-            index = size if end < 0 else end
-            continue
-        if char == "/" and index + 1 < size and text[index + 1] == "*":
-            end = text.find("*/", index + 2)
-            index = size if end < 0 else end + 2
-            continue
         if char == "'":
-            index += 1
-            while index < size and text[index] != "'":
-                index += 2 if text[index] == "\\" else 1
-            index += 1
+            _, index = _scan_quoted(text, index, size, "'")
             continue
         if char == '"':
-            start = index + 1
-            index = start
-            while index < size and text[index] != '"':
-                index += 2 if text[index] == "\\" else 1
-            body = text[start:index]
-            index += 1
-            decoded = _decode(body)
-            # Adjacent literals concatenate when only whitespace (and
-            # comments, already consumed) separates them.
-            probe = index
-            while probe < size and text[probe] in " \t\r\n":
-                probe += 1
-            if probe < size and text[probe] == '"':
-                pending = decoded if pending is None else pending + decoded
-            else:
-                literals.append(decoded if pending is None else pending + decoded)
-                pending = None
+            index, pending = _consume_string_literal(
+                text, index, size, pending, literals
+            )
             continue
         index += 1
     if pending is not None:
@@ -211,22 +226,14 @@ def strip_comments(text):
     index = 0
     size = len(text)
     while index < size:
+        after_comment = _skip_comment(text, index, size)
+        if after_comment is not None:
+            index = after_comment
+            continue
         char = text[index]
-        if char == "/" and index + 1 < size and text[index + 1] == "/":
-            end = text.find("\n", index)
-            index = size if end < 0 else end
-            continue
-        if char == "/" and index + 1 < size and text[index + 1] == "*":
-            end = text.find("*/", index + 2)
-            index = size if end < 0 else end + 2
-            continue
         if char in "'\"":
-            quote = char
             start = index
-            index += 1
-            while index < size and text[index] != quote:
-                index += 2 if text[index] == "\\" else 1
-            index += 1
+            _, index = _scan_quoted(text, index, size, char)
             out.append(text[start:index])
             continue
         out.append(char)
@@ -284,58 +291,66 @@ def literal_corpus(repo):
     return corpus
 
 
-def check_liveness(repo, rows, corpus, failures):
-    """Checks (a) and (c2): every needle occurs in a real diagnostic literal
-    (or carries an audited LIVE_VIA waiver), and every row actually WINS at
-    least one of the literals it occurs in."""
+def _check_waiver(repo, needle, waiver, failures):
+    for path, line_no, anchor in waiver:
+        full = os.path.join(repo, path)
+        if not os.path.exists(full):
+            failures.append("BROKEN WAIVER %r: %s does not exist" % (needle, path))
+            continue
+        with open(full, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+        if line_no > len(lines) or anchor not in lines[line_no - 1]:
+            failures.append(
+                "BROKEN WAIVER %r: %s:%d no longer mentions %r (the "
+                "interpolation the waiver cites moved; re-anchor it)."
+                % (needle, path, line_no, anchor)
+            )
 
-    def literal_live(needle):
-        return any(needle in literal for literal in corpus)
 
-    # (c2): the row index that actually WINS each enumerated literal.
+def _find_winning_rows(rows, corpus):
     winners = set()
     for literal in corpus:
         for index, (needle, _tag) in enumerate(rows):
             if needle in literal:
                 winners.add(index)
                 break
+    return winners
+
+
+def check_liveness(repo, rows, corpus, failures):
+    """Checks (a) and (c2): every needle occurs in a real diagnostic literal
+    (or carries an audited LIVE_VIA waiver), and every row actually WINS at
+    least one of the literals it occurs in."""
+    winners = _find_winning_rows(rows, corpus)
 
     for needle, tag in rows:
         waiver = LIVE_VIA.get(needle)
+        is_live = any(needle in literal for literal in corpus)
         if waiver is None:
-            if not literal_live(needle):
+            if not is_live:
                 failures.append(
                     "DEAD NEEDLE %r (tag %r): no string literal in %s contains it, "
                     "and it has no LIVE_VIA waiver. Either the rejection it keyed "
                     "on is gone (delete the row from BOTH mirrors) or the wording "
                     "is interpolated (add a LIVE_VIA waiver)." % (needle, tag, SCAN_DIR)
                 )
-            continue
-        if literal_live(needle):
+        elif is_live:
             failures.append(
                 "STALE WAIVER %r: a LIVE_VIA waiver claims the wording is "
                 "interpolated, but a literal in %s now contains it. Delete the "
                 "waiver." % (needle, SCAN_DIR)
             )
-            continue
-        for path, line_no, anchor in waiver:
-            full = os.path.join(repo, path)
-            if not os.path.exists(full):
-                failures.append("BROKEN WAIVER %r: %s does not exist" % (needle, path))
-                continue
-            with open(full, "r", encoding="utf-8", errors="replace") as handle:
-                lines = handle.readlines()
-            if line_no > len(lines) or anchor not in lines[line_no - 1]:
-                failures.append(
-                    "BROKEN WAIVER %r: %s:%d no longer mentions %r (the "
-                    "interpolation the waiver cites moved; re-anchor it)."
-                    % (needle, path, line_no, anchor)
-                )
+        else:
+            _check_waiver(repo, needle, waiver, failures)
 
     for index, (needle, tag) in enumerate(rows):
         # A needle with no literal at all is already reported by (a); saying
         # it is also unreachable is noise, not a second fact.
-        if index in winners or needle in LIVE_VIA or not literal_live(needle):
+        if (
+            index in winners
+            or needle in LIVE_VIA
+            or not any(needle in lit for lit in corpus)
+        ):
             continue
         claimants = sorted(
             {
@@ -358,32 +373,33 @@ def check_liveness(repo, rows, corpus, failures):
         )
 
 
+def _report_mirror_diff(name, cpp_rows, py_rows, failures):
+    failures.append(
+        "MIRROR DRIFT in %s: %s has %d rows, %s has %d"
+        % (name, LEDGER_CPP, len(cpp_rows), MIRROR_PY, len(py_rows))
+    )
+    only_cpp = [row for row in cpp_rows if row not in py_rows]
+    only_py = [row for row in py_rows if row not in cpp_rows]
+    for row in only_cpp:
+        failures.append("  only in %s: %r" % (LEDGER_CPP, row))
+    for row in only_py:
+        failures.append("  only in %s: %r" % (MIRROR_PY, row))
+    if only_cpp or only_py:
+        return
+    for index, (left, right) in enumerate(zip(cpp_rows, py_rows)):
+        if left != right:
+            failures.append(
+                "  same rows, ORDER differs from row %d: cpp=%r py=%r"
+                % (index, left, right)
+            )
+            break
+
+
 def check_mirror(cpp_tables, py_tables, failures):
     for name, cpp_rows in cpp_tables.items():
         py_rows = py_tables[name]
-        if cpp_rows == py_rows:
-            continue
-        failures.append(
-            "MIRROR DRIFT in %s: %s has %d rows, %s has %d"
-            % (name, LEDGER_CPP, len(cpp_rows), MIRROR_PY, len(py_rows))
-        )
-        # Report the SET difference first -- a single missing row shifts
-        # every later index, and a positional dump of that is 90 lines of
-        # noise around one fact.
-        only_cpp = [row for row in cpp_rows if row not in py_rows]
-        only_py = [row for row in py_rows if row not in cpp_rows]
-        for row in only_cpp:
-            failures.append("  only in %s: %r" % (LEDGER_CPP, row))
-        for row in only_py:
-            failures.append("  only in %s: %r" % (MIRROR_PY, row))
-        if not only_cpp and not only_py:
-            for index, (left, right) in enumerate(zip(cpp_rows, py_rows)):
-                if left != right:
-                    failures.append(
-                        "  same rows, ORDER differs from row %d: cpp=%r py=%r"
-                        % (index, left, right)
-                    )
-                    break
+        if cpp_rows != py_rows:
+            _report_mirror_diff(name, cpp_rows, py_rows, failures)
 
 
 def check_shadowing(cpp_tables, failures):

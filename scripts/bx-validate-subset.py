@@ -186,6 +186,36 @@ def first_line(text):
     return ""
 
 
+def _compare_cpp_outcome(v, ck, cout, rk, rout):
+    if ck == "sanitizer":
+        if rk == "panic":
+            return "ub-input/rust-panics", ""
+        return "UB-INPUT/RUST-RUNS", "rust prints %r" % rout
+    if ck == "stops":
+        if rk == "panic":
+            return "cxx-stops/rust-panics", ""
+        return "MISCOMPILED", "c++ stops, rust %s %r" % (rk, rout)
+    if rk == "panic":
+        return HAND_ONLY, "c++ prints %r" % cout
+    if rk != "ok" or rout != cout:
+        return "MISCOMPILED", "c++ %r, rust %s %r" % (cout, rk, rout)
+    return v.status, repr(cout)
+
+
+def _compare_rust_outcome(v, ck, cout, rk, rout):
+    if rk == "panic":
+        if ck == "ok":
+            return "rust-panics/image-runs", "c++ prints %r" % cout
+        return "rust-panics/image-stops", ""
+    if rk != "ok":
+        return "MISCOMPILED", "rust %s" % rk
+    if ck == "sanitizer":
+        return "IMAGE-UB", "rust prints %r" % rout
+    if ck != "ok" or rout != cout:
+        return "MISCOMPILED", "rust %r, c++ %s %r" % (rout, ck, cout)
+    return v.status, repr(rout)
+
+
 def classify(path, work):
     """(verdict, detail) for one sample."""
     name = os.path.basename(path)
@@ -221,33 +251,9 @@ def classify(path, work):
     ck, cout = execute(os.path.join(d, "cx.bin"))
     if "timeout" in (rk, ck):
         return "MISCOMPILED", "timeout (rust %s, c++ %s)" % (rk, ck)
-
     if lang == "cpp":
-        if ck == "sanitizer":
-            if rk == "panic":
-                return "ub-input/rust-panics", ""
-            return "UB-INPUT/RUST-RUNS", "rust prints %r" % rout
-        if ck == "stops":
-            if rk == "panic":
-                return "cxx-stops/rust-panics", ""
-            return "MISCOMPILED", "c++ stops, rust %s %r" % (rk, rout)
-        if rk == "panic":
-            return HAND_ONLY, "c++ prints %r" % cout
-        if rk != "ok" or rout != cout:
-            return "MISCOMPILED", "c++ %r, rust %s %r" % (cout, rk, rout)
-        return v.status, repr(cout)
-
-    if rk == "panic":
-        if ck == "ok":
-            return "rust-panics/image-runs", "c++ prints %r" % cout
-        return "rust-panics/image-stops", ""
-    if rk != "ok":
-        return "MISCOMPILED", "rust %s" % rk
-    if ck == "sanitizer":
-        return "IMAGE-UB", "rust prints %r" % rout
-    if ck != "ok" or rout != cout:
-        return "MISCOMPILED", "rust %r, c++ %s %r" % (rout, ck, cout)
-    return v.status, repr(rout)
+        return _compare_cpp_outcome(v, ck, cout, rk, rout)
+    return _compare_rust_outcome(v, ck, cout, rk, rout)
 
 
 def _located(err):
@@ -394,6 +400,45 @@ def tally(rows):
     return counts
 
 
+def _parse_shard(ap, a):
+    if not a.shard:
+        return None
+    k, n = (int(x) for x in a.shard.split("/"))
+    if not 0 <= k < n:
+        ap.error("--shard K/N needs 0 <= K < N")
+    if a.update:
+        ap.error("--update records the whole ledger; it takes no --shard")
+    return (k, n)
+
+
+def _run_jobs(files, work_arg, jobs_n):
+    with tempfile.TemporaryDirectory(prefix="bx-validate-") as tmp:
+        work = checked_path(work_arg or tmp)
+        os.makedirs(work, exist_ok=True)
+        jobs = [(p, work) for p in files]
+        if jobs_n > 1:
+            with multiprocessing.Pool(jobs_n) as pool:
+                return pool.map(_job, jobs, chunksize=1)
+        return [_job(j) for j in jobs]
+
+
+def _handle_update(ledger, a_ledger, rows, old, names):
+    bad = [n for n in names if rows[n][0] in DEFECTS]
+    bad += [
+        n
+        for n in names
+        if rows[n][0] == HAND_ONLY
+        and not (n in old and old[n][0] == HAND_ONLY and old[n][1].startswith(KNOWN))
+    ]
+    if bad:
+        for n in bad:
+            print("REFUSING to record %s: %s  %s" % (n, rows[n][0], rows[n][1]))
+        return 1
+    write_ledger(ledger, rows, old)
+    print("recorded %d samples in %s" % (len(names), os.path.relpath(a_ledger, REPO)))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--samples", default=SAMPLES)
@@ -415,27 +460,12 @@ def main(argv=None):
         sys.stdout.write(markdown(samples, ledger))
         return 0
 
-    shard = None
-    if a.shard:
-        k, n = (int(x) for x in a.shard.split("/"))
-        if not 0 <= k < n:
-            ap.error("--shard K/N needs 0 <= K < N")
-        if a.update:
-            ap.error("--update records the whole ledger; it takes no --shard")
-        shard = (k, n)
+    shard = _parse_shard(ap, a)
     files = sample_files(samples, shard)
     if not files:
         ap.error("no samples under %s" % a.samples)
 
-    with tempfile.TemporaryDirectory(prefix="bx-validate-") as tmp:
-        work = checked_path(a.work or tmp)
-        os.makedirs(work, exist_ok=True)
-        jobs = [(p, work) for p in files]
-        if a.j > 1:
-            with multiprocessing.Pool(a.j) as pool:
-                results = pool.map(_job, jobs, chunksize=1)
-        else:
-            results = [_job(j) for j in jobs]
+    results = _run_jobs(files, a.work, a.j)
     rows = {name: (verdict, detail) for name, verdict, detail in results}
     names = sorted(rows)
     old = read_ledger(ledger)
@@ -446,24 +476,7 @@ def main(argv=None):
         print("  %-26s %d" % (key, counts[key]))
 
     if a.update:
-        bad = [n for n in names if rows[n][0] in DEFECTS]
-        bad += [
-            n
-            for n in names
-            if rows[n][0] == HAND_ONLY
-            and not (
-                n in old and old[n][0] == HAND_ONLY and old[n][1].startswith(KNOWN)
-            )
-        ]
-        if bad:
-            for n in bad:
-                print("REFUSING to record %s: %s  %s" % (n, rows[n][0], rows[n][1]))
-            return 1
-        write_ledger(ledger, rows, old)
-        print(
-            "recorded %d samples in %s" % (len(names), os.path.relpath(a.ledger, REPO))
-        )
-        return 0
+        return _handle_update(ledger, a.ledger, rows, old, names)
 
     problems = compare(rows, old, names)
     if shard is None:
