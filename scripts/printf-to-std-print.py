@@ -137,6 +137,16 @@ def callee_name(call):
     return ref.get("referencedDecl", {}).get("name")
 
 
+def call_offset(call):
+    """Byte offset where ``call`` starts in the main file. A call inside a
+    macro expansion has no offset of its own; its expansion location (the
+    macro's use) stands in, so each use is reported at its own line."""
+    begin = call["range"]["begin"]
+    if "offset" in begin:
+        return begin["offset"]
+    return begin.get("expansionLoc", {}).get("offset", 0)
+
+
 def span(node):
     """(begin offset, end offset) of a node's source text; Kept for a macro."""
     rng = node.get("range", {})
@@ -183,7 +193,7 @@ def align(flags, default_left):
 WIDE_LENGTHS = ("l", "ll", "z", "j", "t")
 
 
-def int_cast(m, kind, bits, want64):
+def int_cast(m, kind, want64):
     """The static_cast printf's integer conversion performs, or None."""
     conv = m["conv"]
     twin = UNSIGNED_TWIN[64 if want64 else 32]
@@ -196,7 +206,10 @@ def int_cast(m, kind, bits, want64):
     # std::format prints a char under an integer presentation as its
     # UNSIGNED CHAR value (P2909, libstdc++ 14+): `{:d}` of (char)-56 is
     # "200" where printf's `%d` of the promoted char is "-56"
-    if kind in ("bool", "char") or (kind == "unsigned" and bits == 32):
+    # an unsigned value under a signed conversion is reinterpreted by printf
+    # (`%ld` of ULONG_MAX is "-1"), so it is cast to the signed type the
+    # conversion reads; int_spec has already refused a width mismatch
+    if kind in ("bool", "char", "unsigned"):
         return "long long" if want64 else "int"
     return None
 
@@ -209,7 +222,7 @@ def int_spec(m, kind, bits):
         raise Kept("a %d-bit argument under '%s'" % (bits, m.group(0)))
     if (m["length"] or "") in ("h", "hh") or m["prec"] is not None:
         raise Kept("'%s'" % m.group(0))
-    cast = int_cast(m, kind, bits, want64)
+    cast = int_cast(m, kind, want64)
     if kind == "unsigned" and cast is None and ("+" in flags or " " in flags):
         raise Kept("sign flag on an unsigned value in '%s'" % m.group(0))
     letter = m["conv"] if m["conv"] in "xXo" else ""
@@ -418,7 +431,7 @@ def convert(path):
             continue
         # a lambda's body is in the AST twice (the closure's operator() and
         # the LambdaExpr itself): rewrite each call site once
-        where = call["range"]["begin"].get("offset")
+        where = call_offset(call)
         if where in seen:
             continue
         seen.add(where)
@@ -426,7 +439,7 @@ def convert(path):
             edits.extend(rewrite_call(call, source))
         except Kept as why:
             kept += 1
-            line = source.count(b"\n", 0, call["range"]["begin"].get("offset", 0)) + 1
+            line = source.count(b"\n", 0, where) + 1
             print("%s:%d: kept: %s" % (path, line, why), file=sys.stderr)
     for begin, end, text in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
         source = source[:begin] + text.encode("utf-8") + source[end:]

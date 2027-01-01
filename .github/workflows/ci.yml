@@ -252,23 +252,35 @@ jobs:
           --fail-under-line 87
           build-cov
 
-      # THE PYTHON FLOOR: 88, from a measured 88.85% (9347 of 10520
-      # statements), rounded down the same way. Measured over the two python
-      # packages that have test suites of their own: emitrust_bx (the
-      # bijective C++/Rust path, whose pytest suite also runs inside the
-      # fast lit tier) and web/server (the FastAPI service). The paper's
-      # measurement scripts and the corpus evaluators under scripts/ and
-      # nix/ have no unit tests and are deliberately NOT in --cov: they
-      # would make the number a fiction about untested code rather than a
-      # floor under tested code.
-      - name: Python line coverage floor
+      # One pytest run measures every python suite with coverage: emitrust_bx
+      # (the bijective C++/Rust path, whose pytest suite also runs inside the
+      # fast lit tier), web/server (the FastAPI service), the scripts/ tools
+      # that have tests (test/Scripts, also in the fast lit tier, plus the
+      # emitrust-bx tests of the bx-* scripts), and the improvement harness
+      # under nix/ (nix/harness/test_harness.py, which lit runs as
+      # test/Driver/harness-drift-guard.c). coverage-python.xml carries all
+      # of it to SonarCloud, untested files included, so the analysis sees
+      # exactly which lines ran.
+      - name: Python tests under coverage
         run: >
           nix develop -c python3 -m pytest -q
           --cov=tools/emitrust-bx/emitrust_bx --cov=web/server
-          --cov-report=term-missing:skip-covered
+          --cov=scripts --cov=nix
           --cov-report=xml:coverage-python.xml
-          --cov-fail-under=88
-          tools/emitrust-bx/tests web/tests
+          tools/emitrust-bx/tests web/tests test/Scripts
+          nix/harness/test_harness.py
+
+      # THE PYTHON FLOOR: 88, from a measured 88.85% (9347 of 10520
+      # statements), rounded down the same way. Measured over the two python
+      # packages it was set on, emitrust_bx and web/server, from the run
+      # above: the wider measurement (scripts/, nix/) goes to SonarCloud and
+      # does not move this number.
+      - name: Python line coverage floor
+        run: >
+          nix develop -c python3 -m coverage report
+          --include='tools/emitrust-bx/emitrust_bx/*,web/server/*'
+          --show-missing --skip-covered
+          --fail-under=88
 
       - name: Coverage summary
         if: always()
