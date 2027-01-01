@@ -111,7 +111,7 @@ def test_a_no_mangle_function_of_the_exact_name_exports(tmp_path):
     )
     case = make_case(tmp_path)
     v = TC.export_verdict(case, crate, "")
-    assert v["verdict"] == "exports" and v["via"] == "no_mangle"
+    assert (v["verdict"], v["via"]) == ("exports", "no_mangle")
     assert v["body_derived_risk"] is False
     assert v["exported_symbols"] == 1
     assert (crate / "export-warnings.txt").read_text() == ""
@@ -301,7 +301,8 @@ def test_a_dropped_main_is_retried_as_a_lib_crate(tmp_path, monkeypatch, fake_cc
         None,
     )
     first, retry = runs
-    assert "--crate-type=bin" in first and "--crate-type=lib" in retry
+    assert "--crate-type=bin" in first
+    assert "--crate-type=lib" in retry
     assert "--c-abi-exports" not in retry
 
 

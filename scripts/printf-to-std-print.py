@@ -193,7 +193,7 @@ def align(flags, default_left):
 WIDE_LENGTHS = ("l", "ll", "z", "j", "t")
 
 
-def int_cast(m, kind, bits, want64):
+def int_cast(m, kind, want64):
     """The static_cast printf's integer conversion performs, or None."""
     conv = m["conv"]
     twin = UNSIGNED_TWIN[64 if want64 else 32]
@@ -222,7 +222,7 @@ def int_spec(m, kind, bits):
         raise Kept("a %d-bit argument under '%s'" % (bits, m.group(0)))
     if (m["length"] or "") in ("h", "hh") or m["prec"] is not None:
         raise Kept("'%s'" % m.group(0))
-    cast = int_cast(m, kind, bits, want64)
+    cast = int_cast(m, kind, want64)
     if kind == "unsigned" and cast is None and ("+" in flags or " " in flags):
         raise Kept("sign flag on an unsigned value in '%s'" % m.group(0))
     letter = m["conv"] if m["conv"] in "xXo" else ""
