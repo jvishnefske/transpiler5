@@ -299,10 +299,89 @@ class TestCrateDirCollision(unittest.TestCase):
 DRIFTED_CLOSED_EPOCHS = (1, 2, 3, 4)
 
 
-def _live_epoch_id():
+# Epoch ids are small sequential integers (14 at the time of writing). The
+# bound is far above any id the harness will reach; it exists so that a
+# corrupted baseline cannot make the checks below iterate without limit.
+MAX_EPOCH_ID = 10_000
+
+
+def _checked_epoch_id(value, source):
+    """Return ``value`` if it is a plausible epoch id, else raise ValueError.
+
+    The id read from the baseline drives a loop over every earlier epoch, so
+    it is validated before use: an integer (not a bool, which is an int
+    subclass) in 1..MAX_EPOCH_ID.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            f"{source}: epoch_id must be an integer, got {type(value).__name__} "
+            f"{value!r}"
+        )
+    if value < 1 or value > MAX_EPOCH_ID:
+        raise ValueError(f"{source}: epoch_id {value} is outside 1..{MAX_EPOCH_ID}")
+    return value
+
+
+def _live_epoch_id(baseline=None):
     """The epoch the authoritative ratchet baseline is pinned to."""
-    with open(clippy_mod.DEFAULT_BASELINE) as f:
-        return json.load(f)["epoch_id"]
+    baseline = baseline or clippy_mod.DEFAULT_BASELINE
+    with open(baseline) as f:
+        doc = json.load(f)
+    if not isinstance(doc, dict) or "epoch_id" not in doc:
+        raise ValueError(f"{baseline}: no epoch_id in the baseline")
+    return _checked_epoch_id(doc["epoch_id"], baseline)
+
+
+class TestLiveEpochId(unittest.TestCase):
+    """The live epoch id comes from a file and bounds a loop, so a bad value
+    must be refused with a message naming the file, never iterated over."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="live-epoch-")
+        self.path = os.path.join(self.tmp, "baseline.json")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, doc):
+        with open(self.path, "w") as f:
+            json.dump(doc, f)
+
+    def test_a_valid_id_is_returned(self):
+        self.write({"epoch_id": 14})
+        self.assertEqual(_live_epoch_id(self.path), 14)
+
+    def test_the_bounds_are_inclusive(self):
+        for eid in (1, MAX_EPOCH_ID):
+            self.write({"epoch_id": eid})
+            self.assertEqual(_live_epoch_id(self.path), eid)
+
+    def test_bad_values_are_refused(self):
+        for value, why in [
+            (0, "outside"),
+            (-3, "outside"),
+            (MAX_EPOCH_ID + 1, "outside"),
+            (10**18, "outside"),
+            ("14", "must be an integer"),
+            (14.0, "must be an integer"),
+            (True, "must be an integer"),
+            (None, "must be an integer"),
+            ([14], "must be an integer"),
+        ]:
+            with self.subTest(value=value):
+                self.write({"epoch_id": value})
+                with self.assertRaises(ValueError) as cm:
+                    _live_epoch_id(self.path)
+                self.assertIn(why, str(cm.exception))
+                self.assertIn(self.path, str(cm.exception))
+
+    def test_a_baseline_without_an_id_is_refused(self):
+        for doc in ({}, [], {"corpus_hash": "x"}):
+            with self.subTest(doc=doc):
+                self.write(doc)
+                with self.assertRaises(ValueError) as cm:
+                    _live_epoch_id(self.path)
+                self.assertIn("no epoch_id", str(cm.exception))
 
 
 class TestCommittedState(unittest.TestCase):

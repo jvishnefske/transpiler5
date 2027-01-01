@@ -1,0 +1,4 @@
+# Runs the pytest suite over the repo's command-line tools under scripts/
+# (test_script_*.py in this directory) inside the fast lit tier. Bytecode and
+# cache writes are disabled so a test run never dirties the source tree.
+# RUN: env PYTHONDONTWRITEBYTECODE=1 %python -m pytest -q -p no:cacheprovider %S
