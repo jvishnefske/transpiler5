@@ -1725,7 +1725,19 @@ class _Parser:
         return e
 
     def incdec_block(self):
-        """A block expression: only the canonical increment of FR-259."""
+        """A block expression: only the canonical increment of FR-259.
+
+        Its first operand is parsed with ``unary``, which can reach another
+        ``{``, so count it as a nesting level like a prefix operator."""
+        self.nesting += 1
+        try:
+            if self.nesting > MAX_NESTING:
+                raise ParseError(self.tok.loc, _NESTED_TOO_DEEPLY)
+            return self._incdec_block()
+        finally:
+            self.nesting -= 1
+
+    def _incdec_block(self):
         t = self.expect("{")
         bad = (
             "block expression other than the canonical increment `{ x += 1; x }` / `{ x += 1; x - 1 }` "
