@@ -404,6 +404,12 @@ jobs:
       - name: ruff check
         run: nix develop -c ruff check .
 
+      # sonar-project.properties splits test/ between main code (its C and
+      # C++ files, which the CFamily analyzer only reads there) and test code
+      # (the rest). Every file under test/ must land in exactly one set.
+      - name: SonarCloud scope split
+        run: nix develop -c python3 scripts/check-sonar-scope.py
+
       - name: shellcheck
         run: nix develop -c sh -c 'shellcheck $(git ls-files "*.sh")'
 
