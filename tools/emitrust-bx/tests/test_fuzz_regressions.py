@@ -84,6 +84,7 @@ def test_rs_parse_all_reports_bad_literals(src):
         "+".join(["1"] * 3000),  # a loop-built chain: typecheck recursion
         "1i32" + ".abs()" * 3000,
         "1i32" + " as i64 as i32" * 1500,
+        "{" * 2000 + "n",  # increment-block operand: incdec_block -> unary
     ],
 )
 def test_rs_parse_all_rejects_deep_nesting_with_a_location(expr):
@@ -95,6 +96,16 @@ def test_reasonable_nesting_still_parses():
     src = "fn f() -> i32 {\n    return %s;\n}\n" % ("(" * 30 + "1" + ")" * 30)
     assert RP.rs_parse(src).funcs()[0].body.stmts[0] == K.Return(K.IntLit(1, K.I32))
     RP.rs_parse("fn f() -> i32 {\n    return %s;\n}\n" % "+".join(["1"] * 150))
+
+
+def test_rs_parse_surface_deep_increment_blocks_are_located():
+    # fuzz_rs_parse_surface crash 20a07492 (CI run 53140786013): a run of
+    # `{` in expression position raised RecursionError.
+    src = "fn f(mut n: usize) -> i64 {\n    le< %sn {\n" % ("{" * 300)
+    with pytest.raises(RP.ParseError) as ex:
+        RP.rs_parse_surface(src)
+    assert isinstance(ex.value.loc, Loc)
+    assert ex.value.msg == "program nested too deeply"
 
 
 def test_parse_cxx_type_deep_spellings_are_outside_the_subset():
