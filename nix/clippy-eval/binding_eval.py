@@ -200,7 +200,7 @@ def measure(corpus, file_list=None, per_file=None, sites_cap=400):
     else:
         names = os.listdir(checked_path(corpus))
         files = sorted(os.path.join(corpus, x) for x in names if x.endswith(".c"))
-    tot = {k: 0 for k in COUNTERS}
+    tot = dict.fromkeys(COUNTERS, 0)
     hist = {}
     measured = skipped = parse_errors = 0
     per_crate = []

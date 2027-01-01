@@ -249,7 +249,7 @@ def main():
 
     if not args.write:
         print("dry run only; re-run with --write to apply")
-        return 0
+        return
 
     entries_dir = repo / plan.ENTRIES_REL
     chapters_dir = repo / plan.CHAPTERS_REL
@@ -278,7 +278,7 @@ def main():
     print(
         f"wrote {len(outputs)} members + manifest; disk join verified against {original_sha}"
     )
-    return 0
+    return
 
 
 if __name__ == "__main__":

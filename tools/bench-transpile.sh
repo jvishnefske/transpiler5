@@ -63,7 +63,7 @@ usage() {
   exit 2
 }
 
-[ $# -ge 1 ] || usage
+[[ $# -ge 1 ]] || usage
 EMITRUST_CC=$1
 N=${2:-5}
 
@@ -72,7 +72,7 @@ case "$EMITRUST_CC" in
   *) EMITRUST_CC="$(pwd)/$EMITRUST_CC" ;;
 esac
 
-if [ ! -x "$EMITRUST_CC" ]; then
+if [[ ! -x "$EMITRUST_CC" ]]; then
   echo "error: '$EMITRUST_CC' is not an executable file" >&2
   exit 2
 fi
@@ -130,7 +130,7 @@ fail_count=0
 
 for prog in "${PROGRAMS[@]}"; do
   src="$ENDTOEND_DIR/$prog"
-  if [ ! -f "$src" ]; then
+  if [[ ! -f "$src" ]]; then
     echo "error: missing fixture $src" >&2
     fail_count=$((fail_count + 1))
     continue
@@ -165,7 +165,7 @@ done
 echo
 printf '%-24s %14s %14s\n' "TOTAL (sum of medians)" "$total_transpile" "$total_build"
 
-if [ "$fail_count" -gt 0 ]; then
+if [[ "$fail_count" -gt 0 ]]; then
   echo
   echo "warning: $fail_count individual run(s) exited non-zero; see numbers above with care" >&2
 fi

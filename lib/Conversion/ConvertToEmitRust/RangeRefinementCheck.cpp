@@ -148,11 +148,11 @@ struct EmitRustRangeRefinementCheck
   /// Detects the input mode, derives the pre- and post-conversion
   /// observation maps, and compares them.
   void runOnOperation() override {
-    ModuleOp module = getOperation();
+    ModuleOp moduleOp = getOperation();
 
     // Secondary mode: exactly two nested modules tagged with
     // emitrust.stage = "before" / "after".
-    std::optional<StagedModulePair> staged = detectStagedModulePair(module);
+    std::optional<StagedModulePair> staged = detectStagedModulePair(moduleOp);
 
     ObservationMap preObservations;
     ObservationMap postObservations;
@@ -163,12 +163,12 @@ struct EmitRustRangeRefinementCheck
     } else {
       // Primary mode: analyze the input, then convert a clone and analyze
       // the result.
-      if (failed(analyzeStage(module, preObservations)))
+      if (failed(analyzeStage(moduleOp, preObservations)))
         return signalPassFailure();
-      FailureOr<OwningOpRef<ModuleOp>> converted = cloneAndConvert(module);
+      FailureOr<OwningOpRef<ModuleOp>> converted = cloneAndConvert(moduleOp);
       if (failed(converted)) {
-        module.emitError("range refinement check: internal "
-                         "convert-to-emitrust pipeline failed");
+        moduleOp.emitError("range refinement check: internal "
+                           "convert-to-emitrust pipeline failed");
         return signalPassFailure();
       }
       if (failed(analyzeStage(**converted, postObservations)))

@@ -87,12 +87,14 @@ struct ShardSource {
 /// Attaches the FR-57 shard metadata to `module`: the item-graph text and
 /// source facts always, the rejection array only when nonempty (a clean
 /// TU's artifact module carries no rejection attribute at all).
-inline void attachShardMetadata(ModuleOp module, llvm::StringRef itemGraphText,
+inline void attachShardMetadata(ModuleOp moduleOp,
+                                llvm::StringRef itemGraphText,
                                 llvm::ArrayRef<RejectedItem> rejections,
                                 llvm::StringRef sourcePath,
                                 llvm::ArrayRef<std::string> importArgs) {
-  MLIRContext *context = module.getContext();
-  module->setAttr(kItemGraphAttrName, StringAttr::get(context, itemGraphText));
+  MLIRContext *context = moduleOp.getContext();
+  moduleOp->setAttr(kItemGraphAttrName,
+                    StringAttr::get(context, itemGraphText));
   {
     llvm::SmallVector<Attribute> argAttrs;
     argAttrs.reserve(importArgs.size());
@@ -103,8 +105,8 @@ inline void attachShardMetadata(ModuleOp module, llvm::StringRef itemGraphText,
          StringAttr::get(context, sourcePath)},
         {StringAttr::get(context, "args"), ArrayAttr::get(context, argAttrs)},
     };
-    module->setAttr(kSourceAttrName,
-                    DictionaryAttr::get(context, sourceFields));
+    moduleOp->setAttr(kSourceAttrName,
+                      DictionaryAttr::get(context, sourceFields));
   }
   if (rejections.empty())
     return;
@@ -129,7 +131,7 @@ inline void attachShardMetadata(ModuleOp module, llvm::StringRef itemGraphText,
     };
     entries.push_back(DictionaryAttr::get(context, fields));
   }
-  module->setAttr(kRejectionsAttrName, ArrayAttr::get(context, entries));
+  moduleOp->setAttr(kRejectionsAttrName, ArrayAttr::get(context, entries));
 }
 
 /// The shard's item-graph text, or `std::nullopt` when the module carries
@@ -138,8 +140,8 @@ inline void attachShardMetadata(ModuleOp module, llvm::StringRef itemGraphText,
 /// artifact of a TU that deliberately contributes no items (FR-56's
 /// whole-TU target/ABI rejection). The returned StringRef points into the
 /// MLIRContext and outlives the module.
-inline std::optional<llvm::StringRef> getShardItemGraph(ModuleOp module) {
-  if (auto attr = module->getAttrOfType<StringAttr>(kItemGraphAttrName))
+inline std::optional<llvm::StringRef> getShardItemGraph(ModuleOp moduleOp) {
+  if (auto attr = moduleOp->getAttrOfType<StringAttr>(kItemGraphAttrName))
     return attr.getValue();
   return std::nullopt;
 }
@@ -149,12 +151,12 @@ inline std::optional<llvm::StringRef> getShardItemGraph(ModuleOp module) {
 /// none. A field a dictionary lacks decodes to its empty/default value and
 /// a missing location to `UnknownLoc`, so an artifact written by a newer or
 /// older shim degrades to less detail rather than failing the link.
-inline llvm::SmallVector<RejectedItem> getShardRejections(ModuleOp module) {
+inline llvm::SmallVector<RejectedItem> getShardRejections(ModuleOp moduleOp) {
   llvm::SmallVector<RejectedItem> items;
-  auto array = module->getAttrOfType<ArrayAttr>(kRejectionsAttrName);
+  auto array = moduleOp->getAttrOfType<ArrayAttr>(kRejectionsAttrName);
   if (!array)
     return items;
-  MLIRContext *context = module.getContext();
+  MLIRContext *context = moduleOp.getContext();
   for (Attribute entry : array) {
     auto dict = dyn_cast<DictionaryAttr>(entry);
     if (!dict)
@@ -181,8 +183,8 @@ inline llvm::SmallVector<RejectedItem> getShardRejections(ModuleOp module) {
 /// The shard's recorded source facts, or `std::nullopt` when the module
 /// carries none (an artifact from before source recording): the caller
 /// must then degrade to "no re-import" rather than guess a path.
-inline std::optional<ShardSource> getShardSource(ModuleOp module) {
-  auto dict = module->getAttrOfType<DictionaryAttr>(kSourceAttrName);
+inline std::optional<ShardSource> getShardSource(ModuleOp moduleOp) {
+  auto dict = moduleOp->getAttrOfType<DictionaryAttr>(kSourceAttrName);
   if (!dict)
     return std::nullopt;
   ShardSource source;
@@ -201,10 +203,10 @@ inline std::optional<ShardSource> getShardSource(ModuleOp module) {
 /// every shard before splicing: the metadata is a per-TU fact, and the
 /// merged whole-program module must stay byte-comparable to the joint
 /// import's, which never carries it.
-inline void stripShardMetadata(ModuleOp module) {
-  module->removeAttr(kItemGraphAttrName);
-  module->removeAttr(kRejectionsAttrName);
-  module->removeAttr(kSourceAttrName);
+inline void stripShardMetadata(ModuleOp moduleOp) {
+  moduleOp->removeAttr(kItemGraphAttrName);
+  moduleOp->removeAttr(kRejectionsAttrName);
+  moduleOp->removeAttr(kSourceAttrName);
 }
 
 } // namespace emitrust

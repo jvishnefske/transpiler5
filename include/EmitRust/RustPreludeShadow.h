@@ -100,7 +100,7 @@ inline llvm::StringRef preludeQualifiedPath(llvm::StringRef name) {
 /// resolves through (`Option<..>`, `Vec::new()` and `Box::new(..)` are all
 /// type-namespace paths), and `Some`/`None` -- value-namespace prelude items
 /// the emitter does write -- are not shadowed by a braced struct at all.
-inline llvm::StringSet<> collectShadowedPreludeNames(ModuleOp module) {
+inline llvm::StringSet<> collectShadowedPreludeNames(ModuleOp moduleOp) {
   llvm::StringSet<> shadowed;
   auto note = [&](llvm::StringRef name) {
     // FR-231/FR-159: a module item's symbol is the absolute path
@@ -119,11 +119,11 @@ inline llvm::StringSet<> collectShadowedPreludeNames(ModuleOp module) {
     if (!preludeQualifiedPath(leaf).empty())
       shadowed.insert(leaf);
   };
-  for (auto def : module.getOps<StructDefOp>())
+  for (auto def : moduleOp.getOps<StructDefOp>())
     note(def.getSymName());
-  for (auto def : module.getOps<EnumDefOp>())
+  for (auto def : moduleOp.getOps<EnumDefOp>())
     note(def.getSymName());
-  for (auto def : module.getOps<DataEnumDefOp>())
+  for (auto def : moduleOp.getOps<DataEnumDefOp>())
     note(def.getSymName());
   return shadowed;
 }

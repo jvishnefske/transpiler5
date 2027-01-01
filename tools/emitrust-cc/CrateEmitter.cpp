@@ -186,8 +186,8 @@ static constexpr llvm::StringLiteral kMainArgvWrapperAsync =
 ///
 /// A module WITHOUT the runtime prints nothing, so its entry wrapper stays
 /// byte-identical to the historical one.
-static bool hasBufferedStdout(mlir::ModuleOp module) {
-  for (auto verbatim : module.getOps<mlir::emitrust::VerbatimOp>())
+static bool hasBufferedStdout(mlir::ModuleOp moduleOp) {
+  for (auto verbatim : moduleOp.getOps<mlir::emitrust::VerbatimOp>())
     if (verbatim.getValue().contains("fn __emitrust_stdout_init()"))
       return true;
   return false;
@@ -241,14 +241,14 @@ static std::string renderBufferedMainWrapper(unsigned arity, bool asyncMain) {
   return body;
 }
 
-CrateType selectCrateType(CrateTypeRequest request, mlir::ModuleOp module) {
+CrateType selectCrateType(CrateTypeRequest request, mlir::ModuleOp moduleOp) {
   switch (request) {
   case CrateTypeRequest::Bin:
     return CrateType::Bin;
   case CrateTypeRequest::Lib:
     return CrateType::Lib;
   case CrateTypeRequest::Auto:
-    return hasCMain(module) ? CrateType::Bin : CrateType::Lib;
+    return hasCMain(moduleOp) ? CrateType::Bin : CrateType::Lib;
   }
   llvm_unreachable("covered switch");
 }
@@ -286,13 +286,14 @@ std::string sanitizeCrateName(llvm::StringRef stem) {
   return name;
 }
 
-bool hasCMain(mlir::ModuleOp module) {
-  mlir::Operation *symbol = mlir::SymbolTable::lookupSymbolIn(module, "c_main");
+bool hasCMain(mlir::ModuleOp moduleOp) {
+  mlir::Operation *symbol =
+      mlir::SymbolTable::lookupSymbolIn(moduleOp, "c_main");
   return symbol != nullptr && llvm::isa<mlir::emitrust::FuncOp>(symbol);
 }
 
-bool hasAsyncActorRuntime(mlir::ModuleOp module) {
-  for (auto runtime : module.getOps<mlir::emitrust::ActorRuntimeOp>())
+bool hasAsyncActorRuntime(mlir::ModuleOp moduleOp) {
+  for (auto runtime : moduleOp.getOps<mlir::emitrust::ActorRuntimeOp>())
     if (runtime.getMode() == mlir::emitrust::ActorMode::async)
       return true;
   return false;
@@ -304,9 +305,9 @@ bool hasAsyncActorRuntime(mlir::ModuleOp module) {
 /// 1, byte-identical), 2 for a `main(int argc, char **argv)` whose argv was
 /// admitted into the `!emitrust.argv_table` (C99-43 C3). Callers have already
 /// established `hasCMain`.
-static unsigned cMainInputCount(mlir::ModuleOp module) {
+static unsigned cMainInputCount(mlir::ModuleOp moduleOp) {
   auto funcOp = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
-      mlir::SymbolTable::lookupSymbolIn(module, "c_main"));
+      mlir::SymbolTable::lookupSymbolIn(moduleOp, "c_main"));
   return funcOp ? funcOp.getFunctionType().getNumInputs() : 0;
 }
 
@@ -391,13 +392,13 @@ std::string renderCargoToml(llvm::StringRef crateName, CrateType type,
   return toml;
 }
 
-mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp module,
+mlir::FailureOr<std::string> renderCrateRoot(mlir::ModuleOp moduleOp,
                                              CrateType type, bool cAbiExports) {
-  return renderCrateRoot(module, type, /*depCrates=*/{}, cAbiExports);
+  return renderCrateRoot(moduleOp, type, /*depCrates=*/{}, cAbiExports);
 }
 
 mlir::FailureOr<std::string>
-renderCrateRoot(mlir::ModuleOp module, CrateType type,
+renderCrateRoot(mlir::ModuleOp moduleOp, CrateType type,
                 llvm::ArrayRef<std::string> depCrates, bool cAbiExports) {
   const bool wrapMain = type == CrateType::Bin;
   mlir::emitrust::RustEmitOptions emitOptions;
@@ -438,23 +439,23 @@ renderCrateRoot(mlir::ModuleOp module, CrateType type,
       os << "use " << dep << "::*;\n";
     os << "\n";
   }
-  if (mlir::failed(mlir::emitrust::translateToRust(module, os, emitOptions)))
+  if (mlir::failed(mlir::emitrust::translateToRust(moduleOp, os, emitOptions)))
     return mlir::failure();
   if (wrapMain) {
     // FR-62 slice 5c: an async actor runtime anchor means `c_main` rendered
     // as an `async fn`, so the wrapper is the tokio current_thread shim.
-    const bool asyncMain = hasAsyncActorRuntime(module);
+    const bool asyncMain = hasAsyncActorRuntime(moduleOp);
     // C99-43 C3: 3-way select on `c_main`'s arity. Arity 0/1 stay
     // byte-identical to the pre-C3 emitter; arity 2 carries the admitted
     // argv table and gets the raw-bytes `args_os` collection wrapper.
-    const unsigned arity = cMainInputCount(module);
+    const unsigned arity = cMainInputCount(moduleOp);
     // FR-228: a crate carrying the buffered stdout runtime gets the wrapper
     // that installs and flushes it. A crate without the runtime keeps the
     // historical wrapper byte for byte -- nothing it emits can print, so
     // there is nothing to buffer and nothing to flush.
     std::string bufferedWrapper;
     llvm::StringRef wrapper;
-    if (hasBufferedStdout(module)) {
+    if (hasBufferedStdout(moduleOp)) {
       bufferedWrapper = renderBufferedMainWrapper(arity, asyncMain);
       wrapper = bufferedWrapper;
     } else {
@@ -479,7 +480,7 @@ renderCrateRoot(mlir::ModuleOp module, CrateType type,
     // set, which is every crate in the corpus.
     os << "\n"
        << mlir::emitrust::qualifyShadowedPreludeNames(
-              wrapper, mlir::emitrust::collectShadowedPreludeNames(module));
+              wrapper, mlir::emitrust::collectShadowedPreludeNames(moduleOp));
   }
   return source;
 }
@@ -565,8 +566,8 @@ llvm::StringRef stripTuTag(llvm::StringRef name) {
 /// this crate" -- a reason that is not true. One `getOps` loop and no walk,
 /// because the nesting is exactly one level deep by construction.
 std::pair<mlir::emitrust::ImplOp, mlir::emitrust::FuncOp>
-lookupImplMethod(mlir::ModuleOp module, llvm::StringRef symbol) {
-  for (auto impl : module.getOps<mlir::emitrust::ImplOp>())
+lookupImplMethod(mlir::ModuleOp moduleOp, llvm::StringRef symbol) {
+  for (auto impl : moduleOp.getOps<mlir::emitrust::ImplOp>())
     if (auto fn = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
             mlir::SymbolTable::lookupSymbolIn(impl, symbol)))
       return {impl, fn};
@@ -583,8 +584,8 @@ lookupImplMethod(mlir::ModuleOp module, llvm::StringRef symbol) {
 /// rejects a deferred external), while this function runs only after
 /// rendering succeeded. So the only true statement left about an extern is
 /// the one below, and it is made from the trait.
-bool isExternalsTraitMember(mlir::ModuleOp module, llvm::StringRef symbol) {
-  for (auto trait : module.getOps<mlir::emitrust::TraitDefOp>()) {
+bool isExternalsTraitMember(mlir::ModuleOp moduleOp, llvm::StringRef symbol) {
+  for (auto trait : moduleOp.getOps<mlir::emitrust::TraitDefOp>()) {
     if (trait.getSymName() != mlir::emitrust::kExternalsTraitName)
       continue;
     for (mlir::Attribute name : trait.getFnNames())
@@ -607,19 +608,19 @@ bool isExternalsTraitMember(mlir::ModuleOp module, llvm::StringRef symbol) {
 /// for the same reason under `--link`, where `tu0_test_foo` and
 /// `tu1_test_foo` can both exist. So the candidate goes into the diagnostic
 /// and nowhere else.
-mlir::emitrust::FuncOp renameCandidate(mlir::ModuleOp module,
+mlir::emitrust::FuncOp renameCandidate(mlir::ModuleOp moduleOp,
                                        llvm::StringRef entry) {
   const std::string wanted = mlir::emitrust::toSnakeCase(entry);
   auto matches = [&](mlir::emitrust::FuncOp fn) {
     llvm::StringRef name = fn.getSymName();
     return name != entry && stripTuTag(name) == wanted;
   };
-  for (auto fn : module.getOps<mlir::emitrust::FuncOp>())
+  for (auto fn : moduleOp.getOps<mlir::emitrust::FuncOp>())
     if (matches(fn))
       return fn;
   // An actor-lifted arm can be renamed too, and a registry naming it must not
   // fall through to the bare "no function of that name" message.
-  for (auto impl : module.getOps<mlir::emitrust::ImplOp>())
+  for (auto impl : moduleOp.getOps<mlir::emitrust::ImplOp>())
     for (auto fn : impl.getBody().getOps<mlir::emitrust::FuncOp>())
       if (matches(fn))
         return fn;
@@ -634,9 +635,9 @@ mlir::emitrust::FuncOp renameCandidate(mlir::ModuleOp module,
 /// A nonnull `at` also LIFTS the `--test-entries` file's silent-skip rule in
 /// the driver's fold: the file's rationale is "another unit owns this
 /// symbol", and a definition found right here is proof that it does not.
-std::string describeMissingEntry(mlir::ModuleOp module, llvm::StringRef entry,
+std::string describeMissingEntry(mlir::ModuleOp moduleOp, llvm::StringRef entry,
                                  mlir::Operation *&at) {
-  auto [impl, method] = lookupImplMethod(module, entry);
+  auto [impl, method] = lookupImplMethod(moduleOp, entry);
   if (method) {
     at = method.getOperation();
     return "rendered as a method of impl '" + impl.getStructName().str() +
@@ -645,10 +646,10 @@ std::string describeMissingEntry(mlir::ModuleOp module, llvm::StringRef entry,
            "Default-constructed receiver would not carry that global's C "
            "initializer";
   }
-  if (isExternalsTraitMember(module, entry))
+  if (isExternalsTraitMember(moduleOp, entry))
     return "declared in this unit but defined in another; link the shards to "
            "wrap it";
-  if (mlir::emitrust::FuncOp candidate = renameCandidate(module, entry)) {
+  if (mlir::emitrust::FuncOp candidate = renameCandidate(moduleOp, entry)) {
     at = candidate.getOperation();
     return "no function of that name in this crate; did you mean '" +
            candidate.getSymName().str() +
@@ -671,7 +672,7 @@ static void writeEscapedForRustString(llvm::raw_ostream &os,
 
 } // namespace
 
-std::string renderTestModule(mlir::ModuleOp module,
+std::string renderTestModule(mlir::ModuleOp moduleOp,
                              llvm::ArrayRef<std::string> entries,
                              llvm::SmallVectorImpl<TestEntryReport> &reports) {
   struct Wrapped {
@@ -692,7 +693,7 @@ std::string renderTestModule(mlir::ModuleOp module,
     // one alias below.
     std::string callSymbol = entry;
     auto fn = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
-        mlir::SymbolTable::lookupSymbolIn(module, entry));
+        mlir::SymbolTable::lookupSymbolIn(moduleOp, entry));
     if (!fn && entry == "main") {
       // FR-160b: `main` is the ONE C name the emitter renames
       // UNCONDITIONALLY -- `--preserve-c-names` does not turn it off -- and
@@ -707,7 +708,7 @@ std::string renderTestModule(mlir::ModuleOp module,
       // symbol `main` for every one-TU test, and consumed through
       // `--test-entries` that yielded zero tests and zero words.
       if (auto renamed = llvm::dyn_cast_if_present<mlir::emitrust::FuncOp>(
-              mlir::SymbolTable::lookupSymbolIn(module,
+              mlir::SymbolTable::lookupSymbolIn(moduleOp,
                                                 llvm::StringRef("c_main")))) {
         fn = renamed;
         callSymbol = "c_main";
@@ -719,7 +720,7 @@ std::string renderTestModule(mlir::ModuleOp module,
       // TRUE, and "no function of that name in this crate" was being told to
       // callers whose function this crate does define -- under the emitted
       // spelling, as an actor arm, or as an `Externals` trait member.
-      report.skipReason = describeMissingEntry(module, entry, report.op);
+      report.skipReason = describeMissingEntry(moduleOp, entry, report.op);
       reports.push_back(std::move(report));
       continue;
     }

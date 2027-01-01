@@ -127,7 +127,7 @@ struct ActorLift
     : public mlir::emitrust::impl::EmitRustActorLiftBase<ActorLift> {
   using EmitRustActorLiftBase::EmitRustActorLiftBase;
 
-  ModuleOp module;
+  ModuleOp moduleOp;
   SmallVector<ActorInfo> actors;
   SmallVector<LocalInfo> locals;
   /// global symbol -> (actor index, field index).
@@ -143,11 +143,11 @@ struct ActorLift
   DenseSet<Value> createdMemberPlaces;
 
   void runOnOperation() override {
-    module = getOperation();
+    moduleOp = getOperation();
     auto actorsAttr =
-        module->getAttrOfType<ArrayAttr>(emitrust::kActorLiftActorsAttrName);
+        moduleOp->getAttrOfType<ArrayAttr>(emitrust::kActorLiftActorsAttrName);
     auto localsAttr =
-        module->getAttrOfType<ArrayAttr>(emitrust::kActorLiftLocalsAttrName);
+        moduleOp->getAttrOfType<ArrayAttr>(emitrust::kActorLiftLocalsAttrName);
     if (!actorsAttr && !localsAttr)
       return; // The common case: nothing planned, nothing touched.
 
@@ -175,7 +175,7 @@ struct ActorLift
     for (Attribute entry : actorsAttr) {
       auto dict = dyn_cast<DictionaryAttr>(entry);
       if (!dict)
-        return module.emitError("malformed ")
+        return moduleOp.emitError("malformed ")
                << emitrust::kActorLiftActorsAttrName
                << " entry: expected a dictionary";
       ActorInfo info;
@@ -186,7 +186,7 @@ struct ActorLift
       auto fieldsAttr = dict.getAs<ArrayAttr>("fields");
       if (!info.name || !info.var || !globalsAttr || !fieldsAttr ||
           globalsAttr.size() != fieldsAttr.size())
-        return module.emitError("malformed ")
+        return moduleOp.emitError("malformed ")
                << emitrust::kActorLiftActorsAttrName
                << " entry: expected {name, var, globals, fields} with "
                   "parallel globals/fields arrays";
@@ -195,11 +195,11 @@ struct ActorLift
         auto globalName = dyn_cast<StringAttr>(globalAttr);
         auto fieldName = dyn_cast<StringAttr>(fieldAttr);
         if (!globalName || !fieldName)
-          return module.emitError("malformed ")
+          return moduleOp.emitError("malformed ")
                  << emitrust::kActorLiftActorsAttrName
                  << " entry: globals/fields must be string arrays";
         auto global = dyn_cast_or_null<emitrust::GlobalOp>(
-            SymbolTable::lookupSymbolIn(module, globalName));
+            SymbolTable::lookupSymbolIn(moduleOp, globalName));
         if (!global)
           continue; // Skip-if-absent: the plan may own folded symbols.
         if (global.getIsConst())
@@ -231,11 +231,11 @@ struct ActorLift
       auto globalName = dict ? dict.getAs<StringAttr>("global") : StringAttr();
       auto name = dict ? dict.getAs<StringAttr>("name") : StringAttr();
       if (!globalName || !name)
-        return module.emitError("malformed ")
+        return moduleOp.emitError("malformed ")
                << emitrust::kActorLiftLocalsAttrName
                << " entry: expected {global, name}";
       auto global = dyn_cast_or_null<emitrust::GlobalOp>(
-          SymbolTable::lookupSymbolIn(module, globalName));
+          SymbolTable::lookupSymbolIn(moduleOp, globalName));
       if (!global)
         continue; // Skip-if-absent.
       if (global.getIsConst())
@@ -256,14 +256,14 @@ struct ActorLift
                         llvm::function_ref<void(Operation *)> cb) {
     // (1) The module scope, unchanged: strictly the pre-FR-116 set.
     auto global = dyn_cast_or_null<emitrust::GlobalOp>(
-        SymbolTable::lookupSymbolIn(module, symbol));
+        SymbolTable::lookupSymbolIn(moduleOp, symbol));
     if (global)
-      if (auto uses = SymbolTable::getSymbolUses(global, module))
+      if (auto uses = SymbolTable::getSymbolUses(global, moduleOp))
         for (const SymbolTable::SymbolUse &use : *uses)
           cb(use.getUser());
     // (2) ADDITIVE: the impl-region blind spot. emitrust.impl is the
     // dialect's only SymbolTable-trait op, so this is the whole gap.
-    module.walk([&](emitrust::ImplOp impl) {
+    moduleOp.walk([&](emitrust::ImplOp impl) {
       impl.walk([&](Operation *op) {
         StringRef used;
         if (auto load = dyn_cast<emitrust::GlobalLoadOp>(op))
@@ -303,7 +303,7 @@ struct ActorLift
       }
       return false;
     };
-    module.walk([&](emitrust::ImplOp impl) {
+    moduleOp.walk([&](emitrust::ImplOp impl) {
       impl.walk([&](Operation *op) {
         if (found)
           return;
@@ -401,7 +401,7 @@ struct ActorLift
         llvm::StringSet<> owned;
         for (emitrust::GlobalOp global : actor.globals)
           owned.insert(global.getSymName());
-        module.walk([&](emitrust::FuncOp fn) {
+        moduleOp.walk([&](emitrust::FuncOp fn) {
           if (actor.vetoed)
             return;
           auto arm = fn->getAttrOfType<StringAttr>(emitrust::kActorArmAttrName);
@@ -418,7 +418,7 @@ struct ActorLift
             if (actor.vetoed || owned.contains(symbol))
               return;
             auto global = dyn_cast_or_null<emitrust::GlobalOp>(
-                SymbolTable::lookupSymbolIn(module, symbol));
+                SymbolTable::lookupSymbolIn(moduleOp, symbol));
             if (global && global.getIsConst())
               return; // The opaque-constant path covers consts.
             op->emitWarning("actor lift: demoted ")
@@ -438,7 +438,7 @@ struct ActorLift
       // not item-graph nodes) and to every SymbolTable query here, so the
       // veto has to walk the impl regions itself.
       if (!actor.vetoed) {
-        module.walk([&](emitrust::FuncOp fn) {
+        moduleOp.walk([&](emitrust::FuncOp fn) {
           if (actor.vetoed)
             return;
           bool mine = false;
@@ -502,7 +502,7 @@ struct ActorLift
     for (auto [index, actor] : llvm::enumerate(actors))
       if (!actor.vetoed)
         actorIndexByName[actor.name.getValue()] = index;
-    module.walk([&](emitrust::FuncOp fn) {
+    moduleOp.walk([&](emitrust::FuncOp fn) {
       if (auto arm =
               fn->getAttrOfType<StringAttr>(emitrust::kActorArmAttrName)) {
         auto it = actorIndexByName.find(arm.getValue());
@@ -721,7 +721,7 @@ struct ActorLift
         }
         if (insideImpl) {
           auto global = dyn_cast_or_null<emitrust::GlobalOp>(
-              SymbolTable::lookupSymbolIn(module, load.getGlobalAttr()));
+              SymbolTable::lookupSymbolIn(moduleOp, load.getGlobalAttr()));
           if (!global || !global.getIsConst())
             return load.emitError("actor lift: mutable global '")
                    << symbol << "' is not owned by the enclosing actor";
@@ -858,7 +858,7 @@ struct ActorLift
     // Collect the top-level functions first: moving arms during iteration
     // would invalidate the module walk.
     SmallVector<emitrust::FuncOp> functions;
-    for (auto fn : module.getOps<emitrust::FuncOp>())
+    for (auto fn : moduleOp.getOps<emitrust::FuncOp>())
       functions.push_back(fn);
 
     for (emitrust::FuncOp fn : functions) {
@@ -939,7 +939,7 @@ struct ActorLift
   /// variable-staged whole-global round-trips onto the direct member place.
   void elideSnapshots() {
     SmallVector<emitrust::VariableOp> candidates;
-    module.walk([&](emitrust::VariableOp variable) {
+    moduleOp.walk([&](emitrust::VariableOp variable) {
       if (!variable.getInitAttr() && !variable.getIsConst() &&
           !variable.getCName())
         candidates.push_back(variable);
@@ -1030,9 +1030,9 @@ struct ActorLift
   /// (including arms already moved into impls, and functions of vetoed
   /// actors — the attributes are pass input, not program).
   void stripAttributes() {
-    module->removeAttr(emitrust::kActorLiftActorsAttrName);
-    module->removeAttr(emitrust::kActorLiftLocalsAttrName);
-    module.walk([](emitrust::FuncOp fn) {
+    moduleOp->removeAttr(emitrust::kActorLiftActorsAttrName);
+    moduleOp->removeAttr(emitrust::kActorLiftLocalsAttrName);
+    moduleOp.walk([](emitrust::FuncOp fn) {
       fn->removeAttr(emitrust::kActorArmAttrName);
       fn->removeAttr(emitrust::kActorCrossAttrName);
       fn->removeAttr(emitrust::kActorDriverAttrName);

@@ -81,7 +81,7 @@ using namespace mlir::emitrust;
 
 CImporter::RecoveryCheckpoint CImporter::checkpointModule() {
   RecoveryCheckpoint checkpoint;
-  Block *body = module.getBody();
+  Block *body = moduleOp.getBody();
   checkpoint.anchor = body->empty() ? nullptr : &body->back();
   return checkpoint;
 }
@@ -154,7 +154,7 @@ void CImporter::resetPerFunctionState() {
 }
 
 void CImporter::rollbackTo(const RecoveryCheckpoint &checkpoint) {
-  Block *body = module.getBody();
+  Block *body = moduleOp.getBody();
   // Collect first, erase after: erasing while iterating the block would
   // invalidate the iterator, and the erase order among the collected
   // operations is irrelevant because none of them can reference another

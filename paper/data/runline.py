@@ -41,7 +41,7 @@ VALUE_FLAGS = {
     "-isystem",
 }
 
-RUN_RE = re.compile(r"^\s*(?://|/\*|#)\s*RUN:\s?(.*?)\s*$")
+RUN_RE = re.compile(r"^\s*(?://|/\*|#)\s*RUN:\s?(.*)")
 
 
 def _run_lines(text):
@@ -55,7 +55,7 @@ def _run_lines(text):
                 yield pending
                 pending = None
             continue
-        body = m.group(1)
+        body = m.group(1).rstrip()
         cont = body.endswith("\\")
         if cont:
             body = body[:-1]

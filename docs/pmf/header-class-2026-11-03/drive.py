@@ -34,7 +34,9 @@ INC = {
         S + "/brotli/c/include",
     ],
 }
-NOTE_RX = re.compile(r"^(?P<path>.*?):(?P<line>\d+):(?P<col>\d+): note: (?P<msg>.*)$")
+NOTE_RX = re.compile(
+    r"^(?P<path>[^:\n]*):(?P<line>\d+):(?P<col>\d+): note: (?P<msg>[^\n]*)$"
+)
 BX = os.environ.get("BX", str(HC_WORKTREE / "tools" / "emitrust-bx" / "emitrust-bx.py"))
 
 FK = ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl")

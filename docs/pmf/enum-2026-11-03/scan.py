@@ -1,4 +1,5 @@
 # Usage census of enums in the frontier TUs (main file + project headers), per FUNCTION.
+import itertools
 import json
 import subprocess
 import glob
@@ -167,8 +168,8 @@ def walk(x, f, func, parent, enumtypes, cur_file):
 for m, (tus, incs, excl) in mods.items():
     files = sorted(
         set(
-            sum(
-                [glob.glob(os.path.join(SRC, m == "woff2" and t or t)) for t in tus], []
+            itertools.chain.from_iterable(
+                glob.glob(os.path.join(SRC, m == "woff2" and t or t)) for t in tus
             )
         )
         - {os.path.join(SRC, e) for e in excl}
@@ -176,7 +177,11 @@ for m, (tus, incs, excl) in mods.items():
     for f in files:
         out = subprocess.run(
             ["clang++", "-std=c++17", "-fsyntax-only", "-Xclang", "-ast-dump=json"]
-            + sum([["-I", os.path.join(SRC, i)] for i in incs], [])
+            + list(
+                itertools.chain.from_iterable(
+                    ["-I", os.path.join(SRC, i)] for i in incs
+                )
+            )
             + [f],
             capture_output=True,
             text=True,

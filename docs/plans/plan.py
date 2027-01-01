@@ -299,7 +299,7 @@ def cmd_check(items, _args):
 
     # Cycle detection over blocked_by.
     WHITE, GRAY, BLACK = 0, 1, 2
-    color = {i: WHITE for i in idx}
+    color = dict.fromkeys(idx, WHITE)
 
     def visit(node, stack):
         color[node] = GRAY

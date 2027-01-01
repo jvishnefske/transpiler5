@@ -1164,7 +1164,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
         return emitError(loc)
                << "unsupported: conflicting redeclaration of '" << name << "'";
       if (!SymbolTable::symbolKnownUseEmpty(existing.getOperation(),
-                                            module.getOperation()))
+                                            moduleOp.getOperation()))
         return emitError(loc)
                << "unsupported: function '" << name << "' was called as "
                << existing.getFunctionType()
@@ -1202,7 +1202,7 @@ LogicalResult CImporter::importFunction(const clang::FunctionDecl *func,
   }
 
   OpBuilder::InsertionGuard guard(builder);
-  builder.setInsertionPointToEnd(module.getBody());
+  builder.setInsertionPointToEnd(moduleOp.getBody());
   auto funcOp = builder.create<func::FuncOp>(loc, name, functionType);
   if (methodOwner)
     funcOp->setAttr(emitrust::kMethodOfAttrName,
@@ -1898,7 +1898,7 @@ LogicalResult CImporter::importLiftedLambda(
   }
   FunctionType functionType = builder.getFunctionType(inputTypes, resultTypes);
   OpBuilder::InsertionGuard guard(builder);
-  builder.setInsertionPointToEnd(module.getBody());
+  builder.setInsertionPointToEnd(moduleOp.getBody());
   auto funcOp = builder.create<func::FuncOp>(loc, name, functionType);
   functions[name] = funcOp;
   lambdaLocals[var] =
@@ -2357,7 +2357,7 @@ LogicalResult CImporter::emitVaClone(const clang::FunctionDecl *func,
            << "' collides with an existing symbol";
 
   OpBuilder::InsertionGuard guard(builder);
-  builder.setInsertionPointToEnd(module.getBody());
+  builder.setInsertionPointToEnd(moduleOp.getBody());
   auto funcOp = builder.create<func::FuncOp>(loc, clone.name, functionType);
   functions[clone.name] = funcOp;
 
@@ -2765,13 +2765,13 @@ LogicalResult CImporter::rejectOrphanOwnerMethods() {
   // struct this module defines. Collect first, erase after — the walk and
   // the erase cannot be interleaved over the same op range.
   SmallVector<func::FuncOp> orphans;
-  for (auto funcOp : module.getOps<func::FuncOp>()) {
+  for (auto funcOp : moduleOp.getOps<func::FuncOp>()) {
     auto methodOf =
         funcOp->getAttrOfType<StringAttr>(emitrust::kMethodOfAttrName);
     if (!methodOf)
       continue;
     if (llvm::isa_and_nonnull<emitrust::StructDefOp>(
-            SymbolTable::lookupSymbolIn(module, methodOf.getValue())))
+            SymbolTable::lookupSymbolIn(moduleOp, methodOf.getValue())))
       continue;
     orphans.push_back(funcOp);
   }
@@ -3184,7 +3184,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // infinities, but Rust spells NaN as "NaN" where C prints "nan" with a
     // leading '-' when the sign bit is set. Emitted once per module, after
     // all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3214,7 +3214,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // observed — plus the one stdout case where the raw write would have
     // reordered output against a later side-effecting argument.
     // Emitted once per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr("fn __emitrust_fmt_c(x: i32) -> char {\n"
@@ -3238,7 +3238,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // cannot be decided there, so it is decided HERE, at the push: the crate
     // aborts rather than silently storing two bytes for one. Emitted once
     // per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3256,7 +3256,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // per-byte `u8 as char` conversion is exact for ASCII contents (the
     // importer rejects non-ASCII string data, design.md C99-47). Emitted
     // once per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3273,7 +3273,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // `take(n)` mirrors by stopping at the slice end. ASCII-only like
     // `__emitrust_cstr`. Emitted once per module, after all imported
     // items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3294,7 +3294,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // never enough, because the two would then have different BUFFERING
     // MODELS and a non-flushing termination would reorder them.
     // Emitted once per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3313,7 +3313,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // when the precision bounds the read, which `take` mirrors by
     // stopping at the slice end). Raw bytes like the unbounded form.
     // Emitted once per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3341,7 +3341,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // A negative `prec` means "no precision"; flag bit 1 is '-' (left
     // align), matching the `__emitrust_fmt_int` flag bitmask. Emitted once
     // per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3376,7 +3376,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // 128..=255. FR-228: shares the crate-wide stdout WRITER with
     // `print!`, not merely its lock.
     // Emitted once per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr("fn __emitrust_byte_out(b: i8) {\n"
@@ -3391,7 +3391,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // `char`/`signed char`/`unsigned char` value, where the
     // `__emitrust_fmt_c` char widening would emit two-byte UTF-8 for
     // 128..=255. Emitted once per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3414,7 +3414,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
       continue;
     std::string rows = std::to_string(dims.first);
     std::string cols = std::to_string(dims.second);
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr("fn __emitrust_chunk_" + rows + "x" + cols +
@@ -3439,7 +3439,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // padding, '0' is ignored next to '-' or a precision — all exactly
     // C's rules (validated byte-exactly against glibc). Flag bits:
     // '-'=1, '0'=2, '+'=4, ' '=8, '#'=16, uppercase=32.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3494,7 +3494,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
   }
   if (needsIntFormatSignedHelper && !intFormatSignedHelperEmitted) {
     intFormatSignedHelperEmitted = true;
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3506,7 +3506,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
   }
   if (needsIntFormatUnsignedHelper && !intFormatUnsignedHelperEmitted) {
     intFormatUnsignedHelperEmitted = true;
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3532,7 +3532,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // with spaces even under '0', as glibc does. Validated byte-exactly
     // against glibc across structured and fuzzed batteries. Flag bits as
     // in `__emitrust_fmt_int`; conv: 0=f, 1=e, 2=g.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3692,7 +3692,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // byte inverts the widening exactly. A code point above 0xff cannot
     // reach here (no non-ASCII string data survives import), and if one
     // ever did the assert stops the crate loudly instead of truncating.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -3726,7 +3726,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // of its UTF-8 encoding, so a `%c`/`%s` byte >= 0x80 occupies one
     // destination byte and counts once — both toward the truncation bound
     // and toward the return value.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -4388,7 +4388,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
         emittedStringHelpers.contains(helper.name))
       continue;
     emittedStringHelpers.insert(helper.name);
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(helper.source));
@@ -4400,7 +4400,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
     // region includes the terminating NUL, so `position` always finds one;
     // the `unwrap_or` fallback merely keeps the helper total. Emitted once
     // per module, after all imported items.
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -4586,7 +4586,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
         emittedFileHelpers.contains(helper.name))
       continue;
     emittedFileHelpers.insert(helper.name);
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(helper.source));
@@ -5057,7 +5057,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
         emittedScanHelpers.contains(helper.name))
       continue;
     emittedScanHelpers.insert(helper.name);
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(helper.source));
@@ -5135,7 +5135,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
         emittedCtypeHelpers.contains(helper.name))
       continue;
     emittedCtypeHelpers.insert(helper.name);
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(helper.source));
@@ -5146,7 +5146,7 @@ LogicalResult CImporter::importTranslationUnit(clang::ASTContext &context,
   // destructures a field read back into that pair.
   if (neededPoolHelpers && !poolHelpersEmitted) {
     poolHelpersEmitted = true;
-    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+    OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
     moduleBuilder.create<emitrust::VerbatimOp>(
         UnknownLoc::get(builder.getContext()),
         moduleBuilder.getStringAttr(
@@ -5190,7 +5190,7 @@ void CImporter::emitStdoutRuntime() {
   bool usesPrint = false;
   bool usesPrintln = false;
   llvm::SmallVector<emitrust::CallOpaqueOp> exits;
-  module.walk([&](emitrust::CallOpaqueOp call) {
+  moduleOp.walk([&](emitrust::CallOpaqueOp call) {
     llvm::StringRef callee = call.getCallee();
     if (callee == "print!")
       usesPrint = true;
@@ -5225,7 +5225,7 @@ void CImporter::emitStdoutRuntime() {
   // alias form left `mod tu1`'s `println!` bound to the std prelude).
   // Sequential creation from one begin-of-block builder keeps the items in
   // this order.
-  OpBuilder moduleBuilder = OpBuilder::atBlockBegin(module.getBody());
+  OpBuilder moduleBuilder = OpBuilder::atBlockBegin(moduleOp.getBody());
   Location loc = UnknownLoc::get(builder.getContext());
   auto item = [&](llvm::StringRef text) {
     auto verbatim = moduleBuilder.create<emitrust::VerbatimOp>(

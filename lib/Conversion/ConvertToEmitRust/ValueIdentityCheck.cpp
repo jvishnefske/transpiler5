@@ -1000,22 +1000,22 @@ struct EmitRustValueIdentityCheck
   static constexpr uint64_t kStepBudget = 10'000'000;
 
   void runOnOperation() override {
-    ModuleOp module = getOperation();
+    ModuleOp moduleOp = getOperation();
 
     ModuleOp preModule;
     ModuleOp postModule;
     OwningOpRef<ModuleOp> converted;
     if (std::optional<StagedModulePair> staged =
-            detectStagedModulePair(module)) {
+            detectStagedModulePair(moduleOp)) {
       preModule = staged->before;
       postModule = staged->after;
     } else {
-      preModule = module;
+      preModule = moduleOp;
       FailureOr<OwningOpRef<ModuleOp>> convertedOrFailure =
-          cloneAndConvert(module);
+          cloneAndConvert(moduleOp);
       if (failed(convertedOrFailure)) {
-        module.emitError("value identity check: internal "
-                         "convert-to-emitrust pipeline failed");
+        moduleOp.emitError("value identity check: internal "
+                           "convert-to-emitrust pipeline failed");
         return signalPassFailure();
       }
       converted = std::move(*convertedOrFailure);

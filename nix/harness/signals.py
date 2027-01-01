@@ -168,7 +168,7 @@ def from_realworld(path, min_demand):
     if not path or not os.path.exists(path):
         return [], []
     tags = {}
-    line_re = re.compile(r"REJECTED\b.*?\[([^\]]+)\]")
+    line_re = re.compile(r"REJECTED\b[^\[]*\[([^\]]+)\]")
     with open(checked_path(path)) as f:
         for line in f:
             m = line_re.search(line)

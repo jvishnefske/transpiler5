@@ -373,7 +373,7 @@ struct ProgressReport {
 ///
 /// \param module the module about to be rendered into the crate.
 /// \returns the set of emitted symbol names, module-level and in-impl.
-llvm::StringSet<> collectEmittedSymbols(mlir::ModuleOp module);
+llvm::StringSet<> collectEmittedSymbols(mlir::ModuleOp moduleOp);
 
 /// Joins the item graph, the rejection ledger, the emitted symbol table, and
 /// (FR-49) the item coloring into a report.

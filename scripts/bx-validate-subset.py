@@ -344,7 +344,7 @@ def compare(rows, old, names):
     return problems
 
 
-TRAP = re.compile(r"^// trap: (.+?) -- (.*)$")
+TRAP = re.compile(r"^// trap: (\S(?:[^-]|-(?!-))*) -- (.*)$")
 
 
 def trap_of(path):

@@ -99,12 +99,12 @@ struct ActorThread
     : public mlir::emitrust::impl::EmitRustActorThreadBase<ActorThread> {
   using EmitRustActorThreadBase::EmitRustActorThreadBase;
 
-  ModuleOp module;
+  ModuleOp moduleOp;
 
   void runOnOperation() override {
-    module = getOperation();
+    moduleOp = getOperation();
     auto listAttr =
-        module->getAttrOfType<ArrayAttr>(emitrust::kActorThreadAttrName);
+        moduleOp->getAttrOfType<ArrayAttr>(emitrust::kActorThreadAttrName);
     if (!listAttr)
       return; // The common case: nothing selected, nothing touched.
     for (Attribute entry : listAttr) {
@@ -115,14 +115,14 @@ struct ActorThread
           modeStr ? emitrust::symbolizeActorMode(modeStr.getValue())
                   : std::nullopt;
       if (!name || !mode) {
-        module.emitError("malformed ")
+        moduleOp.emitError("malformed ")
             << emitrust::kActorThreadAttrName
             << " entry: expected {name, mode = \"threaded\"|\"async\"}";
         return signalPassFailure();
       }
       threadOne(name, *mode);
     }
-    module->removeAttr(emitrust::kActorThreadAttrName);
+    moduleOp->removeAttr(emitrust::kActorThreadAttrName);
   }
 
   /// Threads a single selected actor; every failure mode either skips
@@ -130,11 +130,11 @@ struct ActorThread
   /// warning (lifted but thread-ineligible: stays same-thread).
   void threadOne(StringAttr name, emitrust::ActorMode mode) {
     auto structDef = dyn_cast_or_null<emitrust::StructDefOp>(
-        SymbolTable::lookupSymbolIn(module, name));
+        SymbolTable::lookupSymbolIn(moduleOp, name));
     if (!structDef)
       return; // Lift-demoted (or field-less): never lifted, skip silently.
     emitrust::ImplOp impl;
-    for (emitrust::ImplOp candidate : module.getOps<emitrust::ImplOp>())
+    for (emitrust::ImplOp candidate : moduleOp.getOps<emitrust::ImplOp>())
       // W2.17: a trait impl (`impl Drop for T`) is not a method table; only
       // the INHERENT impl carries the arms a mailbox could serve.
       if (candidate.getStructName() == name.getValue() &&
@@ -152,7 +152,7 @@ struct ActorThread
     emitrust::FuncOp driver;
     emitrust::VariableOp actorVar;
     unsigned count = 0;
-    for (emitrust::FuncOp fn : module.getOps<emitrust::FuncOp>())
+    for (emitrust::FuncOp fn : moduleOp.getOps<emitrust::FuncOp>())
       fn.walk([&](emitrust::VariableOp variable) {
         auto lvalue =
             cast<emitrust::LValueType>(variable.getResult().getType());
@@ -265,7 +265,7 @@ struct ActorThread
   /// Every emitrust.func in the module, incl. impl methods.
   SmallVector<emitrust::FuncOp> collectAllFuncs() {
     SmallVector<emitrust::FuncOp> funcs;
-    module.walk([&](emitrust::FuncOp fn) { funcs.push_back(fn); });
+    moduleOp.walk([&](emitrust::FuncOp fn) { funcs.push_back(fn); });
     return funcs;
   }
 

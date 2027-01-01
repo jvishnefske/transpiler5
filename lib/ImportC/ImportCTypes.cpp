@@ -703,17 +703,17 @@ static bool isDefaultableValueType(Type type) {
 void CImporter::requireModuleUse(llvm::StringRef path) {
   if (!emittedModuleUses.insert(path).second)
     return;
-  Block *body = module.getBody();
+  Block *body = moduleOp.getBody();
   Operation *lastUse = nullptr;
   for (Operation &op : *body)
     if (llvm::isa<emitrust::UseOp>(&op))
       lastUse = &op;
-  OpBuilder moduleBuilder(module.getContext());
+  OpBuilder moduleBuilder(moduleOp.getContext());
   if (lastUse)
     moduleBuilder.setInsertionPointAfter(lastUse);
   else
     moduleBuilder.setInsertionPointToStart(body);
-  moduleBuilder.create<emitrust::UseOp>(module.getLoc(),
+  moduleBuilder.create<emitrust::UseOp>(moduleOp.getLoc(),
                                         moduleBuilder.getStringAttr(path));
 }
 
@@ -953,7 +953,7 @@ FailureOr<Type> CImporter::mapStdLibraryType(const clang::RecordDecl *decl,
     auto [it, inserted] = variantEnumAlternatives.try_emplace(
         enumName, llvm::SmallVector<Type, 2>(mapped));
     if (inserted) {
-      OpBuilder moduleBuilder = OpBuilder::atBlockEnd(module.getBody());
+      OpBuilder moduleBuilder = OpBuilder::atBlockEnd(moduleOp.getBody());
       moduleBuilder.create<emitrust::DataEnumDefOp>(
           loc, moduleBuilder.getStringAttr(enumName),
           moduleBuilder.getStrArrayAttr({"V0", "V1"}),

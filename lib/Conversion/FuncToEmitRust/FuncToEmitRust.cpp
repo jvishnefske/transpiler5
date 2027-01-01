@@ -131,16 +131,16 @@ struct FuncOpConversion : public OpConversionPattern<func::FuncOp> {
   /// and routing the destructor into the inherent one (which is what a
   /// name-only lookup does, measured) would render it as an ordinary method
   /// named `drop` instead of a `Drop` impl.
-  static emitrust::ImplOp getOrCreateImpl(ModuleOp module, Location loc,
+  static emitrust::ImplOp getOrCreateImpl(ModuleOp moduleOp, Location loc,
                                           StringAttr structName,
                                           StringAttr traitName,
                                           ConversionPatternRewriter &rewriter) {
-    for (auto implOp : module.getOps<emitrust::ImplOp>())
+    for (auto implOp : moduleOp.getOps<emitrust::ImplOp>())
       if (implOp.getStructName() == structName.getValue() &&
           implOp.getTraitNameAttr() == traitName)
         return implOp;
     OpBuilder::InsertionGuard guard(rewriter);
-    rewriter.setInsertionPointToEnd(module.getBody());
+    rewriter.setInsertionPointToEnd(moduleOp.getBody());
     auto implOp = rewriter.create<emitrust::ImplOp>(loc, structName, traitName);
     rewriter.createBlock(&implOp.getBody());
     return implOp;
@@ -188,9 +188,9 @@ struct FuncOpConversion : public OpConversionPattern<func::FuncOp> {
     bool isDropImpl = funcOp->hasAttr(emitrust::kDropImplAttrName);
     StringRef newName = isDropImpl ? StringRef("drop") : funcOp.getName();
     if (methodOf) {
-      auto module = funcOp->getParentOfType<ModuleOp>();
+      auto moduleOp = funcOp->getParentOfType<ModuleOp>();
       emitrust::ImplOp implOp = getOrCreateImpl(
-          module, funcOp.getLoc(), methodOf,
+          moduleOp, funcOp.getLoc(), methodOf,
           isDropImpl ? rewriter.getStringAttr("Drop") : StringAttr(), rewriter);
       rewriter.setInsertionPointToEnd(&implOp.getBody().front());
     }
