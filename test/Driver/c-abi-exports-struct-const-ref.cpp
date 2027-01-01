@@ -1,0 +1,34 @@
+// FR-182: the CONST arm of class 1. A struct pointer parameter reaches the
+// emitter as `!emitrust.mut_ref<struct>` or `!emitrust.ref<struct>`, and the
+// two are not interchangeable in the generated wrapper: `&mut *p` on a `&T`
+// parameter is rustc E0596 and the whole crate is lost. The C importer
+// currently produces the `mut_ref` form for every C pointer parameter, so the
+// `ref` form has exactly one producer -- a C++ `const T&` -- and that is what
+// this file exists to keep covered. Without it the `*const T` / `&*p` half of
+// the wrapper is dead code that nothing would notice going wrong.
+//
+// The function is `extern "C"`, so it is a module-scope free function with a
+// bare C symbol, exactly like the C cases in c-abi-exports-structs.c; a C++
+// MEMBER stays refused (its receiver is synthesized and its symbol is not a
+// name C ever had), which c-abi-exports-actor-cxx.cpp pins.
+//
+// RUN: emitrust-cc --emit=crate --crate-type=lib --c-abi-exports %s -o %t.cabi 2>%t.cabi.err
+// RUN: not grep . %t.cabi.err
+// RUN: cat %t.cabi/src/lib.rs | FileCheck %S/Inputs/c-abi-exports-struct-const-ref.cpp.checks --check-prefix=CABI
+//
+// A const reference is a SHARED borrow: the wrapper must not fabricate a
+// mutable one out of it.
+// RUN: not grep '&mut' %t.cabi/src/lib.rs
+// RUN: not grep '\*mut' %t.cabi/src/lib.rs
+//
+// RUN: emitrust-cc --emit=crate --crate-type=lib %s -o %t.plain 2>%t.plain.err
+// RUN: not grep . %t.plain.err
+// RUN: sed '/^#\[export_name/,$d' %t.cabi/src/lib.rs | grep -v '^#\[repr(C)\]$' | grep -v '^const _: () = assert!' > %t.cabi.stripped
+// RUN: diff %t.plain/src/lib.rs %t.cabi.stripped
+
+struct P {
+  int x;
+  int y;
+};
+
+extern "C" int psum(const P &p) { return p.x + p.y; }
