@@ -34,9 +34,10 @@ def test_allowed_roots_include_the_env_list(monkeypatch, tmp_path):
     b.mkdir()
     monkeypatch.setenv(S.ROOTS_ENV, os.pathsep.join([str(a), "", str(b)]))
     roots = S.allowed_roots()
-    assert os.path.realpath(a) in roots and os.path.realpath(b) in roots
+    assert os.path.realpath(a) in roots
+    assert os.path.realpath(b) in roots
     assert S.REPO_ROOT in roots
-    assert "/nix/store" in roots or os.path.realpath("/nix/store") in roots
+    assert os.path.realpath("/nix/store") in roots
 
 
 def test_a_path_inside_a_root_resolves_to_its_real_path(tmp_path):

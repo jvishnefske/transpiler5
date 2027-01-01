@@ -97,7 +97,7 @@ def test_discover_finds_every_evaluable_case(corpus):
     by = {c.rel_name.split("/")[-1]: c for c in cases}
 
     ex = by["sum"]
-    assert not ex.is_library and ex.naming == "n/a" and ex.crate_name == "driver"
+    assert (ex.is_library, ex.naming, ex.crate_name) == (False, "n/a", "driver")
     assert ex.glob_sources == [
         str(corpus / "Public-Tests/B01/sum/test_case/src/main.c")
     ]
@@ -248,7 +248,7 @@ def test_filtered_compdb_keeps_one_entry_per_source(tmp_path):
     none, err = TE.filtered_compdb(
         tmp_path, {str(tmp_path / "b.c")}, "blake", tmp_path / "o3.json"
     )
-    assert none is None and err == "no compile command for b.c"
+    assert (none, err) == (None, "no compile command for b.c")
 
 
 # ------------------------------------------------------- diagnostics text
@@ -520,7 +520,8 @@ def test_summarize_reports_the_criterion_and_the_miscompiles(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "denominator: 6 evaluable cases (2 case dirs excluded" in out
     assert "CASES PASSING ALL VECTORS: 2/6 (33.3%)" in out
-    assert "  exec: 1/4" in out and "  _lib: 1/2" in out
+    assert "  exec: 1/4" in out
+    assert "  _lib: 1/2" in out
     assert "(excludes 1 case(s) the corpus does not fail" in out
     assert "VECTORS: passed=5 failed=1 skipped(has_ub)=2" in out
     assert "NOTE: 1 case(s) fell back to globbed sources" in out
