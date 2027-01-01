@@ -200,7 +200,8 @@ template <> struct CImporterHelper<StmtDispatchHelperTag> {
     if (const auto *record = llvm::dyn_cast<clang::RecordDecl>(decl))
       return imp.importRecord(record, imp.translateLoc(record->getBeginLoc()));
     if (const auto *enumDecl = llvm::dyn_cast<clang::EnumDecl>(decl))
-      return imp.importEnum(enumDecl, imp.translateLoc(enumDecl->getBeginLoc()));
+      return imp.importEnum(enumDecl,
+                            imp.translateLoc(enumDecl->getBeginLoc()));
     // A block-scope function declaration has external linkage
     // (C11 6.2.2p5), so it is hoisted to module scope and imported
     // through the same path as a file-scope prototype (including the
@@ -788,12 +789,10 @@ static LogicalResult rejectDropLocalScope(Location loc) {
                            "outside a function, loop, or branch body";
 }
 
-static LogicalResult
-validateDropScopeLoopOrBranch(const clang::Stmt *stmtParent,
-                              const clang::CompoundStmt *block,
-                              const clang::Stmt *&node,
-                              llvm::SmallVectorImpl<DropScopeStep> &steps,
-                              Location loc) {
+static LogicalResult validateDropScopeLoopOrBranch(
+    const clang::Stmt *stmtParent, const clang::CompoundStmt *block,
+    const clang::Stmt *&node, llvm::SmallVectorImpl<DropScopeStep> &steps,
+    Location loc) {
   if (const auto *forStmt =
           llvm::dyn_cast_or_null<clang::ForStmt>(stmtParent)) {
     if (forStmt->getBody() != block)
@@ -880,8 +879,8 @@ LogicalResult CImporter::checkDropLocalScope(const clang::VarDecl *var,
         return rejectDropLocalScope(loc);
       break;
     }
-    if (failed(validateDropScopeLoopOrBranch(stmtParent, block, node, steps,
-                                             loc)))
+    if (failed(
+            validateDropScopeLoopOrBranch(stmtParent, block, node, steps, loc)))
       return failure();
   }
   // FR-193 item 6: the scope is modelled, but the LIFT can still move a side
@@ -1175,12 +1174,10 @@ template <> struct CImporterHelper<LocalVarHelperTag> {
     return imp.emitAggregateInitList(place, mlirType, list, var);
   }
 
-  static LogicalResult emitPlaceLocalInit(CImporter &imp, Value place,
-                                          Type mlirType,
-                                          const clang::VarDecl *var,
-                                          const clang::Expr *init,
-                                          bool isStlOpaque, bool isAggregate,
-                                          Location loc) {
+  static LogicalResult
+  emitPlaceLocalInit(CImporter &imp, Value place, Type mlirType,
+                     const clang::VarDecl *var, const clang::Expr *init,
+                     bool isStlOpaque, bool isAggregate, Location loc) {
     // W2.14: a std::variant local's initializer is a CXXConstructExpr
     // (the converting ctor from an alternative value, or the
     // NON-vacuous default ctor — variant's is not trivial, so
@@ -1522,12 +1519,10 @@ template <> struct CImporterHelper<CxxConstructHelperTag> {
     return imp.storeToPlace(fieldLoc, fieldPlace, *value);
   }
 
-  static FailureOr<Value>
-  resolveDecompStructMemberPlace(CImporter &imp, Value holdingPlace,
-                                 clang::QualType holdingType,
-                                 const clang::BindingDecl *binding,
-                                 size_t index, size_t numBindings,
-                                 Location bindingLoc) {
+  static FailureOr<Value> resolveDecompStructMemberPlace(
+      CImporter &imp, Value holdingPlace, clang::QualType holdingType,
+      const clang::BindingDecl *binding, size_t index, size_t numBindings,
+      Location bindingLoc) {
     // Struct-shaped sources decompose field-wise, in declaration order.
     // For std::pair the tuple-like protocol's get<0>/get<1> are BY
     // DEFINITION .first/.second, so the zip is exact. For any other
@@ -1562,10 +1557,9 @@ template <> struct CImporterHelper<CxxConstructHelperTag> {
     if (failed(fieldType))
       return failure();
     return imp.builder
-        .create<emitrust::MemberOp>(bindingLoc,
-                                    emitrust::LValueType::get(*fieldType),
-                                    holdingPlace,
-                                    imp.builder.getStringAttr(field->getName()))
+        .create<emitrust::MemberOp>(
+            bindingLoc, emitrust::LValueType::get(*fieldType), holdingPlace,
+            imp.builder.getStringAttr(field->getName()))
         .getResult();
   }
 };
@@ -1576,8 +1570,9 @@ LogicalResult CImporter::emitCXXConstructInit(
   if (!ctor)
     return emitError(loc) << "unsupported: copy/move construction";
   if (ctor->isCopyOrMoveConstructor()) {
-    if (auto res = CImporterHelper<CxxConstructHelperTag>::tryEmitCopyOrMoveCtor(
-            *this, place, construct, ctor, loc))
+    if (auto res =
+            CImporterHelper<CxxConstructHelperTag>::tryEmitCopyOrMoveCtor(
+                *this, place, construct, ctor, loc))
       return *res;
   }
   // A default construction (0 args) whose constructor is NOT user-provided —
@@ -1650,15 +1645,17 @@ LogicalResult CImporter::emitDefaultConstructInit(
     // call `emitCXXConstructInit` builds everywhere else, applied to
     // `place.base` rather than to a field of `place`.
     if (init->isBaseInitializer()) {
-      if (failed(CImporterHelper<CxxConstructHelperTag>::emitDefaultCtorBaseInit(
-              *this, place, init)))
+      if (failed(
+              CImporterHelper<CxxConstructHelperTag>::emitDefaultCtorBaseInit(
+                  *this, place, init)))
         return failure();
       continue;
     }
     if (!init->isMemberInitializer())
       continue;
-    if (failed(CImporterHelper<CxxConstructHelperTag>::emitDefaultCtorMemberInit(
-            *this, place, init, loc)))
+    if (failed(
+            CImporterHelper<CxxConstructHelperTag>::emitDefaultCtorMemberInit(
+                *this, place, init, loc)))
       return failure();
   }
   return success();
@@ -1720,10 +1717,10 @@ CImporter::emitDecompositionDecl(const clang::DecompositionDecl *decomp) {
                   holdingPlace, indexValue)
               .getResult();
     } else {
-      memberPlace =
-          CImporterHelper<CxxConstructHelperTag>::resolveDecompStructMemberPlace(
-              *this, holdingPlace, holdingType, binding, index, bindings.size(),
-              bindingLoc);
+      memberPlace = CImporterHelper<CxxConstructHelperTag>::
+          resolveDecompStructMemberPlace(*this, holdingPlace, holdingType,
+                                         binding, index, bindings.size(),
+                                         bindingLoc);
       if (failed(memberPlace))
         return failure();
     }
@@ -1989,9 +1986,8 @@ rejectStlBoxConstruct(const clang::CXXConstructExpr *construct, Location loc) {
   }
   if (!ctor || ctor->isDefaultConstructor() || construct->getNumArgs() == 0 ||
       allDefaultOrNull)
-    return emitError(loc)
-           << "unsupported: a Box<T> cannot be null, so a "
-              "default-constructed std::unique_ptr has no image";
+    return emitError(loc) << "unsupported: a Box<T> cannot be null, so a "
+                             "default-constructed std::unique_ptr has no image";
   return emitError(loc)
          << "unsupported: this std::unique_ptr initializer shape is not "
             "supported (only std::make_unique<T>(args) is recognized)";
@@ -2151,11 +2147,9 @@ template <> struct CImporterHelper<StlInitHelperTag> {
     return success();
   }
 
-  static FailureOr<Value>
-  emitStlOptionalConstruct(CImporter &imp, Type stlType,
-                           emitrust::OpaqueType opaque,
-                           const clang::CXXConstructExpr *construct,
-                           Location loc) {
+  static FailureOr<Value> emitStlOptionalConstruct(
+      CImporter &imp, Type stlType, emitrust::OpaqueType opaque,
+      const clang::CXXConstructExpr *construct, Location loc) {
     llvm::SmallVector<const clang::Expr *> realArgs;
     for (const clang::Expr *arg : construct->arguments())
       if (!llvm::isa<clang::CXXDefaultArgExpr>(arg))
@@ -2193,11 +2187,9 @@ template <> struct CImporterHelper<StlInitHelperTag> {
               "supported";
   }
 
-  static std::optional<FailureOr<Value>>
-  tryEmitStlStringLiteralConstruct(CImporter &imp, Type stlType,
-                                   emitrust::OpaqueType opaque,
-                                   const clang::CXXConstructExpr *construct,
-                                   Location loc) {
+  static std::optional<FailureOr<Value>> tryEmitStlStringLiteralConstruct(
+      CImporter &imp, Type stlType, emitrust::OpaqueType opaque,
+      const clang::CXXConstructExpr *construct, Location loc) {
     if (opaque.getValue() != "String" || construct->getNumArgs() < 1)
       return std::nullopt;
     for (const clang::Expr *arg : llvm::drop_begin(construct->arguments()))
@@ -3815,9 +3807,8 @@ static bool arrayMatchesPointeeLevel(clang::ASTContext &ctx,
 struct PointerLocalHelperTag {};
 
 template <> struct CImporterHelper<PointerLocalHelperTag> {
-  static LogicalResult emitPoolHandleLocal(CImporter &imp,
-                                           const clang::VarDecl *var,
-                                           Location loc) {
+  static LogicalResult
+  emitPoolHandleLocal(CImporter &imp, const clang::VarDecl *var, Location loc) {
     // W4.2e Part B (FR-39): a node-pool handle is a nullable pool index -- an
     // i64 index cell plus an i1 non-null cell (the CTS-P8 shape) -- decomposed
     // against the shared pool as its backing. `h->field` subscripts the pool
@@ -3938,7 +3929,8 @@ template <> struct CImporterHelper<PointerLocalHelperTag> {
           wildcard ||
           imp.astContext().hasSameUnqualifiedType(pointee, baseElement) ||
           (!imp.astContext().getLangOpts().CPlusPlus &&
-           imp.isByteRegionAggregate(baseElement) && imp.isU8ScalarType(pointee));
+           imp.isByteRegionAggregate(baseElement) &&
+           imp.isU8ScalarType(pointee));
       auto baseInfo = imp.pointerLocals.find(base);
       if (baseInfo == imp.pointerLocals.end() || !baseInfo->second.cursorCell ||
           !elementOk)
@@ -3947,7 +3939,8 @@ template <> struct CImporterHelper<PointerLocalHelperTag> {
       return success();
     }
     if (!imp.astContext().getLangOpts().CPlusPlus &&
-        imp.isByteRegionAggregate(base->getType()) && imp.isU8ScalarType(pointee)) {
+        imp.isByteRegionAggregate(base->getType()) &&
+        imp.isU8ScalarType(pointee)) {
       // FR-93 (C path only): a LOCAL byte-region aggregate base — its
       // own flat byte array, cursored at absolute byte offsets (the
       // dot-root window form of the same shape).
@@ -4282,12 +4275,13 @@ template <> struct CImporterHelper<PointerLocalHelperTag> {
     return success();
   }
 
-  static FailureOr<Value> resolveSingleBaseCursor(
-      CImporter &imp, const clang::VarDecl *base,
-      const PointerBaseBinding &binding,
-      const clang::ConstantArrayType *memberArray, clang::QualType pointee,
-      bool wildcard, const PointerRegion *region, Location loc,
-      Location bindLoc) {
+  static FailureOr<Value>
+  resolveSingleBaseCursor(CImporter &imp, const clang::VarDecl *base,
+                          const PointerBaseBinding &binding,
+                          const clang::ConstantArrayType *memberArray,
+                          clang::QualType pointee, bool wildcard,
+                          const PointerRegion *region, Location loc,
+                          Location bindLoc) {
     if (binding.member && memberArray) {
       // FR-93: a member-ARRAY base (`p = s->arr`) is a cursored element
       // run over the member's own place — the (backing, cursor) local
@@ -4324,7 +4318,8 @@ template <> struct CImporterHelper<PointerLocalHelperTag> {
       return imp.createEntryAlloca(loc, imp.builder.getIntegerType(64));
     }
     if (!imp.astContext().getLangOpts().CPlusPlus &&
-        imp.isByteRegionAggregate(base->getType()) && imp.isU8ScalarType(pointee)) {
+        imp.isByteRegionAggregate(base->getType()) &&
+        imp.isU8ScalarType(pointee)) {
       // FR-93 (C path only): a LOCAL byte-region aggregate base bound
       // through a member window decay (`q = s.iv`): the aggregate is its
       // own flat byte array, walked at absolute byte offsets exactly like
@@ -4554,9 +4549,8 @@ template <> struct CImporterHelper<PointerAssignHelperTag> {
     Block *trueBlock = imp.createBlock();
     Block *falseBlock = imp.createBlock();
     Block *endBlock = imp.createBlock();
-    imp.builder.create<cf::CondBranchOp>(loc, *condition, trueBlock,
-                                         ValueRange(), falseBlock,
-                                         ValueRange());
+    imp.builder.create<cf::CondBranchOp>(
+        loc, *condition, trueBlock, ValueRange(), falseBlock, ValueRange());
     imp.builder.setInsertionPointToEnd(trueBlock);
     if (failed(imp.storePointerAssign(loc, ptr, conditional->getTrueExpr())))
       return failure();
@@ -4662,8 +4656,8 @@ template <> struct CImporterHelper<PointerAssignHelperTag> {
                   "different object";
       index = value.baseIndex;
     } else {
-      const auto *found = llvm::find(info.multiBases,
-                                     PointerBaseKey{value.base, value.member});
+      const auto *found =
+          llvm::find(info.multiBases, PointerBaseKey{value.base, value.member});
       if (!value.base || found == info.multiBases.end()) // Defensive.
         return emitError(loc)
                << "unsupported: pointer assignment would rebind to a "
@@ -4716,8 +4710,9 @@ LogicalResult CImporter::storePointerAssign(Location loc,
   if (it == pointerLocals.end())
     return CImporterHelper<PointerAssignHelperTag>::storeNonLocalPointerAssign(
         *this, loc, ptr, rhs);
-  if (auto cond = CImporterHelper<PointerAssignHelperTag>::
-          tryStoreConditionalPointerAssign(*this, loc, ptr, rhs))
+  if (auto cond = CImporterHelper<
+          PointerAssignHelperTag>::tryStoreConditionalPointerAssign(*this, loc,
+                                                                    ptr, rhs))
     return *cond;
   const PointerLocalInfo &info = it->second;
   // W4.2e Part B (FR-39): a node-pool handle assignment (malloc append,
@@ -5192,10 +5187,9 @@ template <> struct CImporterHelper<IfAndRangeHelperTag> {
     Block *thenBlock = imp.createBlock();
     Block *elseBlock = stmt->getElse() ? imp.createBlock() : nullptr;
     Block *contBlock = imp.createBlock();
-    imp.builder.create<cf::CondBranchOp>(loc, condition, thenBlock,
-                                         ValueRange(),
-                                         elseBlock ? elseBlock : contBlock,
-                                         ValueRange());
+    imp.builder.create<cf::CondBranchOp>(
+        loc, condition, thenBlock, ValueRange(),
+        elseBlock ? elseBlock : contBlock, ValueRange());
 
     imp.builder.setInsertionPointToEnd(thenBlock);
     if (failed(imp.emitStmt(stmt->getThen())))
@@ -5222,17 +5216,16 @@ template <> struct CImporterHelper<IfAndRangeHelperTag> {
     return success();
   }
 
-  static LogicalResult classifyCXXRangeContainer(
-      CImporter &imp, emitrust::LValueType rangeLValue,
-      emitrust::OpaqueType &vecType, emitrust::ArrayType &arrayType,
-      bool &isMapRange, bool &isSetRange, Type &elementType, Type &mapValueType,
-      Location loc) {
+  static LogicalResult
+  classifyCXXRangeContainer(CImporter &imp, emitrust::LValueType rangeLValue,
+                            emitrust::OpaqueType &vecType,
+                            emitrust::ArrayType &arrayType, bool &isMapRange,
+                            bool &isSetRange, Type &elementType,
+                            Type &mapValueType, Location loc) {
     // Element type: a Vec<T> opaque, a std::array-mapped !emitrust.array,
     // or (W2.20) a BTreeMap/BTreeSet opaque.
-    vecType =
-        llvm::dyn_cast<emitrust::OpaqueType>(rangeLValue.getValueType());
-    arrayType =
-        llvm::dyn_cast<emitrust::ArrayType>(rangeLValue.getValueType());
+    vecType = llvm::dyn_cast<emitrust::OpaqueType>(rangeLValue.getValueType());
+    arrayType = llvm::dyn_cast<emitrust::ArrayType>(rangeLValue.getValueType());
     isMapRange = vecType && imp.isStlMapOpaque(vecType);
     isSetRange = vecType && imp.isStlSetOpaque(vecType);
     if (vecType && imp.isStlOpaqueType(vecType) &&
@@ -5263,10 +5256,11 @@ template <> struct CImporterHelper<IfAndRangeHelperTag> {
            << "unsupported: ranged-for range is not a recognized container";
   }
 
-  static LogicalResult validateCXXRangeLoopVar(
-      CImporter &imp, const clang::VarDecl *loopVar, bool isMapRange,
-      Type elementType, const clang::DecompositionDecl *&decomp,
-      bool &byReference, Location loc) {
+  static LogicalResult
+  validateCXXRangeLoopVar(CImporter &imp, const clang::VarDecl *loopVar,
+                          bool isMapRange, Type elementType,
+                          const clang::DecompositionDecl *&decomp,
+                          bool &byReference, Location loc) {
     byReference = loopVar->getType()->isReferenceType();
     // W2.20: a ranged-for over a std::map yields `std::pair<const K, V>`.
     // Only the STRUCTURED-BINDING form is admitted: `for (auto &kv : m)`
@@ -5367,11 +5361,12 @@ template <> struct CImporterHelper<IfAndRangeHelperTag> {
     return std::make_pair(snapshotPlace, snapshotType);
   }
 
-  static LogicalResult bindCXXRangeLoopVar(
-      CImporter &imp, Value elementPlace, Value mapPlace,
-      emitrust::OpaqueType containerType, Type elementType, Type mapValueType,
-      bool isMapRange, bool byReference, const clang::VarDecl *loopVar,
-      const clang::DecompositionDecl *decomp, Location loc) {
+  static LogicalResult
+  bindCXXRangeLoopVar(CImporter &imp, Value elementPlace, Value mapPlace,
+                      emitrust::OpaqueType containerType, Type elementType,
+                      Type mapValueType, bool isMapRange, bool byReference,
+                      const clang::VarDecl *loopVar,
+                      const clang::DecompositionDecl *decomp, Location loc) {
     if (isMapRange) {
       // W2.20: the two structured-binding places. The key binding is a
       // fresh per-iteration COPY of the snapshot element (writing it must
@@ -5566,10 +5561,9 @@ CImporter::emitCXXForRangeStmt(const clang::CXXForRangeStmt *stmt) {
     return failure();
 
   if (isMapRange || isSetRange) {
-    auto snapshot =
-        CImporterHelper<IfAndRangeHelperTag>::emitBTreeKeySnapshot(
-            *this, rangePlace, containerType, isMapRange, elementType,
-            mapValueType, loc);
+    auto snapshot = CImporterHelper<IfAndRangeHelperTag>::emitBTreeKeySnapshot(
+        *this, rangePlace, containerType, isMapRange, elementType, mapValueType,
+        loc);
     if (failed(snapshot))
       return failure();
     rangePlace = snapshot->first;
@@ -6516,8 +6510,9 @@ bool CImporter::rangeForInductionTypeOk(const clang::VarDecl *iv,
   return step == 1 && !inclusive;
 }
 
-static bool forOpWritesHoistedCell(emitrust::ForOp forOp,
-                                   const llvm::DenseMap<Value, Value> &hoisted) {
+static bool
+forOpWritesHoistedCell(emitrust::ForOp forOp,
+                       const llvm::DenseMap<Value, Value> &hoisted) {
   bool found = false;
   forOp.getRegion().walk([&](memref::StoreOp store) {
     if (hoisted.contains(store.getMemRef())) {
@@ -6689,8 +6684,8 @@ template <> struct CImporterHelper<RangeForHelperTag> {
     if (ownType) {
       if (std::optional<llvm::APSInt> constant =
               expr->getIntegerConstantExpr(imp.astContext()))
-        bound = imp.createScalarIntConstant(loc, intType,
-                                            constant->getExtValue());
+        bound =
+            imp.createScalarIntConstant(loc, intType, constant->getExtValue());
       else
         bound = imp.emitRValue(expr);
     } else {
@@ -7228,14 +7223,13 @@ template <> struct CImporterHelper<SwitchHelperTag> {
         {exitBlock,
          imp.loopStack.empty() ? nullptr : imp.loopStack.back().continueDest});
     for (unsigned index = 0; index < part.sections.size(); ++index) {
-      Block *next = index + 1 < part.sections.size() ? guardBlocks[index + 1]
-                                                     : exitBlock;
+      Block *next =
+          index + 1 < part.sections.size() ? guardBlocks[index + 1] : exitBlock;
       imp.builder.setInsertionPointToEnd(guardBlocks[index]);
-      Value taken =
-          imp.builder
-              .create<arith::CmpIOp>(loc, arith::CmpIPredicate::sle, entry,
-                                     steps[index])
-              .getResult();
+      Value taken = imp.builder
+                        .create<arith::CmpIOp>(loc, arith::CmpIPredicate::sle,
+                                               entry, steps[index])
+                        .getResult();
       imp.builder.create<cf::CondBranchOp>(loc, taken, bodyBlocks[index],
                                            ValueRange(), next, ValueRange());
       imp.builder.setInsertionPointToEnd(bodyBlocks[index]);
@@ -7547,10 +7541,10 @@ template <> struct CImporterHelper<ReturnAndExprHelperTag> {
                 "be a parameter-cursor return";
     if (imp.currentParamCursorReturnNullable)
       return imp.builder
-          .create<emitrust::CallOpaqueOp>(
-              loc, TypeRange{imp.currentReturnType},
-              imp.builder.getStringAttr("Some"),
-              /*args=*/ArrayAttr(), ValueRange{pointer->cursor})
+          .create<emitrust::CallOpaqueOp>(loc, TypeRange{imp.currentReturnType},
+                                          imp.builder.getStringAttr("Some"),
+                                          /*args=*/ArrayAttr(),
+                                          ValueRange{pointer->cursor})
           .getResult(0);
     return pointer->cursor;
   }
@@ -7563,8 +7557,8 @@ template <> struct CImporterHelper<ReturnAndExprHelperTag> {
     // elided malloc guard never reaches here at all, so every NULL that
     // does is REACHABLE and emits the `None` literal, and every owned
     // return moves the local out through `Some(...)`.
-    if (retValue->isNullPointerConstant(
-            imp.astContext(), clang::Expr::NPC_NeverValueDependent) !=
+    if (retValue->isNullPointerConstant(imp.astContext(),
+                                        clang::Expr::NPC_NeverValueDependent) !=
         clang::Expr::NPCK_NotNull)
       return imp.builder
           .create<emitrust::LiteralOp>(loc, imp.currentReturnType,
@@ -7577,16 +7571,14 @@ template <> struct CImporterHelper<ReturnAndExprHelperTag> {
     Value ownedPlace = owned ? imp.symbols.lookup(owned) : Value();
     if (!owned || !imp.famAllocLocals.contains(owned) || !ownedPlace)
       return emitError(loc) << "unsupported: returned pointer value";
-    Value moved =
-        imp.builder
-            .create<emitrust::LoadOp>(loc, imp.currentFamOptionPayload,
-                                      ownedPlace)
-            .getResult();
+    Value moved = imp.builder
+                      .create<emitrust::LoadOp>(
+                          loc, imp.currentFamOptionPayload, ownedPlace)
+                      .getResult();
     return imp.builder
-        .create<emitrust::CallOpaqueOp>(
-            loc, TypeRange{imp.currentReturnType},
-            imp.builder.getStringAttr("Some"),
-            /*args=*/ArrayAttr(), ValueRange{moved})
+        .create<emitrust::CallOpaqueOp>(loc, TypeRange{imp.currentReturnType},
+                                        imp.builder.getStringAttr("Some"),
+                                        /*args=*/ArrayAttr(), ValueRange{moved})
         .getResult(0);
   }
 
@@ -8094,11 +8086,9 @@ template <> struct CImporterHelper<AssignAndCallHelperTag> {
     return place;
   }
 
-  static FailureOr<Value>
-  emitWideOrOpaqueArmCompoundAssign(CImporter &imp,
-                                    const clang::CompoundAssignOperator *op,
-                                    const CImporter::ByteViewDeref *wide,
-                                    Location loc) {
+  static FailureOr<Value> emitWideOrOpaqueArmCompoundAssign(
+      CImporter &imp, const clang::CompoundAssignOperator *op,
+      const CImporter::ByteViewDeref *wide, Location loc) {
     GlobalWriteback writeback;
     FailureOr<CImporter::WideByteAccess> access =
         wide ? imp.resolveWideByteAccess(*wide, loc, &writeback)
@@ -8257,8 +8247,7 @@ template <> struct CImporterHelper<AssignAndCallHelperTag> {
     // (`asLoadedLocalVarRef` excludes parameters, hence the own peel.)
     {
       const clang::Expr *paramArg = stripTrivia(arg);
-      if (const auto *cast =
-              llvm::dyn_cast<clang::ImplicitCastExpr>(paramArg);
+      if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(paramArg);
           cast && cast->getCastKind() == clang::CK_LValueToRValue)
         paramArg = stripTrivia(cast->getSubExpr());
       if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(paramArg))
@@ -8274,8 +8263,7 @@ template <> struct CImporterHelper<AssignAndCallHelperTag> {
     // (`free(hsi)`) frees the same owned payload and routes
     // identically.
     if (const clang::MemberExpr *member = imp.famOptionMemberOf(arg)) {
-      const auto *field =
-          llvm::cast<clang::FieldDecl>(member->getMemberDecl());
+      const auto *field = llvm::cast<clang::FieldDecl>(member->getMemberDecl());
       FailureOr<Value> place =
           imp.emitFamOptionMemberPlace(member, field, freeLoc,
                                        /*writeback=*/nullptr);
@@ -8416,9 +8404,9 @@ LogicalResult CImporter::emitAssign(const clang::BinaryOperator *op) {
   // A simple store to a bit-field member is the C99-45 read-modify-write
   // accessor; statement position discards the field value.
   if (const clang::MemberExpr *memberExpr = asBitFieldMemberExpr(op->getLHS()))
-    return success(succeeded(emitBitFieldAssign(
-        memberExpr, op->getRHS(), loc, assignStalenessRisk(op),
-        /*wantValue=*/false)));
+    return success(succeeded(emitBitFieldAssign(memberExpr, op->getRHS(), loc,
+                                                assignStalenessRisk(op),
+                                                /*wantValue=*/false)));
   return success(succeeded(emitAssignToPlace(op)));
 }
 
@@ -8555,11 +8543,14 @@ CImporter::emitCompoundAssignToPlace(const clang::CompoundAssignOperator *op) {
   // A compound assignment through a wide byte view (CTS-P11) or opaque-union
   // arm leaf (FR-83) is a read-modify-write over the same byte window.
   if (ByteViewDeref wide = classifyByteViewDeref(op->getLHS()); wide.wideByte)
-    return CImporterHelper<AssignAndCallHelperTag>::
-        emitWideOrOpaqueArmCompoundAssign(*this, op, &wide, loc);
+    return CImporterHelper<
+        AssignAndCallHelperTag>::emitWideOrOpaqueArmCompoundAssign(*this, op,
+                                                                   &wide, loc);
   if (isOpaqueArmScalarLeaf(op->getLHS()))
-    return CImporterHelper<AssignAndCallHelperTag>::
-        emitWideOrOpaqueArmCompoundAssign(*this, op, nullptr, loc);
+    return CImporterHelper<
+        AssignAndCallHelperTag>::emitWideOrOpaqueArmCompoundAssign(*this, op,
+                                                                   nullptr,
+                                                                   loc);
   GlobalWriteback writeback;
   FailureOr<Value> place = emitLValue(op->getLHS(), &writeback);
   if (failed(place))
@@ -8763,8 +8754,9 @@ LogicalResult CImporter::emitCallStmt(const clang::CallExpr *call) {
                 *this, call, callee))
       return *res;
   if (callee && callee->getDeclName().isIdentifier())
-    if (auto res = CImporterHelper<AssignAndCallHelperTag>::
-            tryEmitHostedByNameCallStmt(*this, call, callee))
+    if (auto res = CImporterHelper<
+            AssignAndCallHelperTag>::tryEmitHostedByNameCallStmt(*this, call,
+                                                                 callee))
       return *res;
   // A statement-position call through a devirtualized alias of a hosted
   // variadic (CTS-S, 00189) routes through the printf machinery — the
@@ -9165,9 +9157,8 @@ static LogicalResult emitOstreamManipulator(OstreamChainState &state,
       state.rustFormat += '\n';
       return success();
     }
-    return emitError(argLoc)
-           << "unsupported: std::" << fn->getName()
-           << " is not a recognized std::ostream manipulator";
+    return emitError(argLoc) << "unsupported: std::" << fn->getName()
+                             << " is not a recognized std::ostream manipulator";
   }
   return emitError(argLoc) << "unsupported: a std::ostream << operand of type '"
                            << paramName << "' is not a recognized output type";
@@ -9277,12 +9268,10 @@ template <> struct CImporterHelper<OstreamHelperTag> {
     return success();
   }
 
-  static std::optional<LogicalResult>
-  tryEmitOstreamBuiltinOperand(CImporter &imp, OstreamChainState &state,
-                               const clang::Expr *argExpr,
-                               clang::QualType paramType,
-                               const clang::BuiltinType *builtin,
-                               llvm::StringRef paramName, Location argLoc) {
+  static std::optional<LogicalResult> tryEmitOstreamBuiltinOperand(
+      CImporter &imp, OstreamChainState &state, const clang::Expr *argExpr,
+      clang::QualType paramType, const clang::BuiltinType *builtin,
+      llvm::StringRef paramName, Location argLoc) {
     switch (builtin->getKind()) {
     // The three CHARACTER overloads. libstdc++ writes ONE RAW BYTE for
     // each of `char`, `signed char` and `unsigned char` (the explicitly
@@ -9404,9 +9393,8 @@ template <> struct CImporterHelper<OstreamHelperTag> {
     if (paramType->isPointerType())
       return emitOstreamPointerOperand(state, argExpr, paramType, argLoc);
     if (const auto *builtin = paramType->getAs<clang::BuiltinType>())
-      if (auto res = tryEmitOstreamBuiltinOperand(imp, state, argExpr,
-                                                  paramType, builtin, paramName,
-                                                  argLoc))
+      if (auto res = tryEmitOstreamBuiltinOperand(
+              imp, state, argExpr, paramType, builtin, paramName, argLoc))
         return *res;
     // A `std::string` operand borrows its `String` place shared and prints
     // by `Display` — the same lowering, on the same place, that
@@ -9434,9 +9422,12 @@ CImporter::emitOstreamChain(const clang::CXXOperatorCallExpr *call) {
   if (!matchOstreamChain(call, stream, links))
     return emitError(loc) << "unsupported: unrecognized std::ostream << chain";
   bool toStderr = stream == "cerr";
-  OstreamChainState state{
-      loc, toStderr, toStderr ? "__emitrust_byte_err" : "__emitrust_byte_out",
-      "", {}};
+  OstreamChainState state{loc,
+                          toStderr,
+                          toStderr ? "__emitrust_byte_err"
+                                   : "__emitrust_byte_out",
+                          "",
+                          {}};
   for (const clang::CXXOperatorCallExpr *link : links)
     if (failed(CImporterHelper<OstreamHelperTag>::emitOstreamLink(*this, state,
                                                                   link)))
@@ -9456,15 +9447,7 @@ FailureOr<std::string> CImporter::translatePrintfFormat(
       firstArgIndex, operands, allowRawBypass, rawBypassed);
 }
 
-enum class PrintfLength {
-  None,
-  Long,
-  LongLong,
-  Short,
-  Char,
-  LongDouble,
-  Size
-};
+enum class PrintfLength { None, Long, LongLong, Short, Char, LongDouble, Size };
 
 struct PrintfDirective {
   bool leftAlign = false;
@@ -9605,11 +9588,11 @@ static void parsePrintfLengthMod(llvm::StringRef format, size_t &i,
   }
 }
 
-static LogicalResult validatePrintfDirective(const PrintfDirective &dir,
-                                             Location loc) {
-  std::string specName(1, dir.spec);
+static LogicalResult validatePrintfConversion(const PrintfDirective &dir,
+                                              llvm::StringRef specName,
+                                              Location loc) {
   std::string directiveName =
-      (dir.lengthMod == PrintfLength::LongDouble ? "L" : "") + specName;
+      (dir.lengthMod == PrintfLength::LongDouble ? "L" : "") + specName.str();
   if (!dir.isSignedConv && !dir.isUnsignedConv && !dir.isFloatConv &&
       dir.spec != 'c' && dir.spec != 's')
     return emitError(loc) << "unsupported printf format specifier '%"
@@ -9625,6 +9608,14 @@ static LogicalResult validatePrintfDirective(const PrintfDirective &dir,
       dir.spec != 'o')
     return emitError(loc) << "unsupported: '#' flag on printf '%" << specName
                           << "'";
+  return success();
+}
+
+// Length-modifier and per-conversion restrictions; the caller has already
+// rejected unknown conversions and unsupported sign/alt flags.
+static LogicalResult validatePrintfLengthAndWidth(const PrintfDirective &dir,
+                                                  llvm::StringRef specName,
+                                                  Location loc) {
   if ((dir.lengthMod == PrintfLength::Short ||
        dir.lengthMod == PrintfLength::Char) &&
       !dir.isSignedConv && !dir.isUnsignedConv)
@@ -9647,6 +9638,14 @@ static LogicalResult validatePrintfDirective(const PrintfDirective &dir,
   if (dir.precision >= 0 && dir.spec == 'c')
     return emitError(loc) << "unsupported: precision on printf '%c'";
   return success();
+}
+
+static LogicalResult validatePrintfDirective(const PrintfDirective &dir,
+                                             Location loc) {
+  std::string specName(1, dir.spec);
+  if (failed(validatePrintfConversion(dir, specName, loc)))
+    return failure();
+  return validatePrintfLengthAndWidth(dir, specName, loc);
 }
 
 static LogicalResult parsePrintfDirective(llvm::StringRef format, size_t &i,
@@ -9768,9 +9767,9 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
       return failure();
     if (precision >= 0) {
       imp.needsCStrNOutHelper = true;
-      Value count = imp.createIntConstant(
-          state.loc, imp.builder.getIntegerType(64),
-          static_cast<int64_t>(precision));
+      Value count =
+          imp.createIntConstant(state.loc, imp.builder.getIntegerType(64),
+                                static_cast<int64_t>(precision));
       imp.builder.create<emitrust::CallOpaqueOp>(
           state.loc, TypeRange(),
           imp.builder.getStringAttr("__emitrust_cstr_n_out"),
@@ -9797,7 +9796,8 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
     Value byteValue = imp.loadPlace(state.loc, *place);
     imp.needsByteOutHelper = true;
     imp.builder.create<emitrust::CallOpaqueOp>(
-        state.loc, TypeRange(), imp.builder.getStringAttr("__emitrust_byte_out"),
+        state.loc, TypeRange(),
+        imp.builder.getStringAttr("__emitrust_byte_out"),
         /*args=*/ArrayAttr(), ValueRange{byteValue});
     return success();
   }
@@ -9826,9 +9826,9 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
           ValueRange{text, precValue, widthConst, flagsValue});
     } else if (stringPrecision) {
       imp.needsCStrNOutHelper = true;
-      Value count = imp.createIntConstant(
-          state.loc, imp.builder.getIntegerType(64),
-          static_cast<int64_t>(*stringPrecision));
+      Value count =
+          imp.createIntConstant(state.loc, imp.builder.getIntegerType(64),
+                                static_cast<int64_t>(*stringPrecision));
       imp.builder.create<emitrust::CallOpaqueOp>(
           state.loc, TypeRange(),
           imp.builder.getStringAttr("__emitrust_cstr_n_out"),
@@ -9857,7 +9857,8 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
         imp.castToIntType(state.loc, argument, imp.builder.getIntegerType(8));
     imp.needsByteOutHelper = true;
     imp.builder.create<emitrust::CallOpaqueOp>(
-        state.loc, TypeRange(), imp.builder.getStringAttr("__emitrust_byte_out"),
+        state.loc, TypeRange(),
+        imp.builder.getStringAttr("__emitrust_byte_out"),
         /*args=*/ArrayAttr(), ValueRange{byte});
     if (leftAlign)
       state.rustFormat += pad;
@@ -9894,9 +9895,9 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
             ? imp.matchArgvWholeSubscript(argExpr)
             : nullptr;
     if (deferredIdx) {
-      state.deferredStrings.push_back(DeferredPrintfString{
-          state.operands.size(), /*argExpr=*/nullptr, stringPrecision,
-          deferredIdx});
+      state.deferredStrings.push_back(
+          DeferredPrintfString{state.operands.size(), /*argExpr=*/nullptr,
+                               stringPrecision, deferredIdx});
       state.operands.push_back(Value());
       state.rustFormat += dir.textPlaceholder();
       return success();
@@ -9904,9 +9905,9 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
     if (laterArgSideEffects &&
         !underlyingStringLiteral(argExpr->IgnoreParenImpCasts()) &&
         !argExpr->HasSideEffects(imp.astContext())) {
-      state.deferredStrings.push_back(DeferredPrintfString{
-          state.operands.size(), argExpr, stringPrecision,
-          /*argvIndexExpr=*/nullptr});
+      state.deferredStrings.push_back(
+          DeferredPrintfString{state.operands.size(), argExpr, stringPrecision,
+                               /*argvIndexExpr=*/nullptr});
       state.operands.push_back(Value());
       state.rustFormat += dir.textPlaceholder();
       return success();
@@ -9952,9 +9953,9 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
                                             argument)
                      .getResult();
     if (!llvm::isa<Float64Type>(argument.getType()))
-      return emitError(state.loc) << "unsupported: printf argument "
-                                  << argNumber
-                                  << " does not match its format specifier";
+      return emitError(state.loc)
+             << "unsupported: printf argument " << argNumber
+             << " does not match its format specifier";
     auto stringType =
         emitrust::OpaqueType::get(imp.builder.getContext(), "String");
     bool plainF = dir.spec == 'f' && dir.precision < 0 && dir.width.empty() &&
@@ -9962,13 +9963,12 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
                   !dir.spaceSign && !dir.altForm;
     if (plainF) {
       imp.needsFloatFormatHelper = true;
-      Value formatted =
-          imp.builder
-              .create<emitrust::CallOpaqueOp>(
-                  state.loc, TypeRange{stringType},
-                  imp.builder.getStringAttr("__emitrust_fmt_f64"),
-                  /*args=*/ArrayAttr(), ValueRange{argument})
-              .getResult(0);
+      Value formatted = imp.builder
+                            .create<emitrust::CallOpaqueOp>(
+                                state.loc, TypeRange{stringType},
+                                imp.builder.getStringAttr("__emitrust_fmt_f64"),
+                                /*args=*/ArrayAttr(), ValueRange{argument})
+                            .getResult(0);
       state.operands.push_back(formatted);
       state.rustFormat += "{}";
       return success();
@@ -9990,7 +9990,8 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
                 imp.builder.getStringAttr("__emitrust_fmt_float"),
                 /*args=*/ArrayAttr(),
                 ValueRange{
-                    argument, imp.createIntConstant(state.loc, i32Type, convCode),
+                    argument,
+                    imp.createIntConstant(state.loc, i32Type, convCode),
                     imp.createIntConstant(state.loc, i32Type, dir.precision),
                     imp.createIntConstant(state.loc, i32Type, dir.widthValue()),
                     imp.createIntConstant(state.loc, i32Type, flagsMask)})
@@ -10000,17 +10001,15 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
     return success();
   }
 
-  static LogicalResult emitPrintfCharDirective(CImporter &imp,
-                                               PrintfFormatState &state,
-                                               const PrintfDirective &dir,
-                                               Value argument,
-                                               bool isIntArgument,
-                                               unsigned argNumber,
-                                               bool laterArgSideEffects) {
+  static LogicalResult
+  emitPrintfCharDirective(CImporter &imp, PrintfFormatState &state,
+                          const PrintfDirective &dir, Value argument,
+                          bool isIntArgument, unsigned argNumber,
+                          bool laterArgSideEffects) {
     if (!isIntArgument)
-      return emitError(state.loc) << "unsupported: printf argument "
-                                  << argNumber
-                                  << " does not match its format specifier";
+      return emitError(state.loc)
+             << "unsupported: printf argument " << argNumber
+             << " does not match its format specifier";
     if (state.allowRawBypass && !laterArgSideEffects)
       return emitRawCharOut(imp, state, argument, dir.widthValue(),
                             dir.leftAlign);
@@ -10019,16 +10018,14 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
     return success();
   }
 
-  static LogicalResult emitPrintfIntDirective(CImporter &imp,
-                                              PrintfFormatState &state,
-                                              const PrintfDirective &dir,
-                                              Value argument,
-                                              bool isIntArgument,
-                                              unsigned argNumber) {
+  static LogicalResult
+  emitPrintfIntDirective(CImporter &imp, PrintfFormatState &state,
+                         const PrintfDirective &dir, Value argument,
+                         bool isIntArgument, unsigned argNumber) {
     if (!isIntArgument)
-      return emitError(state.loc) << "unsupported: printf argument "
-                                  << argNumber
-                                  << " does not match its format specifier";
+      return emitError(state.loc)
+             << "unsupported: printf argument " << argNumber
+             << " does not match its format specifier";
     unsigned bits = printfIntBits(dir.lengthMod);
     IntegerType target = dir.isSignedConv
                              ? imp.builder.getIntegerType(bits)
@@ -10064,26 +10061,23 @@ template <> struct CImporterHelper<PrintfFormatHelperTag> {
     helperArgs.push_back(
         imp.createIntConstant(state.loc, i32Type, dir.widthValue()));
     helperArgs.push_back(imp.createIntConstant(state.loc, i32Type, flagsMask));
-    Value formatted =
-        imp.builder
-            .create<emitrust::CallOpaqueOp>(
-                state.loc, TypeRange{stringType},
-                imp.builder.getStringAttr(helperName), /*args=*/ArrayAttr(),
-                helperArgs)
-            .getResult(0);
+    Value formatted = imp.builder
+                          .create<emitrust::CallOpaqueOp>(
+                              state.loc, TypeRange{stringType},
+                              imp.builder.getStringAttr(helperName),
+                              /*args=*/ArrayAttr(), helperArgs)
+                          .getResult(0);
     state.operands.push_back(formatted);
     state.rustFormat += "{}";
     return success();
   }
 
-  static LogicalResult emitPrintfDirective(CImporter &imp,
-                                           PrintfFormatState &state,
-                                           const PrintfDirective &dir,
-                                           const clang::Expr *argExpr,
-                                           unsigned argNumber,
-                                           bool laterArgSideEffects) {
-    if (auto bypass = tryEmitArgvRawBypass(imp, state, dir, argExpr,
-                                           laterArgSideEffects))
+  static LogicalResult
+  emitPrintfDirective(CImporter &imp, PrintfFormatState &state,
+                      const PrintfDirective &dir, const clang::Expr *argExpr,
+                      unsigned argNumber, bool laterArgSideEffects) {
+    if (auto bypass =
+            tryEmitArgvRawBypass(imp, state, dir, argExpr, laterArgSideEffects))
       return *bypass;
     if (dir.spec == 's')
       return emitPrintfStringDirective(imp, state, dir, argExpr,
@@ -10358,10 +10352,9 @@ template <> struct CImporterHelper<PrintfStringArgHelperTag> {
         .getResult(0);
   }
 
-  static FailureOr<Value> emitStlCStrPrintfArg(CImporter &imp,
-                                               const clang::Expr *receiverExpr,
-                                               std::optional<unsigned> precision,
-                                               Location loc) {
+  static FailureOr<Value>
+  emitStlCStrPrintfArg(CImporter &imp, const clang::Expr *receiverExpr,
+                       std::optional<unsigned> precision, Location loc) {
     if (precision)
       return emitError(loc)
              << "unsupported: a precision on a '%s' argument fed by "
@@ -10385,9 +10378,10 @@ template <> struct CImporterHelper<PrintfStringArgHelperTag> {
         .getResult();
   }
 
-  static FailureOr<Value> emitCharArrayPrintfArg(
-      CImporter &imp, const clang::Expr *arg, std::optional<unsigned> precision,
-      bool *rawByteSlice, Location loc) {
+  static FailureOr<Value>
+  emitCharArrayPrintfArg(CImporter &imp, const clang::Expr *arg,
+                         std::optional<unsigned> precision, bool *rawByteSlice,
+                         Location loc) {
     FailureOr<Value> place = imp.emitLValue(arg);
     if (failed(place))
       return failure();
@@ -10475,10 +10469,10 @@ template <> struct CImporterHelper<PrintfStringArgHelperTag> {
              << "unsupported: printf '%s' argument must be a string literal, "
                 "a char array, a char slice parameter, or a pointer into a "
                 "string literal";
-    Value cursor = pointer->cursor
-                       ? pointer->cursor
-                       : imp.createIntConstant(
-                             loc, imp.builder.getIntegerType(64), 0);
+    Value cursor =
+        pointer->cursor
+            ? pointer->cursor
+            : imp.createIntConstant(loc, imp.builder.getIntegerType(64), 0);
     auto sliceRefType =
         emitrust::RefType::get(emitrust::SliceType::get(elementType));
     Value slice = imp.builder
@@ -10487,6 +10481,86 @@ template <> struct CImporterHelper<PrintfStringArgHelperTag> {
                                                    /*is_mut=*/false)
                       .getResult();
     return wrapPrintfCStr(imp, loc, slice, precision, rawByteSlice);
+  }
+
+  // FR-64: a lifted constant-fill string local prints its `String` by
+  // `Display` — load the value directly (rendered `a`, auto-borrowed by the
+  // format macro), bypassing the i8-slice `__emitrust_cstr` `%s` path. A
+  // precision on such an argument is not modeled (the buffer has no NUL-free
+  // suffix contract), so it keeps the historical rejection. Returns a null
+  // Value when `arg` is not such a local.
+  static Value emitStringFillLocalPrintfArg(CImporter &imp,
+                                            const clang::Expr *arg,
+                                            std::optional<unsigned> precision,
+                                            Location loc) {
+    if (precision)
+      return Value();
+    const clang::VarDecl *local = asLoadedLocalVarRef(arg);
+    if (!local || !imp.stringFillLocals.contains(local))
+      return Value();
+    auto stringType =
+        emitrust::OpaqueType::get(imp.builder.getContext(), "String");
+    return imp.builder
+        .create<emitrust::LoadOp>(loc, stringType, imp.symbols[local])
+        .getResult();
+  }
+
+  static FailureOr<Value>
+  emitStringLiteralPrintfArg(CImporter &imp,
+                             const clang::StringLiteral *literal,
+                             std::optional<unsigned> precision, Location loc) {
+    if (!literal->isOrdinary())
+      return emitError(loc)
+             << "unsupported: non-ordinary string literal in printf '%s'";
+    // A %.Ns precision truncates at import time: C never reads past the
+    // Nth byte, so only the retained prefix is validated/escaped below.
+    llvm::StringRef data = literal->getString();
+    if (precision && *precision < data.size())
+      data = data.take_front(*precision);
+    return imp.emitRustStrLiteral(loc, data, "printf '%s' string literal");
+  }
+
+  // A strchr/strrchr result prints the searched region's byte run from
+  // the found index.
+  static FailureOr<Value>
+  emitStrchrPrintfArg(CImporter &imp, const clang::CallExpr *search,
+                      bool reverse, std::optional<unsigned> precision,
+                      bool *rawByteSlice, Location loc) {
+    PtrExprValue region;
+    FailureOr<Value> index = imp.emitStrchrIndex(search, reverse, region);
+    if (failed(index))
+      return failure();
+    Value found = imp.builder.create<arith::AddIOp>(loc, region.cursor, *index)
+                      .getResult();
+    PtrExprValue at{region.base, found, region.literalBacking};
+    FailureOr<Value> slice = imp.emitCharRegionSlice(loc, at, /*isMut=*/false);
+    if (failed(slice))
+      return failure();
+    return wrapPrintfCStr(imp, loc, *slice, precision, rawByteSlice);
+  }
+
+  static bool isAddrOfElement(const clang::Expr *arg) {
+    const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(arg);
+    return unary && unary->getOpcode() == clang::UO_AddrOf &&
+           llvm::isa<clang::ArraySubscriptExpr>(
+               stripTrivia(unary->getSubExpr()));
+  }
+
+  // `&arr[i]` (or `&p[i]` over a decomposed pointer) prints the region's
+  // byte run from element i, through the same slice + `__emitrust_cstr`
+  // lowering as the whole-array shape (CTS-L1; 00180.c prints &a[1]).
+  static FailureOr<Value>
+  emitAddrOfElementPrintfArg(CImporter &imp, const clang::Expr *arg,
+                             std::optional<unsigned> precision,
+                             bool *rawByteSlice, Location loc) {
+    FailureOr<PtrExprValue> pointer = imp.emitCharRegionArg(arg);
+    if (failed(pointer))
+      return failure();
+    FailureOr<Value> slice =
+        imp.emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
+    if (failed(slice))
+      return failure();
+    return wrapPrintfCStr(imp, loc, *slice, precision, rawByteSlice);
   }
 };
 
@@ -10502,79 +10576,33 @@ CImporter::emitPrintfStringArg(const clang::Expr *expr,
   // predefined identifier's `const char[N]` lvalue type.
   const clang::Expr *arg = expr->IgnoreParenImpCasts();
   Location loc = translateLoc(arg->getBeginLoc());
-  // FR-64: a lifted constant-fill string local prints its `String` by
-  // `Display` — load the value directly (rendered `a`, auto-borrowed by the
-  // format macro), bypassing the i8-slice `__emitrust_cstr` `%s` path. A
-  // precision on such an argument is not modeled (the buffer has no NUL-free
-  // suffix contract), so it keeps the historical rejection below.
-  if (!precision)
-    if (const clang::VarDecl *local = asLoadedLocalVarRef(arg))
-      if (stringFillLocals.contains(local)) {
-        auto stringType =
-            emitrust::OpaqueType::get(builder.getContext(), "String");
-        return builder.create<emitrust::LoadOp>(loc, stringType, symbols[local])
-            .getResult();
-      }
+  using Helper = CImporterHelper<PrintfStringArgHelperTag>;
+  if (Value loaded =
+          Helper::emitStringFillLocalPrintfArg(*this, arg, precision, loc))
+    return loaded;
   // W2.3: `printf("%s", s.c_str())` — the idiomatic C++ shape.
   if (const clang::Expr *receiverExpr = matchStlCStrCall(arg))
-    return CImporterHelper<PrintfStringArgHelperTag>::emitStlCStrPrintfArg(
-        *this, receiverExpr, precision, loc);
-  if (const clang::StringLiteral *literal = underlyingStringLiteral(arg)) {
-    if (!literal->isOrdinary())
-      return emitError(loc)
-             << "unsupported: non-ordinary string literal in printf '%s'";
-    // A %.Ns precision truncates at import time: C never reads past the
-    // Nth byte, so only the retained prefix is validated/escaped below.
-    llvm::StringRef data = literal->getString();
-    if (precision && *precision < data.size())
-      data = data.take_front(*precision);
-    return emitRustStrLiteral(loc, data, "printf '%s' string literal");
-  }
+    return Helper::emitStlCStrPrintfArg(*this, receiverExpr, precision, loc);
+  if (const clang::StringLiteral *literal = underlyingStringLiteral(arg))
+    return Helper::emitStringLiteralPrintfArg(*this, literal, precision, loc);
   // A char-array lvalue or padded string table row (FR-217).
   if ((astContext().getAsConstantArrayType(arg->getType()) ||
        stringTableRow(arg)) &&
       arg->isLValue())
-    return CImporterHelper<PrintfStringArgHelperTag>::emitCharArrayPrintfArg(
-        *this, arg, precision, rawByteSlice, loc);
-  // A strchr/strrchr result prints the searched region's byte run from
-  // the found index.
+    return Helper::emitCharArrayPrintfArg(*this, arg, precision, rawByteSlice,
+                                          loc);
   bool reverse = false;
-  if (const clang::CallExpr *search = asHostedStrchrCall(arg, reverse)) {
-    PtrExprValue region;
-    FailureOr<Value> index = emitStrchrIndex(search, reverse, region);
-    if (failed(index))
-      return failure();
-    Value found =
-        builder.create<arith::AddIOp>(loc, region.cursor, *index).getResult();
-    PtrExprValue at{region.base, found, region.literalBacking};
-    FailureOr<Value> slice = emitCharRegionSlice(loc, at, /*isMut=*/false);
-    if (failed(slice))
-      return failure();
-    return CImporterHelper<PrintfStringArgHelperTag>::wrapPrintfCStr(
-        *this, loc, *slice, precision, rawByteSlice);
-  }
-  // `&arr[i]` (or `&p[i]` over a decomposed pointer) prints the region's
-  // byte run from element i, through the same slice + `__emitrust_cstr`
-  // lowering as the whole-array shape (CTS-L1; 00180.c prints &a[1]).
-  if (const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(arg);
-      unary && unary->getOpcode() == clang::UO_AddrOf &&
-      llvm::isa<clang::ArraySubscriptExpr>(stripTrivia(unary->getSubExpr()))) {
-    FailureOr<PtrExprValue> pointer = emitCharRegionArg(arg);
-    if (failed(pointer))
-      return failure();
-    FailureOr<Value> slice =
-        emitCharRegionSlice(loc, *pointer, /*isMut=*/false);
-    if (failed(slice))
-      return failure();
-    return CImporterHelper<PrintfStringArgHelperTag>::wrapPrintfCStr(
-        *this, loc, *slice, precision, rawByteSlice);
-  }
+  if (const clang::CallExpr *search = asHostedStrchrCall(arg, reverse))
+    return Helper::emitStrchrPrintfArg(*this, search, reverse, precision,
+                                       rawByteSlice, loc);
+  if (Helper::isAddrOfElement(arg))
+    return Helper::emitAddrOfElementPrintfArg(*this, arg, precision,
+                                              rawByteSlice, loc);
   // A decomposed `char *` prints the backing byte run from its cursor.
   if (isPointerType(expr->getType()) && involvesDecomposedPointer(expr) &&
       isDecomposedPointerExpr(expr))
-    return CImporterHelper<PrintfStringArgHelperTag>::
-        emitDecomposedPointerPrintfArg(*this, expr, precision, rawByteSlice,
-                                       loc);
+    return Helper::emitDecomposedPointerPrintfArg(*this, expr, precision,
+                                                  rawByteSlice, loc);
   return emitError(loc) << "unsupported: printf '%s' argument must be a "
                            "string literal or a char array";
 }
