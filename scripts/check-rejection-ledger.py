@@ -105,16 +105,16 @@ SCAN_DIR = "lib/ImportC"
 # a waived needle that later becomes literal gets flagged rather than
 # forgotten.
 LIVE_VIA = {
-    # LIVE-VIA: lib/ImportC/ImportCExpressions.cpp:784,801,844,857,875,1122 --
+    # LIVE-VIA: lib/ImportC/ImportCExpressions.cpp:830,847,898,911,931,1226 --
     # `"unsupported cast (" << cast->getCastKindName() << ")"`, so the
     # UserDefinedConversion spelling only ever exists at runtime.
     "unsupported cast (UserDefinedConversion)": [
-        (EXPRESSIONS_CPP, 784, "getCastKindName"),
-        (EXPRESSIONS_CPP, 801, "getCastKindName"),
-        (EXPRESSIONS_CPP, 844, "getCastKindName"),
-        (EXPRESSIONS_CPP, 857, "getCastKindName"),
-        (EXPRESSIONS_CPP, 875, "getCastKindName"),
-        (EXPRESSIONS_CPP, 1122, "getCastKindName"),
+        (EXPRESSIONS_CPP, 830, "getCastKindName"),
+        (EXPRESSIONS_CPP, 847, "getCastKindName"),
+        (EXPRESSIONS_CPP, 898, "getCastKindName"),
+        (EXPRESSIONS_CPP, 911, "getCastKindName"),
+        (EXPRESSIONS_CPP, 931, "getCastKindName"),
+        (EXPRESSIONS_CPP, 1226, "getCastKindName"),
     ],
 }
 
